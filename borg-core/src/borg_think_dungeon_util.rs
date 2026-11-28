@@ -1316,11 +1316,29 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
             assert_eq!(uses, (charges, 0));
         }
         "split-staffs" => {
-            // The escape routine picks the smaller pile, the empty singleton, and
-            // refuses it; the charged stack of two is out of its reach, so it is
-            // not counted either, though the old sum credits it.
-            assert!(tr(st, BI_AESCAPE) >= 3, "the old count credits both stacks: {}", tr(st, BI_AESCAPE));
-            assert_eq!(uses, (0, 0), "no charge is reachable");
+            // An empty singleton and a charged stack of two (#1450). The three
+            // staffs are three in `BI_AESCAPE`, the four charges too when the
+            // failure rate allows; the readiness count is the charges, which the
+            // use now reaches: it picks the charged stack, not the smaller empty one.
+            let charges = tr(st, BI_AESCAPE) - 3;
+            assert!(charges == 0 || charges == 4, "charges {charges}");
+            assert_eq!(uses, (charges, 0));
+            let sval = st.item_val.sv_staff_teleportation;
+            let charged = st.items.items.iter().position(|item| {
+                u32::from(item.tval) == crate::headers::list_tvals_h::TV_STAFF && i32::from(item.sval) == sval && item.pval > 0
+            }).expect("a charged stack");
+            let empty = st.items.items.iter().position(|item| {
+                u32::from(item.tval) == crate::headers::list_tvals_h::TV_STAFF && i32::from(item.sval) == sval && item.pval == 0
+            }).expect("an empty stack");
+            assert_ne!(charged, empty);
+            assert_eq!(crate::borg_inventory::borg_slot(st, crate::headers::list_tvals_h::TV_STAFF as i32, sval), empty as i32,
+                "the plain choice is the smaller, empty pile");
+            assert_eq!(crate::borg_inventory::borg_slot_charged(st, crate::headers::list_tvals_h::TV_STAFF as i32, sval), charged as i32);
+            // The use takes the charged stack: 'u' and its letter.
+            assert!(st.io.queued_keys().is_empty());
+            assert!(crate::borg_item_use::borg_use_staff(st, sval), "a charged stack is used");
+            let letter = engine::all_letters_nohjkl(charged as i32) as i8 as keycode_t;
+            assert_eq!(st.io.queued_keys(), vec![keycode_t::from(b'u'), letter], "the charged stack's letter");
         }
         "cooling-activation" => {
             assert_eq!(tr(st, BI_ATELEPORT), 1, "the old count credits the cloak");

@@ -18,7 +18,7 @@
 // borg-reborn-rs (#242): named item_use policy; default operations unchanged.
 use crate::params::{value as param, Param};
 use crate::borg::BorgTime;
-use crate::borg_inventory::{borg_slot, borg_slot_in_pack};
+use crate::borg_inventory::{borg_slot, borg_slot_charged, borg_slot_in_pack};
 use crate::borg_item_val::ItemValState;
 use crate::borg_io::{borg_keypress, borg_note_bytes, ESCAPE};
 use crate::borg_item::inven_wield;
@@ -530,7 +530,7 @@ pub(crate) fn device_would_fire(st: &mut BorgState, tval: u32, sval: i32) -> boo
     if staff && crate::borg_escape::teleport_staff_blocked(st, sval) {
         return false;
     }
-    let i = borg_slot(st, tval as i32, sval);
+    let i = if staff { borg_slot_charged(st, tval as i32, sval) } else { borg_slot(st, tval as i32, sval) };
     if i < 0 || st.items.items[i as usize].pval == 0 {
         return false;
     }
@@ -545,8 +545,8 @@ pub fn borg_use_staff(st: &mut BorgState, sval: i32) -> bool {
         return false;
     }
 
-    /* Look for that staff */
-    let i = borg_slot(st, TV_STAFF as i32, sval);
+    /* Look for that staff (a stack with a charge, #1450) */
+    let i = borg_slot_charged(st, TV_STAFF as i32, sval);
 
     /* None available */
     if i < 0 {
@@ -583,8 +583,8 @@ pub fn borg_use_staff_fail(st: &mut BorgState, sval: i32) -> bool {
         return false;
     }
 
-    /* Look for that staff */
-    let i = borg_slot(st, TV_STAFF as i32, sval);
+    /* Look for that staff (a stack with a charge, #1450) */
+    let i = borg_slot_charged(st, TV_STAFF as i32, sval);
 
     /* None available */
     if i < 0 {
@@ -639,8 +639,8 @@ pub fn borg_use_staff_fail(st: &mut BorgState, sval: i32) -> bool {
 
 /// Checks staff (by sval) and make a fail check on it.
 pub fn borg_equips_staff_fail(st: &mut BorgState, sval: i32) -> bool {
-    /* Look for that staff */
-    let i = borg_slot(st, TV_STAFF as i32, sval);
+    /* Look for that staff (a stack with a charge, #1450) */
+    let i = borg_slot_charged(st, TV_STAFF as i32, sval);
 
     /* None available */
     if i < 0 {
@@ -1020,8 +1020,8 @@ pub fn borg_equips_item(st: &BorgState, activation: i32, check_charge: bool) -> 
 /// 200 is 80% of success
 /// 600 is 40% chance of success
 pub fn borg_activate_failure(st: &mut BorgState, tval: i32, sval: i32) -> i32 {
-    /* Look for that item */
-    let i = borg_slot(st, tval, sval);
+    /* Look for that item (a staff: a stack with a charge, #1450) */
+    let i = if tval == TV_STAFF as i32 { borg_slot_charged(st, tval, sval) } else { borg_slot(st, tval, sval) };
 
     /* None available */
     if i < 0 {

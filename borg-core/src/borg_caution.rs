@@ -2243,8 +2243,8 @@ fn confusion_cure_carried(st: &mut BorgState) -> bool {
         return true;
     }
     // A staff the chain can use has a charge left (`borg_use_staff_fail`).
-    let staff = borg_slot(st, TV_STAFF as i32, st.item_val.sv_staff_healing);
-    staff != -1 && st.items.items[staff as usize].pval != 0
+    // (#1450: through the same charged-stack choice as the use.)
+    crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, st.item_val.sv_staff_healing) != -1
 }
 
 /// borg-reborn-rs (#837): whether `step_allowed` would allow another step

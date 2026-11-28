@@ -2104,9 +2104,9 @@ fn notice_pack_item(st: &mut BorgState, item: &borg_item, slot: i32, remove_hung
                     /* borg-reborn-rs (#1438): a staff is its usable charges
                      * (none when empty), not also one for the staff itself,
                      * and only those of the stack the escape routine picks
-                     * (`borg_slot`: the smallest pile, refused when it has no
-                     * charges), so every counted charge can be used */
-                    if crate::borg_inventory::borg_slot(st, tval as i32, sval) == slot {
+                     * (`borg_slot_charged`: a stack with a charge, the
+                     * smallest pile first), so every counted charge can be used */
+                    if crate::borg_inventory::borg_slot_charged(st, tval as i32, sval) == slot {
                         st.prepared.use_teleports += pval;
                     }
                 }
