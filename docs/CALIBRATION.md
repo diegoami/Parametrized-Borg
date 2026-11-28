@@ -9731,6 +9731,53 @@ native cases `digger-swap-loop` and `digger-only`.
 
 [Handover](handover/2026-11-27-1361-digger-swap-loop.md)
 
+## One digging tool is enough (#1464)
+
+Owner rule: keep the best usable digger, whether a shovel, a pick or a
+mattock, and make a weaker tool a spare. A Dunadan Blackguard on DL16
+carried two plain 6 lb Shovels, (+1,+5) and (+3,+5), and later three
+shovels: a plain (+3,+5), a Shovel of Digging (+4,+1) and a Shovel of
+Earthquakes (+10,+9).
+
+Diggers are outside the ranked gear plan (`planned_slot`), so they fell to
+the unplanned cutoff (`UNPLANNED_GEAR_CUTOFF` = 2) in `redundant_copies`:
+a weaker shovel was released only when two better ones were carried, and
+"better" compared `pval`, which 4.2 diggers leave at 0 (#1320).
+
+With `digger_keep_best`, `redundant_copies` ranks diggers by:
+1. the digging power wielded (`digger_power`: DIG_1/2/3 level plus the
+   tunnelling modifier, `player-calcs.c:1959-1969`);
+2. the lighter tool;
+3. to-hit plus to-dam.
+
+One digger ranks first and stays; every other ordinary digger is released
+like any spare, a safe drop or a sale (`unplanned_pack_excess`,
+`ranked_pack_spare`). Of two exact ties the earlier stays (worn, then
+pack order).
+- Only worn and carried diggers compete. A digger at Home does not dig in
+  the dungeon, and a combat weapon is never an alternative, so the combat
+  weapon and #1361's rule stay as they were and nothing can be wielded in a
+  loop by this change.
+- A lone digger stays. Only known, uncursed diggers are ranked (`can_rank`),
+  on either side, so the tool kept is one the Borg can use.
+- The weapon swap is still protected (`is_swap`). With `swap_digger_tunnel`
+  the swap is the digger with the most power, so it is also the best here;
+  with that flag at 0 the swap goes by melee value and a better digger can
+  leave two tools until the swap changes.
+- The digging modifier is read as #1320 reads it, so an unidentified *of
+  Digging* is ranked by a number the player has not seen. It is not ranked
+  at all until the runes are known (`can_rank`).
+
+The default 0 keeps the inherited comparison. It ships at 1 in
+`harness/pborg.yaml`, a hypothesis: the zoo has not measured it. Unit test
+`one_digger_is_kept_the_best` covers the recorded kits.
+
+| Parameter | Default | Unit | Range | Read at |
+| --- | --- | --- | --- | --- |
+| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:963` |
+
+[Handover](handover/2026-11-28-1464-one-digger.md)
+
 ## Realistic depth gates and the Cure Critical Wounds floor (#1438)
 
 The registry holds **2681** parameters with these two.

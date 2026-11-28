@@ -903,6 +903,31 @@ fn melee_damage_roles_cover(have: &borg_item, better: &Melee, need: &borg_item, 
         })
 }
 
+/// borg-reborn-rs (#1464): how a digger ranks against another, best first:
+/// the digging power it gives wielded (`digger_power`, #1320), then the
+/// lighter tool, then its combat bonuses. Two equal tools tie.
+fn digger_rank(item: &borg_item) -> (i16, std::cmp::Reverse<i32>, i32) {
+    (crate::borg_trait_swap::digger_power(item), std::cmp::Reverse(i32::from(item.weight)),
+        i32::from(item.to_h) + i32::from(item.to_d))
+}
+
+/// borg-reborn-rs (#1464, `digger_keep_best`): one digging tool is enough.
+/// The copies of `spare` to release: all of them when a worn or carried
+/// digger ranks above it, all but the first of an exact tie (the stable
+/// order of `GearLocation`), none when no other usable digger exists.
+/// A digger at Home is no peer, since it does not dig in the dungeon, and a
+/// combat weapon never is one. The callers pass only peers that can be
+/// ranked, which are known and not cursed, so the tool kept is usable.
+fn redundant_digger_copies(spare: &(GearLocation, borg_item), peers: &[(GearLocation, borg_item, u8)]) -> u8 {
+    let peers: Vec<_> = peers.iter()
+        .filter(|(source, item, _)| !matches!(source, GearLocation::Home(_))
+            && u32::from(item.tval) == TV_DIGGING)
+        .cloned().collect();
+    covered_copies(spare, &peers, spare.1.iqty, 1, 1,
+        |have, need| (need.activ_idx == 0 || have.activ_idx == need.activ_idx)
+            && digger_rank(have) >= digger_rank(need))
+}
+
 pub(crate) fn redundant_copies(st: &mut BorgState, location: GearLocation, cutoff: usize) -> u8 {
     let wield = inven_wield() as usize;
     let home = &st.store.shops[crate::borg_store::BORG_HOME].ware;
@@ -935,6 +960,9 @@ pub(crate) fn redundant_copies(st: &mut BorgState, location: GearLocation, cutof
             && ranked_slot(item) == Some(slot)
             && (u32::from(item.tval) == TV_DIGGING) == digger)
         .map(|(source, item)| (source, *item, item.iqty)).collect();
+    if digger && crate::params::value(crate::params::Param::digger_keep_best) != 0 {
+        return redundant_digger_copies(&(location, spare), &peers);
+    }
     if !melee_weapon(&spare) {
         return covered_copies(&(location, spare), &peers, spare.iqty, worn_capacity, cutoff,
             |have, need| covers_activation(have, need) && (!digger || have.pval >= need.pval)
@@ -1440,6 +1468,49 @@ fn ranked_cleanup_fixture(st: &mut BorgState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// borg-reborn-rs (#1464): the recorded kits. A plain Shovel (+1,+5) and
+    /// (+3,+5), a Shovel of Digging and a Shovel of Earthquakes.
+    #[test]
+    fn one_digger_is_kept_the_best() {
+        use crate::headers::list_object_flags_h::OF_DIG_1;
+        use crate::headers::list_object_modifiers_h::OBJ_MOD_TUNNEL;
+        let shovel = |to_h: i16, to_d: i16, tunnel: i16, weight: i16| {
+            let mut item = borg_item { iqty: 1, aware: true, ident: true, tval: TV_DIGGING as u8, weight,
+                to_h, to_d, ..crate::borg_item::blank_item() };
+            let bit = (OF_DIG_1 as i32 - engine::FLAG_START) as usize;
+            item.flags[bit / 8] |= 1 << (bit % 8);
+            item.modifiers[OBJ_MOD_TUNNEL as usize] = tunnel;
+            item
+        };
+        let release = |spare: usize, kit: &[borg_item]| {
+            let peers: Vec<_> = kit.iter().enumerate()
+                .filter(|(i, _)| *i != spare)
+                .map(|(i, item)| (GearLocation::Pack(i), *item, item.iqty)).collect();
+            redundant_digger_copies(&(GearLocation::Pack(spare), kit[spare]), &peers)
+        };
+        // Two plain shovels of one weight: the better combat bonuses stay.
+        let plain = [shovel(1, 5, 0, 60), shovel(3, 5, 0, 60)];
+        assert_eq!([release(0, &plain), release(1, &plain)], [1, 0]);
+        // Lighter first, whatever the bonuses.
+        let light = [shovel(3, 5, 0, 60), shovel(0, 0, 0, 45)];
+        assert_eq!([release(0, &light), release(1, &light)], [1, 0]);
+        // An exact tie keeps the first.
+        let twins = [shovel(1, 5, 0, 60), shovel(1, 5, 0, 60)];
+        assert_eq!([release(0, &twins), release(1, &twins)], [0, 1]);
+        // Digging power beats everything, and three tools leave one.
+        let kit = [shovel(3, 5, 0, 60), shovel(4, 1, 3, 60), shovel(10, 9, 5, 60)];
+        assert_eq!([release(0, &kit), release(1, &kit), release(2, &kit)], [1, 1, 0]);
+        // The only digger stays, and a worn weaker one does not release a better spare.
+        assert_eq!(release(0, &kit[..1]), 0);
+        let peers = [(GearLocation::Worn(0), shovel(0, 0, 0, 60), 1)];
+        assert_eq!(redundant_digger_copies(&(GearLocation::Pack(0), shovel(4, 1, 3, 60)), &peers), 0);
+        // A digger at Home and a combat weapon are no alternative.
+        let home = [(GearLocation::Home(0), shovel(10, 9, 5, 60), 1)];
+        assert_eq!(redundant_digger_copies(&(GearLocation::Pack(0), kit[0]), &home), 0);
+        let sword = [(GearLocation::Worn(0), borg_item { tval: TV_SWORD as u8, ..kit[2] }, 1)];
+        assert_eq!(redundant_digger_copies(&(GearLocation::Pack(0), kit[0]), &sword), 0);
+    }
 
     #[test]
     fn unknown_rune_tags_and_shop_learning() {

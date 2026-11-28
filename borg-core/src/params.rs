@@ -2741,6 +2741,7 @@ parameters! {
     trait_curse_stats => (0, "flag", 0, 1, "borg_trait.rs:1346", "#1151: 1 = the stat modifiers of a worn dullness, sickliness, weakness or clumsiness curse count in the Borg's stats (curse.txt; the engine adds them to stat_add like an item's own, player-calcs.c:calc_bonuses), so its carrying capacity, spell stat and the power model's price of the cursed item match the engine. 0 = C: the curse's BI_CINT.. changes are overwritten by stat_cur and the stats ignore the curse (a CL17 Gnome Mage wore a sickliness and dullness cap at -12 speed, 5 STR short of what the Borg believed)."),
     swap_carry_min_depth => (50, "level", 0, 128, "borg_trait_swap.rs:631", "#1315: the max depth from which the weapon and armour swaps are carried (C: 50, \"they are heavy\"); a digger skips this gate. Lower carries a resist swap sooner. A hypothesis until the zoo measures it."),
     swap_digger_tunnel => (0, "flag", 0, 1, "borg_trait_swap.rs:668", "#1320: value a carried digger as the swap by its digging power, its DIG_1/2/3 level (only for a digger) plus the item's actual tunnelling modifier, so the max-depth 25-40 tunnelling reward applies. 0 reads pval as C does, which 4.2 diggers leave at 0, so a digger is the swap only by its melee value."),
+    digger_keep_best => (0, "flag", 0, 1, "borg_spare_gear.rs:963", "#1464: one digging tool is enough. Among the diggers worn or carried, only the best stays: the most digging power (DIG_1/2/3 level plus the tunnelling modifier, as #1320), then the lighter, then the better to-hit plus to-dam; the others are released like any other spare (a safe drop or a sale). A digger at Home is no alternative, and the only usable digger stays. 0 keeps the inherited comparison, which kept a weaker shovel unless two better ones were carried (UNPLANNED_GEAR_CUTOFF = 2) and compared pval, which 4.2 diggers leave at 0."),
     enchant_brand_min_quantity => (20, "count", 1, 255, "borg_item_enchant.rs:447", "Minimum ammunition stack eligible for branding."),
     enchant_dungeon_max_turns => (5500, "turns", 0, 100000, "borg_item_enchant.rs:507", "Elapsed level-turn cutoff before dungeon curse removal; strict greater-than comparison."),
     enchant_town_max_turns => (3501, "turns", 0, 100000, "borg_item_enchant.rs:508", "Elapsed level-turn cutoff before town curse removal and enchantment; strict greater-than comparison."),
@@ -3727,6 +3728,7 @@ borg_param_attack_on_sight = 1";
                 "restock" => "healing_restock",
                 "caution" if s.spec.name.starts_with("caution_combat_heal") => "combat_heal",
                 "swap" => "trait_swap",
+                "digger" => "spare_gear",
                 _ => prefix,
             };
             if s.spec.name == "town_recall_prepared_depth_percent" {
