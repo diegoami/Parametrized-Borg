@@ -1831,6 +1831,15 @@ pub fn teleport_curse(st: &mut BorgState) -> bool {
     false
 }
 
+/// borg-reborn-rs (#1438): `teleport_curse` without its side effects (it lifts
+/// a block whose item is gone), for the readiness gates, which only read the
+/// state. `switch` is `escape_teleport_block`.
+pub(crate) fn teleport_blocked_now(st: &BorgState, switch: bool) -> bool {
+    switch
+        && (st.borg.tr(BI_CRSNOTEL) != 0
+            || st.borg.teleport_block.as_ref().is_some_and(|block| block.holds(|slot| worn_identity(st, slot))))
+}
+
 /// short range teleport + pain
 pub fn borg_shadow_shift(st: &mut BorgState, allow_fail: i32) -> bool {
     // disallow if hp too low

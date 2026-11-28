@@ -401,7 +401,7 @@ fn deeper_requirements(
         // Escape or Teleport
         if let Some(reason) = minimum(
             Param::prepared_dl10_min_teleports,
-            st.prepared.use_teleports,
+            teleport_uses(st, &value, false),
             "2 tele + teleport staffs", "teleports", &value,
         ) {
             return Some(reason);
@@ -574,7 +574,7 @@ fn deeper_requirements(
         // Escape and Teleport
         if let Some(reason) = minimum(
             Param::prepared_dl26_min_teleports,
-            st.prepared.use_teleports,
+            teleport_uses(st, &value, false),
             "6 tell + telep staffs", "teleports", &value,
         ) {
             return Some(reason);
@@ -826,6 +826,17 @@ fn deeper_requirements(
     }
 
     None
+}
+
+/// borg-reborn-rs (#1438): the long-range escapes the readiness floors count
+/// (`PreparedState::use_teleports`, or `use_teleport_or_level` for the DL36
+/// floor), none while a known teleport block holds: the escape routines refuse
+/// every one of them then (`escape_teleport_block`, #829).
+fn teleport_uses(st: &BorgState, value: &impl Fn(Param) -> i32, or_level: bool) -> i32 {
+    if crate::borg_escape::teleport_blocked_now(st, value(Param::escape_teleport_block) != 0) {
+        return 0;
+    }
+    if or_level { st.prepared.use_teleport_or_level } else { st.prepared.use_teleports }
 }
 
 /// Preserve the legacy message at the inherited threshold and report the
@@ -1164,7 +1175,7 @@ fn restock_static(st: &BorgState, depth: i32, check_cures: bool, value: impl Fn(
         // Must have "teleport"
         if let Some(reason) = minimum(
             Param::restock_dl10_min_teleports,
-            st.prepared.use_teleports,
+            teleport_uses(st, &value, false),
             "restock tele + tele staff < 2", "teleports", &value,
         ) {
             return Some(reason);
@@ -1186,7 +1197,7 @@ fn restock_static(st: &BorgState, depth: i32, check_cures: bool, value: impl Fn(
         // Must have "teleport" or Staff
         if let Some(reason) = minimum(
             Param::restock_dl20_min_teleports,
-            st.prepared.use_teleports,
+            teleport_uses(st, &value, false),
             "restock 4 > teleport + teleport staff ", "teleports", &value,
         ) {
             return Some(reason);
@@ -1197,7 +1208,7 @@ fn restock_static(st: &BorgState, depth: i32, check_cures: bool, value: impl Fn(
         // Must have Scroll of Teleport (or good 2nd choice)
         if let Some(reason) = minimum(
             Param::restock_dl36_min_teleport_or_teleport_level,
-            st.prepared.use_teleport_or_level,
+            teleport_uses(st, &value, true),
             "restock teleport + teleport level scrolls", "teleport_or_teleport_level", &value,
         ) {
             return Some(reason);
@@ -1398,6 +1409,19 @@ mod tests {
             st.prepared.use_teleports = 1;
             assert_eq!(teleports(&st), (None, None), "DL{depth} with one use");
         }
+        // A known teleport curse (BI_CRSNOTEL) stops every teleport, so one scroll
+        // is no escape while it holds and counts again once it is gone (#829).
+        st.prepared.use_teleports = 1;
+        st.prepared.use_teleport_or_level = 1;
+        st.borg.trait_[crate::borg_headers::borg_trait_h::BI_CRSNOTEL as usize] = 1;
+        let wanted = Requirement { name: "teleports", actual: 0, required: 1, relation: ">=" };
+        assert_eq!(deeper_requirements(&st, 10, &value, || -1).map(|r| r.requirement), Some(wanted));
+        assert_eq!(restock_static(&st, 10, true, &value).map(|r| r.requirement), Some(wanted));
+        let switch_off = |p: Param| if p as usize == Param::escape_teleport_block as usize { 0 } else { value(p) };
+        assert_eq!(restock_static(&st, 10, true, &switch_off).map(|r| r.requirement), None, "the switch off: as before");
+        st.borg.trait_[crate::borg_headers::borg_trait_h::BI_CRSNOTEL as usize] = 0;
+        assert_eq!(restock_static(&st, 10, true, &value).map(|r| r.requirement), None, "counts again after the block");
+        assert_eq!(deeper_requirements(&st, 10, &value, || -1).map(|r| r.requirement), None);
         // CCW is still a separate, Critical-specific gate: Cure Serious does not cover it.
         st.borg.trait_[BI_ACCW as usize] = 2;
         st.borg.trait_[BI_ACSW as usize] = 20;
@@ -1481,6 +1505,8 @@ mod tests {
         let mut st = BorgState::default();
         st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
         st.borg.trait_ = vec![1; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        // Every trait is 1 here; no teleport curse (it would void the teleport count).
+        st.borg.trait_[crate::borg_headers::borg_trait_h::BI_CRSNOTEL as usize] = 0;
         for (index, actual) in [
             (BI_KING, 0), (BI_LIGHT, 2), (BI_MAXCLEVEL, 50), (BI_MAXHP, 600),
             (BI_MAXSP, 101), (BI_SPEED, 132), (BI_STR, 118),

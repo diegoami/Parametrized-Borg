@@ -4321,16 +4321,16 @@ the vendored mechanics model:
 | `escape_landing_trials` | 100 | count | 1–1000 | `borg_escape.rs:393` |
 | `escape_unknown_landing_max_hp` | 30 | hp | 0–10000 | `borg_escape.rs:419` |
 | `escape_unknown_teleport_level_turns` | 2000 | turns | 0–100000 | `borg_escape.rs:1605` |
-| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1837` |
-| `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1846` |
-| `escape_dimension_door_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1852` |
-| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1937` |
-| `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:1964` |
-| `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:1967` |
-| `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:1968` |
-| `escape_stunned_fail` | 35 | percent | 0–100 | `borg_escape.rs:1961` |
+| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1846` |
+| `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1855` |
+| `escape_dimension_door_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1898` |
+| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1946` |
+| `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:1973` |
+| `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:1976` |
+| `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:1977` |
+| `escape_stunned_fail` | 35 | percent | 0–100 | `borg_escape.rs:1982` |
 | `escape_morgoth_hold_hp_tenths` | 5 | tenths | 0–100 | `borg_escape.rs:1982` |
-| `escape_morgoth_hold_glyph_count` | 3 | count | 0–1000 | `borg_escape.rs:1965` |
+| `escape_morgoth_hold_glyph_count` | 3 | count | 0–1000 | `borg_escape.rs:2021` |
 | `escape_risky_danger_extra_tenths` | 3 | tenths | 0–100 | `borg_escape.rs:1999` |
 | `escape_emergency_danger_tenths` | 45 | tenths | 0–100 | `borg_escape.rs:2026` |
 | `escape_morgoth_danger_tenths` | 40 | tenths | 0–100 | `borg_escape.rs:2027` |
@@ -4344,7 +4344,7 @@ the vendored mechanics model:
 | `escape_ordinary_danger_tenths` | 15 | tenths | 0–100 | `borg_escape.rs:2052` |
 | `escape_emergency_fail` | 15 | percent | 0–100 | `borg_escape.rs:2054` |
 | `escape_initial_fail_discount` | 10 | percent | 0–100 | `borg_escape.rs:2058` |
-| `escape_emergency_fail_extra` | 9 | percent | 0–100 | `borg_escape.rs:1964` |
+| `escape_emergency_fail_extra` | 9 | percent | 0–100 | `borg_escape.rs:2076` |
 | `escape_emergency_phase_tolerance` | 75 | count | 0–1000 | `borg_escape.rs:1974` |
 | `escape_emergency_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1974` |
 | `escape_last_ditch_max_level` | 10 | level | 1–51 | `borg_escape.rs:1993` |
@@ -6004,15 +6004,15 @@ still run on their existing paths.
 | `prepared_dl100_min_healing_potions` | 5 | 5 | count | 0–999 | `borg_prepared.rs:786` |
 | `prepared_dl100_min_star_heal_or_life` | 15 | 15 | count | 0–999 | `borg_prepared.rs:793` |
 | `prepared_dl100_min_speed_potions` | 10 | 10 | count | 0–999 | `borg_prepared.rs:800` |
-| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1080` |
-| `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1083` |
+| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1091` |
+| `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1101` |
 | `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1095` |
 | `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1112` |
 | `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1091` |
-| `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1083` |
+| `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
 | `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1091` |
 | `restock_dl6_min_cures` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1093` |
-| `restock_dl6_min_depth` | 6 | 6 | depth | 0–127 | `borg_prepared.rs:1080` |
+| `restock_dl6_min_depth` | 6 | 6 | depth | 0–127 | `borg_prepared.rs:1132` |
 | `restock_dl10_min_light_radius` | 2 (Necromancer 0) | 2 (Necromancer 0) | radius | 0–99 | `borg_prepared.rs:1105` |
 | `restock_dl10_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1113` |
 | `restock_dl10_min_cures` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1115` |
@@ -9751,7 +9751,8 @@ which the town targets can reach. All hypotheses, not yet measured.
 The teleport floors count uses (`PreparedState::use_teleports`, filled by the
 inventory notice): a Staff of Teleportation is the usable charges of the stack
 the escape routine picks and nothing when empty, a Teleport Level scroll counts
-once, the teleport spell 1000 and a ready activation one; the `BI_ATELEPORT + BI_AESCAPE` sum credited an empty staff
+once, the teleport spell 1000 and a ready activation one, and none of them
+while a known teleport curse holds (`escape_teleport_block`); the `BI_ATELEPORT + BI_AESCAPE` sum credited an empty staff
 and counted a staff's slot and its charge both.
 
 `town_ccw_gate_floor` makes the town planner's Cure Critical Wounds row
