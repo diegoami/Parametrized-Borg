@@ -157,3 +157,19 @@ nor counts confirmed evictions once.
   stays counted. Native: `a_move_budget_of_one_evicts_one_stack` (the fixture asserts
   one eviction under a budget of one); the actual Home commands are not counted in
   a game.
+
+### Follow-ups #1443 and #1444 (second pass)
+
+- #1443, executor: not gated, on purpose. A refusal in the executor would
+  leave the planner choosing the same action every think and keep the visit from
+  ending. The budget binds at decision time instead: the evictions a visit
+  decides (`limit_evictions`), and, once `town_home_max_moves` is spent, no new
+  admission (non-incumbents are placed outside), so no Home command beyond the
+  budget is offered. A decided eviction that is never executed stays counted.
+- #1444: a budget removal is tried at most twice a visit per stack
+  (`Memory::may_try`, used by the ranked organizer), so a refused command does
+  not repeat every think; the next visit starts again. A unit test runs an
+  evicted kind through eight visits past the cooldown: a full group never takes
+  it back, so there is no evict, buy, evict cycle. Not done: the native refusal
+  case, scoring a candidate as the first source after the removal of the only
+  current one, and #1433.

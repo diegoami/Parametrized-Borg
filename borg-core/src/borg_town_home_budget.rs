@@ -355,6 +355,9 @@ pub(crate) struct Memory {
     decided: Vec<(Key, bool)>,
     /// Evictions this visit.
     evicted: Vec<Key>,
+    /// #1444: removals tried this visit, by kind: a refused command is tried
+    /// again at most once.
+    attempts: Vec<(Key, u8)>,
 }
 
 impl Memory {
@@ -364,6 +367,7 @@ impl Memory {
         self.visit += 1;
         self.decided.clear();
         self.evicted.clear();
+        self.attempts.clear();
         self.cooldown.retain(|&(_, until, _)| until >= self.visit);
         self
     }
@@ -379,6 +383,19 @@ impl Memory {
     /// Whether a stack was put outside the budget this visit.
     pub(crate) fn outside(&self, key: &Key) -> bool {
         self.decision(key) == Some(false)
+    }
+
+    /// #1444: whether a removal of this stack may be tried: the first two tries
+    /// of a visit pass (one retry for a refused command), the rest do not. The
+    /// Home ledger records confirmed moves only and the #1395 hold ends with the
+    /// game turn, so a refusal needs a guard of its own.
+    pub(crate) fn may_try(&mut self, key: &Key) -> bool {
+        const TRIES: u8 = 2;
+        match self.attempts.iter_mut().find(|(k, _)| k == key) {
+            Some((_, n)) if *n >= TRIES => false,
+            Some((_, n)) => { *n += 1; true }
+            None => { self.attempts.push((*key, 1)); true }
+        }
     }
 
     pub(crate) fn evictions(&self) -> usize {
@@ -615,6 +632,11 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
     }
     for i in no_capability { kit[i].home_role = Role::Overflow; }
     st.think.town_live.home_budget = memory;
+}
+
+/// #1444: whether a removal the budget decided may be tried now.
+pub(crate) fn may_remove(st: &mut BorgState, item: &borg_item) -> bool {
+    st.think.town_live.home_budget.may_try(&key_of(item))
 }
 
 /// Whether the budget has put this stack outside the Home slots this visit.
@@ -876,6 +898,39 @@ mod tests {
         let mut placed = place(&entries, &budget(16, 1), &Memory::default(), &Cover::of([]), false);
         limit_evictions(&entries, &[0, 1, 2], &mut placed, 0);
         assert_eq!(placed.inside, [true, true, true], "a spent budget evicts nothing");
+    }
+
+    /// #1444: a refused removal is tried again once in a visit, not every think;
+    /// the next visit starts again, and the cooldown (not this guard) keeps the
+    /// kind from coming back.
+    #[test]
+    fn a_refused_removal_is_retried_once_per_visit() {
+        let key = [9, 0, 0, 0, 0, 0, 0];
+        let mut memory = Memory::default();
+        assert!(memory.may_try(&key) && memory.may_try(&key));
+        assert!(!memory.may_try(&key), "the third try waits for the next visit");
+        assert!(memory.may_try(&[8, 0, 0, 0, 0, 0, 0]), "another stack is its own");
+        let mut memory = memory.new_visit();
+        assert!(memory.may_try(&key));
+    }
+
+    /// #1444: unchanged stock over eight visits, past the three-visit cooldown: an
+    /// evicted kind comes back only through a purchase, and a full group buys
+    /// nothing, so no evict, buy, evict cycle resumes when the cooldown ends.
+    #[test]
+    fn an_evicted_kind_does_not_cycle_back_when_its_cooldown_ends() {
+        let key = [5, 0, 0, 0, 0, 0, 0];
+        let mut memory = Memory::default();
+        memory.cooldown.push((key, memory.visit + 3, 40));
+        let mut bought = 0;
+        for _ in 0..8 {
+            let cooling = memory.cooling(&key).is_some();
+            // The group is full of stronger stacks: eight stacks, a capacity of eight.
+            if !cooling && room_for(false, 8, 8) { bought += 1; }
+            memory = memory.new_visit();
+        }
+        assert_eq!(bought, 0, "the full group never takes it back");
+        assert!(memory.cooling(&key).is_none(), "the cooldown did end");
     }
 
     #[test]

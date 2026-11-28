@@ -1542,6 +1542,8 @@ fn organize_gear(st: &mut BorgState) -> Option<TownAction> {
             if item.iqty == 0 || !crate::borg_town_home_budget::outside(st, item)
                 || crate::borg_town_home::gear_slot(item).is_none() || retained_home_gear(st, slot)
             { continue; }
+            let item = *item;
+            if !crate::borg_town_home_budget::may_remove(st, &item) { continue; }
             release_home = release_home_gear(st, slot, item.iqty);
             if release_home.is_some() { break; }
         }

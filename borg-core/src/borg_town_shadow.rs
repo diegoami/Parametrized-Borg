@@ -389,7 +389,7 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
             home_room,
             keep_last_book: protects_class_book(it),
             // #1417: a carried reserve kind keeps what the gates need, and may store the rest.
-            gate_reserve: if place == Place::Pack { crate::borg_town_gate_reserve::keep(st, it) } else { None },
+            gate_reserve: if place == Place::Pack { crate::borg_town_gate_reserve::keep(st, it, slot) } else { None },
             protect_disposal: protected_supply
                 || (place == Place::Home && (retained_at_home
                     || (home_policy && it.art_idx != 0 || ranked_item) && !redundant_dagger))

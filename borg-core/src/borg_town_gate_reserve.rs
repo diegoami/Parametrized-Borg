@@ -158,9 +158,15 @@ fn device(item: &borg_item) -> bool {
     matches!(u32::from(item.tval), TV_STAFF | TV_WAND | TV_ROD)
 }
 
+/// #1447: the copies of a capability's keep that fall to one stack when the
+/// capability sits in several carried stacks: the earlier stacks keep first.
+pub(crate) fn share_keep(keep_total: i32, earlier_copies: i32, copies: i32) -> i32 {
+    (keep_total - earlier_copies).clamp(0, copies.max(0))
+}
+
 /// The copies (in stack units) a carried stack keeps, for `KitItem::gate_reserve`;
 /// `None` when it is not a reserve kind. A device is stored whole or not at all.
-pub(crate) fn keep(st: &BorgState, item: &borg_item) -> Option<i32> {
+pub(crate) fn keep(st: &BorgState, item: &borg_item, slot: usize) -> Option<i32> {
     if !active(st) { return None; }
     let capability = kind_of(st, item)?;
     let depth = st.borg.tr(BI_MAXDEPTH);
@@ -179,7 +185,9 @@ pub(crate) fn keep(st: &BorgState, item: &borg_item) -> Option<i32> {
         // `keep` is the stack-wide count; the planner's floor is per stack, and
         // a carried capability may sit in more than one stack: keep it all in
         // the first stack and none of the others' copies beyond what is wanted.
-        keep.min(i32::from(item.iqty))
+        let earlier: i32 = st.items.items[..slot].iter()
+            .filter(|it| it.iqty > 0 && capability_of(st, it) == Some(capability)).map(copies_of).sum();
+        share_keep(keep, earlier, i32::from(item.iqty))
     })
 }
 
@@ -266,6 +274,13 @@ mod tests {
         assert_eq!(pack_keep(5, 8, 0, 8), 5);
         assert_eq!(pack_keep(5, 9, 0, 8), 5);
         assert_eq!(pack_keep(2, 0, 3, 8), 2, "never more than the pack holds");
+    }
+
+    #[test]
+    fn a_capability_in_several_stacks_keeps_in_slot_order() {
+        assert_eq!(share_keep(3, 0, 5), 3, "the first stack keeps it all");
+        assert_eq!(share_keep(3, 5, 4), 0, "the later stack keeps none");
+        assert_eq!(share_keep(6, 4, 4), 2);
     }
 
     /// The engine hands over `floor(charges * taken / items)` charges of a split stack.

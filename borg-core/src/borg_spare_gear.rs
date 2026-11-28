@@ -1329,7 +1329,8 @@ fn melee_cap_fixture(st: &mut BorgState) {
     use GearLocation::{Home, Pack};
     let cap = crate::borg_town_live::home_melee_spares();
     assert!(crate::borg_town_live::gear_home_backups(), "the fixture runs the ranked policy");
-    assert_eq!(crate::borg_junk::gear_alternatives(), 3, "three alternatives keep every distinct spare");
+    let alternatives = crate::borg_junk::gear_alternatives();
+    assert!(matches!(alternatives, 1 | 3), "the fixture runs at the shipped 1 or at 3");
     let wield = inven_wield() as usize;
     let home = crate::borg_store::BORG_HOME;
     let empty = crate::borg_item::blank_item();
@@ -1351,6 +1352,27 @@ fn melee_cap_fixture(st: &mut BorgState) {
     };
     let total = |kept: &[(GearLocation, u8)]| kept.iter().map(|(_, n)| u32::from(*n)).sum::<u32>();
     let release = |kept: &[(GearLocation, u8)], source| kept.iter().find(|(s, _)| *s == source).map(|(_, n)| 1 - n);
+
+    // #1448: at the shipped one alternative per slot an artifact and two
+    // ordinary spares meet the same cap: the two highest-power spares stay.
+    if alternatives == 1 {
+        reset(st);
+        st.items.items[wield] = weapon;
+        st.store.shops[home].ware[0] = spare(18, 1, false);
+        st.items.items[0] = spare(10, 4, true);
+        st.items.items[1] = spare(17, 2, false);
+        assert_eq!(gear_plan(st, wield, true).upgrade, None);
+        let plan = kept(st);
+        if cap == 0 {
+            assert_eq!(release(&plan, Pack(0)), Some(0), "no cap: the artifact is never released");
+        } else {
+            assert_eq!(total(&plan), cap as u32, "{plan:?}");
+            assert_eq!(release(&plan, Pack(0)), Some(1), "the low-power artifact leaves, not a higher-power spare: {plan:?}");
+            assert_eq!(release(&plan, Home(0)), Some(0));
+            assert_eq!(release(&plan, Pack(1)), Some(0));
+        }
+        return;
+    }
 
     // At Home: three plain spares and the lowest-ranked is an artifact in the pack.
     reset(st);

@@ -99,6 +99,13 @@ class ExplorationPackTest(unittest.TestCase):
         self.run_case(harmful=False, fixture="melee-cap", params={"BORG_PARAM_TOWN_HOME_MELEE_SPARES": "2"})
         self.run_case(harmful=False, fixture="melee-cap", params={"BORG_PARAM_TOWN_HOME_MELEE_SPARES": "0"})
 
+    def test_the_cap_at_the_shipped_alternatives_ranks_an_artifact_like_any_spare(self):
+        # #1448: one ordinary backup chosen, a low-power artifact and a higher-power spare.
+        self.run_case(harmful=False, fixture="melee-cap", params={
+            "BORG_PARAM_TOWN_HOME_MELEE_SPARES": "2", "BORG_PARAM_JUNK_GEAR_ALTERNATIVES": "1"})
+        self.run_case(harmful=False, fixture="melee-cap", params={
+            "BORG_PARAM_TOWN_HOME_MELEE_SPARES": "0", "BORG_PARAM_JUNK_GEAR_ALTERNATIVES": "1"})
+
     def test_weight_blocked_home_upgrade_leaves_the_carried_upgrade_available(self):
         self.run_case(harmful=False, fixture="weight-blocked-upgrade")
 

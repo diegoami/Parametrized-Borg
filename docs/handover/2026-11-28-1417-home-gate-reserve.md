@@ -155,3 +155,13 @@ gate's count, 5 for kinds no gate names).
 - #1448: a Home spare leaves for a shop only if the shop has room
   (`StoreObject::store_accepts_quantity`, store_check_num); else it is dropped as
   before. This applies to every ranked Home release.
+
+### Follow-up #1447 (second pass)
+
+- A capability carried in several stacks (scrolls and a staff, two scroll stacks)
+  shares one keep in slot order (`share_keep`); before, each stack kept the whole
+  count.
+- Still open: native cases (the DL26 departure with a saved shallower Recall
+  target, the proportional device split in a game, a depleted device, a partial
+  fit), rods (split by timeout), and an explicit Home stocking target apart from
+  the pack floor.
