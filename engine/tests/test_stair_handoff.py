@@ -892,6 +892,53 @@ class TownRecallReadinessTest(unittest.TestCase):
 
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class CcwShortageNoteTest(unittest.TestCase):
+    """#1438: the shortage note comes from the end of shopping, for the
+    planner's trip depth (not the Recall destination)."""
+
+    def test_note_for_the_priced_trip(self):
+        for case in ("short", "covered", "past-level", "shallow"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="ccw-shortage-") as directory:
+                paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+                for path in paths.values():
+                    path.mkdir()
+                write_pborg_config(paths["user"])
+                shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+                env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
+                env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF=f"ccw-shortage-{case}")
+                result = subprocess.run(
+                    [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                     "--", "-seed", "101", "-race", "1", "-class", "5", "-menu-letters", "-keys", "250"],
+                    cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"ccw shortage passed: {case}", result.stdout)
+
+
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class UsableEscapesTest(unittest.TestCase):
+    """#1438: the readiness teleport count is per use, from a real pack."""
+
+    def test_counts_each_use_once(self):
+        for case in ("empty-staff", "charged-staff", "scrolls"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="usable-escapes-") as directory:
+                paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+                for path in paths.values():
+                    path.mkdir()
+                write_pborg_config(paths["user"])
+                shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+                env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
+                env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF=f"usable-escapes-{case}")
+                result = subprocess.run(
+                    [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                     "--", "-seed", "101", "-race", "1", "-class", "5", "-menu-letters", "-keys", "250"],
+                    cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"usable escapes passed: {case}", result.stdout)
+
+
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class DiggerSwapLoopTest(unittest.TestCase):
     """#1361: the routine wear trial and the ranked gear plan must agree on
     a digger in the weapon slot.

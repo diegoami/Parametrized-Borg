@@ -51,7 +51,7 @@ use crate::borg_headers::borg_magic_h::{
     TURN_STONE_TO_MUD,
 };
 use crate::borg_headers::borg_trait_h::{
-    BI_ACCW, BI_AEZHEAL, BI_ALIFE, BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_CURSP, BI_FOOD, BI_GOLD,
+    BI_AEZHEAL, BI_ALIFE, BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_CURSP, BI_FOOD, BI_GOLD,
     BI_ISFIXEXP, BI_ISFIXLEV, BI_ISHUNGRY, BI_ISWEAK, BI_KING, BI_LIGHT, BI_MAXCLEVEL,
     BI_MAXDEPTH, BI_MAXSP, BI_PREP_BIG_FIGHT, BI_QUIVER_SLOTS, BI_RECALL, BI_REG,
     BI_SAURON_DEAD,
@@ -1209,17 +1209,6 @@ fn leave_town(st: &mut BorgState, bored: bool) -> bool {
                 let reason = crate::borg_prepared::prepared_c_for_decision(st, check_depth);
                 if let Some(reason) = reason.filter(|_| !risky) {
                     note_with(st, b"# Way too scary to recall down there!   ", &reason, b"");
-                    // borg-reborn-rs (#1438): a Cure Critical Wounds shortage is
-                    // reported as one; Serious and Light Wounds do not cover it.
-                    let wanted = crate::params::value(crate::params::Param::prepared_dl10_min_cure_critical);
-                    let carried = st.borg.tr(BI_ACCW);
-                    if check_depth >= crate::params::value(crate::params::Param::prepared_dl10_min_depth)
-                        && st.borg.tr(BI_MAXCLEVEL) < crate::params::value(crate::params::Param::prepared_dl10_cure_critical_until_clevel)
-                        && carried < wanted
-                    {
-                        borg_note(st, &format!(
-                            "# Town: Cure Critical Wounds short of the DL10 floor, {carried} of {wanted} (weaker cures do not count) (#1438)"));
-                    }
                 } else if borg_recall(st) {
                     borg_note(st, "# Recalling into dungeon.");
                     return true;
@@ -1272,6 +1261,7 @@ pub(crate) fn check_town_recall(st: &mut BorgState, case: &str) -> ! {
     ] {
         st.borg.trait_[index as usize] = value;
     }
+    st.prepared.use_teleports = teleports;
 
     let recalled = "# Recalling into dungeon.";
     let expected_note = match case {
@@ -1291,6 +1281,76 @@ pub(crate) fn check_town_recall(st: &mut BorgState, case: &str) -> ! {
     assert_eq!(st.io.queued_keys().contains(&key(b'r')), expect_read, "{case}");
     assert_eq!(st.borg.stair_more, !expect_read, "{case}");
     println!("town Recall readiness passed: {case}");
+    std::process::exit(0);
+}
+
+/// borg-reborn-rs (#1438): the readiness counts of a real pack. An empty
+/// Staff of Teleportation is one escape in `BI_AESCAPE` and no use; a charged
+/// one is its charges (when the Borg can use it) and not also the staff; a
+/// Teleport Level stack is its scrolls, once.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
+    use crate::borg_headers::borg_trait_h::{BI_AESCAPE, BI_ATELEPORT, BI_ATELEPORTLVL};
+
+    assert_eq!(engine::player_depth(), 0);
+    engine::carry_test_escapes(st, case);
+    crate::borg_item::borg_find_all_items(st);
+    crate::borg_trait::borg_notice(st, true);
+    let tr = |st: &BorgState, index| st.borg.tr(index);
+    let uses = (st.prepared.use_teleports, st.prepared.use_teleport_or_level);
+    match case {
+        "empty-staff" => {
+            assert_eq!(tr(st, BI_AESCAPE), 1, "the old count credits the empty staff");
+            assert_eq!(uses, (0, 0), "an empty staff is no use");
+        }
+        "charged-staff" => {
+            // The staff is one in `BI_AESCAPE`, its three charges too when its
+            // failure rate allows; the readiness count is the charges only.
+            let charges = tr(st, BI_AESCAPE) - 1;
+            assert!(charges == 0 || charges == 3, "charges {charges}");
+            assert_eq!(uses, (charges, 0));
+        }
+        "scrolls" => {
+            assert_eq!((tr(st, BI_ATELEPORT), tr(st, BI_ATELEPORTLVL)), (3, 1), "the old count");
+            assert_eq!(uses, (2, 3), "two Teleportation scrolls; those and one Teleport Level");
+        }
+        _ => unreachable!(),
+    }
+    println!("usable escapes passed: {case}");
+    std::process::exit(0);
+}
+
+/// borg-reborn-rs (#1438): the Cure Critical Wounds shortage note at the end
+/// of shopping, for the trip the planner priced: a first DL10 trip from a DL9
+/// maximum with Cure Serious in the pack but too few Critical, none once the
+/// three are carried, past the level limit, or on a trip above DL10.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn check_ccw_shortage(st: &mut BorgState, case: &str) -> ! {
+    use crate::borg_headers::borg_trait_h::{BI_ACCW, BI_ACSW, BI_MAXCLEVEL, BI_MAXDEPTH};
+
+    assert_eq!(engine::player_depth(), 0);
+    let (max_depth, clevel, critical) = match case {
+        "short" => (9, 24, 1),
+        "covered" => (9, 24, 3),
+        "past-level" => (9, 30, 1),
+        "shallow" => (3, 24, 1),
+        _ => panic!("unknown shortage case {case}"),
+    };
+    for (index, value) in [(BI_MAXDEPTH, max_depth), (BI_MAXCLEVEL, clevel), (BI_ACCW, critical), (BI_ACSW, 20)] {
+        st.borg.trait_[index as usize] = value;
+    }
+    crate::borg_town_live::note_ccw_shortage(st);
+    crate::borg_town_live::note_ccw_shortage(st);
+    let notes: Vec<_> = (0..engine::messages_num().min(20)).map(engine::message_str).collect();
+    let shortage: Vec<_> = notes.iter().filter(|m| String::from_utf8_lossy(m).contains("Cure Critical Wounds for DL")).collect();
+    if case == "short" {
+        assert_eq!(shortage.len(), 1, "once a visit: {shortage:?}");
+        let note = String::from_utf8_lossy(shortage[0]);
+        assert!(note.contains("leaving with 1 of 3 Cure Critical Wounds for DL10"), "{note}");
+    } else {
+        assert!(shortage.is_empty(), "{case}: {shortage:?}");
+    }
+    println!("ccw shortage passed: {case}");
     std::process::exit(0);
 }
 

@@ -2121,6 +2121,54 @@ pub(crate) fn setup_test_digger_kit(st: &mut BorgState, weapon: bool) {
     });
 }
 
+/// borg-reborn-rs (#1438): known escapes put in the pack: `empty-staff` a
+/// Staff of Teleportation with no charges, `charged-staff` one with three,
+/// `scrolls` two Scrolls of Teleportation and one of Teleport Level.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
+    use crate::headers::list_tvals_h::{TV_SCROLL, TV_STAFF};
+    use crate::headers::object_h::{object, object_kind, OBJ_NOTICE_ASSESSED};
+    use crate::headers::player_h::player;
+    use crate::headers::z_rand_h::{aspect, MINIMISE};
+
+    extern "C" {
+        fn lookup_kind(tval: i32, sval: i32) -> *mut object_kind;
+        fn object_new() -> *mut object;
+        fn object_prep(obj: *mut object, kind: *mut object_kind, level: i32, roll: aspect);
+        fn object_copy(dest: *mut object, src: *const object);
+        fn object_flavor_aware(p: *mut player, obj: *mut object);
+        fn inven_carry(p: *mut player, obj: *mut object, absorb: bool, message: bool);
+        fn update_stuff(p: *mut player);
+    }
+
+    let items: &[(u32, &str, u8, i16)] = match case {
+        "empty-staff" => &[(TV_STAFF, "Teleportation", 1, 0)],
+        "charged-staff" => &[(TV_STAFF, "Teleportation", 1, 3)],
+        "scrolls" => &[(TV_SCROLL, "Teleportation", 2, 0), (TV_SCROLL, "Teleport Level", 1, 0)],
+        _ => panic!("unknown escape case {case}"),
+    };
+    // SAFETY: test-only setup on the engine thread in town; the engine owns
+    // each object once it enters the pack.
+    lend(st, || unsafe {
+        for &(tval, name, number, charges) in items {
+            let kind = lookup_kind(tval as i32, lookup_sval(tval as i32, name));
+            assert!(!kind.is_null(), "unknown fixture item {name}");
+            let obj = object_new();
+            object_prep(obj, kind, 0, MINIMISE);
+            (*obj).number = number;
+            if tval == TV_STAFF { (*obj).pval = charges; }
+            let known = object_new();
+            object_copy(known, obj);
+            (*obj).known = known;
+            (*known).notice |= OBJ_NOTICE_ASSESSED as u8;
+            (*obj).notice |= OBJ_NOTICE_ASSESSED as u8;
+            object_flavor_aware(player, obj);
+            inven_carry(player, obj, false, false);
+        }
+        update_stuff(player);
+    });
+}
+
 /// borg-reborn-rs (#1361): a known plain Dagger (1d4) (+0,+0) put in the
 /// pack, a combat weapon far below the fixture's Shovel of Earthquakes in
 /// power.

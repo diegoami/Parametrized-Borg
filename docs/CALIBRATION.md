@@ -6004,10 +6004,10 @@ still run on their existing paths.
 | `prepared_dl100_min_healing_potions` | 5 | 5 | count | 0–999 | `borg_prepared.rs:786` |
 | `prepared_dl100_min_star_heal_or_life` | 15 | 15 | count | 0–999 | `borg_prepared.rs:793` |
 | `prepared_dl100_min_speed_potions` | 10 | 10 | count | 0–999 | `borg_prepared.rs:800` |
-| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1073` |
+| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1080` |
 | `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1083` |
 | `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1095` |
-| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1071` |
+| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1112` |
 | `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1091` |
 | `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1083` |
 | `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1091` |
@@ -9194,7 +9194,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:690` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:692` |
 
 ### Drops from clear floor (#1397)
 
@@ -9208,7 +9208,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1275` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1294` |
 
 ### Spare lanterns (#1413)
 
@@ -9743,15 +9743,22 @@ user counts 1 rather than its charges (`borg_trait.rs`, activation failure
 of 50% or more), so the counts of 2, 3, 5 and 8 could only come from the
 dungeon. The shipped DL20 restock and DL26 gates want 2, DL36's teleport or
 Teleport Level 2. DL21 wants fire and one other basic resist, DL26 any two of
-cold, lightning and acid (permanent) through the new combined check, with
+cold, lightning and acid from any source (worn, swap gear or a Resistance
+spell, as the single checks count them) through the new combined check, with
 its three single checks set to 0, and 8 Cure Serious or Critical Wounds,
 which the town targets can reach. All hypotheses, not yet measured.
+
+The teleport floors count uses (`PreparedState::use_teleports`, filled by the
+inventory notice): a Staff of Teleportation is its usable charges and nothing
+when empty, a Teleport Level scroll counts once, the teleport spell 1000 and
+an activation one; the `BI_ATELEPORT + BI_AESCAPE` sum credited an empty staff
+and counted a staff's slot and its charge both.
 
 `town_ccw_gate_floor` makes the town planner's Cure Critical Wounds row
 cover the DL10 gate's copies (`prepared_dl10_min_cure_critical`, until
 `prepared_dl10_cure_critical_until_clevel`) as a requirement, before the
-dear rows' Recall gate (`town_prepared_dear_after_recall`) counts, and the
-Recall decision notes a shortage. The shipped Cure Critical staple is 4
+dear rows' Recall gate (`town_prepared_dear_after_recall`) counts, and a
+shortage is noted when shopping ends. The shipped Cure Critical staple is 4
 copies (was 2) and the Cure Serious staples 2 higher per class.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |

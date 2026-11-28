@@ -331,7 +331,7 @@ borg_param_town_prepared_dear_after_recall: 1
 # #1438 (owner: buy more Cure Critical Wounds, enough for the departure gate):
 # 1 = the copies the next depth band's gate wants (prepared_dl10_min_cure_critical,
 # 3, from DL10 until CL30) are bought even before the Borg is rich enough for
-# the dear rows, and the Recall decision notes a shortage; the Alchemist
+# the dear rows, and a shortage is noted when shopping ends; the Alchemist
 # stocks Cure Critical Wounds as normal (not guaranteed) stock.
 borg_param_town_ccw_gate_floor: 1
 
@@ -596,8 +596,11 @@ borg_param_prepared_dl34_plus_min_clevel: 42
 # counts 1, not its charges (borg_trait.rs, activation failure of 50% or more).
 # DL10 wants one; DL20 and DL26 two (one to use, one spare); DL36 two
 # of teleport or Teleport Level. DL21 wants fire and one other basic
-# resist; DL26 any two of cold, lightning and acid, permanent, in place of all
-# three (the shops sell no permanent resist). DL26 wants 8 Cure Serious or
+# resist; DL26 any two of cold, lightning and acid from any source (worn, swap
+# gear or a Resistance spell: BI_SR*, as the checks it replaces), in place of
+# all three. The Magic shop's Amulet of Resist Acid is normal stock; no shop
+# sells cold or lightning, and Resist Heat or Cold potions are temporary and do
+# not count. DL26 wants 8 Cure Serious or
 # Critical Wounds, what the town targets (staples and prepared rows) can reach.
 # Hypotheses, not measured in the zoo.
 # #1283: Static preparedness and restock groups start at their minimum depth.
