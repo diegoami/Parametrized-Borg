@@ -1889,7 +1889,7 @@ fn add_i16(v: &mut i16, x: i32) {
 
 /// One pack item of `borg_notice_inventory` (the `switch (item->tval)`).
 /// `remove_hunger` is C's local count of Remove Hunger scrolls.
-fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i32) {
+fn notice_pack_item(st: &mut BorgState, item: &borg_item, slot: i32, remove_hunger: &mut i32) {
     let iqty = i32::from(item.iqty);
     let sval = i32::from(item.sval);
     let pval = i32::from(item.pval);
@@ -2102,8 +2102,13 @@ fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i3
                 if borg_activate_failure(st, tval as i32, sval) < 500 {
                     tr(st)[BI_AESCAPE] += pval;
                     /* borg-reborn-rs (#1438): a staff is its usable charges
-                     * (none when empty), not also one for the staff itself */
-                    st.prepared.use_teleports += pval;
+                     * (none when empty), not also one for the staff itself,
+                     * and only those of the stack the escape routine picks
+                     * (`borg_slot`: the smallest pile, refused when it has no
+                     * charges), so every counted charge can be used */
+                    if crate::borg_inventory::borg_slot(st, tval as i32, sval) == slot {
+                        st.prepared.use_teleports += pval;
+                    }
                 }
             } else {
                 let mut t = Traits(&mut st.borg.trait_);
@@ -2299,7 +2304,7 @@ fn borg_notice_inventory(st: &mut BorgState) {
             continue;
         }
 
-        notice_pack_item(st, &item, &mut remove_hunger);
+        notice_pack_item(st, &item, slot, &mut remove_hunger);
     }
 
     /* flasks of oil are ammo at low levels */
@@ -2484,8 +2489,14 @@ fn borg_notice_inventory(st: &mut BorgState) {
         t[BI_AESCAPE] += 1;
         t[BI_ATELEPORT] += 1;
     }
-    /* borg-reborn-rs (#1438): the spell and the activation, each once */
-    let once = if teleport_spell { 1000 } else { 0 } + i32::from(teleport_activation);
+    /* borg-reborn-rs (#1438): the spell and the activation, each once; the
+     * activation only when it is ready (the escape routine skips one with a
+     * timeout) */
+    let ready_activation = teleport_activation && {
+        let a = st.act.tele_long;
+        borg_equips_item(st, a, true)
+    };
+    let once = if teleport_spell { 1000 } else { 0 } + i32::from(ready_activation);
     st.prepared.use_teleports += once;
     st.prepared.use_teleport_or_level += once;
 

@@ -920,7 +920,8 @@ class UsableEscapesTest(unittest.TestCase):
     """#1438: the readiness teleport count is per use, from a real pack."""
 
     def test_counts_each_use_once(self):
-        for case in ("empty-staff", "charged-staff", "scrolls"):
+        for case in ("empty-staff", "charged-staff", "split-staffs", "scrolls",
+                     "cooling-activation", "ready-activation"):
             with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="usable-escapes-") as directory:
                 paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
                 for path in paths.values():

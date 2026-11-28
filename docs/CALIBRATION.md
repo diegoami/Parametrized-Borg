@@ -9749,9 +9749,9 @@ its three single checks set to 0, and 8 Cure Serious or Critical Wounds,
 which the town targets can reach. All hypotheses, not yet measured.
 
 The teleport floors count uses (`PreparedState::use_teleports`, filled by the
-inventory notice): a Staff of Teleportation is its usable charges and nothing
-when empty, a Teleport Level scroll counts once, the teleport spell 1000 and
-an activation one; the `BI_ATELEPORT + BI_AESCAPE` sum credited an empty staff
+inventory notice): a Staff of Teleportation is the usable charges of the stack
+the escape routine picks and nothing when empty, a Teleport Level scroll counts
+once, the teleport spell 1000 and a ready activation one; the `BI_ATELEPORT + BI_AESCAPE` sum credited an empty staff
 and counted a staff's slot and its charge both.
 
 `town_ccw_gate_floor` makes the town planner's Cure Critical Wounds row

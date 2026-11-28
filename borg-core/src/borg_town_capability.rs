@@ -2528,6 +2528,10 @@ mod tests {
     /// and nothing at 2 copies; the floor ends with the level limit, and below DL10.
     #[test]
     fn the_ccw_row_covers_the_departure_gate() {
+        assert!(ccw_row_on(true, 2, 0), "as #1134 left it");
+        assert!(ccw_row_on(true, 0, 1), "the gate floor needs the row without copies of its own");
+        assert!(!ccw_row_on(true, 0, 0));
+        assert!(!ccw_row_on(false, 2, 1), "no prepared rows, no variety");
         assert_eq!(ccw_floor(true, 10, 10, 29, 30, 3), 3);
         assert_eq!(ccw_floor(true, 9, 10, 29, 30, 3), 0, "above the band");
         assert_eq!(ccw_floor(true, 12, 10, 30, 30, 3), 0, "the gate stops at CL30");
@@ -3429,7 +3433,13 @@ fn staple_on(st: &BorgState) -> bool {
 fn prepared_on(st: &BorgState) -> bool { variety_started(st) && param(Param::town_prepared_percent) > 0 }
 
 /// borg-reborn-rs (#1134): whether the Cure Critical Wounds row exists.
-fn prepared_ccw_on(st: &BorgState) -> bool { prepared_on(st) && param(Param::town_prepared_ccw) > 0 }
+fn prepared_ccw_on(st: &BorgState) -> bool {
+    // borg-reborn-rs (#1438): the gate floor needs the row too, with or without
+    // town_prepared_ccw copies of its own.
+    ccw_row_on(prepared_on(st), param(Param::town_prepared_ccw), param(Param::town_ccw_gate_floor))
+}
+
+fn ccw_row_on(prepared: bool, copies: i32, floor_flag: i32) -> bool { prepared && (copies > 0 || floor_flag > 0) }
 
 /// borg-reborn-rs (#1438): the Cure Critical Wounds the departure gate wants
 /// for this trip (`prepared_dl10_min_cure_critical` from DL10, until

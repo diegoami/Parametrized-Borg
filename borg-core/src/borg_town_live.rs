@@ -1053,7 +1053,7 @@ fn choose_plan(st: &mut BorgState) -> bool {
         {
             if let Some(swap) = recall_loadout::start(st, plan.urgent, plan.gold) { return set_action(st, swap); }
         }
-        if a.code == action::LEAVE { note_ccw_shortage(st); note_departure_room(st); }
+        if a.code == action::LEAVE { note_departure_room(st); }
         return set_action(st, a);
     }
     // borg-reborn-rs (#1239): swap only after shopping and quiver trims.
@@ -1079,7 +1079,7 @@ fn choose_plan(st: &mut BorgState) -> bool {
             let departure = crate::borg_town_shadow::live_plan(st).action;
             if departure.code != action::LEAVE { return set_action(st, departure); }
         }
-        if !st.borg.in_shop || restoring { note_ccw_shortage(st); note_departure_room(st); }
+        if !st.borg.in_shop || restoring { note_departure_room(st); }
     }
     set_action(st, a)
 }
@@ -1088,7 +1088,9 @@ fn choose_plan(st: &mut BorgState) -> bool {
 /// wants against what the visit leaves carried, for the trip the purchase
 /// planner priced (`Journey::of`, the same depth). Weaker cures never count;
 /// a shortage, whether the Alchemist was out or the purse was, is noted once
-/// a visit, and the Recall decision then refuses the destination.
+/// a visit, and the Recall decision then refuses the destination. Called as
+/// the Borg leaves town (`leave_town`), the one exit shopping, a time limit
+/// and the stairs all share.
 pub(crate) fn note_ccw_shortage(st: &mut BorgState) {
     let journey = crate::borg_town_utility::Journey::of(st);
     let wanted = crate::borg_town_capability::ccw_gate_floor(st, &journey);

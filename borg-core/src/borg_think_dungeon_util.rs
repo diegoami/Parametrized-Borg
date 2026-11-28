@@ -1191,6 +1191,11 @@ fn leave_town(st: &mut BorgState, bored: bool) -> bool {
         return false;
     }
 
+    // borg-reborn-rs (#1438): every way out of the town passes here once the
+    // visit is over (shopping done, or its time limit reached): report a
+    // Cure Critical Wounds shortage for the trip the planner priced.
+    crate::borg_town_live::note_ccw_shortage(st);
+
     let max_depth = st.borg.tr(BI_MAXDEPTH);
     let min_recall_depth = if st.cfg(BORG_WORSHIPS_GOLD) != 0 { 10 } else { 8 };
     if max_depth < min_recall_depth {
@@ -1310,6 +1315,21 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
             assert!(charges == 0 || charges == 3, "charges {charges}");
             assert_eq!(uses, (charges, 0));
         }
+        "split-staffs" => {
+            // The escape routine picks the smaller pile, the empty singleton, and
+            // refuses it; the charged stack of two is out of its reach, so it is
+            // not counted either, though the old sum credits it.
+            assert!(tr(st, BI_AESCAPE) >= 3, "the old count credits both stacks: {}", tr(st, BI_AESCAPE));
+            assert_eq!(uses, (0, 0), "no charge is reachable");
+        }
+        "cooling-activation" => {
+            assert_eq!(tr(st, BI_ATELEPORT), 1, "the old count credits the cloak");
+            assert_eq!(uses, (0, 0), "an activation on its timeout is no use");
+        }
+        "ready-activation" => {
+            assert_eq!(tr(st, BI_ATELEPORT), 1);
+            assert_eq!(uses, (1, 1), "a ready activation is one use");
+        }
         "scrolls" => {
             assert_eq!((tr(st, BI_ATELEPORT), tr(st, BI_ATELEPORTLVL)), (3, 1), "the old count");
             assert_eq!(uses, (2, 3), "two Teleportation scrolls; those and one Teleport Level");
@@ -1339,7 +1359,9 @@ pub(crate) fn check_ccw_shortage(st: &mut BorgState, case: &str) -> ! {
     for (index, value) in [(BI_MAXDEPTH, max_depth), (BI_MAXCLEVEL, clevel), (BI_ACCW, critical), (BI_ACSW, 20)] {
         st.borg.trait_[index as usize] = value;
     }
-    crate::borg_town_live::note_ccw_shortage(st);
+    // The way out of town, as the Borg takes it once shopping is over or its time
+    // limit expired (no Recall scrolls here: it falls through to the stairs).
+    let _ = borg_leave_level(st, true);
     crate::borg_town_live::note_ccw_shortage(st);
     let notes: Vec<_> = (0..engine::messages_num().min(20)).map(engine::message_str).collect();
     let shortage: Vec<_> = notes.iter().filter(|m| String::from_utf8_lossy(m).contains("Cure Critical Wounds for DL")).collect();
