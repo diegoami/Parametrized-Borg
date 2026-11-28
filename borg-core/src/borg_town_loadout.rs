@@ -328,6 +328,10 @@ pub(crate) fn propose(st: &mut BorgState, tried: &[bool; 12], restoring: bool) -
         {
             continue;
         }
+        // #1442: a swap from the pack or a shop adds a gear stack at Home.
+        if !matches!(source, Source::Store(BORG_HOME, _)) && !crate::borg_town_home_budget::gear_room(st) {
+            continue;
+        }
         let opens_home = matches!(source, Source::Store(BORG_HOME, _)) && item.iqty == 1;
         let can_deposit = has_home_space
             || opens_home
@@ -612,11 +616,17 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
                 let overflow = first.iter().filter(|(_, _, role)| *role == Role::Overflow).count();
                 let (gear, supply) = (crate::params::value(crate::params::Param::town_home_gear_slots) as usize,
                     crate::params::value(crate::params::Param::town_home_supply_slots) as usize);
-                assert!(inside(Group::Gear) <= gear && inside(Group::Supply) <= supply, "{first:?}");
+                let moves = crate::params::value(crate::params::Param::town_home_max_moves) as usize;
+                if moves == 0 || moves >= 8 {
+                    assert!(inside(Group::Gear) <= gear && inside(Group::Supply) <= supply, "{first:?}");
+                }
                 assert!(overflow > 0, "the fixture's Home holds more than the tiny budget: {first:?}");
                 assert_eq!(roles(st), first, "the same visit, the same decisions");
                 let evictions = st.think.town_live.home_budget.evictions();
                 assert!(evictions > 0, "the stacks outside the budget are recorded as evicted");
+                // #1443: the move budget bounds the evictions a visit decides.
+                assert!(moves == 0 || evictions <= moves, "{evictions} evictions over a budget of {moves}");
+                if moves == 1 { assert_eq!(evictions, 1, "the budget is used, once"); }
                 assert_eq!(roles(st), first);
                 assert_eq!(st.think.town_live.home_budget.evictions(), evictions, "no stack is evicted twice");
             }

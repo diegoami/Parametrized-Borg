@@ -117,6 +117,11 @@ class TownLoadoutTest(unittest.TestCase):
         self.run_case("reserve-budget", BORG_PARAM_TOWN_HOME_SLOT_GROUPS="1", BORG_PARAM_TOWN_HOME_GEAR_SLOTS="0",
                       BORG_PARAM_TOWN_HOME_SUPPLY_SLOTS="0")
 
+    def test_a_move_budget_of_one_evicts_one_stack(self):
+        # #1443: two stacks outside the budget, one move.
+        self.run_case("reserve-budget", BORG_PARAM_TOWN_HOME_SLOT_GROUPS="1", BORG_PARAM_TOWN_HOME_GEAR_SLOTS="0",
+                      BORG_PARAM_TOWN_HOME_SUPPLY_SLOTS="0", BORG_PARAM_TOWN_HOME_MAX_MOVES="1")
+
     def test_the_active_swap_stays_in_the_pack(self):
         # #1315: the active armour swap is never stored, sold or dropped.
         self.run_case("swap-spare")

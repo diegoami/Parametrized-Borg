@@ -136,3 +136,24 @@ can make a ninth supply stack (the purchase planner sees a physical vacancy,
 the merge check ignores a full target stack, the loadout's direct deposit has
 no group check), and the move budget limits ranking but not the Home commands,
 nor counts confirmed evictions once.
+
+### Follow-ups #1442 and #1443
+
+- #1442: `supply_room` is the one test of room in the supply group: a merge
+  into a Home stack of the kind that is below its stack limit
+  (`kb_info[tval].max_stack`), or a free slot of the group's own. `supply_fits`
+  (purchase) needs it and a positive score; a full group buys nothing new, since
+  no victim is planned for a purchase. The singleton stash follow-up
+  (`deposit_fits`) and the staged loadout (`gear_room`: a swap from the pack or a
+  shop adds a gear stack) ask the same. A same-kind stack already at its limit no
+  longer counts as a merge. Unit test `a_full_group_takes_only_a_merge`; no native
+  case for a refused purchase.
+- #1443: the evictions a visit decides are limited to what is left of
+  `town_home_max_moves` after the evictions already decided and the confirmed
+  stores and withdrawals (`limit_evictions`, the lowest valued leave first); the
+  others keep their slot for the visit. An eviction counts when decided, so a
+  refused command still uses budget (bounded retries). The commands themselves
+  are not gated in the executor, and a decided eviction that is never executed
+  stays counted. Native: `a_move_budget_of_one_evicts_one_stack` (the fixture asserts
+  one eviction under a budget of one); the actual Home commands are not counted in
+  a game.

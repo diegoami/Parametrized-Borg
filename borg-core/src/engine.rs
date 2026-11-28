@@ -1662,6 +1662,21 @@ fn quantity_in_stack(quantity: i32, number: i32) -> bool {
 }
 
 impl StoreObject<'_> {
+    /// #1448: the capacity of the receiving shop for `quantity` copies of this
+    /// (Home) stack, as the sale command would split it (store_check_num).
+    pub fn store_accepts_quantity(self, shop: usize, quantity: i32) -> bool {
+        use crate::headers::{object_h::object, store_h::{store, stores}};
+        extern "C" {
+            fn store_check_num(shop: *mut store, obj: *const object) -> bool;
+        }
+        assert!(shop < usize::from(z_info().store_max));
+        with_object_quantity(self.0, quantity, |split| {
+            // SAFETY: the temporary split and store are live for this query.
+            unsafe { store_check_num(stores.add(shop), split) }
+        })
+        .unwrap_or(false)
+    }
+
 
     /// Quote the same split stack the purchase prompt will confirm.
     pub fn purchase_quote_quantity(self, shop: usize, quantity: i32) -> i32 {

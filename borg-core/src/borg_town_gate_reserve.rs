@@ -31,7 +31,11 @@ use crate::state::BorgState;
 pub(crate) fn gates(capability: Capability) -> Vec<(i32, i32)> {
     let band = |depth: Param, count: Param| (param(depth), param(count));
     let mut gates = match capability {
+        // The prepared gates and `borg_restock`'s escape rows (DL10, DL20), both read
+        // `BI_ATELEPORT + BI_AESCAPE`; the DL36 row reads Teleport Level too (`deficit`).
         Capability::Teleport => vec![band(Param::prepared_dl10_min_depth, Param::prepared_dl10_min_teleports),
+            band(Param::restock_dl10_min_depth, Param::restock_dl10_min_teleports),
+            band(Param::restock_dl20_min_depth, Param::restock_dl20_min_teleports),
             band(Param::prepared_dl26_min_depth, Param::prepared_dl26_min_teleports)],
         Capability::Heal => vec![band(Param::prepared_dl46_min_depth, Param::prepared_dl46_min_heal),
             band(Param::prepared_dl56_min_depth, Param::prepared_dl56_min_heal),
@@ -57,14 +61,11 @@ pub(crate) fn requirement(capability: Capability, depth: i32) -> i32 {
     gates(capability).iter().filter(|&&(from, _)| from <= depth && from < aux).map(|&(_, count)| count).max().unwrap_or(0)
 }
 
-/// The depth the next trip is checked at: the Recall destination at
-/// `town_recall_prepared_depth_percent` as `leave_town` checks it, else the
-/// next depth below the max (the stair gate).
+/// The depth the next trip is checked at: the Recall check depth of
+/// `leave_town` (`recall_check_depth`), else DL1, where the town stairs lead
+/// and no gate asks for anything (#1445).
 pub(crate) fn departure_depth(st: &BorgState) -> i32 {
-    match crate::engine::town_recall_destination() {
-        Some(depth) => i32::from(depth) * param(Param::town_recall_prepared_depth_percent) / 100,
-        None => st.borg.tr(BI_MAXDEPTH) + 1,
-    }
+    crate::borg_think_dungeon_util::recall_check_depth(st).unwrap_or(1)
 }
 
 /// The copies a gate still lacks at `depth`, by the traits `borg_prepared`
@@ -79,7 +80,15 @@ pub(crate) fn deficit(st: &BorgState, capability: Capability, depth: i32) -> i32
     let star = requirement(Capability::BigHeal, depth);
     let heal_short = tr(BI_AEZHEAL) < star && tr(BI_AHEAL) < requirement(Capability::Heal, depth);
     let lacks = match capability {
-        Capability::Teleport => need - (tr(BI_ATELEPORT) + tr(BI_AESCAPE)),
+        Capability::Teleport => {
+            let aggregate = need - (tr(BI_ATELEPORT) + tr(BI_AESCAPE));
+            // borg_restock's DL36 row counts Teleport Level scrolls with the teleports.
+            let dl36 = if depth >= param(Param::restock_dl36_min_depth) {
+                param(Param::restock_dl36_min_teleport_or_teleport_level)
+                    - (tr(crate::borg_headers::borg_trait_h::BI_ATELEPORT) + tr(crate::borg_headers::borg_trait_h::BI_ATELEPORTLVL))
+            } else { 0 };
+            aggregate.max(dl36)
+        }
         Capability::Heal if tr(BI_AEZHEAL) < star => need - tr(BI_AHEAL),
         Capability::BigHeal if heal_short => need - tr(BI_AEZHEAL),
         _ => 0,

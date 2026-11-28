@@ -482,6 +482,15 @@ pub(crate) fn place(entries: &[Entry], budget: &Budget, memory: &Memory, worn: &
 
 // --- the adapter: the kit and the state ----------------------------------------
 
+/// #1443: of the incumbents newly put outside, only `remaining` (the lowest
+/// valued first) leave; the others stay inside for the visit.
+pub(crate) fn limit_evictions(entries: &[Entry], fresh: &[usize], placed: &mut Placement, remaining: usize) {
+    let mut leaving: Vec<usize> = fresh.iter().copied()
+        .filter(|&i| entries[i].incumbent && !entries[i].pinned && !placed.inside[i]).collect();
+    leaving.sort_by_key(|&i| (placed.value[i], entries[i].slot));
+    for &i in leaving.iter().skip(remaining) { placed.inside[i] = true; }
+}
+
 /// Whether the visit's move budget is spent: Home stores, withdrawals and
 /// evictions so far.
 fn exhausted(st: &BorgState, budget: &Budget, memory: &Memory) -> bool {
@@ -579,7 +588,14 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
     }
 
     let spent = exhausted(st, &budget, &memory);
-    let placed = place(&entries, &budget, &memory, &worn, spent);
+    let mut placed = place(&entries, &budget, &memory, &worn, spent);
+    // #1443: the evictions this visit decides, with the moves made, stay within
+    // the budget; the rest keep their slot for the visit.
+    let remaining = if budget.max_moves == 0 { usize::MAX } else {
+        budget.max_moves.saturating_sub(memory.evictions() + crate::borg_town_live::home_moves_count(st))
+    };
+    let fresh: Vec<usize> = (0..entries.len()).filter(|&i| memory.decision(&entries[i].key).is_none()).collect();
+    limit_evictions(&entries, &fresh, &mut placed, remaining);
     for (e, (&inside, &value)) in entries.iter().zip(placed.inside.iter().zip(&placed.value)) {
         if live && memory.decision(&e.key).is_none() {
             memory.decided.push((e.key, inside));
@@ -615,32 +631,45 @@ pub(crate) fn gear_fits(st: &BorgState) -> bool {
     gear < budget.gear
 }
 
-/// Whether a Home purchase of `item` (`copies` of it) would fit the supply
-/// budget: its capability's score reaches a free slot, or beats the weakest
-/// stack of the group by the margin.
+/// #1442: whether a supply stack can be put at Home without a ninth stack: it
+/// merges into a Home stack of its kind that has room (the kind's stack limit,
+/// `kb_info[tval].max_stack`; obj-pile.c merges up to it), or the group has a
+/// free slot of its own. Counts the stacks of the group at Home.
+pub(crate) fn supply_room(st: &BorgState, item: &borg_item) -> bool {
+    if !enabled() { return true; }
+    let budget = Budget::of(st.borg.tr(BI_MAXDEPTH));
+    let home = &st.store.shops[BORG_HOME].ware;
+    let limit = engine::kb_info()[usize::from(item.tval)].max_stack;
+    let merges = home.iter().any(|w| w.iqty > 0 && w.kind == item.kind && i32::from(w.iqty) < limit);
+    let stacks = home.iter().filter(|w| w.iqty > 0 && capability_of(st, w).is_some()).count();
+    room_for(merges, stacks, budget.supply)
+}
+
+fn room_for(merges: bool, stacks: usize, capacity: usize) -> bool {
+    merges || stacks < capacity
+}
+
+/// Whether a Home purchase of `item` (`copies` of it) fits the supply budget:
+/// there is room for it (`supply_room`) and its capability scores above 0. A
+/// full group buys nothing new: no victim is planned for a purchase (#1442).
 pub(crate) fn supply_fits(st: &BorgState, item: &borg_item, copies: i32) -> bool {
     if !enabled() { return true; }
     let Some(capability) = capability_of(st, item) else { return false; };
-    let budget = Budget::of(st.borg.tr(BI_MAXDEPTH));
-    let memory = &st.think.town_live.home_budget;
-    if memory.cooling(&key_of(item)).is_some() { return false; }
-    // The Home's own stacks of the group, scored as they stand.
-    let home = &st.store.shops[BORG_HOME].ware;
-    // A top-up of a kind Home holds merges into that stack: no new slot.
-    let merges = st.store.shops[BORG_HOME].ware.iter().any(|w| w.iqty > 0 && w.kind == item.kind);
-    let mut stacks = 0usize;
-    let mut same = 0usize;
-    let mut weakest = i64::MAX;
-    for ware in home.iter().filter(|w| w.iqty > 0) {
-        let Some(c) = capability_of(st, ware) else { continue; };
-        if !matches!(u32::from(ware.tval), TV_POTION | TV_SCROLL | TV_MUSHROOM | TV_STAFF | TV_WAND | TV_ROD) && !is_book(u32::from(ware.tval)) { continue; }
-        stacks += 1;
-        same += usize::from(c == capability);
-        weakest = weakest.min(supply_score(c, renewable(st, c), 0, copies_of(ware)));
-    }
-    let score = supply_score(capability, renewable(st, capability), same, copies);
-    if score <= 0 { return false; }
-    merges || stacks < budget.supply || score * 100 > weakest.saturating_mul(100 + budget.margin)
+    if st.think.town_live.home_budget.cooling(&key_of(item)).is_some() || !supply_room(st, item) { return false; }
+    let same = st.store.shops[BORG_HOME].ware.iter()
+        .filter(|w| w.iqty > 0 && capability_of(st, w) == Some(capability)).count();
+    supply_score(capability, renewable(st, capability), same, copies) > 0
+}
+
+/// #1442: whether the purchase follow-up may store a carried stack: a supply
+/// with no room in its group stays carried.
+pub(crate) fn deposit_fits(st: &BorgState, item: &borg_item) -> bool {
+    !enabled() || capability_of(st, item).is_none() || supply_room(st, item)
+}
+
+/// #1442: whether a gear swap may add a gear stack at Home.
+pub(crate) fn gear_room(st: &BorgState) -> bool {
+    gear_fits(st)
 }
 
 #[cfg(test)]
@@ -826,6 +855,27 @@ mod tests {
         // The next pass over the survivors moves nothing.
         let next: Vec<_> = entries.iter().zip(&placed.inside).filter(|(_, &i)| i).map(|(e, _)| e.clone()).collect();
         assert!(place(&next, &budget(16, 8), &Memory::default(), &Cover::of([]), false).inside.iter().all(|&x| x));
+    }
+
+    /// #1442: a full supply group takes no new stack; a merge into a stack with room is fine.
+    #[test]
+    fn a_full_group_takes_only_a_merge() {
+        assert!(room_for(false, 7, 8));
+        assert!(!room_for(false, 8, 8), "no ninth stack");
+        assert!(room_for(true, 8, 8), "a merge uses no slot");
+    }
+
+    /// #1443: with a budget of one move and two overflow stacks, only the lowest leaves.
+    #[test]
+    fn the_move_budget_limits_the_evictions_a_visit_decides() {
+        let entries = [supply(1, 0, 10, true), supply(2, 1, 5, true), supply(3, 2, 50, true)];
+        let mut placed = place(&entries, &budget(16, 1), &Memory::default(), &Cover::of([]), false);
+        assert_eq!(placed.inside, [false, false, true], "two overflow stacks");
+        limit_evictions(&entries, &[0, 1, 2], &mut placed, 1);
+        assert_eq!(placed.inside, [true, false, true], "only the lowest valued leaves");
+        let mut placed = place(&entries, &budget(16, 1), &Memory::default(), &Cover::of([]), false);
+        limit_evictions(&entries, &[0, 1, 2], &mut placed, 0);
+        assert_eq!(placed.inside, [true, true, true], "a spent budget evicts nothing");
     }
 
     #[test]

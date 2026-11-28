@@ -136,3 +136,22 @@ gate's count, 5 for kinds no gate names).
   driver takes the stairs with fewer than three recalls, and restock
   predicates differ), and a top-up that merges into a pack stack misses the
   deposit.
+
+### Follow-ups #1445, #1446 and #1448
+
+- #1445: `departure_depth` is the Recall check depth `leave_town` uses
+  (`borg_think_dungeon_util::recall_check_depth`: deep enough to Recall, three
+  Recalls, a destination, the prepared-depth percent), else DL1, where the
+  town stairs lead and no gate asks for anything. The teleport requirement adds
+  `borg_restock`'s DL10 and DL20 escape rows, and the deficit its DL36 row
+  (`BI_ATELEPORT + BI_ATELEPORTLVL`). Not shared: `borg_restock(100)`'s refusal
+  of a DL100 Recall (it needs `&mut`; a crawl leaves Home stock withdrawn for
+  nothing), and the DL10 aggregate that credits empty staves (#1438/#1440
+  decide it). Unit test of the departure choice; no native departure to DL26.
+- #1446: the follow-up stores the copies a Home purchase added, in whatever stack
+  they merged into (`stash_qty`), not only a one-item stack, and a gate reserve
+  may buy more than one top-up copy a visit (`home_buy_available`). No native
+  case of a merge into a pack stack followed by a deposit.
+- #1448: a Home spare leaves for a shop only if the shop has room
+  (`StoreObject::store_accepts_quantity`, store_check_num); else it is dropped as
+  before. This applies to every ranked Home release.

@@ -183,7 +183,8 @@ fn unsuitable_home_overflow(st: &BorgState, item: &borg_item) -> bool {
 }
 
 pub(crate) fn home_buy_available(st: &BorgState) -> bool {
-    !st.think.town_live.reserve_bought
+    // #1446: a gate reserve tops a kind up a copy at a time until its target.
+    !st.think.town_live.reserve_bought || crate::borg_town_gate_reserve::active(st)
 }
 
 pub(crate) fn home_kind_cleared(st: &BorgState, kind: u32) -> bool {
@@ -292,6 +293,9 @@ pub struct LiveState {
     home_moves: Vec<(HomeStock, bool)>,
     reserve_bought: bool,
     stash: Option<u32>,
+    /// #1446: the copies the stash purchase added, stored whatever stack
+    /// they merged into.
+    stash_qty: i32,
     disposal: Option<HomeDisposal>,
     cleared_kinds: Vec<u32>,
     // borg-reborn-rs (#1239): remember confirmed trims for this visit.
@@ -375,6 +379,7 @@ pub(crate) fn settle_sale(st: &mut BorgState) {
             match attempt.home_intent.filter(|_| gained > 0) {
                 Some(HomeIntent::Stash) => {
                     st.think.town_live.stash = Some(attempt.item.kind);
+                    st.think.town_live.stash_qty = (gained as i32).min(attempt.qty.max(1)).max(1);
                     st.think.town_live.reserve_bought = true;
                 }
                 Some(HomeIntent::Dispose(shop)) => {
@@ -685,13 +690,17 @@ fn home_followup(st: &mut BorgState) -> Option<TownAction> {
         st.think.town_live.disposal = None;
     }
     if let Some(kind) = st.think.town_live.stash {
+        // #1446: the purchased copies, in the stack they merged into.
+        let wanted = st.think.town_live.stash_qty.max(1);
         let stack = st.items.items[..pack_end].iter().enumerate().find(|(slot, item)| {
-            item.iqty == 1 && item.kind == kind && !sale_rejected(st, BORG_HOME as i16, item)
+            item.iqty >= 1 && item.kind == kind && !sale_rejected(st, BORG_HOME as i16, item)
+                && crate::borg_town_home_budget::deposit_fits(st, item)
                 && crate::engine::inven_object(&st.access, *slot)
-                    .is_some_and(|o| o.store_accepts_quantity(BORG_HOME, 1))
+                    .is_some_and(|o| o.store_accepts_quantity(BORG_HOME, wanted.min(i32::from(item.iqty))))
         });
-        if let Some((slot, _)) = stack {
-            return Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, slot as i64, 1, 0] });
+        if let Some((slot, item)) = stack {
+            let quantity = wanted.min(i32::from(item.iqty));
+            return Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, slot as i64, i64::from(quantity), 0] });
         }
         st.think.town_live.stash = None;
     }
@@ -1441,7 +1450,8 @@ fn release_home_gear(st: &BorgState, slot: usize, quantity: u8) -> Option<TownAc
     let quantity = i32::from(quantity).min(offer.carry_capacity());
     if quantity <= 0 { return None; }
     let sale = (0..BORG_HOME).find(|&shop| crate::borg_store_sell::borg_store_buys(item, shop as i32)
-        && !sale_rejected(st, shop as i16, item) && sale_accepted(offer.sale_quote(shop, quantity), item));
+        && !sale_rejected(st, shop as i16, item) && sale_accepted(offer.sale_quote(shop, quantity), item)
+        && offer.store_accepts_quantity(shop, quantity));
     Some(sale.map_or(
         TownAction { code: action::DROP_HOME, at: [BORG_HOME as i64, slot as i64, i64::from(quantity), 0] },
         |shop| TownAction { code: action::SELL_HOME, at: [shop as i64, slot as i64, i64::from(quantity), 0] }))
