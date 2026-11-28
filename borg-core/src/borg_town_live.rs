@@ -296,6 +296,8 @@ pub struct LiveState {
     /// arriving in town, so this notes once a visit; two departures with no
     /// level change between them share one note.
     room_noted_level: Option<i32>,
+    /// #1438: the same for the Cure Critical Wounds shortage note.
+    ccw_noted_level: Option<i32>,
     // borg-reborn-rs (#1239): departure swaps span several native commands.
     departure: bool,
     departure_swap: Option<Swap>,
@@ -1080,6 +1082,25 @@ fn choose_plan(st: &mut BorgState) -> bool {
         if !st.borg.in_shop || restoring { note_departure_room(st); }
     }
     set_action(st, a)
+}
+
+/// borg-reborn-rs (#1438): the Cure Critical Wounds the next depth band's gate
+/// wants against what the visit leaves carried, for the trip the purchase
+/// planner priced (`Journey::of`, the same depth). Weaker cures never count;
+/// a shortage, whether the Alchemist was out or the purse was, is noted once
+/// a visit, and the Recall decision then refuses the destination. Called as
+/// the Borg leaves town (`leave_town`), the one exit shopping, a time limit
+/// and the stairs all share.
+pub(crate) fn note_ccw_shortage(st: &mut BorgState) {
+    let journey = crate::borg_town_utility::Journey::of(st);
+    let wanted = crate::borg_town_capability::ccw_gate_floor(st, &journey);
+    let carried = st.borg.tr(crate::borg_headers::borg_trait_h::BI_ACCW);
+    if carried >= wanted { return; }
+    let level = st.borg.time.level;
+    if st.think.town_live.ccw_noted_level.replace(level) == Some(level) { return; }
+    borg_note(st, &format!(
+        "# Town: leaving with {carried} of {wanted} Cure Critical Wounds for DL{}; weaker cures do not count (#1438)",
+        journey.depth));
 }
 
 /// borg-reborn-rs (#859): what a departure leaves free, against the room

@@ -2121,6 +2121,90 @@ pub(crate) fn setup_test_digger_kit(st: &mut BorgState, weapon: bool) {
     });
 }
 
+/// borg-reborn-rs (#1438): known escapes put in the pack: `empty-staff` a
+/// Staff of Teleportation with no charges, `charged-staff` one with three,
+/// `split-staffs` an empty singleton and a charged stack of two (inscribed
+/// apart so they stay two stacks), `scrolls` two Scrolls of Teleportation and
+/// one of Teleport Level, `cooling-activation` and `ready-activation` the
+/// worn artifact cloak 'Colannon' (TELE_LONG) with and without a timeout.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
+    use crate::headers::list_tvals_h::{TV_SCROLL, TV_STAFF};
+    use crate::headers::object_h::{object, object_kind, OBJ_NOTICE_ASSESSED};
+    use crate::headers::player_h::player;
+    use crate::headers::z_rand_h::{aspect, MINIMISE};
+
+    extern "C" {
+        fn lookup_kind(tval: i32, sval: i32) -> *mut object_kind;
+        fn object_new() -> *mut object;
+        fn object_prep(obj: *mut object, kind: *mut object_kind, level: i32, roll: aspect);
+        fn object_copy(dest: *mut object, src: *const object);
+        fn object_flavor_aware(p: *mut player, obj: *mut object);
+        fn inven_carry(p: *mut player, obj: *mut object, absorb: bool, message: bool);
+        fn update_stuff(p: *mut player);
+    }
+
+    extern "C" {
+        fn quark_add(s: *const c_char) -> usize;
+        fn lookup_artifact_name(name: *const c_char) -> *const crate::headers::object_h::artifact;
+        fn make_fake_artifact(obj: *mut object, art: *const crate::headers::object_h::artifact) -> bool;
+        fn inven_wield(obj: *mut object, slot: i32);
+        fn wield_slot(obj: *const object) -> i32;
+        fn player_learn_all_runes(p: *mut player);
+    }
+    if let Some(timeout) = match case { "cooling-activation" => Some(100), "ready-activation" => Some(0), _ => None } {
+        // SAFETY: test-only setup on the engine thread in town; the engine
+        // owns the cloak once it enters the gear.
+        lend(st, || unsafe {
+            let art = lookup_artifact_name(c"Colannon".as_ptr());
+            assert!(!art.is_null());
+            let obj = object_new();
+            assert!(make_fake_artifact(obj, art));
+            (*obj).timeout = timeout;
+            let known = object_new();
+            object_copy(known, obj);
+            (*obj).known = known;
+            (*known).notice |= OBJ_NOTICE_ASSESSED as u8;
+            (*obj).notice |= OBJ_NOTICE_ASSESSED as u8;
+            object_flavor_aware(player, obj);
+            inven_carry(player, obj, false, false);
+            inven_wield(obj, wield_slot(obj));
+            player_learn_all_runes(player);
+            update_stuff(player);
+        });
+        return;
+    }
+    // (tval, name, number, charges, inscription)
+    let items: &[(u32, &str, u8, i16, Option<&CStr>)] = match case {
+        "empty-staff" => &[(TV_STAFF, "Teleportation", 1, 0, None)],
+        "charged-staff" => &[(TV_STAFF, "Teleportation", 1, 3, None)],
+        "split-staffs" => &[(TV_STAFF, "Teleportation", 1, 0, Some(c"@u1")), (TV_STAFF, "Teleportation", 2, 4, Some(c"@u2"))],
+        "scrolls" => &[(TV_SCROLL, "Teleportation", 2, 0, None), (TV_SCROLL, "Teleport Level", 1, 0, None)],
+        _ => panic!("unknown escape case {case}"),
+    };
+    // SAFETY: test-only setup on the engine thread in town; the engine owns
+    // each object once it enters the pack.
+    lend(st, || unsafe {
+        for &(tval, name, number, charges, inscription) in items {
+            let kind = lookup_kind(tval as i32, lookup_sval(tval as i32, name));
+            assert!(!kind.is_null(), "unknown fixture item {name}");
+            let obj = object_new();
+            object_prep(obj, kind, 0, MINIMISE);
+            (*obj).number = number;
+            if tval == TV_STAFF { (*obj).pval = charges; }
+            if let Some(text) = inscription { (*obj).note = quark_add(text.as_ptr()); }
+            let known = object_new();
+            object_copy(known, obj);
+            (*obj).known = known;
+            (*known).notice |= OBJ_NOTICE_ASSESSED as u8;
+            (*obj).notice |= OBJ_NOTICE_ASSESSED as u8;
+            object_flavor_aware(player, obj);
+            inven_carry(player, obj, false, false);
+        }
+        update_stuff(player);
+    });
+}
+
 /// borg-reborn-rs (#1361): a known plain Dagger (1d4) (+0,+0) put in the
 /// pack, a combat weapon far below the fixture's Shovel of Earthquakes in
 /// power.

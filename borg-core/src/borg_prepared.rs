@@ -30,8 +30,8 @@ use crate::borg_headers::borg_h::{
 };
 use crate::borg_headers::borg_magic_h::TELEPORT_LEVEL;
 use crate::borg_headers::borg_trait_h::{
-    BI_ACCW, BI_ACLW, BI_ACSW, BI_AESCAPE, BI_AEZHEAL, BI_AFUEL, BI_AHEAL, BI_ALIFE, BI_APHASE,
-    BI_ASPEED, BI_ATELEPORT, BI_ATELEPORTLVL, BI_CDEPTH, BI_CLASS, BI_CON, BI_DEX, BI_DINV,
+    BI_ACCW, BI_ACLW, BI_ACSW, BI_AEZHEAL, BI_AFUEL, BI_AHEAL, BI_ALIFE, BI_APHASE,
+    BI_ASPEED, BI_ATELEPORTLVL, BI_CDEPTH, BI_CLASS, BI_CON, BI_DEX, BI_DINV,
     BI_ESP, BI_FOOD, BI_FRACT, BI_KING, BI_LIGHT, BI_MAXCLEVEL, BI_MAXDEPTH, BI_MAXHP, BI_MAXSP,
     BI_RACID, BI_RCOLD, BI_RECALL, BI_RELEC, BI_SHLIFE, BI_SINV, BI_SPEED, BI_SRACID,
     BI_SRBLIND, BI_SRCOLD, BI_SRCONF, BI_SRDIS, BI_SRELEC, BI_SRFIRE, BI_SRKAOS, BI_SRPOIS,
@@ -61,6 +61,15 @@ pub struct PreparedState {
     /// `borg_prepared_buffer`: the text up to its NUL (empty at start, as
     /// the zeroed C static)
     pub buffer: Vec<u8>,
+    /// borg-reborn-rs (#1438): the long-range escapes the Borg can use, each
+    /// use counted once: Teleportation scrolls, the usable charges of a
+    /// Staff of Teleportation (none when empty), 1000 for a teleport spell,
+    /// one for a teleport activation. `BI_ATELEPORT + BI_AESCAPE` credits a
+    /// staff and its charge, an empty staff, and a Teleport Level stack as
+    /// well, so one use could clear a floor of 2.
+    pub use_teleports: i32,
+    /// The same with a Teleport Level scroll each (the DL36 floor), and no staff.
+    pub use_teleport_or_level: i32,
 }
 
 /// `MAX_REASON`: the size of `borg_prepared_buffer`
@@ -392,7 +401,7 @@ fn deeper_requirements(
         // Escape or Teleport
         if let Some(reason) = minimum(
             Param::prepared_dl10_min_teleports,
-            b.tr(BI_ATELEPORT) + b.tr(BI_AESCAPE),
+            teleport_uses(st, &value, false),
             "2 tele + teleport staffs", "teleports", &value,
         ) {
             return Some(reason);
@@ -551,10 +560,21 @@ fn deeper_requirements(
             return Some(reason);
         }
 
+        // borg-reborn-rs (#1438): how many of the three, from any source the
+        // single checks above accept (`BI_SR*`: worn, swap gear or the
+        // Resistance spell), when those are off (0 = no check; C wants all three).
+        if let Some(reason) = minimum(
+            Param::prepared_dl26_min_basic_resists,
+            b.tr(BI_SRCOLD) + b.tr(BI_SRELEC) + b.tr(BI_SRACID),
+            "basic resists", "dl26_basic_resists", &value,
+        ) {
+            return Some(reason);
+        }
+
         // Escape and Teleport
         if let Some(reason) = minimum(
             Param::prepared_dl26_min_teleports,
-            b.tr(BI_ATELEPORT) + b.tr(BI_AESCAPE),
+            teleport_uses(st, &value, false),
             "6 tell + telep staffs", "teleports", &value,
         ) {
             return Some(reason);
@@ -806,6 +826,17 @@ fn deeper_requirements(
     }
 
     None
+}
+
+/// borg-reborn-rs (#1438): the long-range escapes the readiness floors count
+/// (`PreparedState::use_teleports`, or `use_teleport_or_level` for the DL36
+/// floor), none while a known teleport block holds: the escape routines refuse
+/// every one of them then (`escape_teleport_block`, #829).
+fn teleport_uses(st: &BorgState, value: &impl Fn(Param) -> i32, or_level: bool) -> i32 {
+    if crate::borg_escape::teleport_blocked_now(st, value(Param::escape_teleport_block) != 0) {
+        return 0;
+    }
+    if or_level { st.prepared.use_teleport_or_level } else { st.prepared.use_teleports }
 }
 
 /// Preserve the legacy message at the inherited threshold and report the
@@ -1144,7 +1175,7 @@ fn restock_static(st: &BorgState, depth: i32, check_cures: bool, value: impl Fn(
         // Must have "teleport"
         if let Some(reason) = minimum(
             Param::restock_dl10_min_teleports,
-            b.tr(BI_ATELEPORT) + b.tr(BI_AESCAPE),
+            teleport_uses(st, &value, false),
             "restock tele + tele staff < 2", "teleports", &value,
         ) {
             return Some(reason);
@@ -1166,7 +1197,7 @@ fn restock_static(st: &BorgState, depth: i32, check_cures: bool, value: impl Fn(
         // Must have "teleport" or Staff
         if let Some(reason) = minimum(
             Param::restock_dl20_min_teleports,
-            b.tr(BI_ATELEPORT) + b.tr(BI_AESCAPE),
+            teleport_uses(st, &value, false),
             "restock 4 > teleport + teleport staff ", "teleports", &value,
         ) {
             return Some(reason);
@@ -1177,7 +1208,7 @@ fn restock_static(st: &BorgState, depth: i32, check_cures: bool, value: impl Fn(
         // Must have Scroll of Teleport (or good 2nd choice)
         if let Some(reason) = minimum(
             Param::restock_dl36_min_teleport_or_teleport_level,
-            b.tr(BI_ATELEPORT) + b.tr(BI_ATELEPORTLVL),
+            teleport_uses(st, &value, true),
             "restock teleport + teleport level scrolls", "teleport_or_teleport_level", &value,
         ) {
             return Some(reason);
@@ -1279,11 +1310,12 @@ mod tests {
         st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
         st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
         for (index, actual) in [
-            (BI_LIGHT, 2), (BI_FOOD, 5), (BI_APHASE, 1), (BI_ATELEPORT, 4),
+            (BI_LIGHT, 2), (BI_FOOD, 5), (BI_APHASE, 1),
             (BI_MAXCLEVEL, 30), (BI_SINV, 1),
         ] {
             st.borg.trait_[index as usize] = actual;
         }
+        st.prepared.use_teleports = 4;
 
         assert!(deeper_requirements(&st, 18, &warrior, || -1).is_none());
         let reason = deeper_requirements(&st, 19, &warrior, || -1).unwrap();
@@ -1310,12 +1342,13 @@ mod tests {
         st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
         st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
         for (index, actual) in [
-            (BI_LIGHT, 2), (BI_ATELEPORT, 8), (BI_ACCW, 12), (BI_SINV, 1), (BI_FRACT, 1),
+            (BI_LIGHT, 2), (BI_ACCW, 12), (BI_SINV, 1), (BI_FRACT, 1),
             (BI_SRFIRE, 1), (BI_RACID, 1), (BI_RCOLD, 1), (BI_SRCOLD, 1),
             (BI_SRELEC, 1), (BI_SRACID, 1), (BI_STR, 9), (BI_DEX, 9), (BI_CON, 9),
         ] {
             st.borg.trait_[index as usize] = actual;
         }
+        st.prepared.use_teleports = 8;
         let shipped = crate::config_file::yaml_settings(include_str!("../../harness/pborg.yaml")).unwrap();
         let ranger = CLASSES.iter().position(|class| *class == "ranger").unwrap();
         let ranger_value = test_class_values(&shipped, ranger);
@@ -1343,6 +1376,125 @@ mod tests {
         }
     }
 
+    /// #1438: one usable long-range teleport (a scroll, a spell, a usable
+    /// charge of a staff, an activation) is enough for DL10, in both the
+    /// departure gate and the restock check; none is not. The counts are per
+    /// use (`PreparedState`, set by the inventory notice), so an empty staff
+    /// or the staff's own slot is not one.
+    #[test]
+    fn one_teleport_is_enough_for_dl10_and_zero_is_not() {
+        use super::*;
+        use crate::params::test_class_values;
+
+        let shipped = crate::config_file::yaml_settings(include_str!("../../harness/pborg.yaml")).unwrap();
+        let value = test_class_values(&shipped, CLASS_NECROMANCER as usize);
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        for (index, actual) in [
+            (BI_LIGHT, 2), (BI_FOOD, 5), (BI_APHASE, 1), (BI_MAXCLEVEL, 24), (BI_SINV, 1), (BI_ACCW, 3),
+        ] {
+            st.borg.trait_[index as usize] = actual;
+        }
+        // The old trait sum credits an empty staff (one in BI_AESCAPE): it is no use.
+        st.borg.trait_[crate::borg_headers::borg_trait_h::BI_AESCAPE as usize] = 1;
+        for depth in [10, 11] {
+            let teleports = |st: &BorgState| (
+                deeper_requirements(st, depth, &value, || -1).map(|r| r.requirement),
+                restock_static(st, depth, true, &value).map(|r| r.requirement),
+            );
+            let wanted = Requirement { name: "teleports", actual: 0, required: 1, relation: ">=" };
+            st.prepared.use_teleports = 0;
+            assert_eq!(teleports(&st), (Some(wanted), Some(wanted)), "DL{depth} with none (an empty staff)");
+            st.prepared.use_teleports = 1;
+            assert_eq!(teleports(&st), (None, None), "DL{depth} with one use");
+        }
+        // A known teleport curse (BI_CRSNOTEL) stops every teleport, so one scroll
+        // is no escape while it holds and counts again once it is gone (#829).
+        st.prepared.use_teleports = 1;
+        st.prepared.use_teleport_or_level = 1;
+        st.borg.trait_[crate::borg_headers::borg_trait_h::BI_CRSNOTEL as usize] = 1;
+        let wanted = Requirement { name: "teleports", actual: 0, required: 1, relation: ">=" };
+        assert_eq!(deeper_requirements(&st, 10, &value, || -1).map(|r| r.requirement), Some(wanted));
+        assert_eq!(restock_static(&st, 10, true, &value).map(|r| r.requirement), Some(wanted));
+        let switch_off = |p: Param| if p as usize == Param::escape_teleport_block as usize { 0 } else { value(p) };
+        assert_eq!(restock_static(&st, 10, true, &switch_off).map(|r| r.requirement), None, "the switch off: as before");
+        st.borg.trait_[crate::borg_headers::borg_trait_h::BI_CRSNOTEL as usize] = 0;
+        assert_eq!(restock_static(&st, 10, true, &value).map(|r| r.requirement), None, "counts again after the block");
+        assert_eq!(deeper_requirements(&st, 10, &value, || -1).map(|r| r.requirement), None);
+        // CCW is still a separate, Critical-specific gate: Cure Serious does not cover it.
+        st.borg.trait_[BI_ACCW as usize] = 2;
+        st.borg.trait_[BI_ACSW as usize] = 20;
+        let reason = deeper_requirements(&st, 10, &value, || -1).unwrap();
+        assert_eq!((reason.requirement.name, reason.requirement.actual, reason.requirement.required), ("cure_critical", 2, 3));
+    }
+
+    /// #1438: DL20 and DL26 want two uses, DL26 any two of the three basic
+    /// resists from any source (worn, swap gear or the Resistance spell, as
+    /// `BI_SR*` and the C gate it replaces count them) and 8 Cure Serious or
+    /// Critical Wounds, DL21 fire and one other worn basic resist; DL36 two
+    /// of Teleportation or Teleport Level, each scroll once.
+    #[test]
+    fn deeper_bands_use_the_realistic_counts() {
+        use super::*;
+        use crate::params::test_class_values;
+
+        let shipped = crate::config_file::yaml_settings(include_str!("../../harness/pborg.yaml")).unwrap();
+        let value = test_class_values(&shipped, CLASS_NECROMANCER as usize);
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        // Risky play skips the character-level ceilings, which are not under test.
+        st.core.cfg[BORG_PLAYS_RISKY as usize] = 1;
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        for (index, actual) in [
+            (BI_LIGHT, 2), (BI_FOOD, 5), (BI_APHASE, 1), (BI_MAXCLEVEL, 24), (BI_SINV, 1),
+            (BI_ACCW, 3), (BI_FRACT, 1), (BI_SRFIRE, 1), (BI_RACID, 1),
+            (BI_STR, 9), (BI_DEX, 9), (BI_CON, 9),
+        ] {
+            st.borg.trait_[index as usize] = actual;
+        }
+        st.prepared.use_teleports = 1;
+        let failing = |st: &BorgState, depth| deeper_requirements(st, depth, &value, || -1)
+            .map(|r| (r.requirement.name, r.requirement.actual, r.requirement.required));
+        let stock = |st: &mut BorgState, tele, curesw, resists: [i32; 3]| {
+            st.prepared.use_teleports = tele;
+            st.borg.trait_[BI_ACSW as usize] = curesw;
+            for (index, n) in [BI_SRCOLD, BI_SRELEC, BI_SRACID].into_iter().zip(resists) {
+                st.borg.trait_[index as usize] = n;
+            }
+        };
+        // DL21: fire plus one other basic resist, one use.
+        assert_eq!(failing(&st, 21), None);
+        st.borg.trait_[BI_RACID as usize] = 0;
+        assert_eq!(failing(&st, 21), Some(("basic_resists", 0, 1)));
+        st.borg.trait_[BI_RACID as usize] = 1;
+        // DL26: two uses, two of three resists, 8 CSW+CCW.
+        stock(&mut st, 1, 5, [1, 1, 0]);
+        assert_eq!(failing(&st, 26), Some(("teleports", 1, 2)));
+        stock(&mut st, 2, 5, [1, 0, 0]);
+        assert_eq!(failing(&st, 26), Some(("dl26_basic_resists", 1, 2)));
+        stock(&mut st, 2, 4, [0, 1, 1]);
+        assert_eq!(failing(&st, 26), Some(("cure_serious_or_critical", 7, 8)));
+        stock(&mut st, 2, 5, [0, 1, 1]);
+        assert_eq!(failing(&st, 26), None);
+        // The Resistance spell sets all three `BI_SR*`; it qualifies, by policy.
+        stock(&mut st, 2, 5, [1, 1, 1]);
+        assert_eq!(failing(&st, 26), None);
+        // DL20 restock: two uses; one charge of a staff is one use.
+        st.borg.trait_[BI_ACSW as usize] = 5;
+        st.prepared.use_teleports = 1;
+        let reason = restock_static(&st, 20, true, &value).unwrap().requirement;
+        assert_eq!((reason.name, reason.actual, reason.required), ("teleports", 1, 2));
+        st.prepared.use_teleports = 2;
+        assert!(restock_static(&st, 20, true, &value).is_none());
+        // DL36: two uses of Teleportation or Teleport Level; one Teleport Level
+        // scroll is one (it is not also a Teleportation use, and a staff is none).
+        st.prepared.use_teleport_or_level = 1;
+        assert!(restock_static(&st, 36, true, &value).is_some());
+        st.prepared.use_teleport_or_level = 2;
+        assert!(restock_static(&st, 36, true, &value).is_none());
+    }
+
     #[test]
     fn morgoth_band_preserves_all_four_kit_checks() {
         use super::*;
@@ -1353,13 +1505,16 @@ mod tests {
         let mut st = BorgState::default();
         st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
         st.borg.trait_ = vec![1; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        // Every trait is 1 here; no teleport curse (it would void the teleport count).
+        st.borg.trait_[crate::borg_headers::borg_trait_h::BI_CRSNOTEL as usize] = 0;
         for (index, actual) in [
             (BI_KING, 0), (BI_LIGHT, 2), (BI_MAXCLEVEL, 50), (BI_MAXHP, 600),
-            (BI_MAXSP, 101), (BI_ATELEPORT, 8), (BI_SPEED, 132), (BI_STR, 118),
+            (BI_MAXSP, 101), (BI_SPEED, 132), (BI_STR, 118),
             (BI_DEX, 118), (BI_CON, 118), (BI_AHEAL, 3), (BI_AEZHEAL, 2),
         ] {
             st.borg.trait_[index as usize] = actual;
         }
+        st.prepared.use_teleports = 8;
         st.item_val.kv_potion_restore_mana = 0;
         st.item_val.kv_potion_healing = 1;
         st.borg.has = vec![0; 2];
@@ -1415,10 +1570,12 @@ mod tests {
         st.borg.has = vec![0];
         for (index, value) in [
             (BI_LIGHT, 2), (BI_FOOD, 3), (BI_APHASE, 1),
-            (BI_ATELEPORT, 4), (BI_ATELEPORTLVL, 1),
+            (BI_ATELEPORTLVL, 1),
         ] {
             st.borg.trait_[index as usize] = value;
         }
+        st.prepared.use_teleports = 4;
+        st.prepared.use_teleport_or_level = 5;
         assert!(restock_static(&st, 6, false, value).is_none());
         assert_eq!(restock_static(&st, 65, false, value).unwrap().requirement.name, "healing");
         st.borg.trait_[BI_AHEAL as usize] = 1;
