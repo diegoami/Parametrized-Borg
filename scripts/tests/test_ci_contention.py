@@ -53,6 +53,16 @@ class ContentionTest(unittest.TestCase):
         self.assertEqual(got['other']['jobs'], 1)
         self.assertEqual(got['reborn']['total_wait_h'], 0.03)
 
+    def test_peak_running_counts_overlap_not_queueing(self):
+        jobs = [job(0, 10, 100), job(5, 10, 100), job(200, 0, 10)]   # run [10,110), [15,115), [200,210)
+        self.assertEqual(cc.peak_running(jobs), 2)
+        self.assertEqual(cc.peak_running([]), 0)
+
+    def test_running_when_delayed_separates_capacity_from_other_queueing(self):
+        zoo = [job(0, 0, 1000), job(10, 100, 10)]        # the second waits while only 1 job runs
+        got = cc.running_when_delayed([], zoo)
+        self.assertEqual((got['jobs'], got['both_median'], got['zoo_median']), (1, 1, 1))
+
     def test_no_zoo_jobs_is_reported_not_an_error(self):
         result = cc.contention([job(0, 1, 5)], [])
         self.assertIn('none', cc.render(result, 'the last 7 days'))
