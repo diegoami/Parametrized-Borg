@@ -9194,7 +9194,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:715` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:727` |
 
 ### Drops from clear floor (#1397)
 
@@ -9208,7 +9208,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1323` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1335` |
 
 ### Spare lanterns (#1413)
 
@@ -9773,9 +9773,9 @@ Shipped off (RULES 28, PLAN P9); every number is a hypothesis.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_home_gate_reserve` | 0 | flag | 0–1 | `borg_town_gate_reserve.rs:133` |
-| `town_home_gate_min_depth` | 5 | depth | 0–127 | `borg_town_gate_reserve.rs:134` |
-| `town_home_gate_lookahead` | 1 | gates | 0–10 | `borg_town_gate_reserve.rs:120` |
+| `town_home_gate_reserve` | 0 | flag | 0–1 | `borg_town_gate_reserve.rs:139` |
+| `town_home_gate_min_depth` | 5 | depth | 0–127 | `borg_town_gate_reserve.rs:140` |
+| `town_home_gate_lookahead` | 1 | gates | 0–10 | `borg_town_gate_reserve.rs:126` |
 
 [Handover](handover/2026-11-28-1417-home-gate-reserve.md)
 

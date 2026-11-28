@@ -499,6 +499,17 @@ pub(crate) fn place(entries: &[Entry], budget: &Budget, memory: &Memory, worn: &
 
 // --- the adapter: the kit and the state ----------------------------------------
 
+/// PR #1459 review: whether the visit may still start a Home command: the
+/// evictions decided and the stores and withdrawals confirmed are within
+/// `town_home_max_moves`. Checked where a command is chosen (the gate
+/// withdrawal, the stash follow-up, the ranked stash), so none starts after the
+/// budget is spent. Off without the slot groups.
+pub(crate) fn moves_left(st: &BorgState) -> bool {
+    if !enabled() { return true; }
+    let budget = Budget::of(st.borg.tr(BI_MAXDEPTH));
+    !exhausted(st, &budget, &st.think.town_live.home_budget)
+}
+
 /// #1443: of the incumbents newly put outside, only `remaining` (the lowest
 /// valued first) leave; the others stay inside for the visit.
 pub(crate) fn limit_evictions(entries: &[Entry], fresh: &[usize], placed: &mut Placement, remaining: usize) {
@@ -541,7 +552,10 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
     let mut ranked: Vec<(usize, Capability, i32)> = Vec::new();
     for &(i, capability) in &supply {
         let k = &kit[i];
-        if k.place == Place::Pack && kit.iter().any(|h| h.place == Place::Home && h.kind == k.kind && group_of(h.home_role) == Some(Group::Supply)) {
+        let pack_item = item_of(st, k);
+        if k.place == Place::Pack && kit.iter().any(|h| h.place == Place::Home && h.kind == k.kind
+            && group_of(h.home_role) == Some(Group::Supply)
+            && home_merge(&item_of(st, h), &pack_item, i32::from(k.qty))) {
             continue;
         }
         let members: Vec<usize> = if k.place == Place::Pack {
@@ -562,7 +576,10 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
     for &(i, _) in &supply {
         let k = &kit[i];
         if k.place != Place::Pack { continue; }
-        if let Some(entry) = entries.iter_mut().find(|e| e.incumbent && kit[e.members[0]].kind == k.kind) {
+        let pack_item = item_of(st, k);
+        if let Some(entry) = entries.iter_mut().find(|e| e.incumbent && kit[e.members[0]].kind == k.kind
+            && home_merge(&item_of(st, &kit[e.members[0]]), &pack_item, i32::from(k.qty)))
+        {
             entry.members.push(i);
         }
     }
@@ -653,16 +670,33 @@ pub(crate) fn gear_fits(st: &BorgState) -> bool {
     gear < budget.gear
 }
 
+/// The inscription an object stacks by: what follows the `{` of its description.
+fn inscription(item: &borg_item) -> Vec<u8> {
+    let desc: Vec<u8> = item.desc.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
+    desc.iter().position(|&c| c == b'{').map_or(Vec::new(), |at| desc[at..].to_vec())
+}
+
+/// PR #1459 review: whether `qty` copies of `item` merge into the Home stack
+/// `home` as `object_similar` would let them: the same variant, the same
+/// inscription, and room under the stack limit for the whole quantity.
+pub(crate) fn home_merge(home: &borg_item, item: &borg_item, qty: i32) -> bool {
+    merge_within(home, item, qty, engine::kb_info()[usize::from(item.tval)].max_stack)
+}
+
+fn merge_within(home: &borg_item, item: &borg_item, qty: i32, limit: i32) -> bool {
+    home.iqty > 0 && crate::borg_town_home::same_variant(home, item) && inscription(home) == inscription(item)
+        && i32::from(home.iqty) + qty <= limit
+}
+
 /// #1442: whether a supply stack can be put at Home without a ninth stack: it
 /// merges into a Home stack of its kind that has room (the kind's stack limit,
 /// `kb_info[tval].max_stack`; obj-pile.c merges up to it), or the group has a
 /// free slot of its own. Counts the stacks of the group at Home.
-pub(crate) fn supply_room(st: &BorgState, item: &borg_item) -> bool {
+pub(crate) fn supply_room(st: &BorgState, item: &borg_item, qty: i32) -> bool {
     if !enabled() { return true; }
     let budget = Budget::of(st.borg.tr(BI_MAXDEPTH));
     let home = &st.store.shops[BORG_HOME].ware;
-    let limit = engine::kb_info()[usize::from(item.tval)].max_stack;
-    let merges = home.iter().any(|w| w.iqty > 0 && w.kind == item.kind && i32::from(w.iqty) < limit);
+    let merges = home.iter().any(|w| home_merge(w, item, qty));
     let stacks = home.iter().filter(|w| w.iqty > 0 && capability_of(st, w).is_some()).count();
     room_for(merges, stacks, budget.supply)
 }
@@ -677,7 +711,7 @@ fn room_for(merges: bool, stacks: usize, capacity: usize) -> bool {
 pub(crate) fn supply_fits(st: &BorgState, item: &borg_item, copies: i32) -> bool {
     if !enabled() { return true; }
     let Some(capability) = capability_of(st, item) else { return false; };
-    if st.think.town_live.home_budget.cooling(&key_of(item)).is_some() || !supply_room(st, item) { return false; }
+    if st.think.town_live.home_budget.cooling(&key_of(item)).is_some() || !supply_room(st, item, copies) { return false; }
     let same = st.store.shops[BORG_HOME].ware.iter()
         .filter(|w| w.iqty > 0 && capability_of(st, w) == Some(capability)).count();
     supply_score(capability, renewable(st, capability), same, copies) > 0
@@ -685,8 +719,8 @@ pub(crate) fn supply_fits(st: &BorgState, item: &borg_item, copies: i32) -> bool
 
 /// #1442: whether the purchase follow-up may store a carried stack: a supply
 /// with no room in its group stays carried.
-pub(crate) fn deposit_fits(st: &BorgState, item: &borg_item) -> bool {
-    !enabled() || capability_of(st, item).is_none() || supply_room(st, item)
+pub(crate) fn deposit_fits(st: &BorgState, item: &borg_item, qty: i32) -> bool {
+    !enabled() || capability_of(st, item).is_none() || supply_room(st, item, qty)
 }
 
 /// #1442: whether a gear swap may add a gear stack at Home.
@@ -931,6 +965,23 @@ mod tests {
         }
         assert_eq!(bought, 0, "the full group never takes it back");
         assert!(memory.cooling(&key).is_none(), "the cooldown did end");
+    }
+
+    #[test]
+    fn a_merge_needs_the_same_inscription_and_room_for_the_whole_quantity() {
+        let mut home = crate::borg_item::blank_item();
+        home.tval = TV_SCROLL as u8;
+        home.kind = 7;
+        home.iqty = 30;
+        let mut pack = home;
+        pack.iqty = 5;
+        assert!(merge_within(&home, &pack, 5, 40));
+        assert!(!merge_within(&home, &pack, 11, 40), "more than the stack limit of 40 leaves: a second stack");
+        let tag = |item: &mut borg_item, text: &[u8]| for (d, &c) in item.desc.iter_mut().zip(text) { *d = c as core::ffi::c_char; };
+        tag(&mut pack, b"a Scroll {@r1}");
+        assert!(!merge_within(&home, &pack, 5, 40), "a different inscription does not stack");
+        tag(&mut home, b"a Scroll {@r1}");
+        assert!(merge_within(&home, &pack, 5, 40));
     }
 
     #[test]

@@ -74,26 +74,32 @@ pub(crate) fn departure_depth(st: &BorgState) -> i32 {
 /// *Healing* (`BI_AEZHEAL`) stands in; *Healing* only while the Healing count
 /// is short too.
 pub(crate) fn deficit(st: &BorgState, capability: Capability, depth: i32) -> i32 {
-    use crate::borg_headers::borg_trait_h::{BI_AESCAPE, BI_AEZHEAL, BI_AHEAL, BI_ATELEPORT};
+    use crate::borg_headers::borg_trait_h::{BI_AEZHEAL, BI_AHEAL};
     let need = requirement(capability, depth);
     let tr = |t| st.borg.tr(t);
     let star = requirement(Capability::BigHeal, depth);
     let heal_short = tr(BI_AEZHEAL) < star && tr(BI_AHEAL) < requirement(Capability::Heal, depth);
     let lacks = match capability {
+        // PR #1459 review: the counts readiness reads (`teleport_uses`: charged staves
+        // only, none under a teleport block), not the legacy aggregate.
         Capability::Teleport => {
-            let aggregate = need - (tr(BI_ATELEPORT) + tr(BI_AESCAPE));
-            // borg_restock's DL36 row counts Teleport Level scrolls with the teleports.
-            let dl36 = if depth >= param(Param::restock_dl36_min_depth) {
-                param(Param::restock_dl36_min_teleport_or_teleport_level)
-                    - (tr(crate::borg_headers::borg_trait_h::BI_ATELEPORT) + tr(crate::borg_headers::borg_trait_h::BI_ATELEPORTLVL))
-            } else { 0 };
-            aggregate.max(dl36)
+            let aggregate = need - crate::borg_prepared::teleport_uses(st, &|p| param(p), false);
+            aggregate.max(dl36_lacks(st, depth))
         }
+        // The DL36 row counts Teleport Level scrolls with the teleports.
+        Capability::LevelEscape => dl36_lacks(st, depth),
         Capability::Heal if tr(BI_AEZHEAL) < star => need - tr(BI_AHEAL),
         Capability::BigHeal if heal_short => need - tr(BI_AEZHEAL),
         _ => 0,
     };
     lacks.max(0)
+}
+
+/// What `borg_restock`'s DL36 row still lacks at `depth`.
+fn dl36_lacks(st: &BorgState, depth: i32) -> i32 {
+    if depth < param(Param::restock_dl36_min_depth) { return 0; }
+    param(Param::restock_dl36_min_teleport_or_teleport_level)
+        - crate::borg_prepared::teleport_uses(st, &|p| param(p), true)
 }
 
 /// The whole devices to take so the charges the engine hands over
@@ -203,7 +209,7 @@ pub(crate) fn wants_more(st: &BorgState, item: &borg_item) -> bool {
 /// pack falls short of (by the traits `borg_prepared` reads), take from Home
 /// what it lacks, in whole items. The planner solves again after each step.
 pub(crate) fn withdraw(st: &BorgState) -> Option<TownAction> {
-    if !active(st) { return None; }
+    if !active(st) || !crate::borg_town_home_budget::moves_left(st) { return None; }
     let depth = departure_depth(st);
     for capability in Capability::ALL {
         let lacks = deficit(st, capability, depth);

@@ -165,3 +165,13 @@ gate's count, 5 for kinds no gate names).
   target, the proportional device split in a game, a depleted device, a partial
   fit), rods (split by timeout), and an explicit Home stocking target apart from
   the pack floor.
+
+### Review of PR #1459 (Codex, GPT-6, comment 7247060759)
+
+- P2, readiness counts: the teleport deficit uses `teleport_uses`, the count the
+  prepared gates read after #1440 (charged staves only, none under a teleport
+  block); a Scroll of Teleport Level is a withdrawal candidate when the DL36 row is
+  short (`LevelEscape`, `dl36_lacks`).
+- P2, the purchase follow-up: it stores the purchased copies only above the
+  per-stack floor `keep` and not after a withdrawal this visit, and not once the
+  visit's Home budget is spent.

@@ -173,3 +173,16 @@ nor counts confirmed evictions once.
   it back, so there is no evict, buy, evict cycle. Not done: the native refusal
   case, scoring a candidate as the first source after the removal of the only
   current one, and #1433.
+
+### Review of PR #1459 (Codex, GPT-6, comment 7247060759)
+
+- P2, an extra stack by a deposit: a merge now means what `object_similar` says
+  (`home_merge`: the same variant, the same inscription, room under the stack limit
+  for the whole quantity), in the supply room check, the purchase offer, the stash
+  follow-up and the placement of carried stock (a carried stack that does not merge
+  is its own entry and needs a slot). Unit test for inscriptions and the limit; no
+  native case with two differently inscribed stacks.
+- P2, the move limit at the transaction boundary: `moves_left` is checked where a
+  Home command is chosen: the gate withdrawal, the stash follow-up and the ranked
+  stash. The executor is still not gated (see the earlier note) and no native case
+  counts completed commands.

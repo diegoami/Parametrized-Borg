@@ -692,17 +692,29 @@ fn home_followup(st: &mut BorgState) -> Option<TownAction> {
         st.think.town_live.disposal = None;
     }
     if let Some(kind) = st.think.town_live.stash {
+        // PR #1459 review: no store once the visit's Home budget is spent.
+        if !crate::borg_town_home_budget::moves_left(st) {
+            st.think.town_live.stash = None;
+            return None;
+        }
         // #1446: the purchased copies, in the stack they merged into.
         let wanted = st.think.town_live.stash_qty.max(1);
         let stack = st.items.items[..pack_end].iter().enumerate().find(|(slot, item)| {
             item.iqty >= 1 && item.kind == kind && !sale_rejected(st, BORG_HOME as i16, item)
-                && crate::borg_town_home_budget::deposit_fits(st, item)
+                && crate::borg_town_home_budget::deposit_fits(st, item, wanted.min(i32::from(item.iqty)))
                 && crate::engine::inven_object(&st.access, *slot)
                     .is_some_and(|o| o.store_accepts_quantity(BORG_HOME, wanted.min(i32::from(item.iqty))))
         });
         if let Some((slot, item)) = stack {
-            let quantity = wanted.min(i32::from(item.iqty));
-            return Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, slot as i64, i64::from(quantity), 0] });
+            let mut quantity = wanted.min(i32::from(item.iqty));
+            // PR #1459 review: the same per-stack floor and move history as an ordinary
+            // deposit: a copy the departure needs, or one taken out this visit, stays.
+            if let Some(keep) = crate::borg_town_gate_reserve::keep(st, item, slot) {
+                quantity = quantity.min(i32::from(item.iqty) - keep);
+            }
+            if quantity > 0 {
+                return Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, slot as i64, i64::from(quantity), 0] });
+            }
         }
         st.think.town_live.stash = None;
     }
@@ -1532,6 +1544,7 @@ fn organize_gear(st: &mut BorgState) -> Option<TownAction> {
                     // #1315: the active swap is carried; a swap at Home is
                     // never used (borg_trait_swap.rs reads the pack only).
                     if entry.stash > 0 && stash.is_none()
+                        && crate::borg_town_home_budget::moves_left(st)
                         && !crate::borg_town_home_budget::outside(st, item)
                         && !crate::borg_junk::is_swap(st, slot as i32)
                         && !sale_rejected(st, BORG_HOME as i16, item)
