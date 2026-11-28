@@ -155,18 +155,30 @@ class EmergencyStairHandoffTest(unittest.TestCase):
                     self.assertEqual(row["mode"], shadow)
                     self.assertEqual(row["counts"][points][point], count)
                     nested_flow = {
-                        "combined-stair-plan": {("readonly_points", "flow.select_step"): 0 if weight else 1},
-                        "exploration-flow": {("readonly_points", "flow.select_step"): EXPLORATION_STEP_REQUESTS},
+                        "combined-stair-plan": {
+                            ("readonly_points", "flow.select_step"): (0 if weight else 1, "clean down fallback"),
+                        },
+                        "exploration-flow": {
+                            ("readonly_points", "flow.select_step"): (EXPLORATION_STEP_REQUESTS, "committed routes"),
+                        },
                         "active-flight": {
-                            ("readonly_points", "flow.select_step"): 4,  # One step per successful route.
-                            ("readonly_points", "flow.plan_up_stair"): 4,  # Up, rising refusal, down, fallthrough.
-                            ("root_points", "flow.plan_down_stair"): 2,  # Down and fallthrough.
-                            ("root_points", "flow.plan_combined_stairs"): 1,  # Scary-level route.
+                            ("readonly_points", "flow.select_step"): (4, "one step per successful route"),
+                            ("readonly_points", "flow.plan_up_stair"): (4, "up, rising refusal, down, and fallthrough"),
+                            ("root_points", "flow.plan_down_stair"): (2, "down and fallthrough"),
+                            ("root_points", "flow.plan_combined_stairs"): (1, "scary-level route"),
                         },
                     }.get(case, {})
-                    for (points, point), expected in nested_flow.items():
-                        self.assertEqual(row["counts"][points].get(point, 0), expected)
-                    self.assertEqual(row["counts"]["flow_calls"], count + sum(nested_flow.values()))
+                    for (points, point), (expected, routes) in nested_flow.items():
+                        self.assertEqual(
+                            row["counts"][points].get(point, 0),
+                            expected,
+                            f"{case} {shadow}: {point} for {routes}",
+                        )
+                    self.assertEqual(
+                        row["counts"]["flow_calls"],
+                        count + sum(expected for expected, _ in nested_flow.values()),
+                        f"{case} {shadow}: total flow calls",
+                    )
             elif case == "stair-preview-wipe":
                 self.assertIn("stair preview wipe passed", result.stdout)
             else:
