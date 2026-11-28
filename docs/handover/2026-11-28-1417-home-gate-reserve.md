@@ -122,3 +122,17 @@ target; Rods (the split is by timeout); a test where a merged purchase is
 followed by a partial deposit; an explicit Home target distinct from the
 pack floor for kinds whose first gate is far (the target is the lookahead-th
 gate's count, 5 for kinds no gate names).
+
+### Rereview of ca413fb (Codex, GPT-6, issue comment 7246055946)
+
+- P1, the floor: `gate_reserve` now sets a floor for every reserve stack, not
+  only one qualifying for banking, and a stack at the floor is skipped by every
+  disposition (`gate_floor`; the partial-drop check counts it). `keep` returns
+  `None` when Home is at its target, so such a stack is ordinary.
+- P1, what a withdrawal adds: a Potion of Life is skipped for the *Healing*
+  gate (it adds `BI_ALIFE`, not `BI_AEZHEAL`), and a device pick is skipped
+  when the engine's split hands over no charge after the capacity clamp.
+- Not fixed (filed): the departure depth assumes Recall is available (the
+  driver takes the stairs with fewer than three recalls, and restock
+  predicates differ), and a top-up that merges into a pack stack misses the
+  deposit.

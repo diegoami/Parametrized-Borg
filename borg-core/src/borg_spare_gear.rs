@@ -881,7 +881,10 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
         let entries: Vec<_> = choices.iter().zip(&keep).enumerate().skip(capacity).map(|(index, (entry, &kept))| {
             let pinned = hard_protected(entry) || entry.observed;
             let present = entry.item.iqty.saturating_sub(worn_copies(index));
-            let counted = if pinned || protected_gear(st, &entry.item, entry.source) { present }
+            // Rereview of #1416: every eligible spare counts by the same rule, an
+            // artifact or an activation as any other; the ranking by power decides.
+            let _ = kept;
+            let counted = if pinned || entry.backup || protected_gear(st, &entry.item, entry.source) { present }
                 else { kept.saturating_sub(worn_copies(index)) };
             CapEntry { copies: counted, pinned, power: entry.power,
                 weight: i32::from(entry.item.weight), source: entry.source }

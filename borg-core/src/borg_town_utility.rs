@@ -763,14 +763,16 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
         let reserve = if input.revision >= 20 {
             u.capability.as_ref().map_or(0, |model| model.reserve_keep(whole))
         } else { 0 };
-        if reserve >= whole.qty { continue; }
+        // Rereview of #1417: the floor holds for any reserve stack, so a stack the
+        // departure needs is not the first picked for weight or pack room.
+        let gate_floor = whole.gate_reserve.map_or(0, |keep| keep.min(whole.qty));
+        if reserve >= whole.qty || gate_floor >= whole.qty { continue; }
         // #1318 (review of #1323): from the reserved scarce book stack, one
         // copy goes to Home at a time; the rest stay carried.
         let book_floor = if reserved_scarce_book(whole) { whole.qty - 1 }
             else { i32::from(whole.keep_last_book && whole.qty > 1) };
         // #1417: a reserve kind keeps what the gates need and the Home does not still want.
         let gate_stash = whole.gate_reserve.is_some_and(|keep| keep < whole.qty);
-        let gate_floor = if gate_stash { whole.gate_reserve.unwrap_or(0) } else { 0 };
         let floor = capped_floor.max(restore_keep).max(reserve).max(book_floor).max(gate_floor)
             .max(if surplus(whole) { keep_min } else { 0 });
         let qty = whole.qty - floor;
@@ -920,7 +922,7 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
         // Restore Life Levels, a kind at its Home limit: `execute_outside`).
         // It drops any other stack whole, so seven Phase Door with a reserve
         // of six and no buyer would all go: kept instead.
-        let unsplittable = action == Disposition::Drop && partial && (reserve > 0 || book_floor > 0)
+        let unsplittable = action == Disposition::Drop && partial && (reserve > 0 || book_floor > 0 || gate_floor > 0)
             && it.fuel <= 0 && restore_keep <= 0 && !capped && !input.departure;
         let action = if unsplittable { Disposition::Keep } else { action };
         out[i] = action;

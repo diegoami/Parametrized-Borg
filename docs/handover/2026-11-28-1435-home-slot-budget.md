@@ -128,3 +128,11 @@ Not fixed (left, each worth an issue):
 - The DL100 targets are voluntary hoarding targets (the static entry point
   skips them); `Heal` still counts a Staff of Healing with the potions, and
   #1433's surplus CCW/CSW clause is not reconciled.
+
+### Rereview of ca413fb (Codex, GPT-6, issue comment 7246055059)
+
+Both P1 findings are open and filed as issues: a supply purchase and deposit
+can make a ninth supply stack (the purchase planner sees a physical vacancy,
+the merge check ignores a full target stack, the loadout's direct deposit has
+no group check), and the move budget limits ranking but not the Home commands,
+nor counts confirmed evictions once.

@@ -1441,7 +1441,7 @@ fn release_home_gear(st: &BorgState, slot: usize, quantity: u8) -> Option<TownAc
     let quantity = i32::from(quantity).min(offer.carry_capacity());
     if quantity <= 0 { return None; }
     let sale = (0..BORG_HOME).find(|&shop| crate::borg_store_sell::borg_store_buys(item, shop as i32)
-        && !sale_rejected(st, shop as i16, item) && sale_accepted(offer.sale_quote(shop, quantity)));
+        && !sale_rejected(st, shop as i16, item) && sale_accepted(offer.sale_quote(shop, quantity), item));
     Some(sale.map_or(
         TownAction { code: action::DROP_HOME, at: [BORG_HOME as i64, slot as i64, i64::from(quantity), 0] },
         |shop| TownAction { code: action::SELL_HOME, at: [shop as i64, slot as i64, i64::from(quantity), 0] }))
@@ -1568,8 +1568,11 @@ fn unknown_rune_gift(st: &BorgState, slot: usize, quantity: u8) -> Option<TownAc
 /// #1416 (review): under `birth_no_selling` (the game's default) every sale
 /// quotes 0 gold (store.c price_item) although the shop takes the item, so a
 /// zero quote is no refusal there; with selling on, a zero quote is.
-fn sale_accepted(quote: i32) -> bool {
+/// Rereview of #1416: only for a melee weapon under the cap
+/// (`town_home_melee_spares`), so 0 keeps the earlier disposal of other gear.
+fn sale_accepted(quote: i32, item: &borg_item) -> bool {
     quote > 0 || crate::engine::player_opt(crate::headers::list_options_h::OPT_birth_no_selling)
+        && home_melee_spares() > 0 && crate::borg_spare_gear::melee_weapon(item)
 }
 
 fn spare_sale(st: &BorgState, slot: usize, item: &borg_item, quantity: u8) -> Option<TownAction> {
@@ -1585,7 +1588,7 @@ fn spare_sale(st: &BorgState, slot: usize, item: &borg_item, quantity: u8) -> Op
         !sale_rejected(st, shop as i16, item)
             && crate::borg_store_sell::borg_store_buys(item, shop as i32)
             && native.store_accepts_quantity(shop, quantity)
-            && (crate::borg_junk::gear_alternatives() == 0 || teaches || sale_accepted(native.sale_quote(shop, quantity)))
+            && (crate::borg_junk::gear_alternatives() == 0 || teaches || sale_accepted(native.sale_quote(shop, quantity), item))
     })?;
     Some(TownAction { code: action::SELL, at: [shop as i64, slot as i64, i64::from(quantity), 0] })
 }

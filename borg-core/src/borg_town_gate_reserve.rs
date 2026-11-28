@@ -162,6 +162,8 @@ pub(crate) fn keep(st: &BorgState, item: &borg_item) -> Option<i32> {
     let keep = pack_keep(pack, home, need, reserve_target(capability, depth));
     // This visit's withdrawal stays carried.
     if crate::borg_town_live::home_moved(st, item, false) { return Some(i32::from(item.iqty)); }
+    // Home at its target wants nothing: the stack is an ordinary one.
+    if keep >= pack { return None; }
     Some(if device(item) {
         if keep >= pack { i32::from(item.iqty) } else { 0 }
     } else {
@@ -199,12 +201,17 @@ pub(crate) fn withdraw(st: &BorgState) -> Option<TownAction> {
                 || device(item) && !crate::borg_item_use::ranged_device_reliable(st, item)
             { continue; }
             let Some(offer) = stock.get(slot) else { continue; };
+            // A Potion of Life adds to `BI_ALIFE`, not `BI_AEZHEAL`, the count the gates read.
+            if capability == Capability::BigHeal && i32::from(item.sval) == st.item_val.sv_potion_life
+                && u32::from(item.tval) == crate::headers::list_tvals_h::TV_POTION { continue; }
             let copies = if device(item) {
                 device_items_for(lacks, copies_of(item), i32::from(item.iqty)).min(offer.carry_capacity())
             } else {
                 lacks.min(copies_of(item)).min(offer.carry_capacity())
             };
-            if copies > 0 {
+            // What the engine hands over, not the clamped request, must add something.
+            let transferred = if device(item) { copies_of(item) * copies / i32::from(item.iqty).max(1) } else { copies };
+            if copies > 0 && transferred > 0 {
                 return Some(TownAction { code: action::TAKE_HOME, at: [BORG_HOME as i64, slot as i64, i64::from(copies), 0] });
             }
         }
