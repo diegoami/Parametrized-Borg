@@ -3165,7 +3165,7 @@ mod dark_floor_tests {
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) mod stale_kobold_door_fixture {
     use super::*;
-    use crate::borg_flow::{borg_flow_clear, borg_flow_commit, borg_flow_enqueue_grid, borg_flow_spread_stairs, borg_play_step};
+    use crate::borg_flow::{borg_flow_clear, borg_flow_commit, borg_flow_enqueue_grid, borg_flow_spread, borg_play_step};
     use crate::borg_flow_stairs::GOAL_FLEE;
     use crate::borg_headers::borg_trait_h::{BI_FOOD, BI_MAXCLEVEL, BI_MAXHP};
     use crate::borg_io::{borg_get_queued_direction, borg_inkey};
@@ -3268,7 +3268,7 @@ pub(crate) mod stale_kobold_door_fixture {
             mark_monster_terrain(st);
             borg_flow_clear(st);
             borg_flow_enqueue_grid(st, stairs.y, stairs.x);
-            borg_flow_spread_stairs(st, 20, true, false, false, -1, false);
+            borg_flow_spread(st, 20, true, false, false, -1, false);
             assert!(borg_flow_commit(st, c"up-stairs", GOAL_FLEE));
 
             expect_think(st, b"+4");

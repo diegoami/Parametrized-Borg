@@ -2,7 +2,7 @@
 
 use crate::borg_cave_util::borg_cave_floor_bold;
 use crate::borg_danger::combat_reply;
-use crate::borg_headers::borg_trait_h::{BI_CDEPTH, BI_CURHP, BI_ISPOISONED, BI_MAXHP};
+use crate::borg_headers::borg_trait_h::{BI_CDEPTH, BI_CURHP, BI_MAXHP};
 use crate::borg_item_use::{borg_quaff_crit, borg_quaff_potion};
 use crate::borg_poison::{CLW_HEAL, CSW_HEAL};
 use crate::borg_projection::{borg_distance, borg_projectable};
@@ -119,12 +119,7 @@ fn quaff_for_reply(st: &mut BorgState, damage: i32) -> bool {
 
     // object.txt:3156-3209 (574b618c): fixed 20/40/60 HP, and of
     // these three potions only Cure Critical Wounds clears poison.
-    // game-world.c:process_world:514-518 (574b618c): one HP per world tick.
-    let poison_hp = if st.borg.tr(BI_ISPOISONED) != 0 {
-        crate::borg_poison::ticks_per_turn()
-    } else {
-        0
-    };
+    let poison_hp = crate::borg_poison::next_turn_hp(st);
     let v = &st.item_val;
     let cures = [
         (v.sv_potion_cure_light, CLW_HEAL),
