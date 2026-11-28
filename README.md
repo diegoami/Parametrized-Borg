@@ -40,48 +40,122 @@ published yet, so for now use option 2.
 
 ## Option 2: build from source
 
-You need Linux (Ubuntu or Debian), about 2 GB of disk and these packages:
+### Clone the sources
 
-```bash
-sudo apt-get install -y git python3 cmake build-essential libssl-dev libx11-dev xfonts-base
+Run these commands in Bash or PowerShell. The sparse checkout leaves
+`engine/angband/` available for a clone from the original Angband repository.
+
+```sh
+git clone --config core.autocrlf=false --sparse --branch track-p https://github.com/diegoami/borg-reborn-rs.git
+cd borg-reborn-rs
+git sparse-checkout set --no-cone '/*' '!/engine/angband/'
+git clone --config core.autocrlf=false https://github.com/angband/angband.git engine/angband
 ```
 
-You also need Rust, from [rustup](https://rustup.rs/).
+The build applies the [Borg patches](engine/patches/) to a copy of
+`engine/angband/` and links the Rust Borg into the game. See
+[the engine integration guide](docs/ENGINE.md) for details.
 
-**1. Download.** Clone this repository. It already contains Angband:
-`engine/angband/` is upstream Angband at commit
-[`574b618c`](https://github.com/angband/angband/tree/574b618c3bfec595f3503a58f8e488b1c4ae3a46),
-byte for byte, so you don't download the game separately.
+### Build on Linux
+
+On Ubuntu or Debian, install [Rust with rustup](https://rustup.rs/) and
+the build tools below. Run the build from the repository root. It enables
+the X11 window and includes the headless frontend.
 
 ```bash
-git clone https://github.com/diegoami/borg-reborn-rs.git
+sudo apt-get install -y git python3 cmake build-essential patch libssl-dev libx11-dev xfonts-base
+CC=gcc BORG_X11=ON bash harness/build.sh
+mkdir -p build/rust/game/lib/{save,user,archive,panic,scores}
+bash harness/prepare-pborg-config.sh build/rust/game/lib/user
 ```
 
-**2. Patch and build.** The build makes a copy of `engine/angband/` and
-applies the ten small patches in [`engine/patches/`](engine/patches/) to it.
-The patches add the hooks the Borg needs, plus the Ctrl-Z prompt that
-selects it. The build then compiles the game and links the Rust Borg into
-it. The original tree is never modified.
-[docs/ENGINE.md](docs/ENGINE.md) explains each patch. This command patches
-and builds the game with a window, in about a minute:
+To open a window on an X11 display, run this from the repository root.
 
 ```bash
-cd borg-reborn-rs && ./watch-borg.sh --build-only
+(cd build/rust/game && LANG=C.UTF-8 ./angband -mx11 \
+    -duser=lib/user -dsave=lib/save -darchive=lib/archive -dpanic=lib/panic -dscores=lib/scores)
 ```
 
-To see the patched source on its own, run
-`engine/apply-patches.sh /tmp/angband-patched`.
+### Build on Windows from PowerShell
 
-**3. Play.** Start the game:
+Install [Git for Windows](https://gitforwindows.org/) and
+[MSYS2](https://www.msys2.org/). Update MSYS2 with `pacman -Syu` in its
+UCRT64 terminal. If it asks you to close the terminal, reopen it and repeat
+the update. The commands below assume MSYS2 is installed in `C:\msys64`.
+From the repository root, use PowerShell to install the UCRT64 tools and
+run the build in MSYS2 Bash.
+
+```powershell
+$bash = 'C:\msys64\usr\bin\bash.exe'
+$env:MSYSTEM = 'UCRT64'
+$env:CHERE_INVOKING = '1'
+& $bash -lc 'pacman -S --needed git patch diffutils mingw-w64-ucrt-x86_64-{cmake,ninja,gcc,pkgconf,openssl,ncurses,rust,python}'
+& $bash -lc 'CMAKE_GENERATOR=Ninja BORG_GCU=ON bash harness/build.sh'
+& $bash -lc 'mkdir -p build/rust/game/lib/{save,user,archive,panic,scores} && bash harness/prepare-pborg-config.sh build/rust/game/lib/user'
+```
+
+To play in the Windows console, run this from the repository root.
+
+```powershell
+Push-Location .\build\rust\game
+try {
+    .\angband.exe -mgcu -duser=lib/user -dsave=lib/save -darchive=lib/archive -dpanic=lib/panic -dscores=lib/scores
+} finally {
+    Pop-Location
+}
+```
+
+### Start PBorg automatically
+
+Run a headless game from the repository root after building. Each command
+starts a new Human Warrior with seed 101 and gives the run its own directory
+under `build/rust/game/`. PBorg plays without keyboard input until it dies
+or reaches 5,000 game turns. Check `summary.json` in the printed directory
+for the result.
+
+**Linux**
 
 ```bash
-LANG=C.UTF-8 ./watch-borg.sh --name MyBorg
+(
+    cd build/rust/game || exit
+    run=$(mktemp -d "$PWD/pborg-run.XXXXXXXX")
+    mkdir -p "$run"/{user,save,archive,panic,scores}
+    cp lib/user/{pborg.yaml,scary_monsters.txt} "$run/user/"
+    LANG=C.UTF-8 ./angband -mborgh -n \
+        "-duser=$run/user" "-dsave=$run/save" "-darchive=$run/archive" \
+        "-dpanic=$run/panic" "-dscores=$run/scores" -uBorg -- \
+        -seed 101 -race 0 -class 0 -turns 5000 -exact-turns -menu-letters \
+        -summary "$run/summary.json" && printf '%s\n' "$run/summary.json"
+)
+```
+
+**Windows PowerShell**
+
+```powershell
+Push-Location .\build\rust\game
+try {
+    $run = (New-Item -ItemType Directory -Path "pborg-run-$([Guid]::NewGuid())").FullName
+    foreach ($dir in 'user', 'save', 'archive', 'panic', 'scores') {
+        New-Item -ItemType Directory -Path (Join-Path $run $dir) | Out-Null
+    }
+    Copy-Item .\lib\user\pborg.yaml, .\lib\user\scary_monsters.txt (Join-Path $run 'user')
+    $gameDir = $run.Replace('\', '/')
+    $gameArgs = @(
+        '-mborgh', '-n', "-duser=$gameDir/user", "-dsave=$gameDir/save", "-darchive=$gameDir/archive",
+        "-dpanic=$gameDir/panic", "-dscores=$gameDir/scores", '-uBorg', '--',
+        '-seed', '101', '-race', '0', '-class', '0', '-turns', '5000',
+        '-exact-turns', '-menu-letters', '-summary', "$gameDir/summary.json"
+    )
+    .\angband.exe @gameArgs
+    if ($LASTEXITCODE -eq 0) { Join-Path $run 'summary.json' }
+} finally {
+    Pop-Location
+}
 ```
 
 ## Let the Borg play
 
-1. Create a character, or load the one you saved. With `watch-borg.sh`, the
-   same `--name` loads the same save.
+1. Create a character or load a save in the interactive game.
 2. Press **Ctrl-Z**. Dismiss the warnings with Enter, then answer **y** to
    "Are you sure you want to use the borg commands?".
 3. At the `PBorg command` prompt, press **z**. The Borg plays.
@@ -102,7 +176,7 @@ A game the Borg has played is marked as such, as with Angband's own Borg.
 | watch, change the Borg's settings, record a game, see how it dies and how it is measured | **[the play guide](docs/user/GUIDE.md)** |
 | help: build and test, change how the Borg plays, investigate a game, measure with the zoo | **[the contributor guide](docs/contributing/README.md)** |
 | understand how the Borg works: the original C Borg, the core we ship, the redesign | [docs/architecture/](docs/architecture/README.md) |
-| learn the game itself, as the Borg sees it | [the Angband Strategy Manual](docs/strategy/README.md), and Angband's own manual in [engine/angband/docs/](engine/angband/docs/) |
+| learn the game itself, as the Borg sees it | [the Angband Strategy Manual](docs/strategy/README.md), and [the official Angband manual](https://angband.readthedocs.io/) |
 | see every document | [docs/README.md](docs/README.md) |
 | work on the repository as a session (the rules, the plan, the handover) | [AGENTS.md](AGENTS.md) |
 
