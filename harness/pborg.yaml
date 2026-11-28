@@ -328,6 +328,12 @@ borg_param_town_prepared_neutralize_percent: 40
 borg_param_town_prepared_ccw: 2
 borg_param_town_prepared_ccw_percent: 112
 borg_param_town_prepared_dear_after_recall: 1
+# #1438 (owner: buy more Cure Critical Wounds, enough for the departure gate):
+# 1 = the copies the next depth band's gate wants (prepared_dl10_min_cure_critical,
+# 3, from DL10 until CL30) are bought even before the Borg is rich enough for
+# the dear rows, and a shortage is noted when shopping ends; the Alchemist
+# stocks Cure Critical Wounds as normal (not guaranteed) stock.
+borg_param_town_ccw_gate_floor: 1
 
 # Variety starts below the first level (#863, owner: "it is important that in
 # the first level we have the staples"): the staples' decay and the remedies
@@ -408,8 +414,8 @@ borg_param_item_use_star_enlightenment: 1
 
 borg_param_town_staple_decay_percent: 80
 borg_param_town_staple_clw: 6
-borg_param_town_staple_csw: 4
-borg_param_town_staple_ccw: 2
+borg_param_town_staple_csw: 6
+borg_param_town_staple_ccw: 4
 borg_param_town_staple_phase: 6
 borg_param_town_staple_oil: 6
 borg_param_town_staple_food: 4
@@ -583,6 +589,20 @@ borg_param_prepared_deep_caster_ramp_base_depth: 30
 borg_param_prepared_deep_caster_ramp_depth_per_level: 2
 borg_param_prepared_dl34_plus_min_clevel: 42
 
+# #1438 (owner: one usable long-range teleport satisfies DL10; make the
+# depth requirements realistic): the shops sell no Scroll of Teleportation
+# (store.txt), only a Staff of Teleportation in the Magic shop, so counts of
+# 5 and 8 could only come from the dungeon. A staff of a poor device user also
+# counts 1, not its charges (borg_trait.rs, activation failure of 50% or more).
+# DL10 wants one; DL20 and DL26 two (one to use, one spare); DL36 two
+# of teleport or Teleport Level. DL21 wants fire and one other basic
+# resist; DL26 any two of cold, lightning and acid from any source (worn, swap
+# gear or a Resistance spell: BI_SR*, as the checks it replaces), in place of
+# all three. The Magic shop's Amulet of Resist Acid is normal stock; no shop
+# sells cold or lightning, and Resist Heat or Cold potions are temporary and do
+# not count. DL26 wants 8 Cure Serious or
+# Critical Wounds, what the town targets (staples and prepared rows) can reach.
+# Hypotheses, not measured in the zoo.
 # #1283: Static preparedness and restock groups start at their minimum depth.
 # Shared values apply to all classes except where a __<class> override is set.
 # A zero supply, stat or flag minimum disables its check. Depth 0 starts a
@@ -597,7 +617,7 @@ borg_param_prepared_early_min_fuel: 5
 borg_param_prepared_dl10_min_depth: 10
 borg_param_prepared_dl10_min_light_radius: 2
 borg_param_prepared_dl10_min_light_radius__necromancer: 0
-borg_param_prepared_dl10_min_teleports: 3
+borg_param_prepared_dl10_min_teleports: 1
 borg_param_prepared_dl10_cure_critical_until_clevel: 30
 borg_param_prepared_dl10_min_cure_critical: 3
 borg_param_prepared_dl10_min_see_invisible_detection_or_esp: 1
@@ -609,14 +629,15 @@ borg_param_prepared_dl21_min_strength: 9
 borg_param_prepared_dl21_min_spell_stat: 9
 borg_param_prepared_dl21_min_dexterity: 9
 borg_param_prepared_dl21_min_constitution: 9
-borg_param_prepared_dl21_min_basic_resists: 2
+borg_param_prepared_dl21_min_basic_resists: 1
 borg_param_prepared_dl26_min_depth: 26
-borg_param_prepared_dl26_min_resist_cold: 1
-borg_param_prepared_dl26_min_resist_electricity: 1
-borg_param_prepared_dl26_min_resist_acid: 1
-borg_param_prepared_dl26_min_teleports: 8
+borg_param_prepared_dl26_min_resist_cold: 0
+borg_param_prepared_dl26_min_resist_electricity: 0
+borg_param_prepared_dl26_min_resist_acid: 0
+borg_param_prepared_dl26_min_basic_resists: 2
+borg_param_prepared_dl26_min_teleports: 2
 borg_param_prepared_dl26_cure_serious_or_critical_until_clevel: 30
-borg_param_prepared_dl26_min_cure_serious_or_critical: 12
+borg_param_prepared_dl26_min_cure_serious_or_critical: 8
 borg_param_prepared_dl34_min_depth: 34
 borg_param_prepared_dl40_min_depth: 39
 borg_param_prepared_dl40_min_resist_poison: 1
@@ -677,13 +698,13 @@ borg_param_restock_dl10_min_light_radius: 2
 borg_param_restock_dl10_min_light_radius__necromancer: 0
 borg_param_restock_dl10_cures_until_clevel: 30
 borg_param_restock_dl10_min_cures: 2
-borg_param_restock_dl10_min_teleports: 2
+borg_param_restock_dl10_min_teleports: 1
 borg_param_restock_dl20_min_depth: 20
 borg_param_restock_dl20_cure_serious_or_critical_until_clevel: 30
 borg_param_restock_dl20_min_cure_serious_or_critical: 5
-borg_param_restock_dl20_min_teleports: 5
+borg_param_restock_dl20_min_teleports: 2
 borg_param_restock_dl36_min_depth: 36
-borg_param_restock_dl36_min_teleport_or_teleport_level: 3
+borg_param_restock_dl36_min_teleport_or_teleport_level: 2
 borg_param_restock_dl65_min_depth: 65
 borg_param_restock_dl65_min_healing: 2
 borg_param_restock_dl100_min_depth: 100
@@ -2499,7 +2520,7 @@ borg_param_prepared_deep_clevel_offset__warrior: 7
 borg_param_prepared_deep_min_clevel__warrior: 0
 borg_param_prepared_deep_max_clevel__warrior: 40
 borg_param_town_staple_clw__warrior: 7
-borg_param_town_staple_csw__warrior: 4
+borg_param_town_staple_csw__warrior: 6
 borg_param_town_staple_phase__warrior: 16
 borg_param_town_staple_oil__warrior: 15
 borg_param_attack_throw_point_blank_divisor__warrior: 0
@@ -2528,7 +2549,7 @@ borg_param_prepared_deep_clevel_offset__mage: 10
 borg_param_prepared_deep_min_clevel__mage: 0
 borg_param_prepared_deep_max_clevel__mage: 40
 borg_param_town_staple_clw__mage: 6
-borg_param_town_staple_csw__mage: 3
+borg_param_town_staple_csw__mage: 5
 borg_param_town_staple_phase__mage: 12
 borg_param_town_staple_oil__mage: 10
 borg_param_explore_bfs_max_hp__mage: 32
@@ -2555,7 +2576,7 @@ borg_param_prepared_deep_clevel_offset__druid: 15
 borg_param_prepared_deep_min_clevel__druid: 0
 borg_param_prepared_deep_max_clevel__druid: 48
 borg_param_town_staple_clw__druid: 5
-borg_param_town_staple_csw__druid: 3
+borg_param_town_staple_csw__druid: 5
 borg_param_town_staple_phase__druid: 12
 borg_param_town_staple_oil__druid: 9
 borg_param_explore_bfs_max_hp__druid: 33
@@ -2582,7 +2603,7 @@ borg_param_prepared_deep_clevel_offset__priest: 15
 borg_param_prepared_deep_min_clevel__priest: 0
 borg_param_prepared_deep_max_clevel__priest: 48
 borg_param_town_staple_clw__priest: 6
-borg_param_town_staple_csw__priest: 3
+borg_param_town_staple_csw__priest: 5
 borg_param_town_staple_phase__priest: 12
 borg_param_town_staple_oil__priest: 8
 borg_param_town_phase_reserve__priest: 8
@@ -2611,7 +2632,7 @@ borg_param_prepared_deep_clevel_offset__necromancer: 10
 borg_param_prepared_deep_min_clevel__necromancer: 0
 borg_param_prepared_deep_max_clevel__necromancer: 40
 borg_param_town_staple_clw__necromancer: 5
-borg_param_town_staple_csw__necromancer: 3
+borg_param_town_staple_csw__necromancer: 5
 borg_param_town_staple_phase__necromancer: 12
 borg_param_town_staple_oil__necromancer: 14
 borg_param_explore_bfs_max_hp__necromancer: 28
@@ -2640,7 +2661,7 @@ borg_param_prepared_deep_clevel_offset__paladin: 9
 borg_param_prepared_deep_min_clevel__paladin: 0
 borg_param_prepared_deep_max_clevel__paladin: 42
 borg_param_town_staple_clw__paladin: 5
-borg_param_town_staple_csw__paladin: 4
+borg_param_town_staple_csw__paladin: 6
 borg_param_town_staple_phase__paladin: 14
 borg_param_town_staple_oil__paladin: 11
 borg_param_attack_throw_point_blank_divisor__paladin: 0
@@ -2670,7 +2691,7 @@ borg_param_prepared_deep_clevel_offset__rogue: 12
 borg_param_prepared_deep_min_clevel__rogue: 0
 borg_param_prepared_deep_max_clevel__rogue: 45
 borg_param_town_staple_clw__rogue: 6
-borg_param_town_staple_csw__rogue: 4
+borg_param_town_staple_csw__rogue: 6
 borg_param_town_staple_phase__rogue: 16
 borg_param_town_staple_oil__rogue: 10
 borg_param_attack_throw_point_blank_divisor__rogue: 0
@@ -2704,7 +2725,7 @@ borg_param_town_oil_apart__ranger: 0
 borg_param_town_ranger_arrows_max__ranger: 50
 borg_param_town_ranger_arrows_curve_scale_percent__ranger: 50
 borg_param_town_staple_clw__ranger: 7
-borg_param_town_staple_csw__ranger: 4
+borg_param_town_staple_csw__ranger: 6
 borg_param_town_staple_phase__ranger: 20
 borg_param_town_staple_oil__ranger: 6
 borg_param_explore_bfs_max_hp__ranger: 41
@@ -2732,7 +2753,7 @@ borg_param_prepared_deep_clevel_offset__blackguard: 7
 borg_param_prepared_deep_min_clevel__blackguard: 0
 borg_param_prepared_deep_max_clevel__blackguard: 40
 borg_param_town_staple_clw__blackguard: 7
-borg_param_town_staple_csw__blackguard: 4
+borg_param_town_staple_csw__blackguard: 6
 borg_param_town_staple_phase__blackguard: 16
 borg_param_town_staple_oil__blackguard: 14
 borg_param_town_phase_reserve__blackguard: 10

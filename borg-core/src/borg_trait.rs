@@ -1889,7 +1889,7 @@ fn add_i16(v: &mut i16, x: i32) {
 
 /// One pack item of `borg_notice_inventory` (the `switch (item->tval)`).
 /// `remove_hunger` is C's local count of Remove Hunger scrolls.
-fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i32) {
+fn notice_pack_item(st: &mut BorgState, item: &borg_item, slot: i32, remove_hunger: &mut i32) {
     let iqty = i32::from(item.iqty);
     let sval = i32::from(item.sval);
     let pval = i32::from(item.pval);
@@ -1984,6 +1984,9 @@ fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i3
                 t[BI_APHASE] += iqty;
             } else if sval == v.sv_scroll_teleport {
                 t[BI_ATELEPORT] += iqty;
+                /* borg-reborn-rs (#1438): each scroll is one use */
+                st.prepared.use_teleports += iqty;
+                st.prepared.use_teleport_or_level += iqty;
             } else if sval == v.sv_scroll_word_of_recall {
                 t[BI_RECALL] += iqty;
             } else if sval == v.sv_scroll_enchant_armor {
@@ -2003,6 +2006,8 @@ fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i3
             } else if sval == v.sv_scroll_teleport_level {
                 t[BI_ATELEPORTLVL] += iqty;
                 t[BI_ATELEPORT] += 1;
+                /* borg-reborn-rs (#1438): one use each, not also one for the stack */
+                st.prepared.use_teleport_or_level += iqty;
             } else if sval == v.sv_scroll_mass_banishment {
                 t[BI_AMASSBAN] += iqty;
             }
@@ -2096,6 +2101,14 @@ fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i3
                 tr(st)[BI_AESCAPE] += iqty;
                 if borg_activate_failure(st, tval as i32, sval) < 500 {
                     tr(st)[BI_AESCAPE] += pval;
+                    /* borg-reborn-rs (#1438): a staff is its usable charges
+                     * (none when empty), not also one for the staff itself,
+                     * and only those of the stack the escape routine picks
+                     * (`borg_slot`: the smallest pile, refused when it has no
+                     * charges), so every counted charge can be used */
+                    if crate::borg_inventory::borg_slot(st, tval as i32, sval) == slot {
+                        st.prepared.use_teleports += pval;
+                    }
                 }
             } else {
                 let mut t = Traits(&mut st.borg.trait_);
@@ -2291,7 +2304,7 @@ fn borg_notice_inventory(st: &mut BorgState) {
             continue;
         }
 
-        notice_pack_item(st, &item, &mut remove_hunger);
+        notice_pack_item(st, &item, slot, &mut remove_hunger);
     }
 
     /* flasks of oil are ammo at low levels */
@@ -2463,18 +2476,29 @@ fn borg_notice_inventory(st: &mut BorgState) {
     }
 
     /* Handle teleport spell carefully */
-    if borg_spell_legal_fail(st, TELEPORT_SELF, 1)
+    let teleport_spell = borg_spell_legal_fail(st, TELEPORT_SELF, 1)
         || borg_spell_legal_fail(st, PORTAL, 1)
         || borg_spell_legal_fail(st, SHADOW_SHIFT, 1)
-        || borg_spell_legal_fail(st, DIMENSION_DOOR, 1)
-    {
+        || borg_spell_legal_fail(st, DIMENSION_DOOR, 1);
+    if teleport_spell {
         tr(st)[BI_ATELEPORT] += 1000;
     }
-    if equips!(st, tele_long) {
+    let teleport_activation = equips!(st, tele_long);
+    if teleport_activation {
         let mut t = tr(st);
         t[BI_AESCAPE] += 1;
         t[BI_ATELEPORT] += 1;
     }
+    /* borg-reborn-rs (#1438): the spell and the activation, each once; the
+     * activation only when it is ready (the escape routine skips one with a
+     * timeout) */
+    let ready_activation = teleport_activation && {
+        let a = st.act.tele_long;
+        borg_equips_item(st, a, true)
+    };
+    let once = if teleport_spell { 1000 } else { 0 } + i32::from(ready_activation);
+    st.prepared.use_teleports += once;
+    st.prepared.use_teleport_or_level += once;
 
     /* Handle teleport away */
     if borg_spell_legal_fail(st, TELEPORT_OTHER, 40) {
@@ -2611,6 +2635,8 @@ fn with_remove_hunger(food: i32, remove_hunger: i32, capability_mode: bool) -> i
 pub fn borg_notice(st: &mut BorgState, notice_swap: bool) {
     /* Clear out trait arrays (each is allocated with its full C size) */
     st.borg.has.fill(0);
+    st.prepared.use_teleports = 0;
+    st.prepared.use_teleport_or_level = 0;
     st.borg.trait_[..BI_MAX as usize].fill(0);
     st.borg.activation.fill(0);
 
