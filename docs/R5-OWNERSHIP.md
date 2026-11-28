@@ -64,21 +64,30 @@ is absent. [Stair preview](../borg-core/src/borg_flow_stairs.rs#L622) ·
 
 | Entry | Selection and effects |
 | --- | --- |
-| `borg_flow_stair_both` | The stateful planner checks presence, food and light, then replays the native rising-flight veto and selects the route. The native caller clears the refusal latch, attempts the combined route, and retries up then down under the same rules on a dirty-path refusal. The native executor handles route search and parked stairs. [Public entry](../borg-core/src/borg_flow_stairs.rs#L1203) · [Combined executor](../borg-core/src/borg_flow_stairs.rs#L537) · [Planner](../borg-next/src/stateful/flow.rs#L120) |
-| `borg_flow_stair_less` | The read-only planner refuses forced descent and absent up stairs and selects weighting. The native executor selects the unweighted spread options by level and light. [Up rule](../borg-core/src/borg_flow_stairs.rs#L832) · [Planner](../borg-next/src/stateful/flow.rs#L82) |
-| `borg_flow_stair_more` | The stateful planner checks stair presence, then calls the native rising-flight veto and native `more_refused` before choosing the route. Shadow comparisons check the order of those calls and the selected plan by replaying both native effects. The shared refusal checks preparedness, food, sales and light when up stairs are known, then checks Recall. The brave flag bypasses preparedness and food. [Down executor](../borg-core/src/borg_flow_stairs.rs#L919) · [Planner](../borg-next/src/stateful/flow.rs#L98) · [Native rising veto](../borg-core/src/borg_caution.rs#L4558) · [Shared refusal](../borg-core/src/borg_flow_stairs.rs#L869) |
+| `borg_flow_stair_both` | The stateful planner checks presence, food and light, then replays the native rising-flight veto and selects the route. The native caller clears the refusal latch, attempts the combined route, and retries up then down under the same rules on a dirty-path refusal. The native executor handles route search and parked stairs. [Public entry](../borg-core/src/borg_flow_stairs.rs#L1203) · [Combined executor](../borg-core/src/borg_flow_stairs.rs#L537) · [Planner](../borg-next/src/stateful/flow.rs#L123) |
+| `borg_flow_stair_less` | The read-only planner refuses forced descent and absent up stairs and selects weighting. The native executor selects the unweighted spread options by level and light. [Up rule](../borg-core/src/borg_flow_stairs.rs#L832) · [Planner](../borg-next/src/stateful/flow.rs#L85) |
+| `borg_flow_stair_more` | The stateful planner checks stair presence, then calls the native rising-flight veto and native `more_refused` before choosing the route. Shadow comparisons check the order of those calls and the selected plan by replaying both native effects. The shared refusal checks preparedness, food, sales and light when up stairs are known, then checks Recall. The brave flag bypasses preparedness and food. [Down executor](../borg-core/src/borg_flow_stairs.rs#L919) · [Planner](../borg-next/src/stateful/flow.rs#L101) · [Native rising veto](../borg-core/src/borg_caution.rs#L4558) · [Shared refusal](../borg-core/src/borg_flow_stairs.rs#L869) |
 | Shared route wrappers | Scope `flight_no_danger` around the attempt. A failed flee may retry with `hunting=true` through known breeders, then record `breeder_through` on success. Unweighted commit checks the already spread route when the clean-flight rule applies. Weighted routing can retry a blocked path as a clean detour. [Fight-through](../borg-core/src/borg_flow_stairs.rs#L1241) · [Unweighted check](../borg-core/src/borg_flow_stairs.rs#L299) · [Weighted alternatives](../borg-core/src/borg_flow_stairs.rs#L335) |
 | Bounded desperate flight and observations | Caution can probe path blockers, monsters ahead and steps around the current grid. The bounded entry passes the requested cap to up/down routing. Weighted up and the down branches use the supplied cap. The unweighted up branch still spreads to 250. Weighted descent and weighted reachability have separate entries. Keep the distinction between a missing route, a refused route and an action that committed a route. [Probes](../borg-core/src/borg_flow_stairs.rs#L652) · [Bounded flight](../borg-core/src/borg_flow_stairs.rs#L484) · [Up spread](../borg-core/src/borg_flow_stairs.rs#L832) · [Caution caller](../borg-core/src/borg_caution.rs#L975) |
 | Up-stair search handoff | `borg_flow_old` records the departure after a successful step action when searching for an up stair or following a known one. A record includes the original stair, expected next grid, level, turn, danger and known flag. An observed arrival in one to three turns can renew it if danger permits. Continuing exploration suppresses a down target that could undo the move; a known route replans before trying down again. [Departure write](../borg-core/src/borg_flow.rs#L1640) · [Validation and renewal](../borg-core/src/borg_flow_stairs.rs#L88) |
 | Emergency down-stair handoff | The recorder recognizes reversal of an observed dark step or continued progress on an existing down route. It records remaining moves, expected danger and HP. Renewal requires arrival on the next turn at the expected grid and level, no extra danger, and no HP loss. Caution later checks confusion and rising, then descends at an allowed stair or replans within the remaining budget. Failure clears the record and releases the normal fallback. [Record](../borg-core/src/borg_flow_stairs.rs#L157) · [Resume](../borg-core/src/borg_caution.rs#L7141) |
 
 The combined and down-stair planners replay the native rising-flight
-veto. The caution port runs its own implementation in caution. The
-receiving-source audit checks the two bodies, and the stair shadow checks
-the planners' use of the recorded result.
+veto, `rising_holds_flee_descent`. The caution port runs its own
+implementation in caution. The receiving-source audit checks the two
+bodies, and the stair shadow checks the planners' use of the recorded result.
 [Native bridge](../borg-core/src/decision_api.rs#L166) ·
 [Ported caution veto](../borg-next/src/stateful/caution.rs#L4404) ·
 [Source receipt](R45-PORT-SOURCE.json#L595)
+
+Normal active flight evaluates the timed `rising_holds_descent` rule
+after reading local danger. Each shadow arm evaluates its own copy of
+that predicate. If it allows a down attempt, the native route executor
+can reach the separate `rising_holds_flee_descent` veto through the
+down-stair planner's replay boundary.
+[Native timed rule](../borg-core/src/borg_caution.rs#L5081) ·
+[Owned timed rule](../borg-next/src/stateful/caution.rs#L4800) ·
+[Down-stair executor](../borg-core/src/borg_flow_stairs.rs#L919)
 
 The dungeon driver's normal and brave paths, the level-leave and early
 stair helpers, and shell errands call the same public entries. Owned caution
@@ -105,7 +114,7 @@ The table follows the lexical order. Each successful branch returns from
 the driver, so later entries are tried only on fallthrough. Counts are
 source return sites. They include guarded sites and say nothing about
 coverage. Two outside-shop actions use a plain `return true` at lines 873
-and 1441. The other 122 success sites use `choice!` to write a trace label
+and 1412. The other 122 success sites use `choice!` to write a trace label
 and return true. Preserve distinct positions even when labels repeat.
 [Trace hook](../borg-core/src/core_trace.rs#L269)
 
@@ -116,14 +125,14 @@ and return true. Preserve distinct positions even when labels repeat.
 | [770–843](../borg-core/src/borg_think_dungeon.rs#L770) | 9 | Lightless recovery, stair-leash action, dungeon lighting, retreat counter maintenance, committed digging, caution, town retreat, forced sale trip and errand steering. |
 | [844–913](../borg-core/src/borg_think_dungeon.rs#L844) | 12 | Urgent light/status/food work and supplies, return-to-town check, magic, weapon repair, corridor attack, regular attack. An outside-shop action can return from supplies without a local trace label. |
 | [914–983](../borg-core/src/borg_think_dungeon.rs#L914) | 13 | Wear and rings, continue nearby pickup, try visible loot, repeat ring handling, remove gear, dump quiver, check light, continue recovery flow, recover, new recovery flow, then permanent spells. Keep both rest-hold checks in front of each recovery-flow attempt. |
-| [984–1141](../borg-core/src/borg_think_dungeon.rs#L984) | 13 | Low-SP stair rest and stair hugging, broke-town departure, up-stair leash, then fleeing. Active flight tries an existing route, scary-level combined route, up path and finally down when Recall and rising permit it. |
-| [1142–1217](../borg-core/src/borg_think_dungeon.rs#L1142) | 13 | Morgoth glyph setup. Continue and start TAKE/KILL in the short-range order, with vein work between pickups. Continue vault and try aimed kill. Repeated TAKE/KILL checks occur at distinct points. |
-| [1218–1268](../borg-core/src/borg_think_dungeon.rs#L1218) | 10 | Use/test/enchant/recharge, clear junk/space/weight, then continue TAKE and try visible long-range loot and vein routes. |
-| [1269–1341](../borg-core/src/borg_think_dungeon.rs#L1269) | 5 | Level-leaving rules prepare up/down flags, continue flight, try up then down with sale hold. Powerdiving independently tries an old BORE route then a sneak down-stair flow after deeper preparedness. |
-| [1342–1372](../borg-core/src/borg_think_dungeon.rs#L1342) | 6 | The stateful continuation tries MISC, DARK, XTRA, BORE and VAULT in that order. It replays each native continuation and returns the first goal that acts. The driver records the chosen goal's trace site, or falls through to the Recall wait after all five attempts fail. [Continuation policy](../borg-next/src/stateful/flow.rs#L161) |
-| [1373–1451](../borg-core/src/borg_think_dungeon.rs#L1373) | 14 | Vault kill/take/vein/excavate/flow/dark; general kill/take/vein/near dark; town leave check; far dark; then shop choice, outside action or entry flow. |
-| [1452–1530](../borg-core/src/borg_think_dungeon.rs#L1452) | 12 | Bored magic, door lighting, occasional search, direct pursuit, recharge wear, late town leaving, then a second lighting/search/pursuit sequence and safe Recall wait. |
-| [1531–1728](../borg-core/src/borg_think_dungeon.rs#L1531) | 8 | Reset stalled state and suspend breeder marks. Try first bravery, scoped Phase, stronger bravery and jumpstart. Then try longer teleport and Recall. Forget old targets before final direct pursuit or twitch, and return false if no action succeeds. |
+| [984–1112](../borg-core/src/borg_think_dungeon.rs#L984) | 13 | Low-SP stair rest and stair hugging, broke-town departure, up-stair leash, then fleeing. The stateful flight policy handles Recall and stair flags, then orders calls to the native executors for the committed route, a combined route on scary levels, up stairs, and down stairs when `rising_holds_descent` permits it. Route selection and execution within each attempt use the existing native entry points, whose effects the outer shadow comparison replays. [Active-flight policy](../borg-next/src/stateful/flow.rs#L173) |
+| [1113–1188](../borg-core/src/borg_think_dungeon.rs#L1113) | 13 | Morgoth glyph setup. Continue and start TAKE/KILL in the short-range order, with vein work between pickups. Continue vault and try aimed kill. Repeated TAKE/KILL checks occur at distinct points. |
+| [1189–1239](../borg-core/src/borg_think_dungeon.rs#L1189) | 10 | Use/test/enchant/recharge, clear junk/space/weight, then continue TAKE and try visible long-range loot and vein routes. |
+| [1240–1312](../borg-core/src/borg_think_dungeon.rs#L1240) | 5 | Level-leaving rules prepare up/down flags, continue flight, try up then down with sale hold. Powerdiving independently tries an old BORE route then a sneak down-stair flow after deeper preparedness. |
+| [1313–1343](../borg-core/src/borg_think_dungeon.rs#L1313) | 6 | The stateful continuation tries MISC, DARK, XTRA, BORE and VAULT in that order. It replays each native continuation and returns the first goal that acts. The driver records the chosen goal's trace site, or falls through to the Recall wait after all five attempts fail. [Continuation policy](../borg-next/src/stateful/flow.rs#L164) |
+| [1344–1422](../borg-core/src/borg_think_dungeon.rs#L1344) | 14 | Vault kill/take/vein/excavate/flow/dark; general kill/take/vein/near dark; town leave check; far dark; then shop choice, outside action or entry flow. |
+| [1423–1501](../borg-core/src/borg_think_dungeon.rs#L1423) | 12 | Bored magic, door lighting, occasional search, direct pursuit, recharge wear, late town leaving, then a second lighting/search/pursuit sequence and safe Recall wait. |
+| [1502–1699](../borg-core/src/borg_think_dungeon.rs#L1502) | 8 | Reset stalled state and suspend breeder marks. Try first bravery, scoped Phase, stronger bravery and jumpstart. Then try longer teleport and Recall. Forget old targets before final direct pursuit or twitch, and return false if no action succeeds. |
 
 The brave pass has its own ordering. After the danger read it tries DL100
 defence, attack and light beam, then a standing down stair. It tries leash
@@ -136,7 +145,7 @@ resets goal and selected trackers in its preparation. Preserve all of those
 writes when a brave pass falls through. [Brave pass](../borg-core/src/borg_think_dungeon.rs#L222) ·
 [Anti-bounce and breeders](../borg-core/src/borg_think_dungeon.rs#L455) ·
 [Boost and restore](../borg-core/src/borg_think_dungeon.rs#L531) ·
-[Jumpstart](../borg-core/src/borg_think_dungeon.rs#L1606)
+[Jumpstart](../borg-core/src/borg_think_dungeon.rs#L1577)
 
 Later slices can express the ordered goal checks as modes. A goal attempt
 needs an effect result as well as its action result because refusal can
