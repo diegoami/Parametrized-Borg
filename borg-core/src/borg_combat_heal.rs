@@ -189,7 +189,7 @@ pub(crate) mod fixture {
     };
     use crate::borg_flow_kill::BorgKill;
     use crate::borg_headers::borg_trait_h::{
-        BI_APHASE, BI_ARMOR, BI_CLEVEL, BI_CON_INDEX, BI_DEV, BI_MAXCLEVEL, BI_SPEED, BI_THN,
+        BI_APHASE, BI_ARMOR, BI_CLEVEL, BI_CON_INDEX, BI_DEV, BI_ISPOISONED, BI_MAXCLEVEL, BI_SPEED, BI_THN,
     };
     use crate::headers::list_mon_spells_h::RSF_MAX;
     use crate::headers::list_terrain_h::FEAT_FLOOR;

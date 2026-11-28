@@ -1547,6 +1547,8 @@ borg_param_escape_phase_newcomer_wait: 1
 # Mages 592754909 and 1378676237 died paralysed. With 0 no reserve cast can
 # faint. The overexertion experiment is borg-zoo#675.
 
+# Casts within current mana can still use the reserve spell's danger check.
+borg_param_attack_reserve_spell_damage_only: 1
 borg_param_attack_reserve_spell_overexert: 0
 
 # Lightless recovery (#811, #1359). 1 = a monster next to the Borg is the
