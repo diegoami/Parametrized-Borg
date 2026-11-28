@@ -996,8 +996,8 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_confusion_cure_when_stuck` | 0 | flag | 0–1 | `borg_caution.rs:2352` |
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2463` |
-| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:3630` |
-| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:3623` |
+| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:3681` |
+| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:3674` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:1557` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1560` |
 | `town_csw_reserve_percent` | 0 | percent | 0–1000 | `borg_town_capability.rs:1903` |
@@ -3395,7 +3395,7 @@ digger 500 gold.
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:1616` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1167` |
 | `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1364` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:3294` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:3325` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -4321,16 +4321,16 @@ the vendored mechanics model:
 | `escape_landing_trials` | 100 | count | 1–1000 | `borg_escape.rs:393` |
 | `escape_unknown_landing_max_hp` | 30 | hp | 0–10000 | `borg_escape.rs:419` |
 | `escape_unknown_teleport_level_turns` | 2000 | turns | 0–100000 | `borg_escape.rs:1605` |
-| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1837` |
-| `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1846` |
-| `escape_dimension_door_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1852` |
-| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1937` |
-| `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:1964` |
-| `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:1967` |
-| `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:1968` |
-| `escape_stunned_fail` | 35 | percent | 0–100 | `borg_escape.rs:1961` |
+| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1846` |
+| `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1855` |
+| `escape_dimension_door_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1898` |
+| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1946` |
+| `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:1973` |
+| `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:1976` |
+| `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:1977` |
+| `escape_stunned_fail` | 35 | percent | 0–100 | `borg_escape.rs:1982` |
 | `escape_morgoth_hold_hp_tenths` | 5 | tenths | 0–100 | `borg_escape.rs:1982` |
-| `escape_morgoth_hold_glyph_count` | 3 | count | 0–1000 | `borg_escape.rs:1965` |
+| `escape_morgoth_hold_glyph_count` | 3 | count | 0–1000 | `borg_escape.rs:2021` |
 | `escape_risky_danger_extra_tenths` | 3 | tenths | 0–100 | `borg_escape.rs:1999` |
 | `escape_emergency_danger_tenths` | 45 | tenths | 0–100 | `borg_escape.rs:2026` |
 | `escape_morgoth_danger_tenths` | 40 | tenths | 0–100 | `borg_escape.rs:2027` |
@@ -4344,7 +4344,7 @@ the vendored mechanics model:
 | `escape_ordinary_danger_tenths` | 15 | tenths | 0–100 | `borg_escape.rs:2052` |
 | `escape_emergency_fail` | 15 | percent | 0–100 | `borg_escape.rs:2054` |
 | `escape_initial_fail_discount` | 10 | percent | 0–100 | `borg_escape.rs:2058` |
-| `escape_emergency_fail_extra` | 9 | percent | 0–100 | `borg_escape.rs:1964` |
+| `escape_emergency_fail_extra` | 9 | percent | 0–100 | `borg_escape.rs:2076` |
 | `escape_emergency_phase_tolerance` | 75 | count | 0–1000 | `borg_escape.rs:1974` |
 | `escape_emergency_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1974` |
 | `escape_last_ditch_max_level` | 10 | level | 1–51 | `borg_escape.rs:1993` |
@@ -6004,15 +6004,15 @@ still run on their existing paths.
 | `prepared_dl100_min_healing_potions` | 5 | 5 | count | 0–999 | `borg_prepared.rs:786` |
 | `prepared_dl100_min_star_heal_or_life` | 15 | 15 | count | 0–999 | `borg_prepared.rs:793` |
 | `prepared_dl100_min_speed_potions` | 10 | 10 | count | 0–999 | `borg_prepared.rs:800` |
-| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1073` |
-| `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1083` |
+| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1091` |
+| `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1101` |
 | `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1095` |
-| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1071` |
+| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1123` |
 | `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1091` |
-| `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1083` |
+| `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
 | `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1091` |
 | `restock_dl6_min_cures` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1093` |
-| `restock_dl6_min_depth` | 6 | 6 | depth | 0–127 | `borg_prepared.rs:1080` |
+| `restock_dl6_min_depth` | 6 | 6 | depth | 0–127 | `borg_prepared.rs:1132` |
 | `restock_dl10_min_light_radius` | 2 (Necromancer 0) | 2 (Necromancer 0) | radius | 0–99 | `borg_prepared.rs:1105` |
 | `restock_dl10_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1113` |
 | `restock_dl10_min_cures` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1115` |
@@ -7536,7 +7536,7 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1426` |
 | `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:1714` |
 | `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:1715` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:3335` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:3366` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7623,7 +7623,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:3429` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:3480` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1651` |
 
 ## Grouped monster messages (#915)
@@ -7918,9 +7918,9 @@ These are P9 candidates. The shipped settings are neutral during P8.
 |---|---|---|---|---|
 | `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:326` |
 | `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:327` |
-| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:3624` |
+| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:3675` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1307` |
-| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:3343` |
+| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:3374` |
 | `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1686` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1187` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:260` |
@@ -9194,7 +9194,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:713` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:715` |
 
 ### Drops from clear floor (#1397)
 
@@ -9208,7 +9208,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1302` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1323` |
 
 ### Spare lanterns (#1413)
 
