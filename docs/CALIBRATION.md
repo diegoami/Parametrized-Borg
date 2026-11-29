@@ -9471,7 +9471,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2489` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2501` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:256` |
 
@@ -10102,9 +10102,16 @@ visit's bounce limit (`antibounce_count > 1350`, 1,349 thinks).
 a shop square `drop_surplus` first steps to adjacent clear floor
 (`step_to_drop_floor`, #1397's check), or acts not at all when no safe grid
 is next to it, so other checks take the turn. Off a shop square a stack
-already marked ignored is dropped with `d` (cmd-pickup.c 77, 419 never pick
-an ignored object up again) instead of going through the menu again. 0 is
-#1256's ignore wherever the Borg stands. The throw policy is unchanged.
+already marked ignored is only inscribed instead of going through the menu
+again: cmd-obj.c:do_cmd_inscribe sets `PN_IGNORE`, and ignore_drop drops the
+marked stack at once (cmd-pickup.c 77, 419 never pick it up again). A stack
+inscribed `!d` or `!*` keeps its slot and leaves the turn to other checks.
+0 is #1256's ignore wherever the Borg stands. The throw policy is unchanged.
+
+Review of #1482 (Codex, `a7036811`): the first version inscribed the marked
+stack and then queued `d` with its letter. The inscription had already
+dropped it, so the `d` dropped the next stack in that slot (8 Phase Door on
+the Cemetery save).
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|

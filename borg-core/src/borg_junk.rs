@@ -1017,15 +1017,27 @@ pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
 /// On a shop square, step to clear floor first (`Some(true)`), or leave the
 /// turn to other actions when no safe grid is next to it (`Some(false)`).
 /// Off it, a stack still marked ignored (it was marked on a shop square) is
-/// dropped plainly; cmd-pickup.c (77, 419) never picks an ignored object up
-/// again. `None`: the ignore menu takes the stack out of the pack.
+/// only inscribed: cmd-obj.c:do_cmd_inscribe (211) sets PN_IGNORE, and
+/// ignore_drop then drops the marked stack at once. A queued `d` would
+/// find the next stack in the freed slot (review of #1482: 8 Phase Door).
+/// A `!d` or `!*` inscription stops that drop (obj-ignore.c:662), so such
+/// a stack leaves the turn to other actions. cmd-pickup.c (77, 419) never
+/// picks an ignored object up again. `None`: the ignore menu takes the
+/// stack out of the pack.
 fn harmful_ignore_blocked(st: &mut BorgState, slot: usize) -> Option<bool> {
     if engine::feat_is_shop(i32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat)) {
         return Some(step_to_drop_floor(st).unwrap_or(false));
     }
     if engine::inven_object(&st.access, slot).is_some_and(|item| item.marked_ignored()) {
+        let note = crate::borg_item::item_note(st, &st.items.items[slot]);
+        if note.windows(2).any(|mark| matches!(mark, b"!d" | b"!*")) {
+            return Some(false);
+        }
         note_desc(st, "# Dropping ignored harmful stack ", slot as i32, ".");
-        drop_ignored_pack_stack(st, slot as i32);
+        borg_keypress(st, key(b'{'));
+        slot_keys(st, slot as i32);
+        borg_keypresses(st, b"borg ignore");
+        borg_keypress(st, KC_ENTER);
         return Some(true);
     }
     None

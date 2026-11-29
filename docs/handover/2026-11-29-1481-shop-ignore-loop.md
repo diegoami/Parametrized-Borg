@@ -31,19 +31,30 @@ messages at `974a4f4d`).
   `harmful_ignore_blocked` in `borg_junk.rs`. On a shop square the Borg steps
   to clear floor first (`step_to_drop_floor`), or leaves the turn to other
   checks when no safe grid is next to it. A stack already marked ignored is
-  dropped with `d` (`drop_ignored_pack_stack`).
-- Test-only frontend hook `BORGH_TEST_SHOP_ENTRANCE=N` (`main-borgh.c`,
-  test-junk-consumables builds): the town fixture starts on store N's
-  entrance.
+  only inscribed: the inscription sets `PN_IGNORE`, and Angband drops it.
+- Test-only frontend hooks (`main-borgh.c`, test-junk-consumables builds):
+  `BORGH_TEST_SHOP_ENTRANCE=N` starts the town fixture on store N's
+  entrance; `BORGH_TEST_MARK_IGNORED=TVAL:SVAL` marks that kind's carried
+  stacks ignored, as on the Cemetery save.
 - Native regression `test_harmful_stack_on_a_shop_entrance_is_dropped_off_it`
   in `engine/tests/test_junk_consumables.py`: from the Alchemist's entrance
   the shipped settings step off and drop the stack, and later game turns
   follow; at 0 the game turn never moves and Ignore toggles every think.
-- The Cemetery save with the switch on steps off, drops the marked stack with
-  `d`, shops, and goes down: CL4 on DL1 at turn 63,433 after 3,000 keys. With
-  the switch at 0 it still loops.
+  `test_a_stack_marked_on_a_shop_entrance_goes_alone`: a marked stack
+  followed by Cure Light Wounds and Phase Door; only the marked stack leaves
+  the pack. It fails on `a7036811` (8 Phase Door dropped).
+- The Cemetery save with the switch on steps off, drops only the marked
+  stack, keeps its 8 Phase Door, shops, and goes down (CL3 on DL1 at turn
+  46,303 after 3,000 keys). With the switch at 0 it still loops.
 - Smoke (`BORG_CORE` default, borg-rs): 4/4 identical to `smoke-borg-rs`, no
   re-record.
+
+## Review of #1482 (Codex, `a7036811`)
+
+- P1: the already-ignored branch inscribed the stack and queued `d` with its
+  letter. The inscription had already made Angband drop the stack, so the
+  `d` dropped the next one (8 Phase Door on the Cemetery save). Fixed: the
+  inscription alone, and the regression above.
 
 ## Not checked
 

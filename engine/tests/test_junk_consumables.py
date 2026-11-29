@@ -25,6 +25,7 @@ CONFUSION = (26, 36)
 SLOWNESS = (26, 38)
 SLIME_MOLD_JUICE = (26, 33)
 CURE_LIGHT_WOUNDS = (26, 8)
+PHASE_DOOR = (25, 1)
 TELEPORTATION = (25, 2)
 SUMMON_MONSTER = (25, 15)
 SUMMONING = (22, 1)
@@ -176,6 +177,25 @@ class JunkConsumablesTest(unittest.TestCase):
         self.assertEqual({frame["turn"] for frame in frames}, {frames[0]["turn"]})
         self.assertGreater(messages.count("# Discarding known harmful stack Potions of Slowness {ignore}."), 10)
         self.assertNotIn("You drop 5 Potions of Slowness", messages)
+
+    def test_a_stack_marked_on_a_shop_entrance_goes_alone(self):
+        # Review of #1482 (P1). On the Cemetery save the stack was already
+        # marked ignored on the entrance. Off it, inscribing the stack makes
+        # Angband drop it (cmd-obj.c:do_cmd_inscribe sets PN_IGNORE), so a
+        # queued `d` with the same letter dropped the 8 Phase Door that took
+        # the slot. The useful stacks after it stay carried.
+        kit = [(SLOWNESS, 5, True, 0), (CURE_LIGHT_WOUNDS, 2, True, 0), (PHASE_DOOR, 8, True, 0)]
+        env = {"BORGH_TEST_SHOP_ENTRANCE": "4", "BORGH_TEST_MARK_IGNORED": "%d:%d" % SLOWNESS}
+        messages, frames = self.launch(kit, keys=90, env=env)
+        self.assertIn("# Stepping to clear floor before dropping", messages)
+        self.assertIn("# Dropping ignored harmful stack Potions of Slowness {ignore}.", messages)
+        self.assertIn("You drop 5 Potions of Slowness", messages)
+        self.assertNotIn("# Discarding known harmful stack", messages)
+        for item in ("8 Scrolls of Phase Door", "2 Potions of Cure Light Wounds"):
+            with self.subTest(item=item):
+                self.assertNotIn(f"You drop {item}", messages)
+        self.assertNotIn("You have no more Scrolls of Phase Door", messages)
+        self.assertGreater(frames[-1]["turn"], frames[0]["turn"])
 
     def test_town_drinks_the_stat_trade_it_accepts_and_sells_the_one_it_refuses(self):
         # #1371. The fixture is a Human Warrior (Strength 17, Intelligence
