@@ -1074,6 +1074,15 @@ fn stair_frame(st: &mut BorgState, scum: Option<&Scum>) -> Option<StairFrame> {
         return None;
     }
 
+    // borg-reborn-rs (issue "Get out of breadth first search or mixed search
+    // if teleported or the stairs to go up is unreachable"): after a
+    // teleport on this level, or with known up staircases the Borg cannot
+    // walk to over known grids, C's methods explore (`borg_leash::stranded`;
+    // a down staircase beside it would not bring it back).
+    if crate::borg_leash::stranded(st) {
+        return None;
+    }
+
     /* Rings: one spread from every known staircase */
     wipe_and_clear(st);
     for i in 0..i32::from(st.stairs.less.num) {
