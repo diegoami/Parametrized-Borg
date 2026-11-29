@@ -446,6 +446,11 @@ pub(crate) const HUNGRY_PERCENT: i64 = 15;
 /// record, or every tail off): all 0.
 pub(crate) const TAIL_POLICY: usize = CSW_RESERVE + 1;
 const _: () = assert!(TAIL_POLICY + 1 == NAMES.len());
+/// Added to the policy row's demand by a plan scored after #1433 (owner,
+/// 2026-11-29): Detect Invisible takes no tail past its minimum. A row without it
+/// (a plan recorded before) scores Detect Invisible with the shared tail, as
+/// then, so a replay does not change an old plan's values.
+pub(crate) const INVISIBLE_UNTAILED: i64 = 1 << 40;
 pub const NAMES: [&str; 87] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
     "ranged damage", "teleport", "level escape", "teleport other", "digging", "trap/door detection",
     "monster detection", "invisible detection", "mapping", "illumination", "speed", "resist fire",
@@ -480,10 +485,10 @@ fn extra_gain(m: &Model, r: &[i64; 5], n: i64) -> i64 {
     coverage(r, past((r[3] + n).max(0))) - coverage(r, past(r[3]))
 }
 
-fn coverage(row: &[i64; 5], amount: i64) -> i64 { coverage_with(row, amount, [0; 3]) }
+fn coverage(row: &[i64; 5], amount: i64) -> i64 { coverage_with(row, amount, [0; 4]) }
 
 /// `coverage` with the model's tail percents (`Model::tails`).
-fn coverage_with(row: &[i64; 5], amount: i64, tails: [i32; 3]) -> i64 {
+fn coverage_with(row: &[i64; 5], amount: i64, tails: [i32; 4]) -> i64 {
     if amount <= 0 || row[1] <= 0 { return 0; }
     if row[0] == CSW_RESERVE as i64 {
         let first = amount.min(UNIT);
@@ -502,7 +507,7 @@ fn coverage_with(row: &[i64; 5], amount: i64, tails: [i32; 3]) -> i64 {
         // borg-reborn-rs (owner, 2026-11-29: Cure Critical Wounds "works as
         // Word of Recall"): copies past the row's requirement are worth
         // something, each less than the last, never a ceiling.
-        if let Some(percent) = prepared_tail_percent(row[0], tails[0], tails[1]) {
+        if let Some(percent) = prepared_tail_percent(row[0], tails[0], tails[1], tails[3]) {
             return reserved + prepared_tail(row[1], target, amount, percent);
         }
         // borg-reborn-rs (owner, 2026-11-29: "and for these no minimum"): the
@@ -527,11 +532,15 @@ impl Model {
         }
     }
     /// The tail percents the plan is scored with (review of #1474, P1): the
-    /// policy row's, [Cure Critical Wounds, the other prepared rows, the rest];
-    /// all 0 when the model has none.
-    pub(crate) fn tails(&self) -> [i32; 3] {
+    /// policy row's, [Cure Critical Wounds, the other prepared rows, the rest,
+    /// Detect Invisible]; all 0 when the model has none. Detect Invisible's is the
+    /// shared one, unless the row carries `INVISIBLE_UNTAILED` (#1433): a plan
+    /// recorded before that change took the shared tail on it, and replays so.
+    pub(crate) fn tails(&self) -> [i32; 4] {
         let at = |v: i64| i32::try_from(v.clamp(0, 10_000)).unwrap_or(0);
-        self.curves.get(TAIL_POLICY).map_or([0; 3], |r| [at(r[1]), at(r[3]), at(r[4])])
+        self.curves.get(TAIL_POLICY).map_or([0; 4], |r| {
+            [at(r[1]), at(r[3]), at(r[4]), if r[2] >= INVISIBLE_UNTAILED { 0 } else { at(r[3]) }]
+        })
     }
     /// The healing units the decay takes off `copies` (in `UNIT`s per copy) of
     /// each healing potion: what a pack of 40 Cure Light Wounds adds to the
@@ -616,7 +625,7 @@ impl Model {
     /// hard floor while the target is the early one, from the policy row's demand
     /// (`UNIT` = no early target: all of them, as before; `UNIT + 1 + n` = n).
     fn ccw_hard_cap(&self) -> Option<i32> {
-        let d = self.curves.get(TAIL_POLICY)?[2];
+        let d = self.curves.get(TAIL_POLICY)?[2] % INVISIBLE_UNTAILED;
         (d > UNIT).then(|| i32::try_from((d - UNIT - 1).clamp(0, 99)).unwrap_or(0))
     }
     /// borg-reborn-rs (#1151): the copies of a fuel stack the light reserve
@@ -2024,7 +2033,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     } else { None };
     if tails.iter().any(|&p| p > 0) || ccw_hard.is_some() {
         while model.curves.len() < TAIL_POLICY { model.curves.push([model.curves.len() as i64, 0, UNIT, 0, 0]); }
-        model.curves.push([TAIL_POLICY as i64, i64::from(tails[0]), ccw_hard.map_or(UNIT, |h| UNIT + 1 + h),
+        model.curves.push([TAIL_POLICY as i64, i64::from(tails[0]), ccw_hard.map_or(UNIT, |h| UNIT + 1 + h) + INVISIBLE_UNTAILED,
             i64::from(tails[1]), i64::from(tails[2])]);
     }
     debug_assert!(model.valid());
@@ -2678,14 +2687,16 @@ mod tests {
     /// when it has one, and no other row is a prepared row.
     #[test]
     fn every_prepared_row_has_a_tail() {
-        for row in [PREP_POISON, PREP_CURSE, PREP_INVISIBLE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE] {
-            assert_eq!(prepared_tail_percent(row as i64, 50, 25), Some(25), "{}: the shared percent", NAMES[row]);
-            assert_eq!(prepared_tail_percent(row as i64, 0, 0), Some(0), "{}: off", NAMES[row]);
+        for row in [PREP_POISON, PREP_CURSE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE] {
+            assert_eq!(prepared_tail_percent(row as i64, 50, 25, 0), Some(25), "{}: the shared percent", NAMES[row]);
+            assert_eq!(prepared_tail_percent(row as i64, 0, 0, 0), Some(0), "{}: off", NAMES[row]);
         }
-        assert_eq!(prepared_tail_percent(PREP_CCW as i64, 50, 25), Some(50), "Cure Critical Wounds: its resolved percent");
-        assert_eq!(prepared_tail_percent(PREP_CCW as i64, 0, 25), Some(0), "none while its gate holds");
+        assert_eq!(prepared_tail_percent(PREP_INVISIBLE as i64, 50, 25, 0), Some(0), "#1433: Detect Invisible takes no tail");
+        assert_eq!(prepared_tail_percent(PREP_INVISIBLE as i64, 50, 25, 25), Some(25), "a plan before #1433: the shared one");
+        assert_eq!(prepared_tail_percent(PREP_CCW as i64, 50, 25, 0), Some(50), "Cure Critical Wounds: its resolved percent");
+        assert_eq!(prepared_tail_percent(PREP_CCW as i64, 0, 25, 0), Some(0), "none while its gate holds");
         for row in [RECALL, RECALL_RESERVE, PHASE_RESERVE, FIRST_CURE, DEV_ATTACK, RESTORE_STAT_RESERVE] {
-            assert_eq!(prepared_tail_percent(row as i64, 50, 25), None, "{} is not a prepared row", NAMES[row]);
+            assert_eq!(prepared_tail_percent(row as i64, 50, 25, 25), None, "{} is not a prepared row", NAMES[row]);
         }
     }
 
@@ -2755,14 +2766,33 @@ mod tests {
         let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
         m.curves[BOOKS] = [BOOKS as i64, 100 * UNIT, -UNIT, 0, 0];
         let spare = |m: &Model| m.gain(&[(BOOKS, 2 * UNIT)]) - m.gain(&[(BOOKS, UNIT)]);
-        assert_eq!(m.tails(), [0; 3]);
+        assert_eq!(m.tails(), [0; 4]);
         assert_eq!(spare(&m), 0, "no policy: the requirement alone");
         m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, 50, UNIT, 25, 25];
-        assert_eq!(m.tails(), [50, 25, 25]);
+        assert_eq!(m.tails(), [50, 25, 25, 25]);
         assert!(spare(&m) > 0, "the policy row values the spare");
         m.curves.truncate(TAIL_POLICY);
-        assert_eq!(m.tails(), [0; 3], "an older record has no policy row");
+        assert_eq!(m.tails(), [0; 4], "an older record has no policy row");
         assert_eq!(spare(&m), 0);
+    }
+
+    /// Review of #1485, P2: Detect Invisible takes no tail in a plan scored after
+    /// #1433, but a plan recorded before took the shared one on it, and a replay
+    /// scores that plan as then: the row's `INVISIBLE_UNTAILED` is what tells
+    /// them apart, in the record and not in the process.
+    #[test]
+    fn an_older_plan_keeps_its_detect_invisible_tail() {
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        m.curves[PREP_INVISIBLE] = [PREP_INVISIBLE as i64, 100 * UNIT, -4 * UNIT, 0, 0];
+        let fifth = |m: &Model| m.gain(&[(PREP_INVISIBLE, 5 * UNIT)]) - m.gain(&[(PREP_INVISIBLE, 4 * UNIT)]);
+        m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, 50, UNIT, 25, 25];
+        assert!(fifth(&m) > 0, "recorded before #1433: the fifth scroll is worth something, as then");
+        m.curves[TAIL_POLICY][2] += INVISIBLE_UNTAILED;
+        assert_eq!(fifth(&m), 0, "scored after #1433: nothing past the minimum");
+        assert_eq!(m.tails(), [50, 25, 25, 0]);
+        assert_eq!(m.ccw_hard_cap(), None, "the flag is not an early Cure Critical Wounds target");
+        m.curves[TAIL_POLICY][2] = UNIT + 1 + 2 + INVISIBLE_UNTAILED;
+        assert_eq!(m.ccw_hard_cap(), Some(2), "and does not hide one");
     }
 
     /// Owner, 2026-11-29: "and for these no minimum": the device charges, the
@@ -3772,12 +3802,16 @@ fn prepared_tail(weight: i64, target: i64, amount: i64, tail_percent: i32) -> i6
 /// borg-reborn-rs (owner, 2026-11-29: "we need to have curves for all of these"):
 /// the tail percent of a prepared row, or None for a row that is not one. Every
 /// prepared remedy (Cure Critical Wounds, Neutralize Poison, the poison, curse,
-/// Detect Invisible, confusion and fear rows) takes the shared percent; Cure
-/// Critical Wounds its own, already resolved (`ccw_tail_percent`).
-fn prepared_tail_percent(row: i64, ccw: i32, shared: i32) -> Option<i32> {
+/// confusion and fear rows) takes the shared percent; Cure Critical Wounds its
+/// own, already resolved (`ccw_tail_percent`). The Detect Invisible row takes
+/// `invisible`: none since #1433 (owner, 2026-11-29: "too many detect invisible
+/// compared to other objects"; its copies are its minimum and nothing past them),
+/// the shared percent in a plan recorded before (`Model::tails`).
+fn prepared_tail_percent(row: i64, ccw: i32, shared: i32, invisible: i32) -> Option<i32> {
     let is = |r: usize| row == r as i64;
     if is(PREP_CCW) { Some(ccw) }
-    else if [PREP_POISON, PREP_CURSE, PREP_INVISIBLE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE].into_iter().any(is) { Some(shared) }
+    else if is(PREP_INVISIBLE) { Some(invisible) }
+    else if [PREP_POISON, PREP_CURSE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE].into_iter().any(is) { Some(shared) }
     else { None }
 }
 

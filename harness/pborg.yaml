@@ -305,7 +305,9 @@ borg_param_town_home_reserve: 1
 
 borg_param_town_prepared_percent: 8
 borg_param_town_prepared_poison: 3
-borg_param_town_prepared_invisible: 4
+# #1433 (owner, 2026-11-29: Detect Invisible worth less overall, "but it must be
+# there"): 4 -> 3 copies, and its read curve below 20/10/3 -> 15/8/2 percent.
+borg_param_town_prepared_invisible: 3
 borg_param_town_prepared_curse: 2
 borg_param_town_prepared_confusion: 2
 borg_param_town_prepared_fear: 2
@@ -345,7 +347,7 @@ borg_param_town_prepared_ccw_percent: 112
 borg_param_town_prepared_ccw_tail_percent: 50
 # The same for every other prepared remedy (owner, 2026-11-29: "we need to have
 # curves for all of these"; a hypothesis until borg-zoo measures it): past its
-# copies (Detect Invisible 4, Remove Curse 2, confusion 2, fear 2, poison 3,
+# copies (Detect Invisible 3, Remove Curse 2, confusion 2, fear 2, poison 3,
 # Neutralize Poison 2) each is worth less than the last, never nothing, up to
 # this percent of the row's whole requirement. 25: smaller than Cure Critical
 # Wounds', which is the dear one to run short of. 0 = the ceilings of #863.
@@ -458,7 +460,12 @@ borg_param_town_staple_decay_percent: 80
 borg_param_town_staple_clw: 6
 borg_param_town_staple_csw: 6
 borg_param_town_staple_ccw: 4
-borg_param_town_staple_phase: 12
+# #1433 (owner, 2026-11-29: "too many phase doors compared to other objects", then
+# "cut both a little more aggressively, but it must be there"; a hypothesis until
+# borg-zoo measures it): the knee 12 -> 8 and the curve scale 175 -> 125 below, and
+# each class's by about the same ratio (knee x 2/3, scale x 5/7), much less buying of
+# spares; the reserve of 6 stays, so the first six are still bought first.
+borg_param_town_staple_phase: 8
 borg_param_town_staple_oil: 10
 borg_param_town_staple_food: 4
 borg_param_town_staple_light: 4
@@ -956,14 +963,6 @@ borg_param_attack_arrow_point_blank_divisor: 5
 
 borg_param_kill_live_min_power: 1
 
-# The floor above also covers a monster at exactly 0 HP (#975, owner
-# 2026-11-22: "the flag should be turned on"). The engine kills a monster only
-# below 0 (mon-util.c:1300), so a 2-HP grey mold hit for 2 lives; at 0 the
-# Borg rated it at 0 HP, scored every attack 0 and walked next to it (Hobbit
-# Ranger 282602274). Needs kill_live_min_power above 0. borg-zoo#670 measures it.
-
-borg_param_kill_live_zero_hp: 1
-
 # #915: grouped monster messages. The engine writes the subject of a message
 # for several monsters of one race as "N <plural>" ("3 cave spiders start
 # moving faster.", mon-msg.c:333-345); the Borg's race guess takes any name
@@ -1006,26 +1005,12 @@ borg_param_trait_speed_timed: 0
 # (no wands: C never aims one in town), and the hunt walks to it below CL20
 # (not a Mage or Necromancer below CL25: C's town hunt stays breeders only).
 # A lower min_damage takes more monsters; a higher bonus picks them sooner
-# over the others. Change together. 0 = C.
+# over the others. Experimental settings are listed in harness/README.md. 0 = C.
 # Impact: not on the file's 6-game measure; on 18 classes-18 games (100,000
 # turns) with the shipped list, 2 of 18 play differently (0 deaths, sum of
 # CL 99 as main); with caution_town_never_scary = 1, 3 deaths, CL 89.
 
 borg_param_attack_town_dangerous_on_sight: 0
-borg_param_attack_town_dangerous_min_damage: 6
-borg_param_attack_town_dangerous_bonus_percent: 300
-
-# Follow-ups to the switch above (#637), each 0 = as #619. caster_walk: a
-# Mage or Necromancer below CL25 walks to them too, with half its mana.
-# wand: a wand (not Wonder) may be aimed at them in town, only at them.
-# bonus_whole: the bonus multiplies the danger term of the attack's value
-# too, so they are the target for certain. Each needs on_sight at 1.
-# Impact: not on the file's 6-game measure; see CALIBRATION (#637).
-
-borg_param_attack_town_dangerous_caster_walk: 0
-borg_param_attack_town_dangerous_wand: 0
-borg_param_attack_town_dangerous_bonus_whole: 0
-
 # An unseen attacker (#697, #831): "Something touches you" makes no monster,
 # so no danger, and the Borg rested through it until it died (Blackguards
 # 2078477958 and 2037495442: impaired regeneration, a clear icky thing).
@@ -1319,7 +1304,7 @@ borg_param_town_heal_curve_scale_percent: 100
 # Door curve stretches as healing's (weight and demand together); the oil
 # scale weights each flask's thrown damage (flasks kept as lantern fuel are
 # not changed). 100 = before #682. Class exceptions are below.
-borg_param_town_phase_curve_scale_percent: 175
+borg_param_town_phase_curve_scale_percent: 125
 borg_param_town_oil_curve_scale_percent: 100
 
 # #1119: first discretionary radius-one room-lighting cast needs evidence of darkness.
@@ -1383,9 +1368,9 @@ borg_param_town_ranger_arrows_curve_scale_percent: 0
 # weight, never bought). Impact: see CALIBRATION (#831).
 
 borg_param_town_invisible_count: 2
-borg_param_town_invisible_percent: 20
-borg_param_town_invisible_evil_percent: 10
-borg_param_town_invisible_spell_percent: 3
+borg_param_town_invisible_percent: 15
+borg_param_town_invisible_evil_percent: 8
+borg_param_town_invisible_spell_percent: 2
 
 # Phase Door reserve (#761, owner 2026-11-20: "we need to value phase doors
 # much more, especially for rangers"): the first town_phase_reserve Phase
@@ -1636,17 +1621,6 @@ borg_param_attack_reserve_spell_overexert: 0
 # Borg stops). Shipped 1 (owner, 2026-11-27; a hypothesis for the zoo).
 borg_param_lightless_fallback: 1
 
-# borg-rs v15R fixes (#1353, borg-rs 5e6cd07, from better-borg-c v14/v15).
-# 0 = borg-rs at our pin 8c5d000a. Shipped on (owner, 2026-11-27).
-# - Mind blast priced as the engine casts it (monster_spell.txt:665-670):
-#   8d8 damage, plus confusion danger without resist confusion.
-borg_param_danger_mind_blast_upstream: 1
-# - Retreat gives up a direction whose first step is next to a faster monster.
-borg_param_caution_retreat_adjacent_faster_upstream: 1
-# - Without light, "You have removed the" clears remembered rubble around
-#   the Borg (the grid it dug) instead of reading only the goal grid.
-borg_param_messages_dark_rubble_upstream: 1
-
 # #933 (seed 829474344): no strategic retreat from a lone immobile neighbour
 # that melee kills in this many turns while the danger here from every
 # monster over the fight stays below the percent of the HP. The turns ship 0
@@ -1756,21 +1730,6 @@ borg_param_caution_note_standing_on_stairs: 1
 # Enabled by owner (#1247).
 borg_param_stairs_descent_gates_without_upstair: 1
 
-# #916: no strategic retreat (the step to a happier grid) while an awake
-# adjacent monster record (no freshness or mobility check) has a haste
-# forecast at least the margin above player->state.speed: observed mspeed,
-# +10 for observed FAST, the engine's SLOW adjustment (mon-move.c:1928-1938)
-# not subtracted, so not the engine's net speed. Also, the selected
-# destination's danger at or above HP vetoes the whole retreat (no other
-# candidate tried, first step unchecked). The escapes and the outmatched cure
-# decide. Shipped 0 (today's play): in borg-zoo#652's small and medium runs
-# (360 starts) it rescued none and newly killed 3 (one, the Ranger's Fang
-# death, follows the refusals directly; the Paladin and the Priest died
-# later). Where no escape takes the turn the Borg fights instead. Margin 5,
-# the HP cutoff and margin 15 (where the three new deaths replay the
-# control) are hypotheses.
-borg_param_caution_retreat_from_faster: 0
-borg_param_caution_retreat_faster_margin: 5
 # #751 (owner on 247597266): with a ranged attack and nothing adjacent, the
 # desperate walk does not start toward a dangerous monster within this many
 # grids of its path and nearer the stairs (0 = C).
@@ -2502,7 +2461,7 @@ borg_param_attack_preference_warrior_thrown_permille: 1200
 borg_param_town_heal_curve_scale_percent_warrior: 50
 borg_param_town_heal_reserve_hp_percent_warrior: 100
 borg_param_town_devices_percent__warrior: 75
-borg_param_town_phase_curve_scale_percent__warrior: 75
+borg_param_town_phase_curve_scale_percent__warrior: 53
 borg_param_caution_breeder_hunt_max_count__warrior: 7
 borg_param_prepared_dl2_min_clevel__warrior: 6
 borg_param_prepared_dl34_min_hp__warrior: 0
@@ -2514,7 +2473,7 @@ borg_param_prepared_deep_clevel_offset__warrior: 7
 borg_param_prepared_deep_min_clevel__warrior: 0
 borg_param_prepared_deep_max_clevel__warrior: 40
 borg_param_town_staple_clw__warrior: 7
-borg_param_town_staple_phase__warrior: 16
+borg_param_town_staple_phase__warrior: 10
 borg_param_town_staple_oil__warrior: 15
 borg_param_attack_throw_point_blank_divisor__warrior: 0
 borg_param_stair_scum_slack_steps__warrior: 4
@@ -2569,7 +2528,7 @@ borg_param_attack_preference_priest_spell_permille: 1700
 borg_param_town_heal_curve_scale_percent_priest: 125
 borg_param_town_heal_reserve_hp_percent_priest: 250
 borg_param_town_devices_percent__priest: 125
-borg_param_town_phase_curve_scale_percent__priest: 125
+borg_param_town_phase_curve_scale_percent__priest: 89
 borg_param_town_oil_curve_scale_percent__priest: 150
 borg_param_light_detect_evil_spell_min_level__priest: 10
 borg_param_prepared_dl2_min_clevel__priest: 10
@@ -2616,7 +2575,7 @@ borg_param_attack_preference_paladin_melee_permille: 1800
 borg_param_attack_preference_paladin_spell_permille: 1200
 borg_param_town_heal_curve_scale_percent_paladin: 75
 borg_param_town_heal_reserve_hp_percent_paladin: 150
-borg_param_town_phase_curve_scale_percent__paladin: 100
+borg_param_town_phase_curve_scale_percent__paladin: 71
 borg_param_town_oil_curve_scale_percent__paladin: 125
 borg_param_light_detect_evil_spell_min_level__paladin: 10
 borg_param_caution_breeder_hunt_max_count__paladin: 6
@@ -2629,7 +2588,7 @@ borg_param_prepared_deep_clevel_offset__paladin: 9
 borg_param_prepared_deep_min_clevel__paladin: 0
 borg_param_prepared_deep_max_clevel__paladin: 42
 borg_param_town_staple_clw__paladin: 5
-borg_param_town_staple_phase__paladin: 14
+borg_param_town_staple_phase__paladin: 10
 borg_param_town_staple_oil__paladin: 11
 borg_param_attack_throw_point_blank_divisor__paladin: 0
 borg_param_explore_bfs_max_hp__paladin: 31
@@ -2641,7 +2600,7 @@ borg_param_attack_preference_rogue_projectile_permille: 1300
 borg_param_attack_preference_rogue_thrown_permille: 1600
 borg_param_attack_arrow_point_blank_divisor_rogue: 3
 borg_param_town_devices_percent__rogue: 135
-borg_param_town_phase_curve_scale_percent__rogue: 125
+borg_param_town_phase_curve_scale_percent__rogue: 89
 borg_param_town_oil_curve_scale_percent__rogue: 125
 borg_param_caution_breeder_hunt_max_count__rogue: 6
 borg_param_prepared_dl2_min_clevel__rogue: 7
@@ -2653,7 +2612,7 @@ borg_param_prepared_mid_clevel_offset__rogue: 0
 borg_param_prepared_deep_clevel_offset__rogue: 12
 borg_param_prepared_deep_min_clevel__rogue: 0
 borg_param_prepared_deep_max_clevel__rogue: 45
-borg_param_town_staple_phase__rogue: 16
+borg_param_town_staple_phase__rogue: 10
 borg_param_attack_throw_point_blank_divisor__rogue: 0
 borg_param_explore_bfs_max_hp__rogue: 33
 borg_param_stair_scum_slack_steps__rogue: 3
@@ -2663,7 +2622,7 @@ borg_param_town_quiver_trim_reserve__rogue: 60
 borg_param_attack_preference_ranger_projectile_permille: 2000
 borg_param_attack_arrow_point_blank_divisor_ranger: 2
 borg_param_town_devices_percent__ranger: 115
-borg_param_town_phase_curve_scale_percent__ranger: 150
+borg_param_town_phase_curve_scale_percent__ranger: 106
 borg_param_town_phase_reserve__ranger: 10
 borg_param_town_first_cure__ranger: 2
 borg_param_town_oil_curve_scale_percent__ranger: 50
@@ -2681,7 +2640,7 @@ borg_param_town_oil_apart__ranger: 0
 borg_param_town_ranger_arrows_max__ranger: 50
 borg_param_town_ranger_arrows_curve_scale_percent__ranger: 50
 borg_param_town_staple_clw__ranger: 7
-borg_param_town_staple_phase__ranger: 20
+borg_param_town_staple_phase__ranger: 14
 borg_param_town_staple_oil__ranger: 6
 borg_param_explore_bfs_max_hp__ranger: 41
 borg_param_stair_scum_slack_steps__ranger: 3
@@ -2691,7 +2650,7 @@ borg_param_town_departure_free_weight__ranger: 110
 # blackguard
 borg_param_attack_preference_blackguard_melee_permille: 1600
 borg_param_attack_preference_blackguard_spell_permille: 1400
-borg_param_town_phase_curve_scale_percent__blackguard: 50
+borg_param_town_phase_curve_scale_percent__blackguard: 35
 borg_param_caution_breeder_hunt_max_count__blackguard: 8
 borg_param_prepared_dl2_min_clevel__blackguard: 7
 borg_param_prepared_dl34_min_hp__blackguard: 0
@@ -2703,7 +2662,7 @@ borg_param_prepared_deep_clevel_offset__blackguard: 7
 borg_param_prepared_deep_min_clevel__blackguard: 0
 borg_param_prepared_deep_max_clevel__blackguard: 40
 borg_param_town_staple_clw__blackguard: 7
-borg_param_town_staple_phase__blackguard: 16
+borg_param_town_staple_phase__blackguard: 10
 borg_param_town_staple_oil__blackguard: 14
 borg_param_town_phase_reserve__blackguard: 10
 borg_param_attack_throw_point_blank_divisor__blackguard: 0

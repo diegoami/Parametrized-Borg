@@ -319,13 +319,11 @@ parameters! {
     flow_leash_recall_max_level => (5, "level", 0, 51, "borg_flow.rs:2683", "#1062: flow_leash_teleported_recall applies up to this character level (the issue's CL1-5). Hypothesis."),
     flow_leash_recall_steps => (30, "steps", 0, 250, "borg_flow.rs:2684", "#1062: flow_leash_teleported_recall reads Recall when the jump leaves the nearest known staircase more than this many flow steps away (C's return leash at CL5 is 29 grids: 3 x CL + 14). Hypothesis: no measurement chose 30."),
     flow_leash_recall_min_jump => (12, "grids", 2, 250, "borg_flow.rs:2685", "#1062 (review of #1087, finding 4): flow_leash_teleported_recall counts a jump whose cause the Borg does not know (not its own action, not a teleport trap: a monster's teleport-to, ...) as a teleport from this many grids (engine::distance). Phase Door asks for 9 to 11 grids and lands on the eligible grid nearest that (TELEPORT:10, object.txt, randomised by a quarter in effect_handler_TELEPORT, effect-handler-general.c); the teleport trap and the Teleportation scroll are TELEPORT:M80 and :M60, percentages of the distance to the level's edge, so 12 counts them and not Phase Door, as the issue asks (a trap or a Teleport scroll). 2 = any jump of more than one grid."),
-    kill_live_min_power => (0, "hp", 0, 10, "borg_flow_kill.rs:402", "#546 (owner): a living monster (hp above 0) is estimated at least this many hit points; the estimate truncates twice and puts a monster left with 1 HP of 9 at 0, which every attack's overkill cap then scores 0; 0 = off (C's estimate)."),
-    kill_live_zero_hp => (0, "flag", 0, 1, "borg_flow_kill.rs:403", "#975: kill_live_min_power's floor also applies to a monster at exactly 0 HP, which the engine leaves alive (mon_take_hit kills only at hp < 0, mon-util.c:1300); a 2-HP grey mold hit for 2 read 0 HP, so every ranged attack on it scored 0 (the overkill cap) and the Borg walked next to it; needs kill_live_min_power above 0; 0 = off, as before (hp 0 is estimated at 0)."),
+    kill_live_min_power => (0, "hp", 0, 10, "borg_flow_kill.rs:402", "#546 (owner): a living monster (HP zero or higher) is estimated at least this many hit points; the estimate truncates twice and puts a monster left with 1 HP of 9 at 0, which every attack's overkill cap then scores 0; 0 = off (C's estimate)."),
     kill_grouped_names => (0, "flag", 0, 1, "borg_flow_kill.rs:1304", "#915: 1 = read the engine's grouped monster subjects, \"N <plural>\" (mon-msg.c:333-345: \"3 cave spiders start moving faster.\"), as that race (its monster.txt plural, or plural_aux undone, mon-desc.c:27-36) instead of guessing the player ghost (in 4.2 the last race, Morgoth); \"N monsters\" is an unseen group; a grouped death or blink (\"3 cave spiders die.\") removes up to N known monsters of the race (borg_update.rs, review of #943). A grouped name of no known race is noted and still left unused. 0 retains today's play."),
     caution_desperate_stair_distance => (3, "grids", 1, 100, "borg_caution.rs:1129", "Controls desperate stair distance."),
     trait_timed_sync => (0, "flag", 0, 1, "borg_trait.rs:2814", "#941: 1 = the Borg's speed flag (temp.fast) follows the engine timer (TMD_FAST, TMD_SPRINT, TMD_TERROR) both ways, and the player's own \"You feel ...\" messages skip the monster pain table (\"You feel yourself slow down.\" matched \"slow[s] down.\" and never cleared the flag). 0 = C: the timer only sets the flag, and the end of haste is lost, so the first Potion of Speed leaves the Borg \"fast\" for the rest of the game (seed 2008390085). Compiled 0 (C); shipped 1 in harness/pborg.yaml (P8)."),
     messages_player_not_pain => (0, "flag", 0, 1, "borg_messages.rs:1354", "#1032: 1 = a message whose subject is the player (\"You ...\") skips the monster pain table: \"You are no longer confused.\", \"You are no longer stunned.\" and \"You can move again.\" (player_timed.txt:227, 283, 219) matched \"[is|are] no longer confused.\" (etc.), and the Borg reacted to pain of a monster named \"You\" (a player-ghost guess, and target_worked). No monster message has \"You\" as its subject. The states themselves are read from the timers either way. 0 = C. Compiled 0 and shipped 0 (owner, 2026-11-23)."),
-    messages_dark_rubble_upstream => (0, "flag", 0, 1, "borg_messages.rs:1172", "#1353 (borg-rs v15R 5e6cd07): 1 = on \"You have removed the\" without light, the rubble grid the Borg just dug becomes broken door (ignored) and other remembered rubble stays (borg-rs v15R clears the 3x3 around the Borg; review of #1355); 0 = borg-rs at the pin (the 2x2 loop only reads the goal grid)."),
     trait_speed_timed => (0, "flag", 0, 1, "borg_trait.rs:885", "#1033: 1 = BI_SPEED adds the timed effects as the engine does (player-calcs.c:2176-2187): +10 for FAST or SPRINT, -10 for SLOW, +10 for TERROR on top of either. 0 = C: +10 for FAST or SPRINT, else +5 for TERROR, and SLOW ignored, so a slowed Borg counts itself 10 faster than it is. Residual at either value: borg_danger.rs adds +10 more whenever temp.fast is set, and TERROR sets temp.fast, so TERROR alone at base 110 is modelled 125 at 0 and 130 at 1 against the engine's 120; a fix there must keep borg_fight_defend.rs's deliberate hypothetical haste (it sets temp.fast for one probe). Compiled 0 and shipped 0 (owner, 2026-11-23)."),
     caution_desperate_adjacent_up_distance => (2, "grids", 1, 100, "borg_caution.rs:1154", "Controls desperate adjacent up distance."),
     caution_stairs_clean_path => (0, "choice", 0, 3, "borg_caution.rs:1067", "#736 (owner): 1 = a desperate walk to the stairs (borg_caution's 'Desperate for Stairs') needs a clean path: an awake monster on, or next to, the flow path whose danger is at least caution_stairs_block_danger_percent of the HP makes the stairs not reachable, and the escapes and the attack decide instead. 2 (#751, owner: \"stop flight when other monsters are IN BETWEEN the stairs, not close\") = only a monster on the path (a grid of the walk, the staircase included) blocks it, not one next to it. 3 (#751, owner on 93034700: \"he has to actually walk past his opponent\") = on the path, or next to it (one of the 8 grids around a grid of the path) and nearer the staircase at the path's end than the Borg, in grid steps (king moves): a monster the walk has to pass. 0 = C."),
@@ -380,7 +378,6 @@ parameters! {
     caution_retreat_surrounded_hp_tenths => (15, "tenths", 0, 100, "borg_caution.rs:1309", "Controls retreat surrounded hp tenths."),
     caution_retreat_low_level_hp_multiplier => (4, "multiplier", 0, 20, "borg_caution.rs:1342", "Controls retreat low level hp multiplier."),
     caution_retreat_monster_age => (2, "turns", 0, 100000, "borg_caution.rs:1377", "Controls retreat monster age."),
-    caution_retreat_adjacent_faster_upstream => (0, "flag", 0, 1, "borg_caution.rs:1374", "#1353 (borg-rs v15R 5e6cd07): 1 = retreat gives up a direction when a faster, recently seen monster is adjacent to its first step (unless surrounded), the test C meant; 0 = borg-rs at the pin (the test's `break` only leaves its own scan, so it has no effect)."),
     caution_back_surrounded_danger_tenths => (12, "tenths", 0, 100, "borg_caution.rs:1737", "Controls back surrounded danger tenths."),
     caution_back_monster_age => (2, "turns", 0, 100000, "borg_caution.rs:1741", "Controls back monster age."),
     caution_back_fast_monster_distance => (2, "grids", 1, 100, "borg_caution.rs:1767", "Controls back fast monster distance."),
@@ -412,8 +409,6 @@ parameters! {
     town_recall_reserve => (0, "count", 0, 5, "borg_town_capability.rs:1408", "#557: the live town planner (the capability model, and borg_town_utility.rs's need model) values this many Word of Recall as a requirement at the full trip weight each, at any depth (the walk a scroll saves is always worth less than that), so a shallow Borg buys and carries one; 0 = off (Recall valued only as the walk it saves, which at DL1-3 never beats saving gold)."),
     buy_recall_from_gold => (0, "gold", 0, 10_000_000, "borg_store_buy.rs:366", "#810: minimum gold that must remain after a Word of Recall purchase. Below this amount the reserve target gives way to ordinary walk-saving value; 0 disables the purchase floor."),
     town_recall_value_percent => (100, "percent", 0, 10000, "borg_town_capability.rs:3587", "#557 (owner): the town planner values a Word of Recall at this percent of the walk it saves (both the capability model and borg_town_utility.rs's need model); 100 = as computed; higher makes a shallow Borg buy and keep one."),
-    caution_retreat_from_faster => (0, "flag", 0, 1, "borg_caution.rs:1250", "#916: 1 = the strategic retreat (borg_caution's step to a happier grid in view) is not taken while an awake monster record next to the Borg (no freshness or mobility check) has a haste forecast at least caution_retreat_faster_margin above player->state.speed; the forecast (forecast_monster_speed) is the observed mspeed plus 10 for an observed FAST and omits the engine's SLOW adjustment (mon-move.c:1928-1938), so it is not the engine's net speed (base 116 with SLOW level 2 against 110 vetoes at +6 though the engine's net difference is +2). Also, the selected destination's danger at or above HP vetoes the whole retreat (checked after the selection: no other candidate is tried and the first step's danger is not checked). The escapes (Phase Door) and the outmatched cure decide instead. C's own test for a grid next to a faster monster has no effect (kept as in C). 0 retains today's play."),
-    caution_retreat_faster_margin => (5, "speed points", 0, 40, "borg_caution.rs:1252", "#916: with caution_retreat_from_faster, a monster counts as faster at this many speed points above the Borg (at least 1). Monsters spread by about two points around their race's speed (mon-make.c:1158-1164). The difference is the haste forecast (SLOW not subtracted) minus player->state.speed. Hypothesis: as fast_fragile_speed_margin, no measurement chose 5."),
     town_recall_urgent => (0, "flag", 0, 1, "borg_town_utility.rs:257", "#859 (owner: \"Word of recall should have a high value\"): 1 = when the next trip reaches prepared_recall_depth and no Word of Recall is carried, the first scroll is an urgent need: the live town planner buys it first, before weighing anything else (as missing light or food); the buy_recall_from_gold floor does not hold that first scroll back, but still caps the spares and the town_recall_reserve requirement in the same visit. 0 = off."),
     town_recall_urgent_depth => (0, "depth", 0, 127, "borg_town_utility.rs:256", "#984: the trip depth from which town_recall_urgent makes the first Word of Recall urgent when none is carried. 0 = prepared_recall_depth (#859, today); N > 0 = from DL N (1: any trip into the dungeon), so a shallow Borg that has read its last scroll buys one first, before the solver weighs anything, and the buy_recall_from_gold floor does not hold it back. The dive gate (prepared_recall_depth) is not moved. Read only with town_recall_urgent on."),
     town_recall_curve_scale_percent => (0, "percent", 0, 10_000, "borg_town_capability.rs:1303", "#859 (owner: \"a curve for word of recall starting from 1 and make it be 110 by default, so that they buy a few\"; \"use the trip weight\"): above 0, the live town planner values every Word of Recall on a diminishing curve on the trip weight (borg_town_w_trip), weight and demand scaled by this percent as town_heal_curve_scale_percent scales healing's: each scroll is worth less than the last and never nothing, so a Borg with gold and room carries spares. The town_recall_reserve requirement stays on top (its own row, as town_phase_reserve's); town_recall_value_percent (the walk a scroll saves) is then not read. 0 = #557 (the reserve alone, nothing past it; below the gold floor, the walk a scroll saves)."),
@@ -909,8 +904,7 @@ parameters! {
     danger_rsf_storm_fear => (500, "danger", 0, 5000, "borg_danger.rs:1339", "Additional spell danger for RSF_STORM (p += 500;)."),
     danger_rsf_storm_fear_2 => (1000, "danger", 0, 5000, "borg_danger.rs:1342", "Additional spell danger for RSF_STORM (p += 1000;)."),
     danger_rsf_drain_mana_fear => (100, "danger", 0, 5000, "borg_danger.rs:1350", "Additional spell danger for RSF_DRAIN_MANA (p += 100;)."),
-    danger_mind_blast_upstream => (0, "flag", 0, 1, "borg_danger.rs:1418", "#1353 (borg-rs v15R 5e6cd07): 1 = RSF_MIND_BLAST is priced as the engine casts it (monster_spell.txt:665-670: 8d8 damage, then 3+1d4 turns of confusion): damage 8*8 and danger_rsf_mind_blast_confusion_fear without confusion resistance; 0 = borg-rs at the pin (spell_power / 2 + 1, no confusion)."),
-    danger_rsf_mind_blast_confusion_fear => (10, "danger", 0, 5000, "borg_danger.rs:1421", "#1353: with danger_mind_blast_upstream, the extra spell danger of RSF_MIND_BLAST without confusion resistance (borg-rs v15R: p += 10)."),
+    danger_rsf_mind_blast_confusion_fear => (10, "danger", 0, 5000, "borg_danger.rs:1420", "#1353: the extra spell danger of RSF_MIND_BLAST without confusion resistance (borg-rs v15R: p += 10)."),
     danger_rsf_brain_smash_fear => (200, "danger", 0, 5000, "borg_danger.rs:1362", "Additional spell danger for RSF_BRAIN_SMASH (p += 200 - 2 * st.borg.tr(BI_SAV);)."),
     danger_rsf_bo_acid_fear => (40, "danger", 0, 5000, "borg_danger.rs:1390", "Additional spell danger for RSF_BO_ACID (p += 40;)."),
     danger_rsf_bo_elec_fear => (20, "danger", 0, 5000, "borg_danger.rs:1406", "Additional spell danger for RSF_BO_ELEC (p += 20;)."),
@@ -3067,6 +3061,12 @@ fn retired_parameter_notice(name: &str) -> Option<&'static str> {
         _ => name,
     };
     match base {
+        "danger_mind_blast_upstream" | "caution_retreat_adjacent_faster_upstream" | "messages_dark_rubble_upstream" =>
+            Some("ignoring retired v15R setting (#1489); the upstream fix is always active"),
+        "caution_retreat_from_faster" | "caution_retreat_faster_margin" =>
+            Some("ignoring retired whole-retreat veto setting (#1490)"),
+        "kill_live_zero_hp" =>
+            Some("ignoring retired zero-HP setting (#1491); the live power floor includes zero HP"),
         "escape_teleport_landing_either" => Some("ignoring retired teleport landing setting (#1451); either teleport ability now qualifies"),
         "caution_ranged_vs_immobile" | "caution_immobile_no_return" | "caution_confusion_cure_when_stuck" =>
             Some("ignoring retired immobile-monster step-away settings (#1453)"),
@@ -3328,11 +3328,11 @@ mod tests {
             (Param::town_heal_curve_scale_percent, [50, 150, 125, 125, 150, 75, 100, 100, 100]),
             (Param::town_heal_reserve_hp_percent, [100, 300, 250, 250, 300, 150, 200, 200, 200]),
             (Param::town_devices_percent, [75, 150, 100, 125, 150, 100, 135, 115, 100]),
-            (Param::town_phase_curve_scale_percent, [75, 175, 175, 125, 175, 100, 125, 150, 50]),
+            (Param::town_phase_curve_scale_percent, [53, 125, 125, 89, 125, 71, 89, 106, 35]),
             (Param::town_oil_curve_scale_percent, [100, 100, 150, 150, 100, 125, 125, 50, 100]),
             (Param::town_staple_clw, [7, 6, 5, 6, 5, 5, 6, 7, 7]),
             (Param::town_staple_csw, [6, 5, 5, 5, 5, 6, 6, 6, 6]),
-            (Param::town_staple_phase, [16, 12, 12, 12, 12, 14, 16, 20, 16]),
+            (Param::town_staple_phase, [10, 8, 8, 8, 8, 10, 10, 14, 10]),
             (Param::town_staple_oil, [15, 10, 9, 8, 14, 11, 10, 6, 14]),
             (Param::town_departure_free_weight, [150, 60, 80, 90, 70, 120, 100, 110, 135]),
             (Param::town_quiver_trim_reserve, [55, 30, 40, 45, 35, 50, 60, 70, 40]),
@@ -3407,6 +3407,28 @@ mod tests {
                     borg_param_caution_immobile_no_return = 2\n";
         let env = BTreeMap::from([("CAUTION_CONFUSION_CURE_WHEN_STUCK".to_owned(), "1".to_owned())]);
         assert!(parse(file, &env, SPECS).is_ok());
+    }
+
+    #[test]
+    fn retired_v15r_retreat_and_zero_hp_settings_are_ignored() {
+        for name in [
+            "danger_mind_blast_upstream",
+            "caution_retreat_adjacent_faster_upstream",
+            "messages_dark_rubble_upstream",
+            "caution_retreat_from_faster",
+            "caution_retreat_faster_margin",
+            "kill_live_zero_hp",
+        ] {
+            assert!(retired_parameter_notice(name).is_some(), "{name}");
+            let file = format!("borg_param_{name} = 1");
+            let env = BTreeMap::from([(name.to_ascii_uppercase(), "1".to_owned())]);
+            for settings in [
+                parse(&file, &BTreeMap::new(), SPECS).unwrap(),
+                parse("", &env, SPECS).unwrap(),
+            ] {
+                assert!(settings.iter().all(|setting| setting.spec.name != name), "{name}");
+            }
+        }
     }
 
     #[test]

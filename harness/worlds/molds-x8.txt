@@ -7,8 +7,8 @@
 # Its HP (mon_hp, mon-make.c:956; Rand_normal, z-rand.c:313; the MAX(..., 1)
 # clamp, mon-make.c:1151) is 1 (16 %), 2 (68 %), 3 (14 %) or 4+ (2 %), so a
 # 1d4 hit leaves it alive at exactly 0 HP about a quarter of the time
-# (mon_take_hit kills only below 0, mon-util.c:1300): the case
-# kill_live_zero_hp (#975) is for. It never moves,
+# (mon_take_hit kills only below 0, mon-util.c:1300). The live power floor
+# (kill_live_min_power, #975) covers that case. The mold never moves,
 # spores for 1d4 twice a turn and does not confuse (unlike the grey mushroom
 # patch of #969).
 favour = grey mold

@@ -12,18 +12,15 @@ right after that change, so older sections show older counts.
 
 ## borg-rs v15R fixes: mind blast, retreat adjacency, dark rubble (#1353)
 
-The registry holds **2664** parameters with these four.
+The confusion danger weight remains configurable after #1489.
 
 | Parameter | Default | Unit | Bounds | Reads |
 | --- | --- | --- | --- | --- |
-| `danger_mind_blast_upstream` | 0 | flag | 0–1 | `borg_danger.rs:1418` |
 | `danger_rsf_mind_blast_confusion_fear` | 10 | danger | 0–5000 | `borg_danger.rs:1421` |
-| `caution_retreat_adjacent_faster_upstream` | 0 | flag | 0–1 | `borg_caution.rs:1374` |
-| `messages_dark_rubble_upstream` | 0 | flag | 0–1 | `borg_messages.rs:1172` |
 
 borg-rs carried better-borg-c v14/v15 after our pin `8c5d000a` (borg-rs
 `5e6cd07`, tag `4.2.6-impact-v15`). Three of its fixes are carried here,
-each behind a switch whose 0 is borg-rs at the pin:
+unconditionally since #1489:
 
 - the mind blast is priced as the engine casts it
   (`monster_spell.txt:665-670`: 8d8, then 3+1d4 turns of confusion): damage
@@ -41,10 +38,7 @@ each behind a switch whose 0 is borg-rs at the pin:
   one grid, `cmd-cave.c:590-595`); the review of #1355 found it, so this
   carry is narrower than v15R.
 
-Shipped 1 (owner, 2026-11-27); the smoke games are unchanged (4/4
-identical), since none reaches the three sites. These are
-bug fixes taken from an accepted borg-rs release, not measured here: a zoo
-comparison against 0 decides whether they stay (RULES 14).
+The original four smoke games reproduced their keys with all three fixes enabled.
 
 ## Running poison in tactical decisions (#1083)
 
@@ -3155,7 +3149,7 @@ eye it had left at 1/9 HP and walked next to it: the HP estimate truncated to
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `kill_live_min_power` | 0 | hp | 0–10 | `borg_flow_kill.rs` (`set_health`/`live_power`: a monster with hp above 0 is estimated at least this many HP; the attack overkill caps use the estimate) |
+| `kill_live_min_power` | 0 | hp | 0–10 | `borg_flow_kill.rs` (`set_health`/`live_power`: a monster with zero or positive HP is estimated at least this many HP; the attack overkill caps use the estimate) |
 
 ## Fleeing: stairs, range, no pointless Phase Door (#539)
 
@@ -7540,25 +7534,12 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 
 ## A monster at 0 HP is alive (#975)
 
-The registry now holds **2388** parameters (2387 on track-p `2415bedf`
-before it; one added). The engine kills a monster only when its hit points
-fall below 0 (`mon_take_hit`, `engine/angband/src/mon-util.c:1300`), so a
-monster hit down to exactly 0 lives. #546's floor (`kill_live_min_power`,
-shipped 1) applies only to `hp > 0`, so such a monster is estimated at 0 HP.
-The ranged and melee overkill caps (`borg_fight_attack.rs:694`, `:1629`)
-then score every attack on it 0, and the Borg stops shooting: a 2-HP grey
-mold hit for 2 by an arrow (Hobbit Ranger 282602274, turn 5444) was not
-shot again, `borg_flow_old` stepped next to it and its spores killed the
-Ranger. With `kill_live_zero_hp = 1` the floor also covers hp 0; the flag
-needs `kill_live_min_power` above 0 (it ships at 1), and with the floor at 0
-it changes nothing. The
-focused fight planner (#759) already counts hp + 1 (`observed_kill_hp`).
-Compiled 0; `harness/borg.txt` ships 1 since #1034 (owner, 2026-11-22: "the
-flag should be turned on"); borg-zoo#670 measures it.
-
-| parameter | default | unit | range | source |
-|---|---|---|---|---|
-| `kill_live_zero_hp` | 0 | flag | 0–1 | `borg_flow_kill.rs:403` |
+Angband kills a monster only below zero HP (`mon_take_hit`,
+`engine/angband/src/mon-util.c:1300`). Apply `kill_live_min_power` to
+every living monster, including one hit down to exactly zero. A floor of 0
+disables the correction. Without a positive estimate the overkill caps can
+score every attack at zero, as happened with the grey mold in Ranger
+282602274. The separate zero-HP switch was retired in #1491.
 
 ## The emergency attack spell beyond the current mana (#980)
 
@@ -8910,7 +8891,9 @@ radius that are faster by the margin reaches that percent of the HP
 | `caution_emergency_speed_radius` | 2 | grids | 1–20 | `borg_caution.rs:6621` |
 | `caution_emergency_speed_margin` | 5 | speed points | 0–40 | `borg_caution.rs:6622` |
 
-## No retreat from a faster monster in contact (#916)
+## Retired experiment: no retreat from a faster monster in contact (#916, #1490)
+
+The account below describes the historical experiment. Reproduce it on its original specimen.
 
 The strategic retreat steps toward a happier grid in view. From a monster
 faster than the Borg the step buys less than it seems: the monster follows
@@ -8960,11 +8943,6 @@ better for the hasted spiders (+20 to +22). At margin 15 the three replay the
 control key for key, and the zoo game keeps its rescue (the same keys as at
 5): four replays chosen after the result, a lead for a zoo arm, not a
 measurement (RULES 14). Margin 5, the HP cutoff and margin 15 are hypotheses.
-
-| parameter | default | unit | range | source |
-|---|---:|---|---|---|
-| `caution_retreat_from_faster` | 0 | flag | 0–1 | `borg_caution.rs:1250` |
-| `caution_retreat_faster_margin` | 5 | speed points | 0–40 | `borg_caution.rs:1252` |
 
 ## Fast-fragile groups in contact (#914)
 

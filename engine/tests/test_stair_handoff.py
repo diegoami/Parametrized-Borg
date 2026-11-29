@@ -2,7 +2,9 @@
 
 The former smoke reference returns to the same down stair repeatedly after
 turn 7,446. This test runs the engine and checks the outcome independently
-of the reference files.
+of the reference files. The longer seed 204 and 224 replays depended on the
+retired zero-HP power-floor setting. Their up-search and known-up-route
+handoffs are exercised on initialized native test maps.
 """
 
 import os
@@ -61,12 +63,17 @@ PINNED_TOWN_SETTINGS = [
     ("town_prepared_ccw_tail_percent", 0), ("town_prepared_tail_percent", 0), ("town_requirement_tail_percent", 0),
     # #1433: the Cure Critical Wounds are bought toward the DL10 gate from DL5.
     ("town_ccw_gate_floor_from_depth", 0),
+    # #1433 (owner, 2026-11-29): a little less Phase Door (knee 12 to 10, scale 175
+    # to 155, by class) postdates these routes; these two classes' old values.
+    ("town_staple_phase", 12), ("town_phase_curve_scale_percent", 175),
+    ("town_staple_phase__warrior", 16), ("town_phase_curve_scale_percent__warrior", 75),
+    # #1433 (owner, 2026-11-29): and a little less again, with Detect Invisible's
+    # reads worth less (20/10/3 to 15/8/2 percent); the recorded routes' values.
+    ("town_invisible_percent", 20), ("town_invisible_evil_percent", 10), ("town_invisible_spell_percent", 3),
     ("caution_recall_blow_model", 0),
     # #901: the confused attack by direction and the point-blank oil, shipped
     # after the incident.
     ("attack_confused_by_direction", 0), ("attack_throw_point_blank_divisor", 0),
-    # #1034 enabled the HP floor at 0 HP after these incidents were recorded.
-    ("kill_live_zero_hp", 0),
     # #1211 shipped the recovery-loop switches after these incidents: the
     # prep-buff hold and the full-HP mana rest move the long runs' turns.
     ("defend_prep_mana_starved", 0), ("recover_mana_rest_full_hp", 0),
@@ -195,33 +202,6 @@ class StairHandoffTest(unittest.TestCase):
         self.assertTrue(any(" 7456 0 # Fleeing the level (recall)" in row for row in messages))
         self.assertEqual(state_at(states, 7466)[0][1], "41,47")
 
-    def test_ordinary_fallback_does_not_restart_down_stair_loop(self):
-        messages, states, keys = self.run_case(204, 1, 119000)
-        self.assertTrue(any(" 118839 0 # Standing on dn-stairs" in row for row in messages))
-        self.assertTrue(any(" 118839 0 # Flowing toward dark-" in row for row in messages))
-        self.assertEqual(state_at(states, 118839)[0][1], "129,22")
-        self.assertEqual(state_at(states, 118849)[0][1], "129,21")
-        self.assertIn(["118839", "1", "38", "0"], keys)
-        # The first patch reached (129,20), reversed twice, and started over.
-        # Check the whole window so a three-square loop also fails the test.
-        for turn in (118859, 118869, 118879):
-            self.assertNotIn("129,22", [state[1] for state in state_at(states, turn)])
-        self.assertTrue(state_at(states, 118879))
-
-    def test_known_up_route_continues_past_adjacent_down_stair(self):
-        messages, states, keys = self.run_case(224, 0, 144000)
-        self.assertTrue(any(" 143021 0 # Standing on dn-stairs" in row for row in messages))
-        self.assertTrue(any(" 143021 0 # Flowing toward up-stairs at cost 4" in row for row in messages))
-        self.assertEqual(state_at(states, 143021)[0][1], "162,35")
-        self.assertEqual(state_at(states, 143031)[0][1], "163,34")
-        self.assertIn(["143021", "1", "39", "0"], keys)
-
-        later = state_at(states, 143041)
-        self.assertTrue(later)
-        self.assertNotIn("162,35", [state[1] for state in later])
-        self.assertTrue(any(int(turn) > 143041 and key == "3c" for turn, _, key, _ in keys))
-        self.assertTrue(any(int(state[0]) > 143041 and state[2].startswith("d0/") for state in states))
-
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class EmergencyStairHandoffTest(unittest.TestCase):
@@ -278,6 +258,9 @@ class EmergencyStairHandoffTest(unittest.TestCase):
             for case, budget in cases:
                 with self.subTest(weight=weight, case=case):
                     self.run_case(case, weight, desperate_walk_cost_percent=budget)
+
+    def test_ordinary_fallback_does_not_restart_down_stair_loop(self):
+        self.run_case("ordinary-up-search-handoff", player_class=1, depth=2)
 
     def test_known_up_handoff_with_shipped_settings(self):
         self.run_case("known-up-handoff", player_class=0, depth=2)

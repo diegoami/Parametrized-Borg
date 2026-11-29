@@ -58,16 +58,53 @@ class TailPolicyTest(unittest.TestCase):
     def test_the_tails_come_from_the_policy_row_and_default_to_zero(self):
         unit = audit.UNIT
         curves = self.record(25)['capability_curves']
-        self.assertEqual(audit.tails_of(curves), (0, 0, 25))
-        self.assertEqual(audit.tails_of(curves[:audit.TAIL_POLICY]), (0, 0, 0), 'an older record has no row')
+        self.assertEqual(audit.tails_of(curves), (0, 0, 25, 0))
+        self.assertEqual(audit.tails_of(curves[:audit.TAIL_POLICY]), (0, 0, 0, 0), 'an older record has no row')
         row = [audit.CAPS.index('book 0'), 100 * unit, -unit, 0, 0]
         self.assertEqual(audit.coverage(row, 2 * unit), 100 * unit, 'no tail: nothing past the requirement')
-        self.assertEqual(audit.coverage(row, 2 * unit, (0, 0, 25)), 100 * unit + 100 * unit * 25 // 100 // 2)
+        self.assertEqual(audit.coverage(row, 2 * unit, (0, 0, 25, 0)), 100 * unit + 100 * unit * 25 // 100 // 2)
         ccw = audit.PREP_CCW
         self.assertEqual(audit.tail_percent(ccw, (50, 25, 10)), 50)
         self.assertEqual(audit.tail_percent(audit.CAPS.index('prepared: fear cure'), (50, 25, 10)), 25)
+        invisible = audit.CAPS.index('prepared: detect invisible')
+        self.assertEqual(audit.tail_percent(invisible, (50, 25, 10, 0)), 0, '#1433: Detect Invisible takes no tail')
+        self.assertEqual(audit.tail_percent(invisible, (50, 25, 10, 25)), 25, 'a plan before #1433: the shared one')
         self.assertEqual(audit.tail_percent(audit.CAPS.index('identify runes'), (50, 25, 10)), 10)
         self.assertEqual(audit.tail_percent(audit.CAPS.index('recall reserve'), (50, 25, 10)), 0)
+
+    def test_a_plan_before_1433_keeps_its_detect_invisible_tail(self):
+        # Review of #1485, P2: a row without the flag is a plan recorded before
+        # the change, which took the shared tail on Detect Invisible.
+        unit = audit.UNIT
+        invisible = audit.CAPS.index('prepared: detect invisible')
+        curves = [[i, 0, unit, 0, 0] for i in range(len(audit.CAPS))]
+        curves[invisible] = [invisible, 100 * unit, -4 * unit, 0, 0]
+        curves[audit.TAIL_POLICY] = [audit.TAIL_POLICY, 0, unit, 25, 0]
+        before = audit.tails_of(curves)
+        self.assertGreater(audit.value(curves, invisible, 5 * unit, before), audit.value(curves, invisible, 4 * unit, before))
+        curves[audit.TAIL_POLICY][2] += audit.INVISIBLE_UNTAILED
+        after = audit.tails_of(curves)
+        self.assertEqual(audit.value(curves, invisible, 5 * unit, after), audit.value(curves, invisible, 4 * unit, after))
+
+
+class StapleKneeTest(unittest.TestCase):
+    """Review of #1485, P3: Phase Door, oil, food and light see their amount
+    through the staple knee, as the live planner's Model::value does."""
+
+    def test_a_spare_phase_door_is_worth_less_past_the_knee(self):
+        unit = audit.UNIT
+        phase, knee = audit.CAPS.index('phase'), audit.CAPS.index('staple: Phase Door')
+        curves = [[i, 0, unit, 0, 0] for i in range(len(audit.CAPS))]
+        curves[phase] = [phase, 1000 * unit, 5 * unit, 0, 0]
+        plain = audit.value(curves, phase, 9 * unit, (0, 0, 0, 0))
+        self.assertEqual(plain, audit.coverage(curves[phase], 9 * unit), 'no knee row: the plain curve')
+        # a knee at 8 copies of one unit each, 80 percent decay (the shipped shape)
+        curves[knee] = [knee, unit * audit.KNEE_UNIT + 80, -8 * unit, 0, 0]
+        decayed = audit.value(curves, phase, 9 * unit, (0, 0, 0, 0))
+        self.assertLess(decayed, plain)
+        self.assertEqual(audit.value(curves, phase, 8 * unit, (0, 0, 0, 0)), audit.coverage(curves[phase], 8 * unit),
+                         'inside the knee: unchanged')
+        self.assertEqual(audit.decayed(9 * unit, 8 * unit, unit, 80), 8 * unit + unit * 80 // 100)
 
 
 if __name__ == '__main__':
