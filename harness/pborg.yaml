@@ -1425,7 +1425,8 @@ borg_param_town_phase_reserve: 3
 # stocking up"; a hypothesis until borg-zoo measures it). The Phase Door, Word of
 # Recall and Detect Invisible curves are diminishing but never reach nothing, and
 # gold left unspent is worth nothing (borg_town_w_gold 0), so a rich Borg bought
-# about thirty Phase Doors before the pack or the weight stopped it. The planner
+# about thirty Phase Doors before the pack or the weight stopped it (with an
+# unlimited purse; the owner's 100k was an example, not a target). The planner
 # now offers no more than this many of each in all (the pack counted), never fewer
 # than the kind's reserve; 0 = no cap. Phase Door 15 (the Ranger 20, below), Word of
 # Recall 5, Detect Invisible 5. A Cure Critical Wounds and the poison cures have no
@@ -1434,24 +1435,34 @@ borg_param_town_phase_max: 15
 borg_param_town_recall_max: 5
 borg_param_town_invisible_max: 5
 
-# Needs before surplus (#1503, owner, 2026-11-29: "it annoys seeing borgs sitting on
-# 100k dollars and not covering their needs"; value rising, not linearly, with the
-# money to spend, healing first, then escape, then protection; a hypothesis until
-# borg-zoo measures it). Past the threshold (the purse after the urgent needs) the
-# weights of a category's rows rise by x*x/(1+x*x) of the percent, x the gold past
-# the threshold over the threshold: half the percent at twice it, nine tenths at
-# four times. Healing (the heal curve and reserve, the Cure Critical Wounds row, the
-# first cures) from 3000 gold, up to +100 percent; escape (Phase Door, Word of
-# Recall, teleports, level escapes, escape devices) from 6000, up to +75; protection
-# (the resist rows, the combat buff) from 12000, up to +50. The staples' knee rows
-# are not scaled, and the caps above still end the Phase Door, Recall and Detect
-# Invisible. 0 = off.
+# What a large purse wants (#1503, owner, 2026-11-29: borgs "sitting on" a big
+# purse "and not covering their needs"; wanted count rising, not linearly, with the
+# money to spend, healing first, then escape, then protection, and gear, armor too;
+# "100k" was an example, not a target; a hypothesis until borg-zoo measures it). A
+# rich Borg's budget never binds, so what it lacks is more copies wanted, not a
+# higher weight. Past a threshold (the purse after the urgent needs) the wanted
+# extra copies rise by x*x/(1+x*x) of the maximum, x the gold past the threshold over
+# the threshold: half at twice it, nine tenths at four times. The thresholds and
+# sizes are placeholders, not measured. Extra copies are valued, not a carry floor.
+# - healing: Cure Critical Wounds on the prepared row (town_prepared_ccw), from 3000
+#   gold, up to +4;
+# - escape: Phase Door on the reserve (town_phase_reserve; town_phase_max rises with
+#   it), from 6000, up to +3;
+# - protection: each of the poison, confusion and fear remedy rows, from 12000, up
+#   to +2;
+# - gear, armor too: the weight of gear (borg_town_w_power) rises by up to +100
+#   percent from 5000: it matters against the pack slot and the weight a piece costs
+#   (a heavy armor). The model carries the percent (a policy row), so a plan replays
+#   as scored.
+# 0 = off.
 borg_param_town_wealth_healing_from: 3000
-borg_param_town_wealth_healing_percent: 100
+borg_param_town_wealth_healing_copies: 4
 borg_param_town_wealth_escape_from: 6000
-borg_param_town_wealth_escape_percent: 75
+borg_param_town_wealth_escape_copies: 3
 borg_param_town_wealth_protection_from: 12000
-borg_param_town_wealth_protection_percent: 50
+borg_param_town_wealth_protection_copies: 2
+borg_param_town_wealth_gear_from: 5000
+borg_param_town_wealth_gear_percent: 100
 borg_param_town_phase_reserve_percent: 150
 
 # First cures before the Phase Door reserve (#987): a 127-gold Ranger bought
