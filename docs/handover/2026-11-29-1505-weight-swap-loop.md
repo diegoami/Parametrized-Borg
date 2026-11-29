@@ -39,20 +39,29 @@ PR 177. The analysis is on the issue.
   `WeightSwapLoopTest`, added to CI). The first fails at 0 with "2 weapon
   changes"; the second shows a genuine upgrade still worn at 0 and at 1.
 
+- From the Codex (GPT-6) review of the PR: the ranged-coverage veto is
+  measured while the candidate is worn again (`trial_power` returns it; my
+  split had read it after the restore); a declined plan upgrade leaves its
+  slot's candidates to the routine trial; the town organizer applies the same
+  check. Native cases `weight-swap-ranged` and `weight-third-weapon` added.
+  Both fail on the first version of the PR and pass now.
+
 ## Checked
 
 - `cargo clippy`, `cargo fmt --check -p borg-reborn-rs`,
   `scripts/check-param-citations.py`.
 - `engine/tests/test_stair_handoff.py` (the whole file, the stair-handoff
-  test build): 46 tests pass, `DiggerSwapLoopTest` included.
+  test build): 48 tests pass, `DiggerSwapLoopTest` included.
 - The smoke suite on the default core plays the same games as
-  `harness/reference/smoke-borg-rs`: 4 of 4 runs identical (compared with
-  `--allow-incomplete`: this container's Cemetery checkout does not match
-  `death-tools-pin.txt`, so `suite.sh` marks the run FAILED after the games).
+  `harness/reference/smoke-borg-rs`: 4 of 4 runs identical, with the
+  Cemetery tools at `death-tools-pin.txt`.
 - The recorded checkpoint, reloaded with the instrumented build before the
   change, as described above.
 
 ## Not checked
+
+- The town organizer's use of the check: by inspection only, no native town
+  case.
 
 - The recorded 976-wield streak itself (the save does not hold it) and a
   zoo run. The effect of the flag on whole games is the smoke suite's, and

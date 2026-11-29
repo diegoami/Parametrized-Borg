@@ -246,7 +246,7 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
                 crate::borg_healing_restock::fixture::town(st, &case);
             }
             "digger-swap-loop" | "digger-only" | "digger-dig-gate" => crate::borg_item_wear::digger_fixture::step(st, &case),
-            "weight-swap-loop" | "weight-upgrade" => crate::borg_item_wear::weight_fixture::step(st, &case),
+            "weight-swap-loop" | "weight-upgrade" | "weight-swap-ranged" | "weight-third-weapon" => crate::borg_item_wear::weight_fixture::step(st, &case),
             _ => crate::borg_flow_stairs::run_handoff_regression(st, &case),
         }
     }

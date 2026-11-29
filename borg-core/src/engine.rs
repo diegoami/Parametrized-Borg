@@ -2168,7 +2168,13 @@ pub(crate) fn setup_test_digger_kit(st: &mut BorgState, weapon: bool) {
 /// - `upgrade` true: a plain Dagger wielded and 'Narthanc' in the pack, a
 ///   light load: a genuine upgrade the plan must still make.
 #[cfg(feature = "test-stair-handoff")]
-pub(crate) fn setup_test_weight_kit(st: &mut BorgState, upgrade: bool) {
+pub(crate) fn setup_test_weight_kit(st: &mut BorgState, case: &str) {
+    let upgrade = case == "weight-upgrade";
+    // Review of #1506: 'Narthanc' Fire Bolt as the only ranged attack.
+    let no_launcher = case == "weight-swap-ranged";
+    // Review of #1506: a known War Hammer (+2,+6) [+6] <+1 STR> beside
+    // 'Narthanc', the hidden-rune hammer wielded.
+    let third = case == "weight-third-weapon";
     use crate::headers::list_tvals_h::{TV_BOW, TV_FOOD, TV_HAFTED, TV_LIGHT, TV_PRAYER_BOOK, TV_SHOT, TV_SOFT_ARMOR, TV_SWORD};
     use crate::headers::object_h::{artifact, object, object_kind, OBJ_NOTICE_ASSESSED};
     use crate::headers::player_h::player;
@@ -2245,9 +2251,12 @@ pub(crate) fn setup_test_weight_kit(st: &mut BorgState, upgrade: bool) {
         (*(*armour).known).el_info[fire].res_level = 1;
         wear(armour);
         inven_carry(player, plain(TV_FOOD, c"Ration of Food", 5), false, false);
-        wear(plain(TV_BOW, c"Sling", 1));
-        inven_carry(player, plain(TV_SHOT, c"Iron Shot", 30), false, false);
+        if !no_launcher {
+            wear(plain(TV_BOW, c"Sling", 1));
+            inven_carry(player, plain(TV_SHOT, c"Iron Shot", 30), false, false);
+        }
 
+        let mut hidden: *mut object = std::ptr::null_mut();
         let narthanc = || {
             let art = lookup_artifact_name(c"Narthanc".as_ptr());
             assert!(!art.is_null());
@@ -2272,6 +2281,19 @@ pub(crate) fn setup_test_weight_kit(st: &mut BorgState, upgrade: bool) {
             let cold = crate::headers::list_elements_h::ELEM_COLD as usize;
             (*hammer).el_info[cold].res_level = 1;
             inven_carry(player, hammer, false, false);
+            if third {
+                let better = plain(TV_HAFTED, c"War Hammer", 1);
+                (*better).to_h = 2;
+                (*better).to_d = 6;
+                (*better).to_a = 6;
+                (*better).modifiers[OBJ_MOD_STR as usize] = 1;
+                (*(*better).known).to_h = 2;
+                (*(*better).known).to_d = 6;
+                (*(*better).known).to_a = 6;
+                (*(*better).known).modifiers[OBJ_MOD_STR as usize] = 1;
+                inven_carry(player, better, false, false);
+            }
+            hidden = hammer;
         }
         update_stuff(player);
         if !upgrade {
@@ -2287,6 +2309,12 @@ pub(crate) fn setup_test_weight_kit(st: &mut BorgState, upgrade: bool) {
             inven_carry(player, book, false, false);
             (*(*player).upkeep).update |= 1; // PU_BONUS (player-calcs.h:36).
             update_stuff(player);
+            // The load is set with 'Narthanc' wielded. The third-weapon case
+            // starts with the hidden-rune hammer wielded instead.
+            if third {
+                inven_wield(hidden, wield_slot(hidden));
+                update_stuff(player);
+            }
         }
     });
 }

@@ -1099,6 +1099,24 @@ class WeightSwapLoopTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("weight-swap-loop: 2 weapon changes", result.stderr)
 
+    def test_the_ranged_guard_keeps_the_only_fire_bolt(self):
+        """Review of #1506: with no launcher, 'Narthanc' is the only ranged
+        attack, and the trial that would wield the hammer must see it lost
+        (the coverage measured with the hammer worn), whatever the switch."""
+        for check in ("1", "0"):
+            with self.subTest(wear_ranked_power_check=check):
+                result = self.run_case("weight-swap-ranged", BORG_PARAM_WEAR_RANKED_POWER_CHECK=check)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr[-3000:])
+                self.assertIn("weight-swap-ranged passed (#1505)", result.stdout)
+
+    def test_a_vetoed_upgrade_leaves_the_slot_to_another_weapon(self):
+        """Review of #1506: after the plan's 'Narthanc' is declined, a third
+        weapon the whole-kit trial scores higher than the hammer worn is
+        still wielded."""
+        result = self.run_case("weight-third-weapon")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr[-3000:])
+        self.assertIn("weight-third-weapon passed (#1505)", result.stdout)
+
     def test_a_genuine_upgrade_is_still_worn(self):
         for check in ("1", "0"):
             with self.subTest(wear_ranked_power_check=check):

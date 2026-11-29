@@ -9876,7 +9876,7 @@ native cases `digger-swap-loop` and `digger-only`.
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `wear_digger_keeps_weapon` | 0 | flag | 0–1 | `borg_item_wear.rs:914` |
+| `wear_digger_keeps_weapon` | 0 | flag | 0–1 | `borg_item_wear.rs:919` |
 
 [Handover](handover/2026-11-27-1361-digger-swap-loop.md)
 
@@ -10155,6 +10155,23 @@ combat weapon still replaces a worn digger whatever the power
 (`wear_digger_keeps_weapon`, above): that is policy, not a power choice.
 With no empty pack slot to simulate, the plan is followed as before.
 
+From the Codex (GPT-6) review of the PR:
+- The ranged-coverage veto of the wear trial reads the kit while the
+  candidate is worn. The first version of the split read it after the old
+  piece was restored, so with 'Narthanc' as the only ranged attack the
+  hammer's trial saw 'Narthanc's Fire Bolt still there and passed.
+  `trial_power` now returns the coverage with the trial
+  (`weight-swap-ranged`: no launcher, the hammer must not be wielded, at
+  the flag 0 and 1).
+- The plan names one candidate per slot. When it is declined, the slot's
+  group goes to the routine trial, which tries every candidate of it on the
+  whole kit (`weight-third-weapon`: a known War Hammer (+2,+6) [+6] <+1 STR>
+  is wielded over the hidden-rune hammer, and 'Narthanc' stays declined).
+- The town organizer (`borg_town_live::organize_gear`) applies the same
+  check before it schedules `WEAR_UPGRADE`, so it does not wear what the
+  ordinary pass declined. Checked by inspection; there is no native town
+  case.
+
 The native cases `weight-swap-loop` (the two weapons at a load half a pound
 over 'Narthanc's threshold: one wield, to the hammer, kept) and
 `weight-upgrade` (a plain Dagger wielded, 'Narthanc' in the pack: still
@@ -10169,6 +10186,6 @@ The smoke suite plays the same games at the shipped value.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `wear_ranked_power_check` | 0 | 1 | flag | 0–1 | `borg_item_wear.rs:942` |
+| `wear_ranked_power_check` | 0 | 1 | flag | 0–1 | `borg_item_wear.rs:947` |
 
 [Handover](handover/2026-11-29-1505-weight-swap-loop.md)
