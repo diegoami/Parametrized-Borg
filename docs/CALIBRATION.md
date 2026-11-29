@@ -1055,7 +1055,7 @@ profile uses 1. Necromancers discard the scrolls at either setting.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_scroll_idle_spend` | 0 | flag | 0–1 | `borg_light.rs:371` |
+| `light_scroll_idle_spend` | 0 | flag | 0–1 | `borg_light.rs:373` |
 
 ## Ranger Phase Door reserve regression (#797)
 
@@ -2038,7 +2038,7 @@ The registry now holds **2200** parameters (2199 after #625; one added).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_detect_evil_spell_min_level` | 0 | level | 0–51 | `borg_light.rs:593` |
+| `light_detect_evil_spell_min_level` | 0 | level | 0–51 | `borg_light.rs:678` |
 
 ## The Phase Door rule's fight counts mana and fail rates (#625)
 
@@ -9336,7 +9336,7 @@ one at that point. Not measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1012` |
+| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1059` |
 
 ### Recall-first trial
 
