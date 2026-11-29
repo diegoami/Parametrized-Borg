@@ -9338,6 +9338,31 @@ one at that point. Not measured by the zoo.
 |---|---|---|---|---|
 | `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1059` |
 
+### Partial torches burn first (#1546)
+
+The wear routines value a Wooden Torch of Brightness (`LIGHT_2` and a `LIGHT`
+modifier of 1) above the plain torch that burns, so `borg_wear_stuff` swapped
+it in and left the displaced torch, with 4,028 turns, in the pack (Cemetery PR
+#180). A copy split off a stack keeps its own timeout and stacks only with an
+equal one (`obj-pile.c:object_stackable`), so each partly burnt torch takes a
+slot of its own; the replacement then lit the brightest torch (#1235: the
+shortest at that brightness), and the partial torches waited.
+
+With `light_burn_partial_torches` (owner, #1546: "use the shorter torches"),
+no torch, brighter or not, replaces a clean torch still burning in the light
+slot, in `borg_wear_stuff` and in the best-equipment plan alike
+(`borg_light::torch_waits`). When a torch is the light to wear, the shortest
+partly burnt clean torch (below `fuel_torch`, `obj-make.c:860`) is lit before
+a full torch of any brightness (`best_light`); a Wooden Torch of Brightness
+waits until the partial torches are burnt, at radius 2 meanwhile. A cursed
+worn torch, or one with a curse rune, can still be replaced, and a brighter
+lantern or a permanent light is worn as before. No torch is dropped. Not
+measured by the zoo.
+
+| parameter | default | unit | range | source |
+|---|---|---|---|---|
+| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1234` |
+
 ### Recall-first trial
 
 Set `town_shop_overloaded = 0` and a positive

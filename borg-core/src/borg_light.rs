@@ -1215,10 +1215,67 @@ pub(crate) fn shorter_torch(candidate: &BorgItem, incumbent: &BorgItem) -> bool 
         && light_contribution(candidate) == light_contribution(incumbent)
 }
 
+/// borg-reborn-rs (#1546): a clean Wooden Torch (ego or not) with fuel.
+fn clean_torch(item: &BorgItem, torch: i32) -> bool {
+    burning_torch(item) && i32::from(item.sval) == torch && !item.curses.contains(&true)
+}
+
+/// borg-reborn-rs (#1546): a clean torch below a new torch's fuel
+/// (`fuel_torch`, obj-make.c:860). A copy split off a stack keeps its own
+/// timeout and stacks only with an equal one (obj-pile.c:object_stackable),
+/// so each such torch takes a pack slot of its own until it is burnt.
+fn partial_torch(item: &BorgItem, torch: i32, full: i16) -> bool {
+    clean_torch(item, torch) && item.timeout < full
+}
+
+/// borg-reborn-rs (#1546): the fuel a new torch has, while
+/// `light_burn_partial_torches` is on.
+fn partial_torch_fuel() -> Option<i16> {
+    (param(Param::light_burn_partial_torches) != 0).then(|| engine::z_info().fuel_torch as i16)
+}
+
+/// borg-reborn-rs (#1546): a torch the wear routines leave in the pack, with
+/// `light_burn_partial_torches` on: no torch replaces a clean torch still
+/// burning in the light slot (a brighter one left the displaced torch, with
+/// 4,028 turns, in the pack for good), and a full torch, brighter or not,
+/// waits while a partly burnt clean torch is carried. The light maintenance
+/// then lights the shortest partial torch first (`best_light`).
+pub(crate) fn torch_waits(st: &BorgState, candidate: &BorgItem) -> bool {
+    partial_torch_fuel().is_some_and(|full| torch_waits_for(
+        candidate,
+        &st.items.items[inven_light() as usize],
+        &st.items.items[..inven_wield() as usize],
+        st.item_val.sv_light_torch,
+        full,
+    ))
+}
+
+fn torch_waits_for(candidate: &BorgItem, worn: &BorgItem, pack: &[BorgItem], torch: i32, full: i16) -> bool {
+    if u32::from(candidate.tval) != TV_LIGHT || i32::from(candidate.sval) != torch {
+        return false;
+    }
+    clean_torch(worn, torch)
+        || candidate.timeout >= full && pack.iter().any(|item| partial_torch(item, torch, full))
+}
+
 fn best_light(
     pack: &[BorgItem],
     other_radius: i32,
     usable: impl Fn(&BorgItem) -> bool,
+) -> Option<usize> {
+    best_light_with(pack, other_radius, usable, partial_torch_fuel())
+}
+
+/// `partial_first`: with `light_burn_partial_torches`, a new torch's fuel.
+/// When a torch is the light to wear, a partly burnt clean torch goes before
+/// a full one of any brightness (#1546). Only among torches: when the
+/// brightest light is not a torch (a brighter lantern or a permanent light),
+/// it is worn as before.
+fn best_light_with(
+    pack: &[BorgItem],
+    other_radius: i32,
+    usable: impl Fn(&BorgItem) -> bool,
+    partial_first: Option<i16>,
 ) -> Option<usize> {
     let candidates = pack.iter()
         .enumerate()
@@ -1234,6 +1291,14 @@ fn best_light(
     })?;
     if !burning_torch(best) {
         return Some(slot);
+    }
+
+    if let Some(full) = partial_first {
+        let torch = i32::from(best.sval);
+        let shortest = candidates.clone()
+            .filter(|(_, item)| partial_torch(item, torch, full))
+            .min_by_key(|(slot, item)| (item.timeout, *slot));
+        if let Some((slot, _)) = shortest { return Some(slot); }
     }
 
     // borg-reborn-rs (#1235): compare one copy's timeout after choosing
@@ -2048,6 +2113,132 @@ mod lightless_tests {
 
 // borg-reborn-rs (#1413): the empty shell a lantern refuel leaves, and the fuel
 // a floor lantern is weighed against.
+#[cfg(test)]
+mod partial_torch_tests {
+    use super::*;
+    use crate::borg_item::blank_item;
+
+    const TORCH: i32 = 1;
+    const LANTERN: i32 = 2;
+    /// constants.txt: `fuel_torch` (obj-make.c:860 gives a new torch this much).
+    const FULL: i16 = 5000;
+    const ON: Option<i16> = Some(FULL);
+
+    fn torch(timeout: i16) -> BorgItem {
+        let mut item = blank_item();
+        item.iqty = 1;
+        item.tval = TV_LIGHT as u8;
+        item.sval = TORCH as u8;
+        item.aware = true;
+        item.timeout = timeout;
+        for flag in [OF_LIGHT_2, OF_BURNS_OUT] {
+            let offset = (flag as i32 - engine::FLAG_START) as usize;
+            item.flags[offset / 8] |= 1 << (offset % 8);
+        }
+        item
+    }
+
+    fn brightness(timeout: i16) -> BorgItem {
+        let mut item = torch(timeout);
+        item.ego_idx = 1;
+        item.modifiers[OBJ_MOD_LIGHT as usize] = 1;
+        item
+    }
+
+    fn lantern(timeout: i16) -> BorgItem {
+        let mut item = torch(timeout);
+        item.sval = LANTERN as u8;
+        item.flags = blank_item().flags;
+        for flag in [OF_LIGHT_2, OF_TAKES_FUEL] {
+            let offset = (flag as i32 - engine::FLAG_START) as usize;
+            item.flags[offset / 8] |= 1 << (offset % 8);
+        }
+        item
+    }
+
+    fn next_torch(pack: &[BorgItem], partial_first: Option<i16>) -> Option<usize> {
+        best_light_with(pack, 0, light_powered, partial_first)
+    }
+
+    /// The Blackguard of #1546 on DL2, game turn 1,202,534: a plain torch
+    /// with 4,028 turns burning, a Wooden Torch of Brightness just picked up,
+    /// four full torches and the partial ones seen at the later pause.
+    fn recorded_pack() -> [BorgItem; 5] {
+        [BorgItem { iqty: 4, ..torch(FULL) }, brightness(FULL), torch(3116), torch(3764), torch(4177)]
+    }
+
+    #[test]
+    fn the_burning_torch_is_not_swapped_for_a_brighter_one() {
+        let worn = torch(4028);
+        let pack = recorded_pack();
+        for candidate in &pack {
+            assert!(torch_waits_for(candidate, &worn, &pack, TORCH, FULL));
+        }
+        // A burning Torch of Brightness is not swapped back for a plain one either.
+        assert!(torch_waits_for(&torch(3116), &brightness(4000), &pack, TORCH, FULL));
+        // Only torches wait: a lantern is the wear routines' choice as before.
+        assert!(!torch_waits_for(&lantern(7500), &worn, &pack, TORCH, FULL));
+    }
+
+    #[test]
+    fn the_partial_torches_burn_shortest_first_before_any_full_torch() {
+        let mut pack = recorded_pack().to_vec();
+        // Each burns out in turn and the light maintenance lights the next:
+        // 3,116, 3,764, 4,177, and only then the brighter torch.
+        for expected in [3116, 3764, 4177] {
+            let slot = next_torch(&pack, ON).unwrap();
+            assert_eq!(pack[slot].timeout, expected);
+            pack.remove(slot);
+        }
+        let slot = next_torch(&pack, ON).unwrap();
+        assert_eq!(slot, 1, "the Torch of Brightness once no partial torch is left");
+        // Pack order does not matter.
+        let mut reversed = recorded_pack();
+        reversed.reverse();
+        assert_eq!(reversed[next_torch(&reversed, ON).unwrap()].timeout, 3116);
+        // Off: the brighter torch first, as before (#1235).
+        assert_eq!(next_torch(&recorded_pack(), None), Some(1));
+    }
+
+    #[test]
+    fn a_full_torch_waits_while_a_partial_one_is_carried() {
+        let empty = blank_item();
+        let pack = recorded_pack();
+        // The light slot is empty: the wear routines leave the full torches
+        // and the brighter one to the partial ones.
+        assert!(torch_waits_for(&pack[0], &empty, &pack, TORCH, FULL));
+        assert!(torch_waits_for(&pack[1], &empty, &pack, TORCH, FULL));
+        assert!(!torch_waits_for(&pack[2], &empty, &pack, TORCH, FULL));
+        // With no partial torch left, a full one (the brighter first) may be worn.
+        let full_only = [pack[0], pack[1]];
+        assert!(!torch_waits_for(&pack[1], &empty, &full_only, TORCH, FULL));
+        assert_eq!(next_torch(&full_only, ON), Some(1));
+    }
+
+    #[test]
+    fn the_light_the_character_relies_on_stays_usable() {
+        let pack = recorded_pack();
+        // #1263: a cursed worn torch (or one with a curse rune) may still be
+        // replaced, and an empty light slot always gets a torch.
+        let cursed = BorgItem { cursed: true, ..torch(4028) };
+        let mut rune = torch(4028);
+        rune.curses[1] = true;
+        for worn in [cursed, rune] {
+            assert!(!torch_waits_for(&pack[2], &worn, &pack, TORCH, FULL));
+        }
+        assert!(next_torch(&pack, ON).is_some());
+        // A cursed, exhausted or unfuelled partial torch is not lit first.
+        let unusable = [BorgItem { cursed: true, ..torch(100) }, torch(0), BorgItem { iqty: 2, ..torch(FULL) }];
+        assert_eq!(next_torch(&unusable, ON), Some(2));
+        assert!(!torch_waits_for(&unusable[2], &blank_item(), &unusable, TORCH, FULL));
+        // A brighter light still comes first: a Lantern of Brightness is
+        // not displaced by a partial torch.
+        let mut bright_lantern = lantern(7500);
+        bright_lantern.modifiers[OBJ_MOD_LIGHT as usize] = 1;
+        assert_eq!(next_torch(&[torch(100), bright_lantern], ON), Some(1));
+    }
+}
+
 #[cfg(test)]
 mod spare_lantern_tests {
     use super::*;
