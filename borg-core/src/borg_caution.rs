@@ -1375,30 +1375,6 @@ fn retreat(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
                     }
                 }
 
-                // "Skip this grid if it is adjacent to a monster": the
-                // `break` only leaves this scan, so the test has no effect
-                // (kept, as in C).
-                for ii in 1..i32::from(st.kills.nxt).max(1) {
-                    let kill = &st.kills.kills[ii as usize];
-
-                    // Skip dead monsters
-                    if kill.r_idx == 0 {
-                        continue;
-                    }
-
-                    // Require current knowledge
-                    if borg_timer(st, kill.when) > p(Param::caution_retreat_monster_age) {
-                        continue;
-                    }
-
-                    // Check distance -- 1 grid away
-                    if engine::distance(kill.pos, loc { x: x1, y: y1 }) <= 1
-                        && i32::from(kill.speed) > st.borg.tr(BI_SPEED)
-                        && !borg_surround
-                    {
-                        break;
-                    }
-                }
             }
 
             let ag = *st.cave.grid(x1, y1);
