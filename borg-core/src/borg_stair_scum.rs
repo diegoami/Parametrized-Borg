@@ -131,6 +131,11 @@ pub struct StairScumState {
     /// `leave` chose to leave this level: no more detours for items,
     /// veins or monsters (they pulled the walk back, a vein by the stairs).
     departing: bool,
+    /// `FlowState::commit_seq` of the last flow this mode committed (the
+    /// walk back, or the walk to the staircase it leaves by). Another flow
+    /// committed since (an ordinary exit, a restock) has a newer sequence and
+    /// is not this mode's to cancel (`stranded_cancel`).
+    owned_flow: Option<u32>,
     /// The last voluntary DL1 ascent, kept across immediate re-entry.
     last_town_ascent: Option<i32>,
 }
@@ -692,20 +697,27 @@ pub(crate) fn returning_to_stairs(st: &BorgState) -> bool {
     st.stair_scum.level == st.borg.time.level && st.stair_scum.returning
 }
 
+/// The flow just committed is this mode's (`owned_flow`).
+fn own_flow(st: &mut BorgState) {
+    st.stair_scum.owned_flow = Some(st.flow.commit_seq);
+}
+
 /// borg-reborn-rs (`explore_stair_exit_stranded`): stranding has begun, so
 /// the safe area's limit no longer holds. Ends the walk back and a
-/// committed departure (`leave`'s `GOAL_BORE` flow to a staircase), which
-/// would otherwise go on from the old map. True when a committed flow was
-/// dropped. Only what this mode started: an ordinary level exit is not
-/// stair scum's (`departing` unset) and stays.
+/// committed departure, and drops the cached flow of either (`GOAL_MISC`
+/// or `GOAL_BORE`), which would otherwise go on from the old map, but only
+/// while it is still the flow this mode committed (`owned_flow`): an
+/// ordinary level exit or a restock committed since is not stair scum's.
+/// True when a flow was dropped.
 pub(crate) fn stranded_cancel(st: &mut BorgState) -> bool {
     if st.stair_scum.level != st.borg.time.level {
         return false;
     }
-    let had = st.stair_scum.departing;
+    let mine = st.stair_scum.owned_flow.take() == Some(st.flow.commit_seq);
     st.stair_scum.departing = false;
     st.stair_scum.returning = false;
-    if had && i32::from(st.borg.goal.type_0) == GOAL_BORE {
+    let goal = i32::from(st.borg.goal.type_0);
+    if mine && (goal == GOAL_BORE || goal == GOAL_MISC) {
         st.borg.goal.type_0 = 0;
         return true;
     }
@@ -927,6 +939,7 @@ fn step_to_stairs(st: &mut BorgState, map: &Map, why: &str) -> bool {
     if !crate::borg_flow::borg_flow_commit(st, &who, GOAL_MISC) {
         return false;
     }
+    own_flow(st);
     crate::borg_flow::borg_flow_old(st, GOAL_MISC)
 }
 
@@ -1097,6 +1110,7 @@ pub(crate) fn leave(st: &mut BorgState) -> bool {
             crate::borg_flow_stairs::borg_flow_stair_more(st, GOAL_BORE, false, false)
         };
         if walked {
+            own_flow(st);
             st.stair_scum.departing = true;
             borg_note(st, &format!("# Stair scum: nothing left inside the safe area; to the stairs {}.", if up { "up" } else { "down" }));
             return true;
@@ -1200,29 +1214,60 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
 mod tests {
     use super::*;
 
-    /// Review of #1534: when stranding begins, stair scum's own committed
-    /// departure (and its walk back) ends; a `GOAL_BORE` flow it did not
-    /// start (an ordinary level exit) and another level's state stay.
+    /// Review of #1534: when stranding begins, stair scum drops the cached
+    /// flow it committed itself (the departure, the walk back), and only
+    /// that: a flow committed since (an ordinary exit, a restock) and
+    /// another level's state stay.
     #[test]
-    fn stranding_ends_its_committed_departure_only() {
-        let mut st = BorgState::default();
-        st.borg.time.level = 500;
-        st.stair_scum.level = 500;
+    fn stranding_ends_the_flow_stair_scum_committed_only() {
+        let fresh = || {
+            let mut st = BorgState::default();
+            st.borg.time.level = 500;
+            st.stair_scum.level = 500;
+            st.flow.commit_seq = 7;
+            st
+        };
+        // Its own departure.
+        let mut st = fresh();
         st.stair_scum.departing = true;
-        st.stair_scum.returning = true;
         st.borg.goal.type_0 = GOAL_BORE as i16;
+        own_flow(&mut st);
         assert!(stranded_cancel(&mut st), "its own departure is dropped");
         assert_eq!(st.borg.goal.type_0, 0);
-        assert!(!st.stair_scum.departing && !st.stair_scum.returning);
+        assert!(!st.stair_scum.departing && st.stair_scum.owned_flow.is_none());
 
-        // An ordinary exit: the goal is not stair scum's.
+        // Its own walk back (GOAL_MISC).
+        let mut st = fresh();
+        st.stair_scum.returning = true;
+        st.borg.goal.type_0 = GOAL_MISC as i16;
+        own_flow(&mut st);
+        assert!(stranded_cancel(&mut st), "its own walk back is dropped");
+        assert_eq!(st.borg.goal.type_0, 0);
+        assert!(!st.stair_scum.returning);
+
+        // A same-level replacement: an ordinary exit committed its own
+        // GOAL_BORE after the departure started, with `departing` still set.
+        let mut st = fresh();
+        st.stair_scum.departing = true;
         st.borg.goal.type_0 = GOAL_BORE as i16;
-        assert!(!stranded_cancel(&mut st), "not departing: the flow stays");
+        own_flow(&mut st);
+        st.flow.commit_seq += 1; // the other commit
+        assert!(!stranded_cancel(&mut st), "the newer exit stays");
+        assert_eq!(st.borg.goal.type_0, GOAL_BORE as i16);
+        assert!(!st.stair_scum.departing, "the stale flag is reset all the same");
+
+        // A flow stair scum never committed.
+        let mut st = fresh();
+        st.borg.goal.type_0 = GOAL_BORE as i16;
+        assert!(!stranded_cancel(&mut st));
         assert_eq!(st.borg.goal.type_0, GOAL_BORE as i16);
 
         // Another level's memory is not this level's.
+        let mut st = fresh();
+        own_flow(&mut st);
         st.stair_scum.level = 400;
         st.stair_scum.departing = true;
+        st.borg.goal.type_0 = GOAL_BORE as i16;
         assert!(!stranded_cancel(&mut st));
         assert!(st.stair_scum.departing && st.borg.goal.type_0 == GOAL_BORE as i16);
     }
