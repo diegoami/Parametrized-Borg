@@ -18,7 +18,6 @@
 // borg-reborn-rs (#221): named recovery values; default arithmetic/order preserved.
 use crate::params::{value as param, Param};
 use crate::borg_danger::borg_danger;
-use crate::borg_inventory::borg_slot;
 use crate::borg_io::{borg_keypress, borg_note, KC_ENTER};
 use crate::borg_item_use::{
     borg_activate_item, borg_eat, borg_quaff_crit, borg_quaff_potion, borg_recover_hunger,
@@ -197,9 +196,12 @@ fn rest(st: &mut BorgState, c: u8) {
 /// Like C, this assumes the slot exists (the caller has checked
 /// `borg.has[kind]`); a missing rod would index `borg_items[-1]` in C and
 /// panics here.
-fn rod_charging(st: &mut BorgState, sval: i32) -> bool {
-    let slot = borg_slot(st, TV_ROD as i32, sval);
-    st.items.items[slot as usize].pval == 0
+pub(crate) fn rod_charging(st: &mut BorgState, sval: i32) -> bool {
+    // borg-reborn-rs (#1475): a charged stack, if there is one; none means
+    // every stack is charging (the plain choice, with the switch at 0, is the
+    // smallest pile, charging or not).
+    let slot = crate::borg_inventory::borg_slot_charged(st, TV_ROD as i32, sval);
+    slot < 0 || st.items.items[slot as usize].pval == 0
 }
 
 /// Attempt to recover from damage and such after a battle.

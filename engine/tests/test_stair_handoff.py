@@ -937,6 +937,13 @@ class UsableEscapesTest(unittest.TestCase):
         "empty-healing-staff-off": {"BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0",
                                     "BORG_PARAM_CAUTION_CONFUSED_CLW_CURE": "0"},
         "charged-healing-staff": {},
+        # wands and rods (#1475); the rod use needs a lenient failure limit
+        "split-wands-on": {"BORG_PARAM_ITEM_USE_ROD_USE_MAX_FAILURE": "1000"},
+        "split-wands-off": {"BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"},
+        "split-rods-on": {"BORG_PARAM_ITEM_USE_ROD_USE_MAX_FAILURE": "1000"},
+        "split-rods-off": {"BORG_PARAM_ITEM_USE_ROD_USE_MAX_FAILURE": "1000",
+                           "BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"},
+        "charging-rod": {},
         "scrolls": {},
         "cooling-activation": {},
         "ready-activation": {},

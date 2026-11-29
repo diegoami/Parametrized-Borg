@@ -2144,7 +2144,7 @@ pub(crate) fn setup_test_digger_kit(st: &mut BorgState, weapon: bool) {
 /// worn artifact cloak 'Colannon' (TELE_LONG) with and without a timeout.
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
-    use crate::headers::list_tvals_h::{TV_SCROLL, TV_STAFF};
+    use crate::headers::list_tvals_h::{TV_ROD, TV_SCROLL, TV_STAFF, TV_WAND};
     use crate::headers::object_h::{object, object_kind, OBJ_NOTICE_ASSESSED};
     use crate::headers::player_h::player;
     use crate::headers::z_rand_h::{aspect, MINIMISE};
@@ -2196,6 +2196,10 @@ pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
         "split-staffs" => &[(TV_STAFF, "Teleportation", 1, 0, Some(c"@u1")), (TV_STAFF, "Teleportation", 2, 4, Some(c"@u2"))],
         "empty-healing-staff" => &[(TV_STAFF, "Healing", 1, 0, None)],
         "charged-healing-staff" => &[(TV_STAFF, "Healing", 1, 2, None)],
+        "split-wands" => &[(TV_WAND, "Magic Missile", 1, 0, Some(c"@a1")), (TV_WAND, "Magic Missile", 2, 6, Some(c"@a2"))],
+        // A rod's `charges` 0 is a rod still charging (a timeout), more is ready.
+        "split-rods" => &[(TV_ROD, "Treasure Location", 1, 0, Some(c"@z1")), (TV_ROD, "Treasure Location", 2, 1, Some(c"@z2"))],
+        "charging-rod" => &[(TV_ROD, "Treasure Location", 1, 0, None)],
         "scrolls" => &[(TV_SCROLL, "Teleportation", 2, 0, None), (TV_SCROLL, "Teleport Level", 1, 0, None)],
         _ => panic!("unknown escape case {case}"),
     };
@@ -2208,7 +2212,8 @@ pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
             let obj = object_new();
             object_prep(obj, kind, 0, MINIMISE);
             (*obj).number = number;
-            if tval == TV_STAFF { (*obj).pval = charges; }
+            if tval == TV_STAFF || tval == TV_WAND { (*obj).pval = charges; }
+            if tval == TV_ROD { (*obj).timeout = if charges == 0 { 1000 } else { 0 }; }
             if let Some(text) = inscription { (*obj).note = quark_add(text.as_ptr()); }
             let known = object_new();
             object_copy(known, obj);

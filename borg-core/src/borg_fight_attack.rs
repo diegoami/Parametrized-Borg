@@ -3948,8 +3948,8 @@ fn borg_attack_aux_wand_bolt(st: &mut BorgState, sval: i32, rad: i32, dam: i32, 
         return 0;
     }
 
-    /* Look for that wand */
-    let i = borg_slot(st, TV_WAND as i32, sval);
+    /* Look for that wand (a stack with a charge, #1475) */
+    let i = crate::borg_inventory::borg_slot_charged(st, TV_WAND as i32, sval);
 
     /* None available */
     if i < 0 {
