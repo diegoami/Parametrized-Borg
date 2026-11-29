@@ -236,7 +236,7 @@ static RATINGS_NECROMANCER: [SpellRating; 26] = [
     rating(c"Nether Bolt", 95, NETHER_BOLT),
     rating(c"Sense Invisible", 85, SENSE_INVISIBLE),
     rating(c"Create Darkness", 5, CREATE_DARKNESS),
-    rating(c"Bat Form", 5, BAT_FORM), // !FIX !TODO shapechange
+    rating(c"Bat Form", 55, BAT_FORM),
     rating(c"Read Minds", 85, READ_MINDS),
     rating(c"Tap Unlife", 85, TAP_UNLIFE),
     rating(c"Crush", 95, CRUSH),

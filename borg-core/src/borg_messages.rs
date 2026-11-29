@@ -379,16 +379,25 @@ pub fn borg_get_messages(st: &mut BorgState, key: &mut keypress, cursor: loc) ->
         borg_prompt = false;
     }
 
-    // borg-reborn-rs (#551): "Change back and <verb> (y/n) or (r)eturn to
-    // normal?" (player_get_resume_normal_shape), with escape_fox_form.
+    // "Change back and <verb> (y/n) or (r)eturn to normal?"
+    // (player-util.c:player_get_resume_normal_shape).
     if borg_prompt
         && !engine::inkey_flag()
-        && crate::borg_escape::any_fox_form_on()
+        && (crate::borg_escape::any_fox_form_on() || crate::borg_escape::is_bat())
         && prefix(cstr(&buffer[off..]), b"Change back and")
     {
         let answer = crate::borg_escape::change_back_answer(st);
+        let bat = crate::borg_escape::is_bat();
+        if bat {
+            crate::borg_escape::note_bat_reversion(st);
+        }
         if answer == b'y' {
-            borg_note(st, "# Fox Form: reverting for an item or a spell");
+            let note = if bat {
+                "# Bat Form: reverting for an item or a spell"
+            } else {
+                "# Fox Form: reverting for an item or a spell"
+            };
+            borg_note(st, note);
         }
         key.code = u32::from(answer);
         return true;

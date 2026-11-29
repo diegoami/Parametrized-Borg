@@ -316,8 +316,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:700` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:702` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:1971` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:1971` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:1975` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:1975` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:542` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:724` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:714` |
@@ -622,12 +622,12 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:1978` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:1982` |
 | `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:1979` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:1975` |
-| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:1976` |
-| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:1977` |
-| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:1978` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:1984` |
+| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:1985` |
+| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:1986` |
+| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:1987` |
 | `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:1979` |
 | `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:1980` |
 | `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:1981` |
@@ -1938,7 +1938,7 @@ boost (Speed included). docs/PHASE-DOOR.md maps the 16 Phase Door sites.
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `escape_phase_adjacent_rule` | 0 | flag | 0–1 | `borg_escape.rs:871` |
-| `escape_phase_lost_test` | 1 | choice | 0–2 | `borg_escape.rs:961` |
+| `escape_phase_lost_test` | 1 | choice | 0–2 | `borg_escape.rs:963` |
 | `escape_phase_lost_danger_percent` | 100 | percent of HP | 0–1000 | `borg_escape.rs:962` |
 
 ## Town less scary (#622)
@@ -3417,7 +3417,7 @@ the vendored mechanics model:
 | `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1539` |
 | `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1548` |
 | `escape_dimension_door_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1591` |
-| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1639` |
+| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1641` |
 | `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:1650` |
 | `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:1653` |
 | `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:1654` |
@@ -3484,7 +3484,7 @@ the vendored mechanics model:
 | `escape_weak_caster_max_level` | 35 | level | 1–51 | `borg_escape.rs:2052` |
 | `escape_weak_caster_phase_tolerance` | 65 | count | 0–1000 | `borg_escape.rs:2053` |
 | `escape_weak_caster_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:2053` |
-| `escape_low_level_max_level` | 10 | level | 1–51 | `borg_escape.rs:1647` |
+| `escape_low_level_max_level` | 10 | level | 1–51 | `borg_escape.rs:2077` |
 | `escape_low_level_danger_tenths` | 5 | tenths | 0–100 | `borg_escape.rs:1648` |
 | `escape_low_level_unique_danger_tenths` | 7 | tenths | 0–100 | `borg_escape.rs:1648` |
 | `escape_low_level_phase_tolerance` | 20 | count | 0–1000 | `borg_escape.rs:1652` |
@@ -5467,7 +5467,7 @@ A zoo comparison sets `borg_param_escape_teleport_block = 0` for its control
 
 | Parameter | Default | Range | Unit | Source | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `escape_teleport_block` | 0 | 0–1 | flag | `borg_escape.rs:1431` | #829: 1 = a teleport curse stops every teleport of the player. The Borg learns it from "Your X prevents you teleporting." and "Teleportation forbidden!" (the engine's own words, whatever the item's identification state) and keeps it while the watched equipment is unchanged or until "The anti-teleportation curse is removed!"; Phase Door (every site, inside phase_door), Teleportation and Teleport Level scrolls, the staff of Teleportation, the teleport activations and the teleporting spells are then refused, so the site goes on with its next escape. A no-teleport grid is not asked for Phase Door (the engine does not stop it). 0 = as before (BI_CRSNOTEL only, at the sites that ask borg_allow_teleport). |
+| `escape_teleport_block` | 0 | 0–1 | flag | `borg_escape.rs:1433` | #829: 1 = a teleport curse stops every teleport of the player. The Borg learns it from "Your X prevents you teleporting." and "Teleportation forbidden!" (the engine's own words, whatever the item's identification state) and keeps it while the watched equipment is unchanged or until "The anti-teleportation curse is removed!"; Phase Door (every site, inside phase_door), Teleportation and Teleport Level scrolls, the staff of Teleportation, the teleport activations and the teleporting spells are then refused, so the site goes on with its next escape. A no-teleport grid is not asked for Phase Door (the engine does not stop it). 0 = as before (BI_CRSNOTEL only, at the sites that ask borg_allow_teleport). |
 
 ## Fast-fragile monsters (#842)
 

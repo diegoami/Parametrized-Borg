@@ -5075,7 +5075,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     // The other attacks are item or spell commands, changed back by the
     // game's prompt; Maim Foe's blow is a Blackguard spell, and only a
     // Druid has Fox Form (class.txt), so a fox never gets there.
-    if b_g == BF_THRUST as i32 && crate::borg_escape::revert_fox_to_fight(st) {
+    if b_g == BF_THRUST as i32 && crate::borg_escape::revert_shape_to_fight(st) {
         st.traits.simulate = false;
         st.traits.attacking = false;
         return true;
@@ -5434,7 +5434,7 @@ pub(crate) fn perform_focused_attack(st: &mut BorgState, target: usize, attack: 
     // As in the native planner: a fox changes back before a weapon blow.
     // The revert costs no energy; recompute the plan in normal form on the
     // next think rather than executing the weapon estimate as a fox bite.
-    if attack.kind == BF_THRUST as i32 && crate::borg_escape::revert_fox_to_fight(st) {
+    if attack.kind == BF_THRUST as i32 && crate::borg_escape::revert_shape_to_fight(st) {
         return true;
     }
     let kill = st.kills.kills[target];

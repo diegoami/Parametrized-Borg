@@ -1902,6 +1902,7 @@ fn new_level(st: &mut BorgState) {
     let b = &mut st.borg;
     // Restart the clock
     b.time.level = b.time.now;
+    b.bat_form_attempt = None;
     b.time.morgoth = 0;
     b.time.antisummon = 0;
 

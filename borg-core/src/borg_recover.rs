@@ -564,7 +564,8 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     // Rest until healed
     let rest_sp = rest_sp_floor(st);
-    let rest_hp = st.borg.tr(BI_ISBLIND) == 0
+    let bat_walk = crate::borg_escape::bat_form_defers_rest(st);
+    let rest_hp = !bat_walk && st.borg.tr(BI_ISBLIND) == 0
         && st.borg.tr(BI_ISPOISONED) == 0
         && st.borg.tr(BI_ISCUT) == 0
         && st.borg.tr(BI_ISWEAK) == 0
@@ -626,7 +627,7 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     }
 
     // Hack to recharge mana if a low level mage or priest
-    if mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
+    if !bat_walk && mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
         && p < i32::from(st.borg.avoidance) / param(Param::recover_mana_rest_danger_divisor)
         && borg_flow_misc::borg_check_rest(st, st.borg.c.y, st.borg.c.x)
         && st.borg.tr(BI_ISWEAK) == 0

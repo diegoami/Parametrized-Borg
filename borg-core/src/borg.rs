@@ -73,12 +73,14 @@ pub struct Borg {
     /// `borg.dont_react`: the reaction gate (set while knocked out or
     /// paralyzed, cleared on every message pump).
     pub dont_react: bool,
-    /// borg-reborn-rs (#551): the Borg queued its own change back from fox
-    /// shape (to fight, or the end of a flight): the game's "Change back
+    /// borg-reborn-rs (#551): the Borg queued its own change back from a
+    /// temporary shape (to fight, or the end of a flight): the game's "Change back
     /// and ...?" prompt is answered `r`, not `y`. It lives as long as the
     /// queued `v`: consumed by the prompt, cleared by `borg_flush` and when
     /// the player is no longer shapechanged.
-    pub fox_revert: bool,
+    pub shape_revert: bool,
+    /// #1526: grid, think and HP before the most recent Bat Form attempt.
+    pub(crate) bat_form_attempt: Option<(loc, BorgTime, i32)>,
     /// borg-reborn-rs (#644): the think that last noted a rest held for
     /// breeders (one note a think).
     pub breeder_rest_noted: Option<BorgTime>,
