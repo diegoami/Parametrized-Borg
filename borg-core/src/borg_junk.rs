@@ -1644,6 +1644,11 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         && danger_here(st) <= st.borg.tr(BI_CURHP) / 20
     {
         if let Some(slot) = crate::borg_light::lantern_shell_slot(st) {
+            // Review of #1562 (P2): this drop is ignored where it lands too, and
+            // `off_floor` above accepts a trap, a glyph or a pile.
+            if let Some(stepped) = step_to_drop_floor(st) {
+                return stepped;
+            }
             note_desc(st, "# Dropping empty lantern shell to make pack room ", slot as i32, ".");
             drop_ignored_pack_stack(st, slot as i32);
             return true;
@@ -1674,6 +1679,10 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
             (0..pack_size()).find(|&slot| crate::borg_spare_gear::inferior(st, slot as usize))
         };
         if let Some(slot) = spare {
+            // Review of #1562 (P2): as the empty shell above.
+            if let Some(stepped) = step_to_drop_floor(st) {
+                return stepped;
+            }
             note_desc(st, "# Dropping inferior spare to make pack room ", slot, ".");
             drop_ignored_pack_stack(st, slot);
             return true;
