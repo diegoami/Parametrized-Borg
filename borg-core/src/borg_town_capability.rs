@@ -1547,19 +1547,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let full = if restore_stat { RESTORE_STAT_RESERVE + 1 }
         else if prepared_ccw_on(st) || prepared_neutralize_on(st) { PREP_NEUTRALIZE + 1 }
         else if first_cure > 0 || devices { DEV_CONTROL + 1 } else { 0 };
-    // borg-reborn-rs (review of #1474, P1, P2): the tail percents this plan is
-    // scored with. The Cure Critical Wounds tail waits for the Recall gate
-    // (`dear_rows_paid`); with every tail off the row is absent, as before.
-    let dear_now = dear_rows_paid(param(Param::town_prepared_dear_after_recall) > 0,
-        gold_after_urgent, i64::from(crate::borg_store_buy::recall_purchase_floor()),
-        t(BI_RECALL), i64::from(param(Param::town_recall_reserve)));
-    let tails = [ccw_tail_percent(dear_now, param(Param::town_prepared_ccw_tail_percent), param(Param::town_prepared_tail_percent)),
-        param(Param::town_prepared_tail_percent), param(Param::town_requirement_tail_percent)];
-    let full = if tails.iter().any(|&p| p > 0) { TAIL_POLICY + 1 } else { full };
     while curves.len() < full { curves.push([curves.len() as i64, 0, UNIT, 0, 0]); }
-    if let Some(row) = curves.get_mut(TAIL_POLICY) {
-        *row = [TAIL_POLICY as i64, i64::from(tails[0]), UNIT, i64::from(tails[1]), i64::from(tails[2])];
-    }
     let count = curves.len();
     let mut model = Model { available: stock.candidates.iter().map(|c| [i64::from(c.shop), i64::from(c.slot), i64::from(c.qty)]).collect(),
         packing: Some(crate::borg_town_packing::Packing::of(st, stock)), curves, supplies: Vec::new() };
@@ -1962,6 +1950,21 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         if csw_staples_covered(&model, required_fuel, food_floor, phase_reserve) && !recall_due {
             add_csw_reserve(&mut model, stock, st.item_val.sv_potion_cure_serious, csw_weight);
         }
+    }
+    // borg-reborn-rs (review of #1474, P1, P2): the tail percents this plan is
+    // scored with, in a policy row appended last, after everything that reads
+    // the row count (`count`) and the Cure Serious Wounds reserve (which is
+    // pushed at a fixed index), so it changes no other row. The Cure Critical
+    // Wounds tail waits for the Recall gate (`dear_rows_paid`). With every tail
+    // off the row is absent, as before.
+    let dear_now = dear_rows_paid(param(Param::town_prepared_dear_after_recall) > 0,
+        gold_after_urgent, i64::from(crate::borg_store_buy::recall_purchase_floor()),
+        t(BI_RECALL), i64::from(param(Param::town_recall_reserve)));
+    let tails = [ccw_tail_percent(dear_now, param(Param::town_prepared_ccw_tail_percent), param(Param::town_prepared_tail_percent)),
+        param(Param::town_prepared_tail_percent), param(Param::town_requirement_tail_percent)];
+    if tails.iter().any(|&p| p > 0) {
+        while model.curves.len() < TAIL_POLICY { model.curves.push([model.curves.len() as i64, 0, UNIT, 0, 0]); }
+        model.curves.push([TAIL_POLICY as i64, i64::from(tails[0]), UNIT, i64::from(tails[1]), i64::from(tails[2])]);
     }
     debug_assert!(model.valid());
     model
