@@ -2672,6 +2672,10 @@ mod tests {
         assert_eq!(ccw_floor(true, 9, 10, 29, 30, 3), 0, "above the band");
         assert_eq!(ccw_floor(true, 12, 10, 30, 30, 3), 0, "the gate stops at CL30");
         assert_eq!(ccw_floor(false, 12, 10, 20, 30, 3), 0, "switched off");
+        // #1433: the floor starts at DL5, the gate stays at DL10 and CL30.
+        assert_eq!(ccw_floor(true, 5, 5, 20, 30, 3), 3, "bought from DL5");
+        assert_eq!(ccw_floor(true, 4, 5, 20, 30, 3), 0, "not before");
+        assert_eq!(ccw_floor(true, 7, 5, 30, 30, 3), 0, "still stops at CL30");
         let gain = |copies: i32, held: i64| {
             let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
             let (w, d) = prepared_row(50 * 1000, 8 * 14, copies);
@@ -3583,7 +3587,11 @@ fn ccw_row_on(prepared: bool, copies: i32, floor_flag: i32) -> bool { prepared &
 /// `town_ccw_gate_floor` is off, the trip stays above the band, or the
 /// character is past that level. Weaker cures never count toward it.
 pub(crate) fn ccw_gate_floor(st: &BorgState, journey: &Journey) -> i32 {
-    ccw_floor(param(Param::town_ccw_gate_floor) != 0, journey.depth, i64::from(param(Param::prepared_dl10_min_depth)),
+    // #1433 (owner, 2026-11-29): buy toward the gate from `town_ccw_gate_floor_from_depth`
+    // (DL5), not only once the trip reaches the gate's own depth (0 = that depth).
+    let from = i64::from(param(Param::town_ccw_gate_floor_from_depth));
+    let start = if from > 0 { from.min(i64::from(param(Param::prepared_dl10_min_depth))) } else { i64::from(param(Param::prepared_dl10_min_depth)) };
+    ccw_floor(param(Param::town_ccw_gate_floor) != 0, journey.depth, start,
         st.borg.tr(BI_MAXCLEVEL), param(Param::prepared_dl10_cure_critical_until_clevel), param(Param::prepared_dl10_min_cure_critical))
 }
 
