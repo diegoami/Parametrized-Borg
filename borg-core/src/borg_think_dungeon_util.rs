@@ -1296,7 +1296,7 @@ pub(crate) fn check_town_recall(st: &mut BorgState, case: &str) -> ! {
 /// `item_use_staff_use_max_failure` 1000 and 0, so the expected count does not
 /// come from the code under test); a Teleport Level stack is its scrolls, once.
 /// With a split pack (an empty singleton and a charged stack) the use takes the
-/// charged stack, and `-off` (`item_use_staff_charged_stack` 0) the empty one.
+/// charged stack, and `-off` (`inventory_staff_charged_stack` 0) the empty one.
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
     use crate::borg_headers::borg_trait_h::{BI_AESCAPE, BI_ATELEPORT, BI_ATELEPORTLVL};

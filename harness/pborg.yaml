@@ -404,7 +404,7 @@ borg_param_item_use_drink_experience: 1
 # #1450 (RULES 28: a fix ships on): a staff is used from a stack that has a
 # charge, so an empty singleton beside a charged stack of the same staff does
 # not refuse the use. 0 = the smallest pile, empty or not.
-borg_param_item_use_staff_charged_stack: 1
+borg_param_inventory_staff_charged_stack: 1
 borg_param_item_use_star_enlightenment: 1
 
 # Staples lose value (#863, owner: "make staple objects start losing value";

@@ -9769,7 +9769,7 @@ copies (was 2) and the Cure Serious staples 2 higher per class.
 
 ## A staff is used from a stack that has a charge (#1450)
 
-`item_use_staff_charged_stack` (shipped 1, compiled default 0, RULES 28): the
+`inventory_staff_charged_stack` (shipped 1, compiled default 0, RULES 28): the
 staff uses, their failure probes and the readiness teleport count pick the
 stack of a staff through `borg_slot_charged`, the smallest pile that still has
 a charge, in place of `borg_slot`, the smallest pile whether or not it is
@@ -9786,6 +9786,6 @@ back.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `item_use_staff_charged_stack` | 0 | 1 | flag | 0–1 | see `params.rs` |
+| `inventory_staff_charged_stack` | 0 | 1 | flag | 0–1 | see `params.rs` |
 
 [Handover](handover/2026-11-28-1450-staff-stack.md)

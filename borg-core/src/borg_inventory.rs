@@ -64,10 +64,10 @@ pub fn borg_slot(st: &BorgState, tval: i32, sval: i32) -> i32 {
 /// empty singleton and a charged stack of two it returned the empty one and
 /// the use was refused with charges in the pack. Every staff use, its
 /// failure lookup and the readiness count pick through this one function.
-/// `item_use_staff_charged_stack` 0 is the earlier choice (`borg_slot`).
+/// `inventory_staff_charged_stack` 0 is the earlier choice (`borg_slot`).
 pub(crate) fn borg_slot_charged(st: &BorgState, tval: i32, sval: i32) -> i32 {
     let pack_size = usize::from(engine::z_info().pack_size);
-    let charged = crate::params::value(crate::params::Param::item_use_staff_charged_stack) != 0;
+    let charged = crate::params::value(crate::params::Param::inventory_staff_charged_stack) != 0;
     slot_in_pack(&st.items.items[..pack_size], tval, sval, charged)
 }
 

@@ -928,7 +928,7 @@ class UsableEscapesTest(unittest.TestCase):
         "split-staffs-lenient": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "1000"},
         "split-staffs-strict": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "0"},
         "split-staffs-off": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "1000",
-                             "BORG_PARAM_ITEM_USE_STAFF_CHARGED_STACK": "0"},
+                             "BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0"},
         "scrolls": {},
         "cooling-activation": {},
         "ready-activation": {},
