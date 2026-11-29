@@ -990,8 +990,8 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_confusion_cure_when_stuck` | 0 | flag | 0–1 | `borg_caution.rs:2352` |
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2176` |
-| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:4808` |
-| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:4801` |
+| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:4878` |
+| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:4871` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:1932` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1935` |
 | `town_csw_reserve_percent` | 0 | percent | 0–1000 | `borg_town_capability.rs:1903` |
@@ -3389,7 +3389,7 @@ digger 500 gold.
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:1963` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1370` |
 | `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1524` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:4390` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:4458` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -7537,7 +7537,7 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1597` |
 | `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:1714` |
 | `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:1715` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:4431` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:4499` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7611,7 +7611,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:4609` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:4677` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1953` |
 
 ## Grouped monster messages (#915)
@@ -7855,7 +7855,13 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
   (`town_prepared_dear_after_recall`), so Recall, the staples and Cure Critical
   Wounds come first, except for what is already carried (the pack or the Home),
   which keeps its full bonus below the gate so a purchase that spends the purse
-  under it is not sold or dropped. A potion is not counted. At the object.txt costs (base,
+  under it is not sold or dropped. The gate reads the base targets, not the copies
+  the purse adds: the Cure Critical Wounds row's and the Phase Door reserve's
+  (#1550: with the shipped `town_wealth_escape_copies` a rich Borg's reserve of three
+  is raised to six, and three carried open the gate). A purchase is scored against
+  the pack plus the Home whether it is carried or bound for the Home (#1550), so a
+  Rod of Curing earns no bonus while a Staff of Curing is owned, wherever the staff
+  is. A potion is not counted. At the object.txt costs (base,
   before the shop's markup): Staff of Curing 500 gold (blindness, cuts, poison,
   stun, confusion: four extra), Rod of Curing 1000 (the same), Mushroom of Fast
   Recovery 200 (stun, cuts, poison, blindness: three), Clear Mind 200 (confusion,
@@ -7892,7 +7898,7 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2242` |
+| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2246` |
 | `town_wealth_healing_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1857` |
 | `town_wealth_healing_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2123` |
 | `town_wealth_healing_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:1857` |
@@ -7914,7 +7920,7 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 | `town_wealth_all_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2130` |
 | `town_wealth_gear_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2157` |
 | `town_wealth_gear_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2157` |
-| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2358` |
+| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2364` |
 | `town_recall_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2363` |
 | `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2370` |
 | `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2365` |
@@ -8020,9 +8026,9 @@ These are P9 candidates. The shipped settings are neutral during P8.
 |---|---|---|---|---|
 | `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:326` |
 | `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:327` |
-| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:4802` |
+| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:4872` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1307` |
-| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:4437` |
+| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:4507` |
 | `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1686` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1332` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:260` |
