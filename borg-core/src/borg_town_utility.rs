@@ -208,7 +208,10 @@ impl Utility {
     }
 
     pub fn power(&self, raw: i64) -> i64 {
-        coverage(self.weights.power, raw.max(0), self.journey.demand(Need::Power))
+        // borg-reborn-rs (#1503): gear weighs more with a large purse, from the
+        // plan's own model row so a replay values it as the plan did.
+        let rise = self.capability.as_ref().map_or(0, |m| m.gear_percent());
+        coverage(self.weights.power.saturating_mul(100 + rise) / 100, raw.max(0), self.journey.demand(Need::Power))
     }
 
     fn change(&mut self, it: &KitItem, sign: i64) {
