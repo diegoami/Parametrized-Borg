@@ -920,9 +920,30 @@ class CcwShortageNoteTest(unittest.TestCase):
 class UsableEscapesTest(unittest.TestCase):
     """#1438: the readiness teleport count is per use, from a real pack."""
 
+    # case -> extra environment: an explicit staff failure policy (#1450), so the
+    # expected counts do not come from the code under test.
+    CASES = {
+        "empty-staff": {},
+        "charged-staff-lenient": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "1000"},
+        "charged-staff-strict": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "0"},
+        "split-staffs-lenient": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "1000"},
+        "split-staffs-strict": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "0"},
+        "split-staffs-off": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "1000",
+                             "BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0"},
+        # the switch at 0 under a strict limit: the earlier accounting (#1450 review)
+        "charged-staff-off": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "0",
+                              "BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0"},
+        "empty-healing-staff": {"BORG_PARAM_CAUTION_CONFUSED_CLW_CURE": "0"},
+        "empty-healing-staff-off": {"BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0",
+                                    "BORG_PARAM_CAUTION_CONFUSED_CLW_CURE": "0"},
+        "charged-healing-staff": {},
+        "scrolls": {},
+        "cooling-activation": {},
+        "ready-activation": {},
+    }
+
     def test_counts_each_use_once(self):
-        for case in ("empty-staff", "charged-staff", "split-staffs", "scrolls",
-                     "cooling-activation", "ready-activation"):
+        for case, extra in self.CASES.items():
             with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="usable-escapes-") as directory:
                 paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
                 for path in paths.values():
@@ -930,7 +951,7 @@ class UsableEscapesTest(unittest.TestCase):
                 write_pborg_config(paths["user"])
                 shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
                 env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
-                env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF=f"usable-escapes-{case}")
+                env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF=f"usable-escapes-{case}", **extra)
                 result = subprocess.run(
                     [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
                      "--", "-seed", "101", "-race", "1", "-class", "5", "-menu-letters", "-keys", "250"],

@@ -417,6 +417,10 @@ borg_param_town_refused_kind_policy: 1
 # *Enlightenment* (which then also leaves the never-used kinds), on purpose.
 # Shipped on (RULES 28).
 borg_param_item_use_drink_experience: 1
+# #1450 (RULES 28: a fix ships on): a staff is used from a stack that has a
+# charge, so an empty singleton beside a charged stack of the same staff does
+# not refuse the use. 0 = the smallest pile, empty or not.
+borg_param_inventory_staff_charged_stack: 1
 borg_param_item_use_star_enlightenment: 1
 
 # Staples lose value (#863, owner: "make staple objects start losing value";
@@ -612,8 +616,9 @@ borg_param_prepared_dl34_plus_min_clevel: 42
 # #1438 (owner: one usable long-range teleport satisfies DL10; make the
 # depth requirements realistic): the shops sell no Scroll of Teleportation
 # (store.txt), only a Staff of Teleportation in the Magic shop, so counts of
-# 5 and 8 could only come from the dungeon. A staff of a poor device user also
-# counts 1, not its charges (borg_trait.rs, activation failure of 50% or more).
+# 5 and 8 could only come from the dungeon. A staff counts for readiness by its
+# charges, and only while item_use_staff_use_max_failure lets the Borg use it
+# (#1450; the trait sum credits a staff's charges whatever its failure rate).
 # DL10 wants one; DL20 and DL26 two (one to use, one spare); DL36 two
 # of teleport or Teleport Level. DL21 wants fire and one other basic
 # resist; DL26 any two of cold, lightning and acid from any source (worn, swap

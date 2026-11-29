@@ -1652,6 +1652,7 @@ parameters! {
     item_use_rod_equip_max_failure => (500, "permille", 0, 1000, "borg_item_use.rs:107", "Item_Use rod equip max failure: existing policy permille."),
     item_use_rod_use_max_failure => (500, "permille", 0, 1000, "borg_item_use.rs:108", "Item_Use rod use max failure: existing policy permille."),
     item_use_staff_use_max_failure => (500, "permille", 0, 1000, "borg_item_use.rs:538", "Item_Use staff use max failure: existing policy permille."),
+    inventory_staff_charged_stack => (0, "flag", 0, 1, "borg_inventory.rs:72", "#1450: 1 = a staff is used, probed and counted for readiness from a stack that has a charge (smallest pile first), so an empty singleton beside a charged stack of the same staff no longer refuses the use. 0 = borg_slot, the smallest pile whether or not it is empty (the earlier play)."),
     item_use_staff_equip_max_failure => (500, "permille", 0, 1000, "borg_item_use.rs:111", "Item_Use staff equip max failure: existing policy permille."),
     item_use_staff_teleport_max_failure => (650, "permille", 0, 1000, "borg_item_use.rs:679", "Item_Use staff teleport max failure: existing policy permille."),
     item_use_ring_equip_max_failure => (500, "permille", 0, 1000, "borg_item_use.rs:780", "Item_Use ring equip max failure: existing policy permille."),

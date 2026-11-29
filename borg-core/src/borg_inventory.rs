@@ -59,7 +59,23 @@ pub fn borg_slot(st: &BorgState, tval: i32, sval: i32) -> i32 {
     borg_slot_in_pack(&st.items.items[..pack_size], tval, sval)
 }
 
+/// borg-reborn-rs (#1450): `borg_slot` among the stacks that still have a
+/// charge, for a staff. `borg_slot` prefers the smallest pile, so with an
+/// empty singleton and a charged stack of two it returned the empty one and
+/// the use was refused with charges in the pack. Every staff use, its
+/// failure lookup and the readiness count pick through this one function.
+/// `inventory_staff_charged_stack` 0 is the earlier choice (`borg_slot`).
+pub(crate) fn borg_slot_charged(st: &BorgState, tval: i32, sval: i32) -> i32 {
+    let pack_size = usize::from(engine::z_info().pack_size);
+    let charged = crate::params::value(crate::params::Param::inventory_staff_charged_stack) != 0;
+    slot_in_pack(&st.items.items[..pack_size], tval, sval, charged)
+}
+
 pub(crate) fn borg_slot_in_pack(items: &[borg_item], tval: i32, sval: i32) -> i32 {
+    slot_in_pack(items, tval, sval, false)
+}
+
+fn slot_in_pack(items: &[borg_item], tval: i32, sval: i32, charged: bool) -> i32 {
     let mut n: i32 = -1;
 
     /* Scan the pack */
@@ -82,6 +98,11 @@ pub(crate) fn borg_slot_in_pack(items: &[borg_item], tval: i32, sval: i32) -> i3
 
         /* Require correct sval */
         if i32::from(item.sval) != sval {
+            continue;
+        }
+
+        /* borg-reborn-rs (#1450): only a stack with a charge */
+        if charged && item.pval == 0 {
             continue;
         }
 
@@ -228,4 +249,37 @@ pub fn borg_item_worth_id(st: &mut BorgState, item: &borg_item) -> bool {
 
     /* Things that can't be wielded can't be ID'd (potions, scrolls etc) */
     borg_wield_slot(item) >= 0
+}
+
+#[cfg(test)]
+mod charged_slot_tests {
+    use super::*;
+    use crate::borg_item::blank_item;
+
+    fn staff(sval: u8, iqty: u8, pval: i16) -> borg_item {
+        let mut item = blank_item();
+        item.tval = TV_STAFF as u8;
+        item.sval = sval;
+        item.iqty = iqty;
+        item.pval = pval;
+        item.aware = true;
+        item
+    }
+
+    /// #1450: `borg_slot` takes the smallest pile and `borg_use_staff` then
+    /// refuses it when it is empty, though another stack has charges.
+    #[test]
+    fn the_charged_stack_is_chosen_when_the_smallest_pile_is_empty() {
+        let tval = TV_STAFF as i32;
+        let split = [staff(7, 1, 0), staff(7, 2, 4)];
+        assert_eq!(borg_slot_in_pack(&split, tval, 7), 0, "the plain choice: the empty singleton");
+        assert_eq!(slot_in_pack(&split, tval, 7, true), 1, "the charged stack");
+        // Among charged stacks the smallest pile still goes first.
+        let two = [staff(7, 3, 6), staff(7, 1, 1), staff(7, 2, 0)];
+        assert_eq!(slot_in_pack(&two, tval, 7, true), 1);
+        // Nothing charged, another kind, or nothing at all.
+        assert_eq!(slot_in_pack(&[staff(7, 1, 0), staff(7, 2, 0)], tval, 7, true), -1);
+        assert_eq!(slot_in_pack(&split, tval, 8, true), -1);
+        assert_eq!(slot_in_pack(&[], tval, 7, true), -1);
+    }
 }
