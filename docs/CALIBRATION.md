@@ -7524,7 +7524,11 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
   percent of the trip's escape weight, to outbid arrows and flasks at a small
   purse), and the Phase Door free copies Warrior 16, Mage 12, Druid 12, Priest
   12, Necromancer 12, Paladin 14, Rogue 16, Ranger 20, Blackguard 16. A hypothesis
-  for the zoo's `kit` arm. The reserve's range stops at 10.
+  for the zoo's `kit` arm. The reserve's range stops at 10. Since then the
+  default is 3 (#1503), and since #1550 (owner, 2026-11-29: "Put them to 3, they
+  seem to be always too many") every class ships 3: the Priest, Ranger and
+  Blackguard overrides are gone and `town_wealth_escape_copies` ships 0, so a
+  rich Borg's reserve stays 3. The free copies and `town_phase_max` are unchanged.
 - **`town_variety_min_depth`** (compiled 0, **shipped 2**; owner: "it is
   important that in the first level we have the staples"): the staples'
   decay and the remedies only apply once the deepest level reached
@@ -7867,7 +7871,14 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
   (`town_prepared_dear_after_recall`), so Recall, the staples and Cure Critical
   Wounds come first, except for what is already carried (the pack or the Home),
   which keeps its full bonus below the gate so a purchase that spends the purse
-  under it is not sold or dropped. A potion is not counted. At the object.txt costs (base,
+  under it is not sold or dropped. The gate reads the base targets, not the copies
+  the purse adds: the Cure Critical Wounds row's and the Phase Door reserve's
+  (#1550: with `town_wealth_escape_copies` 3 a rich Borg's reserve of three was
+  raised to six, and three carried open the gate; the Cure Serious Wounds
+  reserve's gate reads the same base. The setting ships 0 since #1550). A purchase is scored against
+  the pack plus the Home whether it is carried or bound for the Home (#1550), so a
+  Rod of Curing earns no bonus while a Staff of Curing is owned, wherever the staff
+  is. A potion is not counted. At the object.txt costs (base,
   before the shop's markup): Staff of Curing 500 gold (blindness, cuts, poison,
   stun, confusion: four extra), Rod of Curing 1000 (the same), Mushroom of Fast
   Recovery 200 (stun, cuts, poison, blindness: three), Clear Mind 200 (confusion,
@@ -10362,3 +10373,12 @@ The smoke suite plays the same games at the shipped value.
 | `wear_ranked_power_check` | 0 | 1 | flag | 0–1 | `borg_item_wear.rs:947` |
 
 [Handover](handover/2026-11-29-1505-weight-swap-loop.md)
+
+## Necromancer spell scoring (#1514–1516)
+
+The shipped profile sets `borg_param_attack_necromancer_spell_scoring` to 1.
+Tap Unlife values the nearest undead and its mana return. Vampire Strike
+values the nearest living victim, healing and the danger across legal landings.
+Dispel Life scores living monsters in view. Dark Spear scores each monster
+on its beam. Set the switch to 0 to compare with the previous targeting and
+scoring. The native fixture runs both settings.

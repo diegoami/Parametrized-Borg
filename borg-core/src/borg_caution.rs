@@ -3916,8 +3916,11 @@ pub(crate) fn fight_race(st: &mut BorgState, adjacent_only: bool) -> Option<Figh
         turns += t;
         if let Some(c) = cost {
             if c.spell {
-                let per_cast = (mana + c.uses.unwrap_or(1).max(1) - 1) / c.uses.unwrap_or(1).max(1);
-                mana_left = (mana_left - per_cast * used).max(0);
+                if let Some(uses) = c.uses {
+                    let casts = uses.max(1);
+                    let per_cast = (mana + casts - 1) / casts;
+                    mana_left = (mana_left - per_cast * used).max(0);
+                }
             } else { *spent.entry(attack.kind).or_default() += used; }
         }
     }
