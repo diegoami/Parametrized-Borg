@@ -157,3 +157,12 @@ Not done:
   and none for a multi-item shop offer in `supply_fits` (it needs a Home purchase
   with a shop stack of staves; no fixture builds one). Both are unit-tested on the
   pure function only.
+
+Also: the `zero-sale` test now runs at the shipped town mode
+(`BORG_PARAM_TOWN_SHOP_OVERLOADED=2`; it ran 1); it passes.
+
+Checks: fmt, clippy, both cargo test commands, the citation check; CI's fixture
+list (`test-engine.sh --fixtures`) on CI's test-feature build, all 25 modules
+pass. Smoke was not re-run for this round (the change is in the Home budget's
+entries and the Home-purchase quantity; the earlier 4/4 identical result was for
+the previous head).

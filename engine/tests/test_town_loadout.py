@@ -124,7 +124,8 @@ class TownLoadoutTest(unittest.TestCase):
 
     def test_an_artifact_over_the_melee_cap_is_given_for_zero_gold(self):
         # #1448: the shop quotes 0 under birth_no_selling and takes it; it is not dropped.
-        log = self.run_case("zero-sale")
+        # Rereview of #1479: at the shipped town mode (borg_param_town_shop_overloaded: 2).
+        log = self.run_case("zero-sale", BORG_PARAM_TOWN_SHOP_OVERLOADED="2")
         self.assertRegex(log, r"You had [^\n]*Glaive of Pain")
         self.assertNotRegex(log, r"You (?:drop|have no more) [^\n]*Glaive of Pain")
 
