@@ -33,3 +33,19 @@ measures it (#839 does not yet have arms for these two).
 `2026-11-29-810-value-of-objects.md` for the briefing). Add `town_staple_phase`
 and `town_prepared_invisible` arms to the zoo request if the first run shows
 Phase Door or Detect Invisible still over-bought.
+
+### Later the same day: cut both further, and keep them there
+
+The owner: "make phase door and detect invisible worth less overall, cut both a
+little more aggressively, but it must be there" (and "drop its tail is always
+BS": the tail wording confused; what it did is above). Done in the same PR:
+- Phase Door: the knee 10 to 8 and the scale 155 to 125 (so 12 to 8 and 175 to
+  125 in all), by class: knee Warrior 10, Paladin 10, Rogue 10, Ranger 14,
+  Blackguard 10; scale Warrior 53, Priest 89, Paladin 71, Rogue 89, Ranger 106,
+  Blackguard 35. The reserve of 6, at 150 percent, is unchanged: that is what
+  keeps it there.
+- Detect Invisible: the prepared copies 4 to 3 (its minimum, still a
+  requirement), and its read curve 20/10/3 to 15/8/2 percent
+  (`town_invisible_percent`, `_evil_percent`, `_spell_percent`).
+The first paragraph's Detect Invisible figures (four copies, 20 percent) are
+the values before this cut. A hypothesis until borg-zoo measures it.
