@@ -49,3 +49,19 @@ BS": the tail wording confused; what it did is above). Done in the same PR:
   (`town_invisible_percent`, `_evil_percent`, `_spell_percent`).
 The first paragraph's Detect Invisible figures (four copies, 20 percent) are
 the values before this cut. A hypothesis until borg-zoo measures it.
+
+### Review of #1485 (two findings, both real)
+
+- **P2, an older plan's Detect Invisible values changed on replay.** The tail
+  exclusion was in the code, so a plan recorded after #1474 and before this PR
+  (which scored the fifth scroll with the shared tail) replayed with none. The
+  policy row now carries the choice: a plan scored from now on adds
+  `INVISIBLE_UNTAILED` (1 << 40) to the row's demand, and a row without it
+  (every older record) gives Detect Invisible the shared tail, as then.
+  `Model::tails()` returns a fourth percent for it, the audit tool decodes the
+  same flag (`tails_of`), and `ccw_hard_cap` reads the demand modulo the flag.
+  Test: `an_older_plan_keeps_its_detect_invisible_tail`.
+- **P3, the audit valued a spare Phase Door without the staple knee.** The live
+  planner (`Model::value`) sees Phase Door, oil, food and light through their
+  knee rows; `tools/shopping-audit.py` used the plain curve. It now applies the
+  same `decayed` (`value`, `STAPLES`). Test: `StapleKneeTest`.
