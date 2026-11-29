@@ -1210,8 +1210,8 @@ fn borg_defend_aux_tele_away(st: &mut BorgState, p1: i32) -> i32 {
     /* do I have the ability? */
     let spell_ok = borg_spell_okay_fail(st, TELEPORT_OTHER, fail_allowed)
         || borg_equips_item(st, st.act.tele_other, true)
-        || (-1 != borg_slot(st, TV_WAND as i32, st.item_val.sv_wand_teleport_away) && {
-            let s = borg_slot(st, TV_WAND as i32, st.item_val.sv_wand_teleport_away);
+        || (-1 != crate::borg_inventory::borg_slot_charged(st, TV_WAND as i32, st.item_val.sv_wand_teleport_away) && {
+            let s = crate::borg_inventory::borg_slot_charged(st, TV_WAND as i32, st.item_val.sv_wand_teleport_away);
             st.items.items[s as usize].pval != 0
         })
         || borg_equips_rod(st, st.item_val.sv_rod_teleport_other);
