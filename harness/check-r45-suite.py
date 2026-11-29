@@ -82,7 +82,7 @@ def arm_receipt(root, mode, suite, names, commit):
     return manifest['binary_sha256'], manifest['build_id_source_sha256'], configs
 
 
-def validate(suite, roots, candidate):
+def validate(suite, roots, candidate, *, r5=False):
     suite_path = HARNESS / 'suites' / suite
     if hashlib.sha256(suite_path.read_bytes()).hexdigest() != SUITES[suite]:
         raise ValueError(f'{suite_path}: frozen suite hash differs')
@@ -97,9 +97,10 @@ def validate(suite, roots, candidate):
         if receipt[2] != native[2]:
             changed = sorted(name for name in names if receipt[2][name] != native[2][name])
             raise ValueError(f'{mode}: effective settings differ from native for {changed}')
+    shadow_reader = '--r5' if r5 else '--r45'
     for mode, root in zip(ARMS[1:], roots[1:], strict=True):
-        subprocess.run([str(HARNESS / 'check-shadow.py'), '--r45', '--expect-mode', mode, root],
-                       check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([str(HARNESS / 'check-shadow.py'), shadow_reader, '--expect-mode', mode, root],
+                       check=True, stdout=None if r5 else subprocess.DEVNULL)
         print(f'{mode}: zero shadow mismatches across {len(names)} cells', flush=True)
         subprocess.run([str(HARNESS / 'diff'), '--suite', suite, '--expect-impl', 'rust',
                         roots[0], root], check=True)
@@ -109,6 +110,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--suite', choices=SUITES, default='full',
                         help='use smoke only for a local rehearsal')
+    parser.add_argument('--r5', action='store_true',
+                        help='require R5 shadow-stats@10 evidence and print entry coverage')
     parser.add_argument('--candidate', required=True, help='exact candidate source commit')
     parser.add_argument('native', type=Path)
     parser.add_argument('check', type=Path)
@@ -117,8 +120,10 @@ def main():
     if not re.fullmatch(r'[0-9a-f]{40}', args.candidate) or args.candidate == NATIVE:
         parser.error('--candidate must be a full Git SHA distinct from the native pin')
     try:
-        validate(args.suite, (args.native, args.check, args.switch), args.candidate)
+        validate(args.suite, (args.native, args.check, args.switch), args.candidate, r5=args.r5)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        if args.r5:
+            parser.exit(1, f'R5 suite gate failed for shadow-stats@10 evidence: {exc}\n')
         parser.exit(1, f'R4.5 suite gate failed: {exc}\n')
 
 

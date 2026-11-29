@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import call, patch
 
 
 path = Path(__file__).resolve().parents[2] / 'harness/check-r45-suite.py'
@@ -79,6 +80,26 @@ class R45SuiteCheckTest(unittest.TestCase):
         write_fields(self.root / 'manifest', **self.manifest)
         with self.assertRaisesRegex(ValueError, 'binary_sha256_end differs'):
             self.check()
+
+    def test_suite_checks_shadow_in_each_mode_and_compares_to_native(self):
+        native, check, switch = roots = tuple(self.root / mode for mode in gate.ARMS)
+        shadow = str(gate.HARNESS / 'check-shadow.py')
+        diff = str(gate.HARNESS / 'diff')
+        for r5, reader in ((False, '--r45'), (True, '--r5')):
+            with self.subTest(reader=reader):
+                with (
+                    patch.object(gate, 'arm_receipt', return_value=('binary', 'source', {})),
+                    patch.object(gate.subprocess, 'run') as run,
+                    patch('builtins.print'),
+                ):
+                    gate.validate('smoke', roots, PIN, r5=r5)
+                output = None if r5 else gate.subprocess.DEVNULL
+                self.assertEqual(run.call_args_list, [
+                    call([shadow, reader, '--expect-mode', 'check', check], check=True, stdout=output),
+                    call([diff, '--suite', 'smoke', '--expect-impl', 'rust', native, check], check=True),
+                    call([shadow, reader, '--expect-mode', 'switch', switch], check=True, stdout=output),
+                    call([diff, '--suite', 'smoke', '--expect-impl', 'rust', native, switch], check=True),
+                ])
 
 
 if __name__ == '__main__':
