@@ -49,7 +49,7 @@ class ExplorationPackTest(unittest.TestCase):
                 env["BORG_TEST_EXPLORATION_PACK"] = fixture
             if fixture == "weight-blocked-upgrade":
                 env["BORG_PARAM_TOWN_SHOP_OVERLOADED"] = "2"
-            if fixture in ("ranked-cleanup", "protection-backup"):
+            if fixture in ("ranked-cleanup", "protection-backup", "digger-keep-best"):
                 # #1307: the shipped ranked policy with Home backups.
                 env["BORG_PARAM_JUNK_GEAR_ALTERNATIVES"] = "1"
                 env["BORG_PARAM_TOWN_GEAR_HOME_BACKUPS"] = "1"
@@ -89,6 +89,11 @@ class ExplorationPackTest(unittest.TestCase):
 
     def test_ranked_cleanup_routines_do_not_block_each_other(self):
         self.run_case(harmful=False, fixture="ranked-cleanup")
+
+    def test_three_digging_tools_converge_to_the_best_one(self):
+        # #1464: the recorded Blackguard's (+4,+1) and (+7,+5) Shovels of
+        # Digging go, the Shovel of Earthquakes stays, whatever the swap says.
+        self.run_case(harmful=False, fixture="digger-keep-best")
 
     def test_a_trailing_protection_backup_is_judged_against_the_real_kit(self):
         # #1316 (review of #1325): the last trial must not count as worn.

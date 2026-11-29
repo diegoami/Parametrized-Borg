@@ -1194,8 +1194,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:1589` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1591` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2644` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2644` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2647` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2647` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1075` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1548` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1529` |
@@ -9891,6 +9891,75 @@ native cases `digger-swap-loop` and `digger-only`.
 | `wear_digger_keeps_weapon` | 0 | flag | 0–1 | `borg_item_wear.rs:907` |
 
 [Handover](handover/2026-11-27-1361-digger-swap-loop.md)
+
+## One digging tool is enough (#1464)
+
+Owner rule: keep the best usable digger, whether a shovel, a pick or a
+mattock, and make a weaker tool a spare. A Dunadan Blackguard on DL16
+carried two plain 6 lb Shovels, (+1,+5) and (+3,+5). At turn 3,435,921 it
+still carried a (+4,+1) Shovel of Digging, a (+10,+9) Shovel of Earthquakes
+and a (+7,+5) Shovel of Digging, three pack slots and 18 lb.
+
+Diggers are outside the ranked gear plan (`planned_slot`), so they fell to
+the unplanned fallback in `redundant_copies`: a weaker shovel was released
+only when two better ones were carried (`UNPLANNED_GEAR_CUTOFF` = 2),
+"better" compared `pval`, which 4.2 diggers leave at 0 (#1320), and the
+active weapon swap was never released.
+
+With `digger_keep_best`, `redundant_copies` ranks the worn and carried
+diggers by:
+1. the digging skill the character gets with the tool wielded
+   (`digging_skills`, the Borg's own notice, `BI_DIG`): the DIG_1/2/3
+   level and tunnelling modifier (`player-calcs.c:1959-1969`), the
+   Strength the tool gives (`:2240-2246`), its weight bonus when it can be
+   held (`:2291-2307`) and the runes known, as the engine picks its tool
+   (`player-util.c:744-789`);
+2. the lighter tool;
+3. to-hit plus to-dam.
+
+One digger ranks first and stays; every other one is released like any
+spare. An exact tie keeps the earlier (worn, then pack order). The dungeon
+drop (`ranked_pack_spare`), the town sale (`borg_town_live.rs`, both
+through `unplanned_pack_excess`) and the Home release use this one
+function, so they pick the same tool.
+- **The weapon swap does not keep a weaker digger.** One tool is chosen
+  across the worn and carried diggers, and the swap follows the survivor.
+- **A weaker wielded digger gives way** to a better carried one
+  (`better_digger_than_wielded`, called from `borg_wear_stuff`): with a
+  digger in the weapon slot, one that digs strictly better is wielded
+  whatever the power model says, and the displaced tool is then a pack
+  spare. The routine wear trial no longer swaps one digger for another, so
+  the two cannot take turns. A cursed or sticky wielded digger stays, and
+  an encumbered Borg does not give up Strength for the replacement, as in
+  the routine wear trial.
+- **Scoring does not touch the loadout.** `digging_skills` restores the
+  kit, the traits and the teleport readiness (`use_teleports`,
+  `use_teleport_or_level`) that the notice rebuilds; `carried_digger_skill`
+  (#1361) does the same.
+- **A lone digger stays**, and so does the combat weapon: a combat weapon
+  is never a digger peer, so #1361's rule is untouched, and nothing here
+  wields anything.
+- **A digger at Home is no alternative to a carried one.** Nothing fetches
+  a digger from Home for the dungeon (diggers are outside the plan), so a
+  carried digger is not released for it. A carried better digger does
+  release a weaker one at Home. Fetching a better digger is #1466's
+  business, not this change's.
+- Only known, uncursed diggers are ranked (`can_rank`), on either side, so
+  the one kept is usable, and an unidentified one is neither released nor
+  counted.
+
+The default 0 keeps the inherited comparison. It ships at 1 in
+`harness/pborg.yaml`, a hypothesis: the zoo has not measured it. Checked
+by the unit test `one_digger_is_kept_the_best` and the native case
+`digger-keep-best` (the three recorded tools, the swap on the weaker
+shovel, a lone tool with a better one at Home, the readiness, a wielded
+weaker digger, a worn combat weapon).
+
+| Parameter | Default | Unit | Range | Read at |
+| --- | --- | --- | --- | --- |
+| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1069` |
+
+[Handover](handover/2026-11-28-1464-one-digger.md)
 
 ## Realistic depth gates and the Cure Critical Wounds floor (#1438)
 

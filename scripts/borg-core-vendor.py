@@ -82,7 +82,7 @@ HOOKED = {
     'src/borg_cave_view.rs',  # #917: passable rubble stops sight behind view_rubble_blocks_sight
     'src/borg_flow_dark.rs',  # #884: flow_dark_2 looks just outside the own light radius
     'src/borg_projection.rs',  # #884: borg_los_light, line of sight through projectable grids only; #929: no wall guess on the Borg's grid
-    'src/borg_flow.rs',  # #551: a Druid's flight step casts Fox Form first
+    'src/borg_flow.rs',  # #551: a Druid's flight step casts Fox Form first; #1361, #1464: carried_digger_skill restores the teleport readiness
     'build.rs',  # #328: receiving recorder integrity checker path
     'src/headers/option_h.rs',  # #328: receiving upstream player_options ABI
 

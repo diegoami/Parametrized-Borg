@@ -968,6 +968,16 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
             }
         }
     }
+    // borg-reborn-rs (#1464, review of #1467): a carried digger that digs
+    // better replaces the wielded one, whatever the power model says; the
+    // weaker one then goes as a spare.
+    if param(Param::digger_keep_best) != 0 && !st.borg.in_shop
+        && !crate::borg_town_live::preparing_loadout(st) && ranked_wear_safe(st)
+    {
+        if let Some(source) = crate::borg_spare_gear::better_digger_than_wielded(st) {
+            if wear_ranked_upgrade(st, source, inven_wield() as usize) { return true; }
+        }
+    }
     /* The legacy trial needs a hole to simulate taking off equipment. */
     let hole = borg_first_empty_inventory_slot(st);
     if hole == -1 { return false; }
@@ -1046,6 +1056,17 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
         // itself (cmd-cave.c:534-583). A digger is still worn when the
         // weapon slot is empty or holds another digger.
         if ranked && digger_waits_for_tunnelling(item, &st.items.items[slot as usize]) {
+            continue;
+        }
+
+        // borg-reborn-rs (#1464, `digger_keep_best`): one digger replaces
+        // another only through `better_digger_than_wielded`, by the
+        // digging skill; this trial, on the whole kit's power, could wield
+        // the weaker one back and forth.
+        if param(Param::digger_keep_best) != 0 && u32::from(item.tval) == TV_DIGGING
+            && u32::from(st.items.items[slot as usize].tval) == TV_DIGGING
+            && st.items.items[slot as usize].iqty > 0
+        {
             continue;
         }
 
@@ -1849,7 +1870,11 @@ pub(crate) mod digger_fixture {
         use crate::borg_headers::borg_trait_h::BI_DIG;
         use crate::headers::list_terrain_h::{FEAT_GRANITE, FEAT_MAGMA};
         let worn = st.borg.tr(BI_DIG);
+        st.prepared.use_teleports = 3;
+        st.prepared.use_teleport_or_level = 4;
         let carried = crate::borg_flow::carried_digger_skill(st);
+        assert_eq!((st.prepared.use_teleports, st.prepared.use_teleport_or_level), (3, 4),
+            "the trial restores the teleport readiness");
         let on = param(Param::wear_digger_keeps_weapon) != 0;
         let digs = crate::borg_flow::borg_can_dig(st, false, FEAT_GRANITE as u8);
         println!("digger-dig-gate: worn skill {worn}, carried {carried:?}, granite {digs}");
