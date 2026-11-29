@@ -1320,7 +1320,7 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
     use crate::headers::list_tvals_h::TV_STAFF;
 
     assert_eq!(engine::player_depth(), 0);
-    let fixture = ["-lenient", "-strict", "-off"].iter().find_map(|suffix| case.strip_suffix(suffix)).unwrap_or(case);
+    let fixture = ["-lenient", "-strict", "-off", "-on"].iter().find_map(|suffix| case.strip_suffix(suffix)).unwrap_or(case);
     engine::carry_test_escapes(st, fixture);
     crate::borg_item::borg_find_all_items(st);
     crate::borg_trait::borg_notice(st, true);
@@ -1415,6 +1415,63 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
                     assert!(!carried, "an empty staff is no cure");
                 }
                 _ => assert!(carried, "a charged staff is a cure"),
+            }
+        }
+        "split-recall-rods-on" | "split-recall-rods-off" => {
+            // The Rod of Recall test of `recall_ready` (a cure and escape
+            // probe), with no other Recall source: a rod still charging as the
+            // smallest pile beside a charged stack of two.
+            let on = case.ends_with("-on");
+            let scroll = st.item_val.sv_scroll_word_of_recall;
+            for item in st.items.items.iter_mut().filter(|item| {
+                u32::from(item.tval) == crate::headers::list_tvals_h::TV_SCROLL && i32::from(item.sval) == scroll
+            }) {
+                item.iqty = 0;
+            }
+            assert_eq!(crate::borg_escape::recall_ready(st), on, "recall ready only if the charged stack is picked");
+        }
+        "split-wands-on" | "split-wands-off" | "split-rods-on" | "split-rods-off" | "charging-rod" => {
+            // (#1475) An empty wand, or a rod still charging, as the smallest
+            // pile beside a charged stack of two: the use takes the charged
+            // stack with `inventory_device_charged_stack` 1 and refuses the
+            // empty pile with 0, as `borg_slot` did.
+            let (tval, sval) = if case.starts_with("split-wands") {
+                (crate::headers::list_tvals_h::TV_WAND as i32, st.item_val.sv_wand_magic_missile)
+            } else {
+                (crate::headers::list_tvals_h::TV_ROD as i32, engine::lookup_sval(crate::headers::list_tvals_h::TV_ROD as i32, "Treasure Location"))
+            };
+            let slots: Vec<usize> = st.items.items.iter().enumerate()
+                .filter(|(_, item)| i32::from(item.tval) == tval && i32::from(item.sval) == sval && item.iqty > 0)
+                .map(|(i, _)| i).collect();
+            let plain = crate::borg_inventory::borg_slot(st, tval, sval);
+            let picked = crate::borg_inventory::borg_slot_charged(st, tval, sval);
+            assert!(st.io.queued_keys().is_empty());
+            if case == "charging-rod" {
+                // Every stack is charging: no charged choice, so the rod is charging.
+                assert_eq!((slots.len(), picked), (1, -1));
+                assert!(crate::borg_recover::rod_charging(st, sval));
+            } else {
+                assert_eq!(slots.len(), 2);
+                let charged = *slots.iter().find(|&&i| st.items.items[i].pval > 0).expect("a charged stack");
+                let empty = *slots.iter().find(|&&i| st.items.items[i].pval == 0).expect("an empty or charging stack");
+                assert_eq!(plain, empty as i32, "the plain choice is the smaller pile, empty or charging");
+                let on = case.ends_with("-on");
+                assert_eq!(picked, if on { charged } else { empty } as i32);
+                let used = if tval == crate::headers::list_tvals_h::TV_WAND as i32 {
+                    crate::borg_item_use::borg_aim_wand(st, sval)
+                } else {
+                    crate::borg_item_use::borg_zap_rod(st, sval)
+                };
+                let verb = if tval == crate::headers::list_tvals_h::TV_WAND as i32 { b'a' } else { b'z' };
+                let keys = st.io.queued_keys();
+                if on {
+                    assert_eq!((used, keys), (true, vec![keycode_t::from(verb), letter(charged)]), "the charged stack's letter");
+                } else {
+                    assert_eq!((used, keys), (false, vec![]), "the empty pile is refused");
+                }
+                if tval == crate::headers::list_tvals_h::TV_ROD as i32 {
+                    assert_eq!(crate::borg_recover::rod_charging(st, sval), !on, "rest waits for a rod only when the picked stack is charging");
+                }
             }
         }
         "cooling-activation" => {

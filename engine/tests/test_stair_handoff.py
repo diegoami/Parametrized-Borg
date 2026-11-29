@@ -796,6 +796,33 @@ class StaleKoboldDoorTest(unittest.TestCase):
 
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class WandAttackProbeTest(unittest.TestCase):
+    """#1475: the wand attack simulation against a real target, with an empty
+    wand as the smallest pile beside a charged stack."""
+
+    def test_the_charged_stack_is_rated_only_with_the_switch_on(self):
+        for case, extra in (("wand-probe-on", {}),
+                            ("wand-probe-off", {"BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"})):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="wand-probe-") as directory:
+                paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+                for path in paths.values():
+                    path.mkdir()
+                write_pborg_config(paths["user"])
+                shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+                env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
+                env.update(BORG_CORE="borg-rs", BORG_CORE_TRACE="off", BORG_TEST_STAIR_HANDOFF=case,
+                           BORG_PARAM_ATTACK_UNKNOWN_WAND_MAX_FAILURE="1000",
+                           BORG_PARAM_ATTACK_UNKNOWN_DEVICE_PARANOIA_CHANCE="0", **extra)
+                result = subprocess.run(
+                    [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                     "--", "-seed", "101", "-race", "8", "-class", "6", "-menu-letters", "-start-depth", "1", "-keys", "250"],
+                    cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"wand probe passed: {case}", result.stdout)
+
+
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class StairScumLootRoutesTest(unittest.TestCase):
     def test_loot_flow_uses_a_safe_detour_or_yields(self):
         with tempfile.TemporaryDirectory(prefix="stair-scum-loot-routes-") as directory:
@@ -942,6 +969,15 @@ class UsableEscapesTest(unittest.TestCase):
         "empty-healing-staff-off": {"BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0",
                                     "BORG_PARAM_CAUTION_CONFUSED_CLW_CURE": "0"},
         "charged-healing-staff": {},
+        # wands and rods (#1475); the rod use needs a lenient failure limit
+        "split-wands-on": {"BORG_PARAM_ITEM_USE_ROD_USE_MAX_FAILURE": "1000"},
+        "split-wands-off": {"BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"},
+        "split-rods-on": {"BORG_PARAM_ITEM_USE_ROD_USE_MAX_FAILURE": "1000"},
+        "split-rods-off": {"BORG_PARAM_ITEM_USE_ROD_USE_MAX_FAILURE": "1000",
+                           "BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"},
+        "charging-rod": {},
+        "split-recall-rods-on": {},
+        "split-recall-rods-off": {"BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"},
         "scrolls": {},
         "cooling-activation": {},
         "ready-activation": {},

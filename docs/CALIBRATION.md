@@ -2266,7 +2266,7 @@ Before the fix (main `3ba17e2c`, the hunt stopped by the rule's own leave):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `recover_rest_breeders` | 0 | flag | 0–1 | `borg_recover.rs:692` |
+| `recover_rest_breeders` | 0 | flag | 0–1 | `borg_recover.rs:694` |
 
 ## Kill breeders first; flee only what cannot be stopped (#556)
 
@@ -4463,7 +4463,7 @@ item preference, random roll or effect was changed.
 | `recover_costly_hunger_chance` | 25 | percent | 0–100 | `borg_recover.rs:362` |
 | `recover_costly_heal_hp_divisor` | 2 | divisor | 1–1000 | `borg_recover.rs:370` |
 | `recover_costly_heal_chance` | 25 | percent | 0–100 | `borg_recover.rs:371` |
-| `recover_rest_high_depth` | 85 | depth | 0–127 | `borg_recover.rs:1322` |
+| `recover_rest_high_depth` | 85 | depth | 0–127 | `borg_recover.rs:1324` |
 | `recover_rest_high_sp_tenths` | 7 | tenths | 0–10 | `borg_recover.rs:1323` |
 | `recover_rest_sp_tenths` | 6 | tenths | 0–10 | `borg_recover.rs:1325` |
 | `recover_mana_rest_max_level` | 40 | level | 1–51 | `borg_recover.rs:1350` |
@@ -10019,6 +10019,21 @@ back.
 | `inventory_staff_charged_stack` | 0 | 1 | flag | 0–1 | see `params.rs` |
 
 [Handover](handover/2026-11-28-1450-staff-stack.md)
+
+## Wands and rods are used from a stack that has a charge (#1475)
+
+`inventory_device_charged_stack` (shipped 1, compiled default 0, RULES 28): the
+wand and rod uses, their failure probes and the carried-device tests pick the
+stack of a wand or rod through `borg_slot_charged`, the smallest pile that has a
+charge (a rod stack that is not all charging), in place of `borg_slot`, the
+smallest pile whether or not it is empty. Staffs keep their own switch,
+`inventory_staff_charged_stack`. 0 is the earlier choice.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `inventory_device_charged_stack` | 0 | 1 | flag | 0–1 | see `params.rs` |
+
+[Handover](handover/2026-11-29-1475-wand-rod-stack.md)
 
 ## Arrival unload: the planner's disposals first, then the cheapest copies (#1473)
 
