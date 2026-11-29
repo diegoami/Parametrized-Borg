@@ -956,14 +956,6 @@ borg_param_attack_arrow_point_blank_divisor: 5
 
 borg_param_kill_live_min_power: 1
 
-# The floor above also covers a monster at exactly 0 HP (#975, owner
-# 2026-11-22: "the flag should be turned on"). The engine kills a monster only
-# below 0 (mon-util.c:1300), so a 2-HP grey mold hit for 2 lives; at 0 the
-# Borg rated it at 0 HP, scored every attack 0 and walked next to it (Hobbit
-# Ranger 282602274). Needs kill_live_min_power above 0. borg-zoo#670 measures it.
-
-borg_param_kill_live_zero_hp: 1
-
 # #915: grouped monster messages. The engine writes the subject of a message
 # for several monsters of one race as "N <plural>" ("3 cave spiders start
 # moving faster.", mon-msg.c:333-345); the Borg's race guess takes any name
