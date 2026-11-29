@@ -6228,8 +6228,8 @@ mod focused_tests {
     }
 
     #[test]
-    fn leap_damage_floor_disables_both_planners_at_zero() {
-        assert_eq!(param(Param::attack_leap_min_damage), 0);
+    fn leap_damage_floor_scales_for_both_planners_and_can_be_disabled() {
+        assert_eq!(param(Param::attack_leap_min_damage), 10);
         assert_eq!(leap_damage_floor(0, false), None);
         assert_eq!(leap_damage_floor(0, true), None);
         assert_eq!(leap_damage_floor(10, false), Some(10));

@@ -670,7 +670,7 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_casts` | 2 | uses | 1–10 | `borg_lone_target.rs:130` |
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1203` |
-| `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:3787` |
+| `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:3784` |
 | `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3694` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:9018` |
 | `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:9018` |
@@ -1562,8 +1562,8 @@ idea ... target the mobile one"; "I would put them already on".
 | `caution_stairs_clean_path` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:1065` |
 | `caution_stairs_block_danger_percent` | 50 | percent | 0–10000 | `borg_caution.rs:1066` |
 | `caution_immobile_step_to_exit` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:2137` |
-| `attack_mobile_threat_first` | 0 (shipped 1) | flag | 0–1 | `borg_fight_attack.rs:5828` |
-| `attack_mobile_threat_percent` | 50 | percent | 0–10000 | `borg_fight_attack.rs:5829` |
+| `attack_mobile_threat_first` | 0 (shipped 1) | flag | 0–1 | `borg_fight_attack.rs:5762` |
+| `attack_mobile_threat_percent` | 50 | percent | 0–10000 | `borg_fight_attack.rs:5763` |
 
 ## Ranger arrows: a soft cap, then a diminishing curve (#716)
 
@@ -2086,7 +2086,7 @@ one flask and Grip fled.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3178` |
+| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3175` |
 
 - **`attack_throw_as_melee`** (flag, 0 = C; **shipped 1**, owner 2026-11-20). With 1, `borg_attack_aux_object`
   rates a throw on melee's footing:
@@ -7559,7 +7559,7 @@ crows (592754909 on track-p, 1378676237 on main f57499d0).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `attack_reserve_spell_overexert` | 1 | flag | 0–1 | `borg_fight_attack.rs:3780` |
+| `attack_reserve_spell_overexert` | 1 | flag | 0–1 | `borg_fight_attack.rs:3777` |
 
 Since #1057, the shipped value of 0 blocks the cast
 when the spell costs more than the current SP. The setting is present in
@@ -10312,10 +10312,10 @@ The smoke suite plays the same games at the shipped value.
 
 ## Blackguard Leap into Battle (#1517)
 
-`attack_leap_min_damage` defaults to 0 in code and in the shipped
-`harness/pborg.yaml`, which disables the spell. A positive value sets the
-minimum predicted damage in HP. The ordinary planner uses its HP estimate
-and the focused planner converts the floor to millihitpoints for its
-expected damage. Both compute landing and blow count from the same route.
-The historical Phase P2 table above records the old message-feedback
-parameter at its original snapshot.
+`attack_leap_min_damage` is 10 HP in compiled defaults and the shipped
+`harness/pborg.yaml`, per the owner’s direction on 2026-11-29. A value of
+0 disables the spell. The ordinary planner uses its HP estimate and the
+focused planner converts the floor to millihitpoints for its expected
+damage. Both compute landing and blow count from the same route.
+The historical Phase P2 table records the old message-feedback parameter
+at its original snapshot.

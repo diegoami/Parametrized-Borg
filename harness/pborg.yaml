@@ -1040,9 +1040,8 @@ borg_param_trait_speed_timed: 0
 
 borg_param_attack_town_dangerous_on_sight: 0
 
-# Leap into Battle (#1517). 0 disables it, pending a Track P9 comparison.
-# A positive value is the minimum predicted damage in HP.
-borg_param_attack_leap_min_damage: 0
+# Leap into Battle (#1517). Minimum predicted damage in HP. 0 disables it.
+borg_param_attack_leap_min_damage: 10
 
 # An unseen attacker (#697, #831): "Something touches you" makes no monster,
 # so no danger, and the Borg rested through it until it died (Blackguards
