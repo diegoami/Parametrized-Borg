@@ -843,24 +843,25 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
     if !lighten {
         return None;
     }
-    supply_surplus(st, false)
+    supply_surplus(st, false, |_| false)
 }
 
 /// borg-reborn-rs (review of #1476): a protected copy (`Model::protected_supply`)
 /// past its target and floor that could go to the Home for the departure
 /// room, when no other surplus is left; `None` without `junk_drop_by_value`.
-pub(crate) fn protected_room_surplus(st: &BorgState) -> Option<SurplusDrop> {
+/// `refused`: a slot the Home will not take (re-review of #1476).
+pub(crate) fn protected_room_surplus(st: &BorgState, refused: impl Fn(usize) -> bool) -> Option<SurplusDrop> {
     if st.borg.goal.recalling != 0 || st.borg.tr(BI_CDEPTH) != 0
         || crate::params::value(crate::params::Param::junk_drop_by_value) == 0
     {
         return None;
     }
-    supply_surplus(st, true)
+    supply_surplus(st, true, refused)
 }
 
 /// The supply part of `surplus_drop`. `only_protected`: the protected copies
 /// alone, encumbered or not, for the departure room (`protected_room_surplus`).
-fn supply_surplus(st: &BorgState, only_protected: bool) -> Option<SurplusDrop> {
+fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -> bool) -> Option<SurplusDrop> {
     let supplies = crate::borg_town_capability::carried_supplies(st);
     // borg-reborn-rs (#1473): the cheapest copy per pound first, and the
     // copies a trip relies on only while the pack is encumbered.
@@ -882,7 +883,7 @@ fn supply_surplus(st: &BorgState, only_protected: bool) -> Option<SurplusDrop> {
             if exploration_first() && supplies.keeps_exploration_supply(slot, 1) {
                 return None;
             }
-            if ccw_spare.is_some_and(|spare| spare < 1) && is_ccw(slot) {
+            if ccw_spare.is_some_and(|spare| spare < 1) && is_ccw(slot) || refused(slot) {
                 return None;
             }
             let (excess, target) = supplies.discard_surplus(st, slot)?;

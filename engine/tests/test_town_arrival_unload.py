@@ -34,6 +34,7 @@ FIXTURE = ROOT / "engine/tests/fixtures/arrival-supply-surplus.build"
 # tval:sval, list-tvals.h and object.txt at the pin in engine/UPSTREAM.
 CURE_LIGHT, CURE_SERIOUS, CURE_CRITICAL = "26:8", "26:9", "26:10"
 PHASE_DOOR = "25:1"
+DETECT_EVIL_STAFF = "22:10"
 SURPLUS_DROP = re.compile(r"You drop (an?|\d+) (.*?) \{borg ignore surplus\}")
 NAMES = {"Word of Recall": "Scrolls? of Word of Recall", "Cure Critical Wounds": "Potions? of Cure Critical Wounds",
          "Phase Door": "Scrolls? of Phase Door"}
@@ -87,11 +88,14 @@ class Visit:
 
 @unittest.skipUnless(GAME.is_file(), "test-junk-consumables build required")
 class TownArrivalUnloadTest(unittest.TestCase):
-    def first_visit(self, strength, *, shipped=True, store_without=None, kit=None, settings=None):
+    def first_visit(self, strength, *, shipped=True, store_without=None, kit=None, settings=None, env=None):
         records = FIXTURE.read_text()
         records = re.sub(r"(?m)^stats:\d+:", f"stats:{strength}:", records)
         for kind, qty in (kit or {}).items():
-            records = re.sub(rf"(?m)^item:{kind}:\d+:", f"item:{kind}:{qty}:", records)
+            if qty == 0:
+                records = re.sub(rf"(?m)^item:{kind}:.*\n", "", records)
+            else:
+                records = re.sub(rf"(?m)^item:{kind}:\d+:", f"item:{kind}:{qty}:", records)
         counts = {
             "Word of Recall": int(re.search(r"(?m)^item:25:24:(\d+):", records)[1]),
             "Cure Critical Wounds": int(re.search(r"(?m)^item:26:10:(\d+):", records)[1]),
@@ -112,6 +116,7 @@ class TownArrivalUnloadTest(unittest.TestCase):
             shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
             build = root / "start.build"
             build.write_text(records)
+            extra_env = env or {}
             env = {key: value for key, value in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
             env.update(BORG_CORE="borg-rs", BORG_RUN_DIR=str(root), BORGH_TEST_JUNK_CONSUMABLES="town",
                        BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1")
@@ -119,6 +124,7 @@ class TownArrivalUnloadTest(unittest.TestCase):
                 env.update(BORG_PARAM_TOWN_ARRIVAL_PLANNED_DISPOSALS="0", BORG_PARAM_JUNK_DROP_BY_VALUE="0")
             if store_without:
                 env["BORGH_TEST_STORE_WITHOUT"] = store_without
+            env.update(extra_env)
             messages = root / "messages.log"
             result = subprocess.run(
                 [str(GAME), "-mborgh", "-n", *(f"-d{name}={path}" for name, path in paths.items()),
@@ -184,6 +190,20 @@ class TownArrivalUnloadTest(unittest.TestCase):
                                  settings={"borg_town_target_depth": 10})
         self.assertNotRegex(visit.log, r"leaving with [0-2] of 3 Cure Critical Wounds")
         self.assertGreaterEqual(visit.carried("Cure Critical Wounds"), 3)
+
+    def test_a_refused_home_deposit_does_not_hold_the_borg_in_town(self):
+        # Re-review of #1476 (P1): the departure deposit of protected surplus
+        # alone (no staff to store, no Home reserve, no planner storing), with
+        # every Home command dropped as if the game refused it
+        # (BORG_TEST_DROP_STORE_COMMAND, test-town-review builds).
+        setup = dict(kit={DETECT_EVIL_STAFF: 0},
+                     settings={"borg_param_town_home_reserve": 0, "borg_param_town_store_keep_min": 99})
+        accepted = self.first_visit(5, **setup)
+        self.assertRegex(accepted.log, r"You drop (?:an?|\d+) Potions? of Cure Critical Wounds \(")
+        refused = self.first_visit(5, **setup, env={"BORG_TEST_DROP_STORE_COMMAND": "7"})
+        self.assertLessEqual(refused.log.count("# Town plan: sale made no inventory change"), 3)
+        self.assertEqual(refused.lost("Cure Critical Wounds"), 0)
+        refused.room()  # the planner reached its departure
 
     def test_no_safe_fit_still_departs_and_spends_protected_copies_last(self):
         # Encumbered with nothing safe left to shed, Recall and Cure Critical

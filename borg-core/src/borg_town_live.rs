@@ -748,7 +748,10 @@ pub(crate) fn preparing_loadout(st: &BorgState) -> bool {
     let live = &st.think.town_live;
     active(st) && live.clock == Some(st.borg.time.level)
         && (live.departure || arrival_pending(st)
-            || shop_overloaded() && live.departure_slots.contains(&true) || recall_loadout::pending(st))
+            || shop_overloaded() && live.departure_slots.contains(&true) || recall_loadout::pending(st)
+            // Re-review of #1476 (P2): the swap a departure trim starts may
+            // acquire its lighter piece, beyond the trim's purchase limit.
+            || live.departure_trim_level == Some(st.borg.time.level))
 }
 
 /// Retention marks belong to Home stock. A later pickup with the same
@@ -876,15 +879,34 @@ fn departure_trim(st: &mut BorgState) -> Option<bool> {
 /// Cure Critical Wounds floor) goes to the Home for the departure room
 /// rather than being dropped, within the Home's move and supply budgets.
 fn protected_deposit(st: &BorgState) -> Option<TownAction> {
-    if crate::borg_town_budget::Facts::of(st).allowance() < 0 { return None; }
-    let drop = crate::borg_junk::protected_room_surplus(st)?;
-    let item = &st.items.items[drop.slot];
-    if !crate::borg_town_home_budget::moves_left(st) || home_at_limit(st, item)
-        || !crate::borg_town_home_budget::deposit_fits(st, item, i32::from(drop.quantity))
-    {
+    if crate::borg_town_budget::Facts::of(st).allowance() < 0 || !crate::borg_town_home_budget::moves_left(st) {
         return None;
     }
-    Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, drop.slot as i64, i64::from(drop.quantity), 0] })
+    // Re-review of #1476 (P1): a deposit the Home refused this visit
+    // (`settle_sale`), or one copy of which it would not take now, is not
+    // chosen again; the next eligible stack is, or the Borg leaves.
+    let accepts = |slot: usize, copies: i32| {
+        slot < crate::borg_item::inven_wield() as usize
+            && crate::engine::inven_object(&st.access, slot).is_some_and(|o| o.store_accepts_quantity(BORG_HOME, copies))
+            && crate::borg_town_home_budget::deposit_fits(st, &st.items.items[slot], copies)
+    };
+    let refused = |slot: usize| {
+        let item = &st.items.items[slot];
+        sale_rejected(st, BORG_HOME as i16, item) || home_at_limit(st, item) || !accepts(slot, 1)
+    };
+    let drop = crate::borg_junk::protected_room_surplus(st, refused)?;
+    let copies = (1..=i32::from(drop.quantity)).rev().find(|&n| accepts(drop.slot, n))?;
+    Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, drop.slot as i64, i64::from(copies), 0] })
+}
+
+/// Re-review of #1476 (P1): a planner sale or Home deposit of this pack slot
+/// that the shop refused this visit, or that the Home would not take now.
+pub(crate) fn disposal_refused(st: &BorgState, slot: usize, store: bool, sell_shop: i16) -> bool {
+    if slot >= crate::borg_item::inven_wield() as usize { return true; }
+    let Some(item) = st.items.items.get(slot) else { return true; };
+    if !store { return sell_shop >= 0 && sale_rejected(st, sell_shop, item); }
+    sale_rejected(st, BORG_HOME as i16, item)
+        || !crate::engine::inven_object(&st.access, slot).is_some_and(|o| o.store_accepts_quantity(BORG_HOME, 1))
 }
 
 /// Cleanup runs once on arrival. A temporary acquisition is allowed while
@@ -1851,6 +1873,25 @@ mod tests {
         st.store.shops[4].ware[1].kind = 9;
         st.store.shops[4].ware[1].iqty = 1;
         assert!(!idle_here(&visits, 4, 267_008, &Carried::of(&st), &stock_of(&st, 4)), "new stock");
+    }
+
+    /// Re-review of #1476 (P2): a departure trim in progress is a loadout in
+    /// preparation, so the lighter swap it starts (`loadout_pending`) keeps
+    /// its temporary acquisition room (`shopping_weight_capacity`); another
+    /// visit's trim is not.
+    #[test]
+    fn a_departure_trim_prepares_the_loadout_for_its_visit_only() {
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.core.cfg[BORG_TOWN_PLAN as usize] = 1;
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        st.borg.time.level = 500;
+        st.think.town_live.clock = Some(500);
+        assert!(!preparing_loadout(&st));
+        st.think.town_live.departure_trim_level = Some(500);
+        assert!(departure_trimming(&st) && preparing_loadout(&st));
+        st.think.town_live.departure_trim_level = Some(400);
+        assert!(!departure_trimming(&st) && !preparing_loadout(&st), "an earlier visit's trim");
     }
 
     /// Re-review of #1414: the outside request survives a queued attempt and

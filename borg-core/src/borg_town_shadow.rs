@@ -914,7 +914,15 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
                 let supplies = crate::borg_town_capability::carried_supplies(st);
                 let mut shedding = chosen_from.clone();
                 for (k, d) in kit.iter().zip(shedding.dispositions.iter_mut()) {
-                    if k.place == Place::Pack && supplies.protected_supply(st, usize::from(k.slot)) { *d = Disposition::Keep; }
+                    let slot = usize::from(k.slot);
+                    if k.place != Place::Pack { continue; }
+                    // Re-review of #1476 (P1): nor one the shop or Home refused.
+                    let refused = match *d {
+                        Disposition::Store => crate::borg_town_live::disposal_refused(st, slot, true, -1),
+                        Disposition::Sell => crate::borg_town_live::disposal_refused(st, slot, false, i16::from(k.sell_shop)),
+                        _ => false,
+                    };
+                    if refused || supplies.protected_supply(st, slot) { *d = Disposition::Keep; }
                 }
                 let (code, at, _, _) = crate::borg_town_record::first_executable_action(
                     &stock.candidates, &[], &shedding, &wares, &kit, budget.home_slots, pack_slots, weight_room);

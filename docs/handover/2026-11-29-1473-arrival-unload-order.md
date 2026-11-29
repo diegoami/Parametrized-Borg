@@ -103,3 +103,25 @@ potion (14.2 lb) and bought 8 Recall back. Evidence: borg-cemetery
 For the owner: the live planner (mode 2, switches on) can no longer sell or
 drop Recall, CCW or a teleport escape at all; only the value rule and the
 Home deposit move them.
+
+## Re-review of #1476 (Codex, `3b0fed2e`)
+
+- P1, a refused Home deposit: `protected_deposit` skips a stack the Home
+  refused this visit (`sale_rejected` at the Home, recorded by
+  `settle_sale`), one the native store would not take (`store_accepts_quantity`)
+  or the Home budget's `deposit_fits` rejects, tries the next eligible stack,
+  and otherwise lets the Borg leave; the quantity is the most copies the Home
+  takes. The arrival pre-pass keeps a refused sale or deposit of the planner
+  too (`disposal_refused`). Native case with the reviewer's setup (no staff,
+  `town_home_reserve` 0, `town_store_keep_min` 99,
+  `BORG_TEST_DROP_STORE_COMMAND=7`): 2 refusals, then the Borg leaves with no
+  CCW lost (before: 565 retries and no departure).
+- P2, the departure swap's acquisition: `preparing_loadout` counts a
+  departure trim in progress, so a swap it starts is `loadout_pending` and
+  `shopping_weight_capacity` gives it its temporary room. Unit test
+  `a_departure_trim_prepares_the_loadout_for_its_visit_only`. Not covered
+  natively: the departure swap runs only while still encumbered after the
+  purchases with a protected copy next, after the arrival has already tried
+  its lighter loadout on every slot it could, which no fixture here reaches.
+- `inven_object` is called only for pack slots in the new refusal checks
+  (the supply scan includes the quiver).

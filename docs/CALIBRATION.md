@@ -9143,7 +9143,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1168` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1211` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1219` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9208,7 +9208,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1463` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1485` |
 
 ### Spare lanterns (#1413)
 
@@ -10065,6 +10065,11 @@ After the review of #1476 (Codex, `37508eee`):
 - in town, the copies of the chosen stack that its targets let go and the
   weight still needs are dropped in one command
   (`Model::removable_copies`).
+- after the re-review (`3b0fed2e`): a Home deposit the Home refused this
+  visit or would not take now is not chosen again, by the departure deposit
+  or the arrival pre-pass; and a departure trim in progress counts as a
+  loadout in preparation, so the lighter swap it starts may acquire its
+  piece.
 
 Both ship 1 as a fix (RULES 28). The effect on play is not measured. The
 native regression is `engine/tests/test_town_arrival_unload.py` with the
@@ -10074,6 +10079,6 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:854` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:804` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:807` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
