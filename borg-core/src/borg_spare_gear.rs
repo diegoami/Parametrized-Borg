@@ -941,6 +941,9 @@ fn digging_skills(st: &mut BorgState, slot: usize, diggers: &[borg_item]) -> Vec
     let borg = st.borg.clone();
     let traits = st.traits.clone();
     let home = st.home.clone();
+    // Review of #1467: the notice also rebuilds the teleport readiness the
+    // depth gates read from the real loadout.
+    let readiness = (st.prepared.use_teleports, st.prepared.use_teleport_or_level);
     let do_spell = std::mem::replace(&mut st.think.do_spell, false);
     let skills = diggers.iter().map(|item| {
         st.items.items[slot] = borg_item { iqty: 1, ..*item };
@@ -951,8 +954,38 @@ fn digging_skills(st: &mut BorgState, slot: usize, diggers: &[borg_item]) -> Vec
     st.borg = borg;
     st.traits = traits;
     st.home = home;
+    (st.prepared.use_teleports, st.prepared.use_teleport_or_level) = readiness;
     st.think.do_spell = do_spell;
     skills
+}
+
+/// borg-reborn-rs (#1464, review of #1467): the pack slot of the carried
+/// digger that ranks strictly above the digger now wielded, for a safe
+/// replacement; the displaced tool is then an ordinary spare and goes with
+/// the pack cleanup. None when no digger is wielded (a combat weapon is
+/// never replaced, #1361), when it is cursed or sticky, or when no carried
+/// known, uncursed digger beats it.
+pub(crate) fn better_digger_than_wielded(st: &mut BorgState) -> Option<usize> {
+    if crate::params::value(crate::params::Param::digger_keep_best) == 0 { return None; }
+    let wield = inven_wield() as usize;
+    let worn = st.items.items[wield];
+    if worn.iqty == 0 || u32::from(worn.tval) != TV_DIGGING || worn.cursed || worn.curses.contains(&true)
+        || engine::flag_has(&worn.flags, OF_STICKY as i32) { return None; }
+    let slots: Vec<usize> = (0..wield).filter(|&i| {
+        let item = &st.items.items[i];
+        u32::from(item.tval) == TV_DIGGING && can_rank(item)
+    }).collect();
+    if slots.is_empty() { return None; }
+    let tools: Vec<_> = std::iter::once(worn).chain(slots.iter().map(|&i| st.items.items[i])).collect();
+    let skills = digging_skills(st, wield, &tools);
+    let ranks: Vec<_> = tools.iter().zip(&skills).map(|(item, &skill)| digger_rank(&(*item, skill))).collect();
+    let mut best = None;
+    for (n, &slot) in slots.iter().enumerate() {
+        if ranks[n + 1] > ranks[0] && best.is_none_or(|(_, rank)| ranks[n + 1] > rank) {
+            best = Some((slot, ranks[n + 1]));
+        }
+    }
+    best.map(|(slot, _)| slot)
 }
 
 /// `digger_keep_best` applies to this spare.
@@ -1382,18 +1415,54 @@ fn digger_keep_best_fixture(st: &mut BorgState) {
     st.items.items[2] = empty;
     assert!(crate::borg_junk::unplanned_pack_excess(st, false).is_none(), "one tool is left");
     assert_eq!(release(st, 1), 0);
-    // A lone usable tool stays, with a better one at Home.
+    // A lone usable tool stays, with a better one at Home, in the single
+    // rule and in the shared cleanup entry point alike (review of #1467).
     st.items.items[1] = digging_4;
     st.store.shops[home].ware[0] = earthquakes;
-    assert_eq!(release(st, 0), 0, "the only carried digger stays");
+    assert_eq!(release(st, 1), 0, "the only carried digger stays");
+    assert!(crate::borg_junk::unplanned_pack_excess(st, false).is_none(), "the cleanup keeps the only carried digger");
+    // Scoring a digger leaves the real loadout's teleport readiness alone,
+    // when the pass releases nothing and when it releases one.
+    st.prepared.use_teleports = 3;
+    st.prepared.use_teleport_or_level = 4;
+    assert_eq!(release(st, 1), 0);
+    st.items.items[2] = earthquakes;
+    assert_eq!(release(st, 1), 1);
+    st.items.items[2] = empty;
+    assert_eq!((st.prepared.use_teleports, st.prepared.use_teleport_or_level), (3, 4), "readiness is restored");
     assert_eq!(redundant_copies(st, Home(0), crate::borg_junk::unplanned_gear_cutoff()), 0);
     // A carried better tool releases the weaker one at Home.
     st.items.items[1] = earthquakes;
     st.store.shops[home].ware[0] = digging_4;
     assert_eq!(redundant_copies(st, Home(0), crate::borg_junk::unplanned_gear_cutoff()), 1);
-    // The worn combat weapon is no digger and is never released.
+    // The worn combat weapon is no digger: it is never released, and no
+    // carried digger replaces it (#1361).
     assert_eq!(st.items.items[wield].tval, weapon.tval);
     assert!(crate::borg_junk::unplanned_pack_excess(st, false).is_none());
+    assert_eq!(better_digger_than_wielded(st), None, "a digger never replaces the combat weapon");
+
+    // Review of #1467: a weaker wielded digger gives way to a better carried
+    // one, and the displaced tool is then an ordinary spare.
+    st.items.items[..wield].fill(empty);
+    st.store.shops[home].ware.fill(empty);
+    st.items.items[wield] = digging_4;
+    st.items.items[0] = earthquakes;
+    assert_eq!(better_digger_than_wielded(st), Some(0), "the better carried digger replaces the wielded one");
+    assert_eq!(release(st, 0), 0, "the better tool is no spare");
+    assert!(crate::borg_item_wear::borg_wear_stuff(st), "the wear routine wields it");
+    st.items.items[wield] = earthquakes;
+    st.items.items[0] = digging_4;
+    assert_eq!(better_digger_than_wielded(st), None, "it does not wield back");
+    assert_eq!(release(st, 0), 1, "the displaced shovel is a spare");
+    assert!(!crate::borg_item_wear::borg_wear_stuff(st), "nothing is left to wear");
+    // A cursed wielded digger, or one that digs as well, stays.
+    st.items.items[wield] = borg_item { cursed: true, ..digging_4 };
+    st.items.items[0] = earthquakes;
+    assert_eq!(better_digger_than_wielded(st), None, "a cursed wielded digger is not replaced");
+    st.items.items[wield] = digging_4;
+    st.items.items[0] = digging_4;
+    assert_eq!(better_digger_than_wielded(st), None, "an equal digger is not worth a wield");
+    st.items.items[wield] = weapon;
 }
 
 /// #1307: one cleanup routine must not block or undo another. Runs with the

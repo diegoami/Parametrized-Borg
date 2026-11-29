@@ -9763,6 +9763,15 @@ through `unplanned_pack_excess`) and the Home release use this one
 function, so they pick the same tool.
 - **The weapon swap does not keep a weaker digger.** One tool is chosen
   across the worn and carried diggers, and the swap follows the survivor.
+- **A weaker wielded digger gives way** to a better carried one
+  (`better_digger_than_wielded`, called from `borg_wear_stuff`): with a
+  digger in the weapon slot, one that digs strictly better is wielded
+  whatever the power model says, and the displaced tool is then a pack
+  spare. The routine wear trial no longer swaps one digger for another, so
+  the two cannot take turns. A cursed or sticky wielded digger stays.
+- **Scoring does not touch the loadout.** `digging_skills` restores the
+  kit, the traits and the teleport readiness (`use_teleports`,
+  `use_teleport_or_level`) that the notice rebuilds.
 - **A lone digger stays**, and so does the combat weapon: a combat weapon
   is never a digger peer, so #1361's rule is untouched, and nothing here
   wields anything.
@@ -9779,11 +9788,12 @@ The default 0 keeps the inherited comparison. It ships at 1 in
 `harness/pborg.yaml`, a hypothesis: the zoo has not measured it. Checked
 by the unit test `one_digger_is_kept_the_best` and the native case
 `digger-keep-best` (the three recorded tools, the swap on the weaker
-shovel, a lone tool with a better one at Home, a worn combat weapon).
+shovel, a lone tool with a better one at Home, the readiness, a wielded
+weaker digger, a worn combat weapon).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:960` |
+| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:969` |
 
 [Handover](handover/2026-11-28-1464-one-digger.md)
 

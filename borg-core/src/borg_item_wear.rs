@@ -968,6 +968,16 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
             }
         }
     }
+    // borg-reborn-rs (#1464, review of #1467): a carried digger that digs
+    // better replaces the wielded one, whatever the power model says; the
+    // weaker one then goes as a spare.
+    if param(Param::digger_keep_best) != 0 && !st.borg.in_shop
+        && !crate::borg_town_live::preparing_loadout(st) && ranked_wear_safe(st)
+    {
+        if let Some(source) = crate::borg_spare_gear::better_digger_than_wielded(st) {
+            if wear_ranked_upgrade(st, source, inven_wield() as usize) { return true; }
+        }
+    }
     /* The legacy trial needs a hole to simulate taking off equipment. */
     let hole = borg_first_empty_inventory_slot(st);
     if hole == -1 { return false; }
@@ -1046,6 +1056,17 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
         // itself (cmd-cave.c:534-583). A digger is still worn when the
         // weapon slot is empty or holds another digger.
         if ranked && digger_waits_for_tunnelling(item, &st.items.items[slot as usize]) {
+            continue;
+        }
+
+        // borg-reborn-rs (#1464, `digger_keep_best`): one digger replaces
+        // another only through `better_digger_than_wielded`, by the
+        // digging skill; this trial, on the whole kit's power, could wield
+        // the weaker one back and forth.
+        if param(Param::digger_keep_best) != 0 && u32::from(item.tval) == TV_DIGGING
+            && u32::from(st.items.items[slot as usize].tval) == TV_DIGGING
+            && st.items.items[slot as usize].iqty > 0
+        {
             continue;
         }
 
