@@ -56,6 +56,11 @@ PINNED_TOWN_SETTINGS = [
     ("town_recall_reserve", 1), ("buy_recall_from_gold", 400),
     ("town_phase_reserve", 0), ("town_phase_reserve_percent", 100),
     ("town_device_percent", 0),
+    # 2026-11-29: the tails past each row's minimum (CCW, the prepared remedies,
+    # devices, healing potions and the single needs) postdate these routes.
+    ("town_prepared_ccw_tail_percent", 0), ("town_prepared_tail_percent", 0), ("town_requirement_tail_percent", 0),
+    # #1433: the Cure Critical Wounds are bought toward the DL10 gate from DL5.
+    ("town_ccw_gate_floor_from_depth", 0),
     ("caution_recall_blow_model", 0),
     # #901: the confused attack by direction and the point-blank oil, shipped
     # after the incident.
@@ -791,6 +796,33 @@ class StaleKoboldDoorTest(unittest.TestCase):
 
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class WandAttackProbeTest(unittest.TestCase):
+    """#1475: the wand attack simulation against a real target, with an empty
+    wand as the smallest pile beside a charged stack."""
+
+    def test_the_charged_stack_is_rated_only_with_the_switch_on(self):
+        for case, extra in (("wand-probe-on", {}),
+                            ("wand-probe-off", {"BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"})):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="wand-probe-") as directory:
+                paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+                for path in paths.values():
+                    path.mkdir()
+                write_pborg_config(paths["user"])
+                shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+                env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
+                env.update(BORG_CORE="borg-rs", BORG_CORE_TRACE="off", BORG_TEST_STAIR_HANDOFF=case,
+                           BORG_PARAM_ATTACK_UNKNOWN_WAND_MAX_FAILURE="1000",
+                           BORG_PARAM_ATTACK_UNKNOWN_DEVICE_PARANOIA_CHANCE="0", **extra)
+                result = subprocess.run(
+                    [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                     "--", "-seed", "101", "-race", "8", "-class", "6", "-menu-letters", "-start-depth", "1", "-keys", "250"],
+                    cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"wand probe passed: {case}", result.stdout)
+
+
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class StairScumLootRoutesTest(unittest.TestCase):
     def test_loot_flow_uses_a_safe_detour_or_yields(self):
         with tempfile.TemporaryDirectory(prefix="stair-scum-loot-routes-") as directory:
@@ -920,9 +952,39 @@ class CcwShortageNoteTest(unittest.TestCase):
 class UsableEscapesTest(unittest.TestCase):
     """#1438: the readiness teleport count is per use, from a real pack."""
 
+    # case -> extra environment: an explicit staff failure policy (#1450), so the
+    # expected counts do not come from the code under test.
+    CASES = {
+        "empty-staff": {},
+        "charged-staff-lenient": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "1000"},
+        "charged-staff-strict": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "0"},
+        "split-staffs-lenient": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "1000"},
+        "split-staffs-strict": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "0"},
+        "split-staffs-off": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "1000",
+                             "BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0"},
+        # the switch at 0 under a strict limit: the earlier accounting (#1450 review)
+        "charged-staff-off": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "0",
+                              "BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0"},
+        "empty-healing-staff": {"BORG_PARAM_CAUTION_CONFUSED_CLW_CURE": "0"},
+        "empty-healing-staff-off": {"BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0",
+                                    "BORG_PARAM_CAUTION_CONFUSED_CLW_CURE": "0"},
+        "charged-healing-staff": {},
+        # wands and rods (#1475); the rod use needs a lenient failure limit
+        "split-wands-on": {"BORG_PARAM_ITEM_USE_ROD_USE_MAX_FAILURE": "1000"},
+        "split-wands-off": {"BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"},
+        "split-rods-on": {"BORG_PARAM_ITEM_USE_ROD_USE_MAX_FAILURE": "1000"},
+        "split-rods-off": {"BORG_PARAM_ITEM_USE_ROD_USE_MAX_FAILURE": "1000",
+                           "BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"},
+        "charging-rod": {},
+        "split-recall-rods-on": {},
+        "split-recall-rods-off": {"BORG_PARAM_INVENTORY_DEVICE_CHARGED_STACK": "0"},
+        "scrolls": {},
+        "cooling-activation": {},
+        "ready-activation": {},
+    }
+
     def test_counts_each_use_once(self):
-        for case in ("empty-staff", "charged-staff", "split-staffs", "scrolls",
-                     "cooling-activation", "ready-activation"):
+        for case, extra in self.CASES.items():
             with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="usable-escapes-") as directory:
                 paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
                 for path in paths.values():
@@ -930,7 +992,7 @@ class UsableEscapesTest(unittest.TestCase):
                 write_pborg_config(paths["user"])
                 shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
                 env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
-                env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF=f"usable-escapes-{case}")
+                env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF=f"usable-escapes-{case}", **extra)
                 result = subprocess.run(
                     [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
                      "--", "-seed", "101", "-race", "1", "-class", "5", "-menu-letters", "-keys", "250"],

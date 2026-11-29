@@ -2101,14 +2101,16 @@ fn notice_pack_item(st: &mut BorgState, item: &borg_item, slot: i32, remove_hung
                 tr(st)[BI_AESCAPE] += iqty;
                 if borg_activate_failure(st, tval as i32, sval) < 500 {
                     tr(st)[BI_AESCAPE] += pval;
-                    /* borg-reborn-rs (#1438): a staff is its usable charges
-                     * (none when empty), not also one for the staff itself,
-                     * and only those of the stack the escape routine picks
-                     * (`borg_slot`: the smallest pile, refused when it has no
-                     * charges), so every counted charge can be used */
-                    if crate::borg_inventory::borg_slot(st, tval as i32, sval) == slot {
-                        st.prepared.use_teleports += pval;
-                    }
+                }
+                /* borg-reborn-rs (#1438): a staff is its charges (none when
+                 * empty), not also one for the staff itself, and only those of
+                 * the stack the use picks (`borg_slot_charged`: a stack with a
+                 * charge, the smallest pile first); readiness counts them only
+                 * while the ordinary failure limit lets the Borg use the staff
+                 * (`borg_prepared::teleport_uses`, #1450) */
+                if crate::borg_inventory::borg_slot_charged(st, tval as i32, sval) == slot {
+                    st.prepared.staff_charges = pval;
+                    st.prepared.staff_level = i32::from(item.level);
                 }
             } else {
                 let mut t = Traits(&mut st.borg.trait_);
@@ -2637,6 +2639,8 @@ pub fn borg_notice(st: &mut BorgState, notice_swap: bool) {
     st.borg.has.fill(0);
     st.prepared.use_teleports = 0;
     st.prepared.use_teleport_or_level = 0;
+    st.prepared.staff_charges = 0;
+    st.prepared.staff_level = 0;
     st.borg.trait_[..BI_MAX as usize].fill(0);
     st.borg.activation.fill(0);
 

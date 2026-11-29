@@ -183,7 +183,8 @@ fn unsuitable_home_overflow(st: &BorgState, item: &borg_item) -> bool {
 }
 
 pub(crate) fn home_buy_available(st: &BorgState) -> bool {
-    !st.think.town_live.reserve_bought
+    // #1446: a gate reserve tops a kind up a copy at a time until its target.
+    !st.think.town_live.reserve_bought || crate::borg_town_gate_reserve::active(st)
 }
 
 pub(crate) fn home_kind_cleared(st: &BorgState, kind: u32) -> bool {
@@ -246,6 +247,12 @@ pub(crate) fn home_backup_protections() -> bool {
     gear_home_backups() && crate::params::value(crate::params::Param::town_home_backup_protections) != 0
 }
 
+/// #1416: the most spare melee weapons kept at Home and in the pack
+/// together; 0 is no cap.
+pub(crate) fn home_melee_spares() -> usize {
+    if gear_home_backups() { crate::params::value(crate::params::Param::town_home_melee_spares) as usize } else { 0 }
+}
+
 pub(crate) fn gear_home_backups() -> bool {
     crate::params::value(crate::params::Param::town_gear_home_backups) > 0
         && crate::borg_junk::gear_alternatives() > 0
@@ -286,6 +293,9 @@ pub struct LiveState {
     home_moves: Vec<(HomeStock, bool)>,
     reserve_bought: bool,
     stash: Option<u32>,
+    /// #1446: the copies the stash purchase added, stored whatever stack
+    /// they merged into.
+    stash_qty: i32,
     disposal: Option<HomeDisposal>,
     cleared_kinds: Vec<u32>,
     // borg-reborn-rs (#1239): remember confirmed trims for this visit.
@@ -298,6 +308,9 @@ pub struct LiveState {
     room_noted_level: Option<i32>,
     /// #1438: the same for the Cure Critical Wounds shortage note.
     ccw_noted_level: Option<i32>,
+    /// borg-reborn-rs (review of #1476): the level clock of the visit whose
+    /// departure is trimming supply surplus; purchases wait until it leaves.
+    departure_trim_level: Option<i32>,
     // borg-reborn-rs (#1239): departure swaps span several native commands.
     departure: bool,
     departure_swap: Option<Swap>,
@@ -307,6 +320,13 @@ pub struct LiveState {
     arrival_sale_planned: bool,
     retained_gear: Vec<crate::borg_headers::borg_item_h::borg_item>,
     pub(crate) recall_loadout: recall_loadout::Loadout,
+    /// #1435: the Home budget's loop guards, across visits.
+    pub(crate) home_budget: crate::borg_town_home_budget::Memory,
+}
+
+/// #1435: the Home stores and withdrawals this visit has confirmed.
+pub(crate) fn home_moves_count(st: &BorgState) -> usize {
+    st.think.town_live.home_moves.len()
 }
 
 /// Confirm a queued Home move against the refreshed inventory, even if
@@ -337,8 +357,9 @@ pub(crate) fn settle_sale(st: &mut BorgState) {
             home.ware.iter().any(|item| borg_town_loadout::same_item(item, saved))));
         let mut recall_loadout = std::mem::take(&mut st.think.town_live.recall_loadout);
         recall_loadout.new_visit();
+        let home_budget = std::mem::take(&mut st.think.town_live.home_budget).new_visit();
         st.think.town_live = LiveState {
-            clock: Some(st.borg.time.level), retained_gear, recall_loadout, ..LiveState::default()
+            clock: Some(st.borg.time.level), retained_gear, recall_loadout, home_budget, ..LiveState::default()
         };
     }
     settle_home(st);
@@ -363,6 +384,7 @@ pub(crate) fn settle_sale(st: &mut BorgState) {
             match attempt.home_intent.filter(|_| gained > 0) {
                 Some(HomeIntent::Stash) => {
                     st.think.town_live.stash = Some(attempt.item.kind);
+                    st.think.town_live.stash_qty = (gained as i32).min(attempt.qty.max(1)).max(1);
                     st.think.town_live.reserve_bought = true;
                 }
                 Some(HomeIntent::Dispose(shop)) => {
@@ -673,13 +695,29 @@ fn home_followup(st: &mut BorgState) -> Option<TownAction> {
         st.think.town_live.disposal = None;
     }
     if let Some(kind) = st.think.town_live.stash {
+        // PR #1459 review: no store once the visit's Home budget is spent.
+        if !crate::borg_town_home_budget::moves_left(st) {
+            st.think.town_live.stash = None;
+            return None;
+        }
+        // #1446: the purchased copies, in the stack they merged into.
+        let wanted = st.think.town_live.stash_qty.max(1);
         let stack = st.items.items[..pack_end].iter().enumerate().find(|(slot, item)| {
-            item.iqty == 1 && item.kind == kind && !sale_rejected(st, BORG_HOME as i16, item)
+            item.iqty >= 1 && item.kind == kind && !sale_rejected(st, BORG_HOME as i16, item)
+                && crate::borg_town_home_budget::deposit_fits(st, item, wanted.min(i32::from(item.iqty)))
                 && crate::engine::inven_object(&st.access, *slot)
-                    .is_some_and(|o| o.store_accepts_quantity(BORG_HOME, 1))
+                    .is_some_and(|o| o.store_accepts_quantity(BORG_HOME, wanted.min(i32::from(item.iqty))))
         });
-        if let Some((slot, _)) = stack {
-            return Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, slot as i64, 1, 0] });
+        if let Some((slot, item)) = stack {
+            let mut quantity = wanted.min(i32::from(item.iqty));
+            // PR #1459 review: the same per-stack floor and move history as an ordinary
+            // deposit: a copy the departure needs, or one taken out this visit, stays.
+            if let Some(keep) = crate::borg_town_gate_reserve::keep(st, item, slot) {
+                quantity = quantity.min(i32::from(item.iqty) - keep);
+            }
+            if quantity > 0 {
+                return Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, slot as i64, i64::from(quantity), 0] });
+            }
         }
         st.think.town_live.stash = None;
     }
@@ -710,7 +748,10 @@ pub(crate) fn preparing_loadout(st: &BorgState) -> bool {
     let live = &st.think.town_live;
     active(st) && live.clock == Some(st.borg.time.level)
         && (live.departure || arrival_pending(st)
-            || shop_overloaded() && live.departure_slots.contains(&true) || recall_loadout::pending(st))
+            || shop_overloaded() && live.departure_slots.contains(&true) || recall_loadout::pending(st)
+            // Re-review of #1476 (P2): the swap a departure trim starts may
+            // acquire its lighter piece, beyond the trim's purchase limit.
+            || live.departure_trim_level == Some(st.borg.time.level))
 }
 
 /// Retention marks belong to Home stock. A later pickup with the same
@@ -761,6 +802,113 @@ fn enchanted_quiver_trim(st: &BorgState, required_weight: i64) -> Option<TownAct
     crate::borg_junk::town_enchanted_quiver_surplus(st, shortfall, need_slot).map(|slot| quiver_drop(st, slot))
 }
 
+/// #1473: `town_arrival_planned_disposals`.
+fn planned_disposals_first() -> bool {
+    crate::params::value(crate::params::Param::town_arrival_planned_disposals) != 0
+}
+
+/// Review of #1476: the live planner keeps every protected copy
+/// (`Model::protected_supply`) out of its sales and drops.
+pub(crate) fn protects_trip_supplies(st: &BorgState) -> bool {
+    planned_disposals_first() && unload_on_arrival(st)
+}
+
+/// #1473: the live planner's first sale, Home deposit or drop of a pack item,
+/// ahead of its purchases: what the visit would shed anyway (spare books,
+/// devices, unknown potions, the copies past its own keep value per weight),
+/// before the arrival unload drops supplies the purchase side would buy back.
+fn planned_disposal(st: &mut BorgState) -> Option<TownAction> {
+    crate::borg_town_shadow::live_disposal(st).filter(|&a| goal(a).is_some())
+}
+
+/// #1473: start the lighter Home loadout (`borg_town_loadout::propose`) if
+/// one is safe and not yet tried on this visit.
+fn lighter_kit(st: &mut BorgState) -> Option<TownAction> {
+    if !crate::borg_town_home_budget::moves_left(st) { return None; }
+    let tried = st.think.town_live.departure_slots;
+    let swap = borg_town_loadout::propose(st, &tried, false)?;
+    borg_note(st, "# Town loadout: preparing a lighter kit at Home before dropping a protected supply");
+    st.think.town_live.departure_slots[swap.equipment_index()] = true;
+    st.think.town_live.departure_swap = Some(swap);
+    continue_loadout(st)
+}
+
+/// borg-reborn-rs (review of #1476): this visit's departure is trimming.
+fn departure_trimming(st: &BorgState) -> bool {
+    st.think.town_live.departure_trim_level == Some(st.borg.time.level)
+}
+
+/// borg-reborn-rs (review of #1476, P2): the purchases after the arrival
+/// unload can use up the departure room. When the planner would leave short
+/// of it, trim again as the arrival does (supply surplus cheapest per pound,
+/// a quiver trim and the lighter Home loadout before a protected copy), with
+/// no purchases until the Borg leaves. `None`: nothing to trim, leave.
+fn departure_trim(st: &mut BorgState) -> Option<bool> {
+    if !planned_disposals_first() || !unload_on_arrival(st) { return None; }
+    let allowance = crate::borg_town_budget::Facts::of(st).allowance();
+    if allowance >= crate::borg_town_utility::departure_room().weight { return None; }
+    let mut drop = crate::borg_junk::surplus_drop(st, true);
+    if drop.is_some_and(|drop| crate::borg_junk::protected_supply_drop(st, &drop)) {
+        if enchanted_quiver_trim(st, 0).is_some() {
+            drop = None;
+        } else if allowance < 0 {
+            if let Some(a) = lighter_kit(st) {
+                st.think.town_live.departure_trim_level = Some(st.borg.time.level);
+                return Some(set_action(st, a));
+            }
+        }
+    }
+    let a = match drop {
+        Some(drop) => TownAction { code: DROP_SURPLUS, at: [-1, drop.slot as i64, i64::from(drop.quantity), 0] },
+        None => match enchanted_quiver_trim(st, 0) {
+            Some(trim) => trim,
+            None => protected_deposit(st)?,
+        },
+    };
+    st.think.town_live.departure_trim_level = Some(st.borg.time.level);
+    if st.borg.in_shop && a.code != action::STORE {
+        why(st, "departure trim: a drop waits outside");
+        clear(st);
+        return Some(false);
+    }
+    Some(set_action(st, a))
+}
+
+/// borg-reborn-rs (review of #1476): with no other surplus left and the pack
+/// within the carry allowance, protected surplus (past its target and the
+/// Cure Critical Wounds floor) goes to the Home for the departure room
+/// rather than being dropped, within the Home's move and supply budgets.
+fn protected_deposit(st: &BorgState) -> Option<TownAction> {
+    if crate::borg_town_budget::Facts::of(st).allowance() < 0 || !crate::borg_town_home_budget::moves_left(st) {
+        return None;
+    }
+    // Re-review of #1476 (P1): a deposit the Home refused this visit
+    // (`settle_sale`), or one copy of which it would not take now, is not
+    // chosen again; the next eligible stack is, or the Borg leaves.
+    let accepts = |slot: usize, copies: i32| {
+        slot < crate::borg_item::inven_wield() as usize
+            && crate::engine::inven_object(&st.access, slot).is_some_and(|o| o.store_accepts_quantity(BORG_HOME, copies))
+            && crate::borg_town_home_budget::deposit_fits(st, &st.items.items[slot], copies)
+    };
+    let refused = |slot: usize| {
+        let item = &st.items.items[slot];
+        sale_rejected(st, BORG_HOME as i16, item) || home_at_limit(st, item) || !accepts(slot, 1)
+    };
+    let drop = crate::borg_junk::protected_room_surplus(st, refused)?;
+    let copies = (1..=i32::from(drop.quantity)).rev().find(|&n| accepts(drop.slot, n))?;
+    Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, drop.slot as i64, i64::from(copies), 0] })
+}
+
+/// Re-review of #1476 (P1): a planner sale or Home deposit of this pack slot
+/// that the shop refused this visit, or that the Home would not take now.
+pub(crate) fn disposal_refused(st: &BorgState, slot: usize, store: bool, sell_shop: i16) -> bool {
+    if slot >= crate::borg_item::inven_wield() as usize { return true; }
+    let Some(item) = st.items.items.get(slot) else { return true; };
+    if !store { return sell_shop >= 0 && sale_rejected(st, sell_shop, item); }
+    sale_rejected(st, BORG_HOME as i16, item)
+        || !crate::engine::inven_object(&st.access, slot).is_some_and(|o| o.store_accepts_quantity(BORG_HOME, 1))
+}
+
 /// Cleanup runs once on arrival. A temporary acquisition is allowed while
 /// an observed exchange is in progress, until the old item reaches Home.
 fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
@@ -769,7 +917,25 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
     }
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
     let lighten = allowance < crate::borg_town_utility::departure_room().weight;
-    let mut drop = crate::borg_junk::surplus_drop(st, lighten);
+    // #1473: the planner's own disposals come before any supply drop.
+    let planned_first = lighten && planned_disposals_first();
+    let mut drop = crate::borg_junk::surplus_drop(st, lighten && !planned_first);
+    if planned_first && drop.is_none() {
+        if let Some(disposal) = planned_disposal(st) {
+            st.think.town_live.arrival_sale_planned = true;
+            return Some(set_action(st, disposal));
+        }
+        drop = crate::borg_junk::surplus_drop(st, true);
+        // #1473: an encumbered pack tries a quiver trim (review of #1476) and
+        // the lighter Home loadout before it spends a copy the trip relies on.
+        if drop.is_some_and(|drop| crate::borg_junk::protected_supply_drop(st, &drop)) {
+            if enchanted_quiver_trim(st, 0).is_some() {
+                drop = None;
+            } else if allowance < 0 {
+                if let Some(a) = lighter_kit(st) { return Some(set_action(st, a)); }
+            }
+        }
+    }
     let mut sale = None;
     if let Some(surplus) = drop.filter(|drop| drop.sell_first) {
         if crate::borg_spare_gear::teaches_on_sale(&st.items.items[surplus.slot]) {
@@ -800,7 +966,7 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
         if let Some(trim) = trim { return Some(set_action(st, trim)); }
         if allowance < 0 {
             let tried = st.think.town_live.departure_slots;
-            if let Some(swap) = borg_town_loadout::propose(st, &tried, false) {
+            if let Some(swap) = crate::borg_town_home_budget::moves_left(st).then(|| borg_town_loadout::propose(st, &tried, false)).flatten() {
                 borg_note(st, "# Town loadout: preparing a lighter kit at Home");
                 st.think.town_live.departure_slots[swap.equipment_index()] = true;
                 st.think.town_live.departure_swap = Some(swap);
@@ -828,6 +994,7 @@ pub(crate) fn shopping_weight_capacity(st: &BorgState, weight: i16) -> i32 {
     if !unload_on_arrival(st) || loadout_pending(st) {
         return i32::MAX;
     }
+    if departure_trimming(st) { return 0; }
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
     copies_under_weight_limit(allowance, weight)
 }
@@ -964,6 +1131,10 @@ fn choose_plan(st: &mut BorgState) -> bool {
         if let Some(a) = continue_loadout(st) { return set_action(st, a); }
         if let Some(a) = overflow_action(st).filter(|_| !preparing_loadout(st)) { return set_action(st, a); }
     }
+    // Review of #1476: a lighter loadout the departure trim started.
+    if departure_trimming(st) && !no_sale {
+        if let Some(a) = continue_loadout(st) { return set_action(st, a); }
+    }
     // borg-reborn-rs (#1239): finish the Recall-first transaction before replanning.
     if recall_loadout::pending(st) {
         if no_sale {
@@ -1002,6 +1173,10 @@ fn choose_plan(st: &mut BorgState) -> bool {
             ranked_gear_cleanup(st, cutoff)
         };
         if let Some(cleanup) = cleanup { return set_action(st, cleanup); }
+    }
+    // #1417: before Recall, bring the pack up to the gate the descent reaches.
+    if !no_sale && !plan.urgent_action && !loadout_pending(st) {
+        if let Some(withdraw) = crate::borg_town_gate_reserve::withdraw(st) { return set_action(st, withdraw); }
     }
     // #1264: the earlier policy offers inferior spares before other disposals.
     if cutoff == 0 && !no_sale && matches!(a.code,
@@ -1051,7 +1226,10 @@ fn choose_plan(st: &mut BorgState) -> bool {
             && (!st.borg.in_shop || (st.think.shop_num == BORG_HOME as i16
                 && crate::borg_town_budget::Facts::of(st).allowance() >= plan.urgent.weight))
         {
-            if let Some(swap) = recall_loadout::start(st, plan.urgent, plan.gold) { return set_action(st, swap); }
+            if let Some(swap) = crate::borg_town_home_budget::moves_left(st).then(|| recall_loadout::start(st, plan.urgent, plan.gold)).flatten() { return set_action(st, swap); }
+        }
+        if a.code == action::LEAVE && !no_sale {
+            if let Some(decision) = departure_trim(st) { return decision; }
         }
         if a.code == action::LEAVE { note_departure_room(st); }
         return set_action(st, a);
@@ -1065,7 +1243,7 @@ fn choose_plan(st: &mut BorgState) -> bool {
         if !st.borg.in_shop && !no_sale && !restoring { st.think.town_live.departure = true; }
         if !st.borg.in_shop && !no_sale && (!restoring || !st.think.town_live.retained_gear.is_empty()) {
             let tried = st.think.town_live.departure_slots;
-            if let Some(swap) = borg_town_loadout::propose(st, &tried, restoring) {
+            if let Some(swap) = crate::borg_town_home_budget::moves_left(st).then(|| borg_town_loadout::propose(st, &tried, restoring)).flatten() {
                 borg_note(st, if restoring { "# Town loadout: recovering a stored upgrade" }
                     else { "# Town loadout: preparing a lighter kit at Home" });
                 st.think.town_live.departure_slots[swap.equipment_index()] = true;
@@ -1098,9 +1276,38 @@ pub(crate) fn note_ccw_shortage(st: &mut BorgState) {
     if carried >= wanted { return; }
     let level = st.borg.time.level;
     if st.think.town_live.ccw_noted_level.replace(level) == Some(level) { return; }
-    borg_note(st, &format!(
-        "# Town: leaving with {carried} of {wanted} Cure Critical Wounds for DL{}; weaker cures do not count (#1438)",
-        journey.depth));
+    let band = i64::from(crate::params::value(crate::params::Param::prepared_dl10_min_depth));
+    let start = crate::borg_town_capability::ccw_floor_start();
+    borg_note(st, &ccw_shortage_message(carried, wanted, journey.depth, band, start));
+}
+
+/// #1438's message for a trip at the gate's depth or deeper (the Recall decision
+/// then refuses the destination); #1433 (review of #1478, P3): a shortage on an
+/// earlier trip (bought from DL5) is a stocking target for the DL10 gate, not a
+/// failed readiness check, and says so.
+fn ccw_shortage_message(carried: i32, wanted: i32, depth: i64, band: i64, start: i64) -> String {
+    if depth >= band {
+        format!("# Town: leaving with {carried} of {wanted} Cure Critical Wounds for DL{depth}; weaker cures do not count (#1438)")
+    } else {
+        format!("# Town: leaving with {carried} of {wanted} Cure Critical Wounds; the DL{band} gate wants them, bought from DL{start} on (#1433)")
+    }
+}
+
+#[cfg(test)]
+mod ccw_shortage_tests {
+    use super::ccw_shortage_message;
+
+    #[test]
+    fn an_early_shortage_names_the_gate_it_stocks_for() {
+        let at_gate = ccw_shortage_message(1, 3, 10, 10, 5);
+        assert!(at_gate.contains("1 of 3 Cure Critical Wounds for DL10"), "{at_gate}");
+        let early = ccw_shortage_message(0, 3, 5, 10, 5);
+        assert!(!early.contains("for DL5"), "not a readiness failure at DL5: {early}");
+        assert!(early.contains("0 of 3") && early.contains("DL10 gate"), "{early}");
+        // Review of #1478, P3: the start is the configured one, not the trip depth.
+        let later = ccw_shortage_message(0, 3, 7, 10, 5);
+        assert!(later.contains("bought from DL5 on") && !later.contains("DL7"), "{later}");
+    }
 }
 
 /// borg-reborn-rs (#859): what a departure leaves free, against the room
@@ -1255,6 +1462,17 @@ fn execute_store_action(st: &mut BorgState) -> bool {
         action::SELL | action::STORE => {
             let slot = a.at[1] as usize;
             let stamp = SaleStamp::of(st.think.shop_num, slot, &st.items.items[slot]);
+            // PR #1459 rereview: the exact merge check at the store itself. A supply
+            // that needs a slot its group has not got is refused, once, and held.
+            if a.code == action::STORE && st.think.shop_num == BORG_HOME as i16
+                && !crate::borg_town_home_budget::deposit_fits(st, &st.items.items[slot], a.at[2] as i32)
+            {
+                st.think.town_live.rejected_sales.push(stamp);
+                borg_note(st, "# Home budget: no slot in the group for this deposit");
+                st.think.town_action = None;
+                why(st, "the Home budget has no slot for the deposit");
+                return false;
+            }
             let sold = crate::borg_store_sell::sell_selected_quantity(st, a.at[2] as i32);
             if a.code == action::STORE && st.think.town_live.stash == Some(st.items.items[slot].kind) {
                 st.think.town_live.stash = None;
@@ -1444,7 +1662,8 @@ fn release_home_gear(st: &BorgState, slot: usize, quantity: u8) -> Option<TownAc
     let quantity = i32::from(quantity).min(offer.carry_capacity());
     if quantity <= 0 { return None; }
     let sale = (0..BORG_HOME).find(|&shop| crate::borg_store_sell::borg_store_buys(item, shop as i32)
-        && !sale_rejected(st, shop as i16, item) && offer.sale_quote(shop, quantity) > 0);
+        && !sale_rejected(st, shop as i16, item) && sale_accepted(offer.sale_quote(shop, quantity), item)
+        && offer.store_accepts_quantity(shop, quantity));
     Some(sale.map_or(
         TownAction { code: action::DROP_HOME, at: [BORG_HOME as i64, slot as i64, i64::from(quantity), 0] },
         |shop| TownAction { code: action::SELL_HOME, at: [shop as i64, slot as i64, i64::from(quantity), 0] }))
@@ -1504,6 +1723,8 @@ fn organize_gear(st: &mut BorgState) -> Option<TownAction> {
                     // #1315: the active swap is carried; a swap at Home is
                     // never used (borg_trait_swap.rs reads the pack only).
                     if entry.stash > 0 && stash.is_none()
+                        && crate::borg_town_home_budget::moves_left(st)
+                        && !crate::borg_town_home_budget::outside(st, item)
                         && !crate::borg_junk::is_swap(st, slot as i32)
                         && !sale_rejected(st, BORG_HOME as i16, item)
                         && crate::engine::inven_object(&st.access, slot)
@@ -1524,6 +1745,21 @@ fn organize_gear(st: &mut BorgState) -> Option<TownAction> {
         release_pack = crate::borg_junk::unplanned_pack_excess(st, false)
             .or_else(|| crate::borg_spare_gear::unknown_rune_excess(st, false))
             .and_then(|drop| pack_gear_disposal(st, drop.slot, drop.quantity));
+    }
+    // #1435: gear the Home budget has put outside the gear group leaves
+    // (sold, or dropped when no shop buys it), the lowest ranked first by
+    // the order of the stock; a staged loadout stays.
+    if release_home.is_none() && crate::borg_town_home_budget::enabled() {
+        for slot in 0..st.store.shops[BORG_HOME].ware.len() {
+            let item = &st.store.shops[BORG_HOME].ware[slot];
+            if item.iqty == 0 || !crate::borg_town_home_budget::outside(st, item)
+                || crate::borg_town_home::gear_slot(item).is_none() || retained_home_gear(st, slot)
+            { continue; }
+            let item = *item;
+            if !crate::borg_town_home_budget::may_remove(st, &item) { continue; }
+            release_home = release_home_gear(st, slot, item.iqty);
+            if release_home.is_some() { break; }
+        }
     }
     if release_home.is_none() {
         for slot in 0..st.store.shops[BORG_HOME].ware.len() {
@@ -1554,6 +1790,16 @@ fn unknown_rune_gift(st: &BorgState, slot: usize, quantity: u8) -> Option<TownAc
     (1..=quantity).rev().find_map(|copies| spare_sale(st, slot, item, copies))
 }
 
+/// #1416 (review): under `birth_no_selling` (the game's default) every sale
+/// quotes 0 gold (store.c price_item) although the shop takes the item, so a
+/// zero quote is no refusal there; with selling on, a zero quote is.
+/// Rereview of #1416: only for a melee weapon under the cap
+/// (`town_home_melee_spares`), so 0 keeps the earlier disposal of other gear.
+fn sale_accepted(quote: i32, item: &borg_item) -> bool {
+    quote > 0 || crate::engine::player_opt(crate::headers::list_options_h::OPT_birth_no_selling)
+        && home_melee_spares() > 0 && crate::borg_spare_gear::melee_weapon(item)
+}
+
 fn spare_sale(st: &BorgState, slot: usize, item: &borg_item, quantity: u8) -> Option<TownAction> {
     // #1308: a shop that accepts gear with unknown runes teaches every rune
     // on the sale, even when it pays nothing (store.c:532-534, 1948-1952).
@@ -1567,7 +1813,7 @@ fn spare_sale(st: &BorgState, slot: usize, item: &borg_item, quantity: u8) -> Op
         !sale_rejected(st, shop as i16, item)
             && crate::borg_store_sell::borg_store_buys(item, shop as i32)
             && native.store_accepts_quantity(shop, quantity)
-            && (crate::borg_junk::gear_alternatives() == 0 || teaches || native.sale_quote(shop, quantity) > 0)
+            && (crate::borg_junk::gear_alternatives() == 0 || teaches || sale_accepted(native.sale_quote(shop, quantity), item))
     })?;
     Some(TownAction { code: action::SELL, at: [shop as i64, slot as i64, i64::from(quantity), 0] })
 }
@@ -1656,6 +1902,25 @@ mod tests {
         st.store.shops[4].ware[1].kind = 9;
         st.store.shops[4].ware[1].iqty = 1;
         assert!(!idle_here(&visits, 4, 267_008, &Carried::of(&st), &stock_of(&st, 4)), "new stock");
+    }
+
+    /// Re-review of #1476 (P2): a departure trim in progress is a loadout in
+    /// preparation, so the lighter swap it starts (`loadout_pending`) keeps
+    /// its temporary acquisition room (`shopping_weight_capacity`); another
+    /// visit's trim is not.
+    #[test]
+    fn a_departure_trim_prepares_the_loadout_for_its_visit_only() {
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.core.cfg[BORG_TOWN_PLAN as usize] = 1;
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        st.borg.time.level = 500;
+        st.think.town_live.clock = Some(500);
+        assert!(!preparing_loadout(&st));
+        st.think.town_live.departure_trim_level = Some(500);
+        assert!(departure_trimming(&st) && preparing_loadout(&st));
+        st.think.town_live.departure_trim_level = Some(400);
+        assert!(!departure_trimming(&st) && !preparing_loadout(&st), "an earlier visit's trim");
     }
 
     /// Re-review of #1414: the outside request survives a queued attempt and

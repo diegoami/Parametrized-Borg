@@ -13,6 +13,7 @@ if [[ ${1:-} == --fixtures ]]; then
 test_combat_heal.py
 test_town_loadout.py
 test_exploration_pack.py
+test_town_arrival_unload.py
 test_town_recall_loadout.py
 test_cursed_spares.py
 test_junk_consumables.py
@@ -20,6 +21,9 @@ test_inferior_spares.py TownSpareSaleTest
 test_store_loop.py
 test_stair_handoff.py EmergencyStairHandoffTest
 test_stair_handoff.py TownRecallReadinessTest
+test_stair_handoff.py CcwShortageNoteTest
+test_stair_handoff.py UsableEscapesTest
+test_stair_handoff.py WandAttackProbeTest
 test_stair_handoff.py HealingRestockTest
 test_stair_handoff.py LeaveLevelUpstairsTest
 test_stair_handoff.py DarkVeinLoopTest

@@ -1662,6 +1662,21 @@ fn quantity_in_stack(quantity: i32, number: i32) -> bool {
 }
 
 impl StoreObject<'_> {
+    /// #1448: the capacity of the receiving shop for `quantity` copies of this
+    /// (Home) stack, as the sale command would split it (store_check_num).
+    pub fn store_accepts_quantity(self, shop: usize, quantity: i32) -> bool {
+        use crate::headers::{object_h::object, store_h::{store, stores}};
+        extern "C" {
+            fn store_check_num(shop: *mut store, obj: *const object) -> bool;
+        }
+        assert!(shop < usize::from(z_info().store_max));
+        with_object_quantity(self.0, quantity, |split| {
+            // SAFETY: the temporary split and store are live for this query.
+            unsafe { store_check_num(stores.add(shop), split) }
+        })
+        .unwrap_or(false)
+    }
+
 
     /// Quote the same split stack the purchase prompt will confirm.
     pub fn purchase_quote_quantity(self, shop: usize, quantity: i32) -> i32 {
@@ -1901,6 +1916,23 @@ pub fn prt(s: &[u8], row: i32, col: i32) {
 #[derive(Clone, Copy)]
 pub struct CarriedObject<'a>(*const crate::headers::object_h::object, PhantomData<&'a Access>);
 
+impl<'a> CarriedObject<'a> {
+    /// `quark_str(obj->note)`, the whole inscription, as bytes ("" without
+    /// one). obj-util.c:check_for_inscrip searches this string; the Borg's
+    /// `item_note` is cut to the 80-byte description (review of #1482).
+    /// The slice lives as long as the handle's `access` borrow (#1483):
+    /// z-quark.c:quarks_free frees every quark when a game ends.
+    pub(crate) fn note(self) -> &'a [u8] {
+        // SAFETY: the carried object is live while the `access` borrow
+        // lasts; a non-zero quark is a valid index into the quark table,
+        // whose strings are never written or freed during a game.
+        unsafe {
+            let q = (*self.0).note;
+            if q == 0 { b"" } else { c_bytes(crate::headers::z_quark_h::quark_str(q)) }
+        }
+    }
+}
+
 impl CarriedObject<'_> {
     /// The individual ignore flag set by "This item only".
     pub(crate) fn marked_ignored(self) -> bool {
@@ -2129,7 +2161,7 @@ pub(crate) fn setup_test_digger_kit(st: &mut BorgState, weapon: bool) {
 /// worn artifact cloak 'Colannon' (TELE_LONG) with and without a timeout.
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
-    use crate::headers::list_tvals_h::{TV_SCROLL, TV_STAFF};
+    use crate::headers::list_tvals_h::{TV_ROD, TV_SCROLL, TV_STAFF, TV_WAND};
     use crate::headers::object_h::{object, object_kind, OBJ_NOTICE_ASSESSED};
     use crate::headers::player_h::player;
     use crate::headers::z_rand_h::{aspect, MINIMISE};
@@ -2179,6 +2211,13 @@ pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
         "empty-staff" => &[(TV_STAFF, "Teleportation", 1, 0, None)],
         "charged-staff" => &[(TV_STAFF, "Teleportation", 1, 3, None)],
         "split-staffs" => &[(TV_STAFF, "Teleportation", 1, 0, Some(c"@u1")), (TV_STAFF, "Teleportation", 2, 4, Some(c"@u2"))],
+        "empty-healing-staff" => &[(TV_STAFF, "Healing", 1, 0, None)],
+        "charged-healing-staff" => &[(TV_STAFF, "Healing", 1, 2, None)],
+        "split-wands" => &[(TV_WAND, "Magic Missile", 1, 0, Some(c"@a1")), (TV_WAND, "Magic Missile", 2, 6, Some(c"@a2"))],
+        // A rod's `charges` 0 is a rod still charging (a timeout), more is ready.
+        "split-rods" => &[(TV_ROD, "Treasure Location", 1, 0, Some(c"@z1")), (TV_ROD, "Treasure Location", 2, 1, Some(c"@z2"))],
+        "charging-rod" => &[(TV_ROD, "Treasure Location", 1, 0, None)],
+        "split-recall-rods" => &[(TV_ROD, "Recall", 1, 0, Some(c"@z1")), (TV_ROD, "Recall", 2, 1, Some(c"@z2"))],
         "scrolls" => &[(TV_SCROLL, "Teleportation", 2, 0, None), (TV_SCROLL, "Teleport Level", 1, 0, None)],
         _ => panic!("unknown escape case {case}"),
     };
@@ -2191,7 +2230,8 @@ pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
             let obj = object_new();
             object_prep(obj, kind, 0, MINIMISE);
             (*obj).number = number;
-            if tval == TV_STAFF { (*obj).pval = charges; }
+            if tval == TV_STAFF || tval == TV_WAND { (*obj).pval = charges; }
+            if tval == TV_ROD { (*obj).timeout = if charges == 0 { 1000 } else { 0 }; }
             if let Some(text) = inscription { (*obj).note = quark_add(text.as_ptr()); }
             let known = object_new();
             object_copy(known, obj);
@@ -3312,6 +3352,23 @@ pub fn tval_is_book_k(kidx: usize) -> bool {
 #[derive(Clone, Copy)]
 pub struct FloorObject<'a>(*mut crate::headers::object_h::object, PhantomData<&'a Access>);
 
+impl<'a> FloorObject<'a> {
+    /// `quark_str(obj->note)` when the object has a note (`obj->note`
+    /// non-zero), as bytes. The slice lives as long as the handle's
+    /// `access` borrow (#1483): z-quark.c:quarks_free frees every quark
+    /// when a game ends.
+    pub fn note(self) -> Option<&'a [u8]> {
+        // SAFETY: a live floor object while the `access` borrow lasts; a
+        // non-zero quark is a valid index into the quark table. Quark
+        // strings are never written or freed during a game (the table only
+        // grows; a string keeps its address).
+        unsafe {
+            let q = (*self.0).note;
+            (q != 0).then(|| c_bytes(crate::headers::z_quark_h::quark_str(q)))
+        }
+    }
+}
+
 impl FloorObject<'_> {
     /// A copy of `*obj->kind` (a floor object always has a kind; it points
     /// into `k_info`, which the engine writes at run time: L5).
@@ -3335,19 +3392,6 @@ impl FloorObject<'_> {
     pub fn to_ahd(self) -> (i16, i16, i16) {
         // SAFETY: a live floor object (plain field reads).
         unsafe { ((*self.0).to_a, (*self.0).to_h, (*self.0).to_d) }
-    }
-
-    /// `quark_str(obj->note)` when the object has a note (`obj->note`
-    /// non-zero), as bytes.
-    pub fn note(self) -> Option<&'static [u8]> {
-        // SAFETY: a live floor object; a non-zero quark is a valid index
-        // into the quark table. Quark strings are never written or freed
-        // while the game runs (the table only grows; a string keeps its
-        // address), so a `'static` slice is sound.
-        unsafe {
-            let q = (*self.0).note;
-            (q != 0).then(|| c_bytes(crate::headers::z_quark_h::quark_str(q)))
-        }
     }
 
     /// `obj->pval`.

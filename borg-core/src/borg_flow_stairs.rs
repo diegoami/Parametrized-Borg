@@ -1581,6 +1581,9 @@ pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
     if case == "breeder-door-loop" {
         crate::borg_think_dungeon_util::run_breeder_door_regression(st);
     }
+    if case.starts_with("wand-probe-") {
+        crate::borg_fight_attack::run_wand_probe_regression(st, case);
+    }
     if case == "stale-kobold-door" {
         crate::borg_update::stale_kobold_door_fixture::run(st);
     }

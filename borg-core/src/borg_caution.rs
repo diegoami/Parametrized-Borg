@@ -2067,7 +2067,7 @@ fn confusion_clw_cure() -> bool {
 /// chain. A Staff of Curing is not in it (it is in `borg_heal`'s level 2,
 /// behind its danger gate), and an equipped activation is not carried in the
 /// pack.
-fn confusion_cure_carried(st: &mut BorgState) -> bool {
+pub(crate) fn confusion_cure_carried(st: &mut BorgState) -> bool {
     let mut cures = vec![
         (TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind),
         (TV_POTION as i32, st.item_val.sv_potion_cure_serious),
@@ -2084,8 +2084,10 @@ fn confusion_cure_carried(st: &mut BorgState) -> bool {
     if cures.into_iter().any(|(tval, sval)| borg_slot(st, tval, sval) != -1) {
         return true;
     }
-    // A staff the chain can use has a charge left (`borg_use_staff_fail`).
-    let staff = borg_slot(st, TV_STAFF as i32, st.item_val.sv_staff_healing);
+    // A staff the chain can use has a charge left (`borg_use_staff_fail`),
+    // in the stack it picks (#1450: `borg_slot_charged`, which is `borg_slot`,
+    // possibly an empty pile, with `inventory_staff_charged_stack` 0).
+    let staff = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, st.item_val.sv_staff_healing);
     staff != -1 && st.items.items[staff as usize].pval != 0
 }
 

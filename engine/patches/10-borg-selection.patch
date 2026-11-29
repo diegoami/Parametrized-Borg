@@ -14,7 +14,7 @@ Share the Ctrl-Z prompt and Borg switching between the C and Rust Borgs. Guarded
  #include "mon-util.h"
  #include "player-calcs.h"
  #include "player-history.h"
-@@ -109,6 +114,100 @@
+@@ -109,6 +114,98 @@
  
  extern void do_cmd_borg(void);
  
@@ -36,10 +36,8 @@ Share the Ctrl-Z prompt and Borg switching between the C and Rust Borgs. Guarded
 +	} else {
 +		textblock *greeting = textblock_new();
 +		textblock_append(greeting,
-+			"Hi, I am the P-Borg, a partial rewrite of the original Borg "
-+			"in Rust, whose main focus is survivability.\n\n"
-+			"You are more likely to get bored than to die with us.\n\n"
-+			"P-Borg includes the borg-rs port of C-Borg and the reborn rewrite.");
++			"PBorg - experimental Borg, with emphasis on survival. "
++			"Use at your own risk.");
 +		textui_textblock_show(greeting, SCREEN_REGION, "P-Borg");
 +		textblock_free(greeting);
 +		pborg_introduced = true;
@@ -115,7 +113,7 @@ Share the Ctrl-Z prompt and Borg switching between the C and Rust Borgs. Guarded
  /*
   * Verify use of "borg" mode
   */
-@@ -131,7 +230,11 @@
+@@ -131,7 +228,11 @@
  	}
  
  	/* Okay */

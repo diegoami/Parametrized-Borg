@@ -62,14 +62,32 @@ pub struct PreparedState {
     /// the zeroed C static)
     pub buffer: Vec<u8>,
     /// borg-reborn-rs (#1438): the long-range escapes the Borg can use, each
-    /// use counted once: Teleportation scrolls, the usable charges of a
-    /// Staff of Teleportation (none when empty), 1000 for a teleport spell,
-    /// one for a teleport activation. `BI_ATELEPORT + BI_AESCAPE` credits a
-    /// staff and its charge, an empty staff, and a Teleport Level stack as
-    /// well, so one use could clear a floor of 2.
+    /// use counted once: Teleportation scrolls, 1000 for a teleport spell,
+    /// one for a ready teleport activation, and, read through
+    /// `teleport_uses`, the charges of the staff (below). `BI_ATELEPORT +
+    /// BI_AESCAPE` credits a staff and its charge, an empty staff, and a
+    /// Teleport Level stack as well, so one use could clear a floor of 2.
     pub use_teleports: i32,
+    /// #1450: the charges, and the item level, of the Staff of Teleportation
+    /// stack the staff use picks (`borg_slot_charged`). They count toward
+    /// `use_teleports` only while the ordinary staff-use failure limit
+    /// (`item_use_staff_use_max_failure`) lets the Borg use that staff.
+    pub staff_charges: i32,
+    pub staff_level: i32,
     /// The same with a Teleport Level scroll each (the DL36 floor), and no staff.
     pub use_teleport_or_level: i32,
+}
+
+impl PreparedState {
+    /// The teleport readiness a notice rebuilds (#1438, #1450), for code that
+    /// runs a hypothetical notice and puts the real loadout's back.
+    pub(crate) fn readiness(&self) -> [i32; 4] {
+        [self.use_teleports, self.use_teleport_or_level, self.staff_charges, self.staff_level]
+    }
+
+    pub(crate) fn set_readiness(&mut self, readiness: [i32; 4]) {
+        [self.use_teleports, self.use_teleport_or_level, self.staff_charges, self.staff_level] = readiness;
+    }
 }
 
 /// `MAX_REASON`: the size of `borg_prepared_buffer`
@@ -829,14 +847,30 @@ fn deeper_requirements(
 }
 
 /// borg-reborn-rs (#1438): the long-range escapes the readiness floors count
-/// (`PreparedState::use_teleports`, or `use_teleport_or_level` for the DL36
-/// floor), none while a known teleport block holds: the escape routines refuse
-/// every one of them then (`escape_teleport_block`, #829).
-fn teleport_uses(st: &BorgState, value: &impl Fn(Param) -> i32, or_level: bool) -> i32 {
+/// (`PreparedState::use_teleports` plus the staff's charges, or
+/// `use_teleport_or_level` for the DL36 floor, which has no staff), none while
+/// a known teleport block holds: the escape routines refuse every one of them
+/// then (`escape_teleport_block`, #829). The staff's charges count only when
+/// `borg_use_staff_fail` would use the staff: its failure against
+/// `item_use_staff_use_max_failure` (#1450).
+pub(crate) fn teleport_uses(st: &BorgState, value: &impl Fn(Param) -> i32, or_level: bool) -> i32 {
     if crate::borg_escape::teleport_blocked_now(st, value(Param::escape_teleport_block) != 0) {
         return 0;
     }
-    if or_level { st.prepared.use_teleport_or_level } else { st.prepared.use_teleports }
+    if or_level {
+        return st.prepared.use_teleport_or_level;
+    }
+    // The failure limit is part of the #1450 fix: with its switch at 0 the staff's
+    // charges count as before (the trait sum never rejected a staff).
+    let limited = value(Param::inventory_staff_charged_stack) != 0;
+    let staff = if !limited
+        || crate::borg_item_use::staff_use_ok(st, st.prepared.staff_level, value(Param::item_use_staff_use_max_failure))
+    {
+        st.prepared.staff_charges
+    } else {
+        0
+    };
+    st.prepared.use_teleports + staff
 }
 
 /// Preserve the legacy message at the inherited threshold and report the
@@ -1427,6 +1461,38 @@ mod tests {
         st.borg.trait_[BI_ACSW as usize] = 20;
         let reason = deeper_requirements(&st, 10, &value, || -1).unwrap();
         assert_eq!((reason.requirement.name, reason.requirement.actual, reason.requirement.required), ("cure_critical", 2, 3));
+    }
+
+    /// #1450: the staff's charges count only while the ordinary staff-use
+    /// failure limit lets the Borg use it (`borg_use_staff_fail`); a staff has
+    /// no activation, so the trait sum credits its charges whatever the limit.
+    #[test]
+    fn a_staff_counts_only_when_the_failure_limit_lets_it_be_used() {
+        use super::*;
+        use crate::borg_headers::borg_trait_h::BI_DEV;
+
+        let mut st = BorgState::default();
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        st.prepared.use_teleports = 1; // a scroll
+        st.prepared.staff_charges = 4;
+        st.prepared.staff_level = 20;
+        // The #1450 switch on (1), the failure limit `max`, everything else 0.
+        let limit = |max: i32| move |p: Param| match p as usize {
+            x if x == Param::item_use_staff_use_max_failure as usize => max,
+            x if x == Param::inventory_staff_charged_stack as usize => 1,
+            _ => 0,
+        };
+        // device_fail(150, 20) is 4 and device_fail(20, 20) is 155.
+        st.borg.trait_[BI_DEV as usize] = 150;
+        assert_eq!(teleport_uses(&st, &limit(100), false), 5, "a skilled user: scroll and four charges");
+        assert_eq!(teleport_uses(&st, &limit(0), false), 1, "limit 0: the scroll only");
+        st.borg.trait_[BI_DEV as usize] = 20;
+        assert_eq!(teleport_uses(&st, &limit(500), false), 5, "155 is within 500");
+        assert_eq!(teleport_uses(&st, &limit(100), false), 1, "155 is over 100: no charge counts");
+        assert_eq!(teleport_uses(&st, &limit(100), true), 0, "the DL36 count has no staff");
+        // With the switch at 0 the charges count whatever the limit (as before #1450).
+        let off = |_: Param| 0;
+        assert_eq!(teleport_uses(&st, &off, false), 5, "switch off: no failure limit");
     }
 
     /// #1438: DL20 and DL26 want two uses, DL26 any two of the three basic

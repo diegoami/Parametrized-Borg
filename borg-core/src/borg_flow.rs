@@ -558,6 +558,8 @@ pub(crate) fn carried_digger_skill(st: &mut BorgState) -> Option<i32> {
         let borg = st.borg.clone();
         let traits = st.traits.clone();
         let home = st.home.clone();
+        // The notice also rebuilds the teleport readiness (#1464, review of #1467).
+        let readiness = st.prepared.readiness();
         let do_spell = std::mem::replace(&mut st.think.do_spell, false);
         for i in diggers {
             st.items.items[wield] = crate::borg_headers::borg_item_h::borg_item { iqty: 1, ..items[i] };
@@ -569,6 +571,7 @@ pub(crate) fn carried_digger_skill(st: &mut BorgState) -> Option<i32> {
         st.borg = borg;
         st.traits = traits;
         st.home = home;
+        st.prepared.set_readiness(readiness);
         st.think.do_spell = do_spell;
     }
     CACHE.set(Some((now, best)));

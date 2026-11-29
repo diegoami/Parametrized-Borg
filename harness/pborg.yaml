@@ -258,6 +258,16 @@ borg_param_town_departure_free_slots: 2
 borg_param_town_quiver_trim_reserve: 40
 # #1256: unload on arrival, try a lighter loadout, then shop within the allowance.
 borg_param_town_shop_overloaded: 2
+# #1473: on arrival, first sell, store or drop what the town planner itself
+# would shed (spare books, devices, its own surplus), and try the lighter Home
+# loadout before spending Recall, Cure Critical Wounds or a teleport escape.
+# Supply surplus then goes cheapest per pound first, and those copies only
+# while the pack is encumbered. A CL13 Mage dropped 8 Recall and 5 CCW on
+# arrival, then sold 14 lb of books, a staff and a potion and bought 8 Recall
+# back. Shipped on as a fix (RULES 28); the effect on play is not measured.
+# 0 and 0 = #1256's order.
+borg_param_town_arrival_planned_disposals: 1
+borg_param_junk_drop_by_value: 1
 
 # What goes home first (#859, owner: "prefer objects that they have an
 # abundance of, typically healing potions and phase doors, ideally we want
@@ -272,6 +282,12 @@ borg_param_town_home_stack_limit: 2
 borg_param_town_home_reject_unwanted: 1
 # #1253: discard known harmful consumables on a safe turn in town.
 borg_param_junk_discard_harmful_in_town: 1
+# #1481: ignore a known harmful stack only where Angband then drops it: off
+# a shop entrance (step to clear floor first), and drop a stack already marked
+# ignored instead of unmarking it. A Priest on the Alchemist's entrance
+# toggled Ignore on 5 Potions of Slowness 1,167 times at one game turn.
+# Shipped on as a fix (RULES 28); the effect on play is not measured.
+borg_param_junk_harmful_ignore_off_shop: 1
 # #1241: prioritize useful reserves, spare equipment and devices at Home.
 # Enabled by owner during early alpha (#1247).
 borg_param_town_home_reserve: 1
@@ -319,6 +335,30 @@ borg_param_town_prepared_neutralize: 2
 borg_param_town_prepared_neutralize_percent: 40
 borg_param_town_prepared_ccw: 2
 borg_param_town_prepared_ccw_percent: 112
+# No ceiling on Cure Critical Wounds (owner, 2026-11-29: it should "work as
+# Word of Recall"; a hypothesis until borg-zoo measures it): past the row's
+# copies each potion is worth less than the last, never nothing, up to this
+# percent of the row's whole requirement (50: the first potion past it is worth
+# about a third of one inside it, and a Borg with gold to spare keeps buying,
+# after the copies of the row, the staples and Recall). Only where the row is
+# paid (town_prepared_dear_after_recall). 0 = the ceiling of #1134.
+borg_param_town_prepared_ccw_tail_percent: 50
+# The same for every other prepared remedy (owner, 2026-11-29: "we need to have
+# curves for all of these"; a hypothesis until borg-zoo measures it): past its
+# copies (Detect Invisible 4, Remove Curse 2, confusion 2, fear 2, poison 3,
+# Neutralize Poison 2) each is worth less than the last, never nothing, up to
+# this percent of the row's whole requirement. 25: smaller than Cure Critical
+# Wounds', which is the dear one to run short of. 0 = the ceilings of #863.
+borg_param_town_prepared_tail_percent: 25
+# And for the rest of the rows that were a minimum (owner, 2026-11-29: "and for
+# these no minimum"; a hypothesis until borg-zoo measures it): the device
+# charges, the first healing potions, the restore-stat potion, and the single
+# needs (Identify, Gain Experience, curse removal, Recharging, a stat restore,
+# a spell book). A copy past the requirement is worth up to this percent of the
+# row's whole requirement, each less than the last, never nothing; the pack
+# space it takes (borg_town_w_space) still limits it. 0 = a minimum and nothing
+# past it.
+borg_param_town_requirement_tail_percent: 25
 borg_param_town_prepared_dear_after_recall: 1
 # #1438 (owner: buy more Cure Critical Wounds, enough for the departure gate):
 # 1 = the copies the next depth band's gate wants (prepared_dl10_min_cure_critical,
@@ -326,6 +366,11 @@ borg_param_town_prepared_dear_after_recall: 1
 # the dear rows, and a shortage is noted when shopping ends; the Alchemist
 # stocks Cure Critical Wounds as normal (not guaranteed) stock.
 borg_param_town_ccw_gate_floor: 1
+# #1433 (owner, 2026-11-29: "buy toward the next gate from DL5"; a hypothesis
+# until borg-zoo measures it): the floor above starts at this trip depth, not at
+# the gate's own DL10, so the three Cure Critical Wounds are bought before the
+# gate is due. 0 = from DL10 (#1438).
+borg_param_town_ccw_gate_floor_from_depth: 5
 
 # Variety starts below the first level (#863, owner: "it is important that in
 # the first level we have the staples"): the staples' decay and the remedies
@@ -393,6 +438,12 @@ borg_param_town_refused_kind_policy: 1
 # *Enlightenment* (which then also leaves the never-used kinds), on purpose.
 # Shipped on (RULES 28).
 borg_param_item_use_drink_experience: 1
+# #1450 (RULES 28: a fix ships on): a staff is used from a stack that has a
+# charge, so an empty singleton beside a charged stack of the same staff does
+# not refuse the use. 0 = the smallest pile, empty or not.
+borg_param_inventory_staff_charged_stack: 1
+# #1475 (RULES 28): the same for wands and rods. 0 = the smallest pile.
+borg_param_inventory_device_charged_stack: 1
 borg_param_item_use_star_enlightenment: 1
 
 # Staples lose value (#863, owner: "make staple objects start losing value";
@@ -521,14 +572,15 @@ borg_param_town_recall_value_percent: 100
 # scroll is valued on a diminishing curve on the trip weight, each worth less
 # than the last and never nothing, with the reserve a requirement on top.
 # Higher values the spares more. 0 = before #859 (the reserve alone).
-# 400 (owner, 2026-11-29: "do not buy so few; buy more when money can be
-# spared"; a hypothesis until borg-zoo measures it): weight and demand scale
-# together, so at the usual trip weight the third scroll is worth about
-# four times what it was at 110, and spares are bought whenever the purse
-# has more than buy_recall_from_gold left. town_recall_value_percent is not
-# read while this is above 0 (the curve does not use the walk it saves).
+# 250 (owner, 2026-11-29: "do not buy so few; buy more when money can be
+# spared", then 400 and 300 were each "too much"; a hypothesis until
+# borg-zoo measures it): weight and demand scale together, so at the usual
+# trip weight the third scroll is worth about two and a half times what it
+# was at 110 (400: four times), and spares are bought whenever the purse has
+# more than buy_recall_from_gold left. town_recall_value_percent is not read
+# while this is above 0 (the curve does not use the walk it saves).
 
-borg_param_town_recall_curve_scale_percent: 400
+borg_param_town_recall_curve_scale_percent: 250
 
 # The first Word of Recall is urgent (#859, owner: "Word of recall should have
 # a high value"): when the next trip reaches prepared_recall_depth and none
@@ -587,8 +639,9 @@ borg_param_prepared_dl34_plus_min_clevel: 42
 # #1438 (owner: one usable long-range teleport satisfies DL10; make the
 # depth requirements realistic): the shops sell no Scroll of Teleportation
 # (store.txt), only a Staff of Teleportation in the Magic shop, so counts of
-# 5 and 8 could only come from the dungeon. A staff of a poor device user also
-# counts 1, not its charges (borg_trait.rs, activation failure of 50% or more).
+# 5 and 8 could only come from the dungeon. A staff counts for readiness by its
+# charges, and only while item_use_staff_use_max_failure lets the Borg use it
+# (#1450; the trait sum credits a staff's charges whatever its failure rate).
 # DL10 wants one; DL20 and DL26 two (one to use, one spare); DL36 two
 # of teleport or Teleport Level. DL21 wants fire and one other basic
 # resist; DL26 any two of cold, lightning and acid from any source (worn, swap
@@ -1408,6 +1461,25 @@ borg_param_town_gear_home_backups: 1
 # of its slot and no worn item gives is kept without counting against
 # junk_gear_alternatives, at Home and while Home has room. 0 = #1310's limit.
 borg_param_town_home_backup_protections: 1
+
+# #1416 (owner, 2026-11-28): at most two spare melee weapons in all, at Home
+# and in the pack together, so the Home slots go to consumables. An artifact
+# or a known activation counts like any spare, ranked by the same power, and
+# the protection exemption above does not apply to weapons. A spare past the
+# cap is sold in town or dropped on a quiet dungeon turn. 0 = no cap.
+borg_param_town_home_melee_spares: 2
+
+# #1435: split the Home's 24 slots into 16 for gear and 8 for supplies, each
+# ranked by what it covers, with loop guards (docs/CALIBRATION.md). Shipped on
+# at the owner's word (2026-11-29), not measured; 0 = the single pool and the
+# one-third supply goal.
+borg_param_town_home_slot_groups: 1
+
+# #1417: bank the consumables the next depth gates ask the pack for (Teleportation,
+# Healing, Speed, ...) at Home from max depth 5, top them up below target and
+# bring the pack up to a gate before Recall (docs/CALIBRATION.md). Shipped on
+# at the owner's word (2026-11-29), not measured; 0 = the single stack per kind.
+borg_param_town_home_gate_reserve: 1
 
 # #1250: idle use of expendable consumables from DL1.
 borg_param_item_use_idle: 1
@@ -2386,6 +2458,14 @@ borg_param_swap_digger_tunnel: 1
 # wielded digger off to bare hands. 0 keeps the inherited choices.
 borg_param_wear_digger_keeps_weapon: 1
 
+# #1464: one digging tool is enough. Of the diggers worn or carried only the
+# best stays: the most digging power (DIG_1/2/3 level plus the tunnelling
+# modifier), then the lighter, then the better combat bonuses. The others
+# are released like any spare. A digger at Home is no alternative and the
+# only usable digger stays. 0 keeps the inherited comparison, which kept a
+# weaker shovel unless two better ones were carried. A hypothesis.
+borg_param_digger_keep_best: 1
+
 # Open chests whose trap difficulty is within this of its disarming skill.
 # Higher opens riskier chests.
 # Impact: set to 14, 0 of 6 test games play differently.
@@ -2457,6 +2537,7 @@ borg_param_prepared_deep_clevel_offset__mage: 10
 borg_param_prepared_deep_min_clevel__mage: 0
 borg_param_prepared_deep_max_clevel__mage: 40
 borg_param_town_staple_csw__mage: 5
+borg_param_town_staple_ccw__mage: 3
 borg_param_explore_bfs_max_hp__mage: 32
 borg_param_explore_bfs_hp_per_level__mage: 1
 borg_param_town_quiver_trim_reserve__mage: 30
@@ -2478,6 +2559,7 @@ borg_param_prepared_deep_min_clevel__druid: 0
 borg_param_prepared_deep_max_clevel__druid: 48
 borg_param_town_staple_clw__druid: 5
 borg_param_town_staple_csw__druid: 5
+borg_param_town_staple_ccw__druid: 3
 borg_param_town_staple_oil__druid: 9
 borg_param_explore_bfs_max_hp__druid: 33
 borg_param_explore_mix_max_clevel__druid: 7
@@ -2500,6 +2582,7 @@ borg_param_prepared_deep_clevel_offset__priest: 15
 borg_param_prepared_deep_min_clevel__priest: 0
 borg_param_prepared_deep_max_clevel__priest: 48
 borg_param_town_staple_csw__priest: 5
+borg_param_town_staple_ccw__priest: 3
 borg_param_town_staple_oil__priest: 8
 borg_param_town_phase_reserve__priest: 8
 borg_param_explore_mix_max_clevel__priest: 9
@@ -2523,6 +2606,7 @@ borg_param_prepared_deep_min_clevel__necromancer: 0
 borg_param_prepared_deep_max_clevel__necromancer: 40
 borg_param_town_staple_clw__necromancer: 5
 borg_param_town_staple_csw__necromancer: 5
+borg_param_town_staple_ccw__necromancer: 3
 borg_param_town_staple_oil__necromancer: 14
 borg_param_explore_mix_max_clevel__necromancer: 9
 borg_param_town_quiver_trim_reserve__necromancer: 35

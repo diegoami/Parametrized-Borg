@@ -22,8 +22,10 @@ RANGER, NECROMANCER = 7, 4
 BLINDNESS = (26, 35)
 SLEEP = (26, 34)
 CONFUSION = (26, 36)
+SLOWNESS = (26, 38)
 SLIME_MOLD_JUICE = (26, 33)
 CURE_LIGHT_WOUNDS = (26, 8)
+PHASE_DOOR = (25, 1)
 TELEPORTATION = (25, 2)
 SUMMON_MONSTER = (25, 15)
 SUMMONING = (22, 1)
@@ -39,7 +41,7 @@ STAR_ENLIGHTENMENT = (26, 23)
 @unittest.skipUnless(GAME.is_file(), "test-junk-consumables build required")
 class JunkConsumablesTest(unittest.TestCase):
     def launch(self, items, *, distance=None, monster="giant_white_mouse", keys=45, params=None,
-               player_class=0, base_kit=BASE_KIT):
+               player_class=0, base_kit=BASE_KIT, env=None):
         with tempfile.TemporaryDirectory(prefix="junk-consumables-") as directory:
             out = Path(directory)
             paths = {name: out / name for name in ("user", "save", "archive", "panic", "scores")}
@@ -61,6 +63,7 @@ class JunkConsumablesTest(unittest.TestCase):
             build = out / "start.build"
             build.write_text("\n".join([*records, "end"]) + "\n")
 
+            extra_env = env or {}
             env = {key: value for key, value in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
             env.update(
                 BORG_CORE="borg-rs",
@@ -71,6 +74,7 @@ class JunkConsumablesTest(unittest.TestCase):
                 BORGH_TEST_JUNK_CONSUMABLES="town" if distance is None else "throw",
             )
             env.update({f"BORG_PARAM_{name.upper()}": str(value) for name, value in (params or {}).items()})
+            env.update(extra_env)
             messages = out / "messages.log"
             args = [
                 str(GAME), "-mborgh", "-n", *(f"-d{key}={value}" for key, value in paths.items()),
@@ -147,6 +151,69 @@ class JunkConsumablesTest(unittest.TestCase):
                 self.assertIn(f"You drop {amount} {item}", messages)
                 self.assertNotIn(f"You have {amount} {item}", messages)
         self.assertNotIn("You drop a Wand of Darkness", messages)
+
+    def test_harmful_stack_on_a_shop_entrance_is_dropped_off_it(self):
+        # #1481 (borg-cemetery incidents/2026-11-29-priest-shop-slowness-39331).
+        # On a shop entrance obj-ignore.c:ignore_drop keeps an ignored stack
+        # in the pack, and the first entry of the ignore menu then unignores
+        # it: the arrival unload toggled Ignore on 5 Potions of Slowness at
+        # one game turn. Start on the Alchemist's entrance (store 4).
+        kit = [(SLOWNESS, 5, True, 0), (CURE_LIGHT_WOUNDS, 2, True, 0)]
+        entrance = {"BORGH_TEST_SHOP_ENTRANCE": "4"}
+        messages, frames = self.launch(kit, keys=90, env=entrance)
+        self.assertIn("# Stepping to clear floor before dropping", messages)
+        self.assertNotIn("# Discarding known harmful stack", messages)
+        self.assertIn("You drop 5 Potions of Slowness", messages)
+        self.assertIn("You have no more Potions of Slowness", messages)
+        # The stack leaves the pack on the first turn off the entrance, and
+        # the town visit goes on: the Borg acts on later game turns.
+        self.assertEqual(frames[1]["check"], "borg_discard_town_consumable")
+        self.assertGreater(frames[-1]["turn"], frames[1]["turn"])
+        self.assertTrue(all(frame["healing_potions"] >= 2 for frame in frames), "the healing reserve stays")
+
+        # The earlier play, the control: the same game turn, the stack still
+        # carried, Ignore toggled on every think.
+        messages, frames = self.launch(kit, keys=90, env=entrance, params={"junk_harmful_ignore_off_shop": 0})
+        self.assertEqual({frame["turn"] for frame in frames}, {frames[0]["turn"]})
+        self.assertGreater(messages.count("# Discarding known harmful stack Potions of Slowness {ignore}."), 10)
+        self.assertNotIn("You drop 5 Potions of Slowness", messages)
+
+    def test_a_stack_marked_on_a_shop_entrance_goes_alone(self):
+        # Review of #1482 (P1). On the Cemetery save the stack was already
+        # marked ignored on the entrance. Off it, inscribing the stack makes
+        # Angband drop it (cmd-obj.c:do_cmd_inscribe sets PN_IGNORE), so a
+        # queued `d` with the same letter dropped the 8 Phase Door that took
+        # the slot. The useful stacks after it stay carried.
+        kit = [(SLOWNESS, 5, True, 0), (CURE_LIGHT_WOUNDS, 2, True, 0), (PHASE_DOOR, 8, True, 0)]
+        env = {"BORGH_TEST_SHOP_ENTRANCE": "4", "BORGH_TEST_MARK_IGNORED": "%d:%d" % SLOWNESS}
+        messages, frames = self.launch(kit, keys=90, env=env)
+        self.assertIn("# Stepping to clear floor before dropping", messages)
+        self.assertIn("# Dropping ignored harmful stack Potions of Slowness {ignore}.", messages)
+        self.assertIn("You drop 5 Potions of Slowness", messages)
+        self.assertNotIn("# Discarding known harmful stack", messages)
+        for item in ("8 Scrolls of Phase Door", "2 Potions of Cure Light Wounds"):
+            with self.subTest(item=item):
+                self.assertNotIn(f"You drop {item}", messages)
+        self.assertNotIn("You have no more Scrolls of Phase Door", messages)
+        self.assertGreater(frames[-1]["turn"], frames[0]["turn"])
+
+    def test_a_marked_stack_inscribed_no_drop_stays(self):
+        # Re-review of #1482 (P2). obj-ignore.c:ignore_drop reads the whole
+        # inscription; the Borg's description cuts a long one at 80 bytes.
+        # A marker after 60 letters must still keep the stack and its note.
+        kit = [(SLOWNESS, 5, True, 0), (CURE_LIGHT_WOUNDS, 2, True, 0), (PHASE_DOOR, 8, True, 0)]
+        for marker in ("!d", "!*"):
+            with self.subTest(marker=marker):
+                env = {"BORGH_TEST_SHOP_ENTRANCE": "4", "BORGH_TEST_MARK_IGNORED": "%d:%d" % SLOWNESS,
+                       "BORGH_TEST_MARK_INSCRIPTION": "a" * 60 + " " + marker}
+                messages, frames = self.launch(kit, keys=90, env=env)
+                self.assertIn("# Stepping to clear floor before dropping", messages)
+                self.assertNotIn("# Dropping ignored harmful stack", messages)
+                self.assertNotIn("Inscribing 5 Potions of Slowness", messages)
+                self.assertNotIn("# Discarding known harmful stack", messages)
+                self.assertNotIn("You drop 5 Potions of Slowness", messages)
+                self.assertNotIn("You drop 8 Scrolls of Phase Door", messages)
+                self.assertGreater(frames[-1]["turn"], frames[0]["turn"])
 
     def test_town_drinks_the_stat_trade_it_accepts_and_sells_the_one_it_refuses(self):
         # #1371. The fixture is a Human Warrior (Strength 17, Intelligence

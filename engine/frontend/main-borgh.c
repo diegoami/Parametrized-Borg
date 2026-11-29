@@ -108,6 +108,7 @@
 #include "player-timed.h"
 #include "player-util.h"
 #include "savefile.h"
+#include "store.h"
 #include "ui-game.h"
 #include "ui-menu.h"
 #include "ui-term.h"
@@ -829,8 +830,99 @@ static void place_start_monsters(const char *spec)
 	}
 }
 
+#ifdef BORGH_TEST_JUNK_CONSUMABLES
+/* borg-reborn-rs (#1473): BORGH_TEST_STORE_WITHOUT=TVAL:SVAL takes that
+ * kind out of every shop's stock at the start (the Home holds nothing yet),
+ * as store.c:store_delete does, so a town fixture can play with a ware out
+ * of stock. Test builds only. */
+static void remove_fixture_store_kind(void)
+{
+	const char *spec = getenv("BORGH_TEST_STORE_WITHOUT");
+	int tval, sval, i, removed = 0;
+	if (!spec) return;
+	if (sscanf(spec, "%d:%d", &tval, &sval) != 2)
+		quit("borgh: BORGH_TEST_STORE_WITHOUT must be TVAL:SVAL");
+	for (i = 0; i < z_info->store_max; i++) {
+		struct store *s = &stores[i];
+		struct object *obj = s->stock;
+		while (obj) {
+			struct object *next = obj->next;
+			if (obj->tval == tval && obj->sval == sval) {
+				struct object *known_obj = obj->known;
+				pile_excise(&s->stock, obj);
+				object_delete(NULL, NULL, &obj);
+				pile_excise(&s->stock_k, known_obj);
+				object_delete(NULL, NULL, &known_obj);
+				s->stock_num--;
+				removed++;
+			}
+			obj = next;
+		}
+	}
+	printf("borgh: fixture removed %d store stacks of %d:%d\n", removed, tval, sval);
+}
+#endif
+
+#ifdef BORGH_TEST_JUNK_CONSUMABLES
+/* borg-reborn-rs (#1481): BORGH_TEST_SHOP_ENTRANCE=N starts the town
+ * fixture on the entrance of store N (store.txt order: 4 is the Alchemy
+ * shop) instead of the staircase, as a Priest stood on the Alchemist's
+ * entrance with a harmful stack. mon-util.c:monster_swap moves the player
+ * without entering the store. Test builds only. */
+static void place_on_fixture_shop_entrance(void)
+{
+	const char *spec = getenv("BORGH_TEST_SHOP_ENTRANCE");
+	int shop, y, x;
+	if (!spec) return;
+	if (sscanf(spec, "%d", &shop) != 1)
+		quit("borgh: BORGH_TEST_SHOP_ENTRANCE must be a store index");
+	for (y = 0; y < cave->height; y++) {
+		for (x = 0; x < cave->width; x++) {
+			struct loc grid = loc(x, y);
+			if (!square_isshop(cave, grid) || square_shopnum(cave, grid) != shop)
+				continue;
+			monster_swap(player->grid, grid);
+			player->upkeep->update |= PU_UPDATE_VIEW | PU_MONSTERS;
+			update_stuff(player);
+			printf("borgh: fixture placed the player on store %d's entrance\n", shop);
+			return;
+		}
+	}
+	quit("borgh: BORGH_TEST_SHOP_ENTRANCE names no store entrance");
+}
+
+/* borg-reborn-rs (review of #1482): BORGH_TEST_MARK_IGNORED=TVAL:SVAL marks
+ * the carried stacks of that kind ignored ("This item only",
+ * ui-object.c:1796) without the PN_IGNORE notice, as a stack ignored on a
+ * shop entrance stays in the pack (obj-ignore.c:684).
+ * BORGH_TEST_MARK_INSCRIPTION=TEXT also inscribes them, as
+ * cmd-obj.c:do_cmd_inscribe stores a note. Test builds only. */
+static void mark_fixture_ignored(void)
+{
+	const char *spec = getenv("BORGH_TEST_MARK_IGNORED");
+	const char *note = getenv("BORGH_TEST_MARK_INSCRIPTION");
+	int tval, sval, marked = 0;
+	struct object *obj;
+	if (!spec) return;
+	if (sscanf(spec, "%d:%d", &tval, &sval) != 2)
+		quit("borgh: BORGH_TEST_MARK_IGNORED must be TVAL:SVAL");
+	for (obj = player->gear; obj; obj = obj->next) {
+		if (obj->tval != tval || obj->sval != sval || !obj->known) continue;
+		obj->known->notice |= OBJ_NOTICE_IGNORE;
+		if (note) obj->note = quark_add(note);
+		marked++;
+	}
+	if (!marked) quit("borgh: BORGH_TEST_MARK_IGNORED matched no carried stack");
+	player->upkeep->redraw |= PR_INVEN;
+	printf("borgh: fixture marked %d carried stacks of %d:%d ignored\n", marked, tval, sval);
+}
+#endif
+
 static void prepare_borg_start(void)
 {
+#ifdef BORGH_TEST_JUNK_CONSUMABLES
+	if (junk_consumables_town_fixture()) remove_fixture_store_kind();
+#endif
 	if (junk_consumables_town_fixture()) {
 		/* A caster's record makes the engine say how many spells it can
 		 * learn; that message must not wait for a key before the Borg
@@ -842,6 +934,10 @@ static void prepare_borg_start(void)
 		option_set("auto_more", auto_more);
 		square_set_feat(cave, player->grid, FEAT_MORE);
 		square_memorize(cave, player->grid);
+#ifdef BORGH_TEST_JUNK_CONSUMABLES
+		place_on_fixture_shop_entrance();
+		mark_fixture_ignored();
+#endif
 	}
 	if (opt_start_depth) {
 		bool auto_more = OPT(player, auto_more);
