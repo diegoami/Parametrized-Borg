@@ -2360,22 +2360,18 @@ fn druid_blast_score(
 #[cfg(test)]
 mod druid_blast_tests {
     use super::{finish_attack_spell, BorgState, DruidBlast};
-    use crate::borg_io::borg_keypress;
 
     #[test]
     fn only_aimed_spells_append_one_target_key() {
         for aimed in [false, true] {
             let mut st = BorgState::default();
-            st.io.init_test_key_queue();
             st.fight_attack.successful_target = 3;
+            let mut keys = b"mab".map(u32::from).to_vec();
 
-            for k in b"mab" {
-                borg_keypress(&mut st, u32::from(*k));
-            }
-            finish_attack_spell(&mut st, aimed);
+            finish_attack_spell(&mut st, aimed, |_, key| keys.push(key));
 
             let expected: &[u8] = if aimed { b"mab5" } else { b"mab" };
-            assert_eq!(st.io.queued_keys(), expected.iter().copied().map(u32::from).collect::<Vec<_>>());
+            assert_eq!(keys, expected.iter().copied().map(u32::from).collect::<Vec<_>>());
             assert_eq!(st.fight_attack.successful_target, if aimed { -1 } else { 3 });
         }
     }
@@ -3619,7 +3615,9 @@ fn score_attack_spell(
         st.fight_attack.pending_unseen.clear();
     }
     st.fight_attack.pending_unseen.command_queued(queued);
-    finish_attack_spell(st, aimed);
+    finish_attack_spell(st, aimed, |st, key| {
+        borg_keypress(st, key);
+    });
 
     /* Value */
     b_n
@@ -3627,9 +3625,11 @@ fn score_attack_spell(
 
 // Target tracking describes aimed shots. A caster-centered spell neither
 // answers a direction prompt nor updates that target's tracking state.
-fn finish_attack_spell(st: &mut BorgState, aimed: bool) {
+fn finish_attack_spell(
+    st: &mut BorgState, aimed: bool, queue_key: impl FnOnce(&mut BorgState, u32),
+) {
     if aimed {
-        borg_keypress(st, key(b'5'));
+        queue_key(st, key(b'5'));
         st.fight_attack.successful_target = -1;
     }
 }
