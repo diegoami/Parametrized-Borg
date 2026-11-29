@@ -6823,7 +6823,8 @@ Word of Recall, weight 5).
 
 - **`town_departure_free_weight`** (compiled 0, common profile 50: 5 lb,
   with class overrides in [#1256](#town-arrival-unloading-and-weight-limited-shopping-1256)) and
-  **`town_departure_free_slots`** (compiled 0, **shipped 2**). The planner
+  **`town_departure_free_slots`** (compiled 0, originally shipped 2,
+  **shipped 0** since #1537). The planner
   (`dispositions`, `borg_town_utility.rs`) stores at the Home until this
   room is free under the allowance, plus the room the Recall reserve still
   needs (`recall_room`, `borg_town_capability.rs`: the copies short of
@@ -6832,7 +6833,7 @@ Word of Recall, weight 5).
   withdrawals leave the departure room free, so the scroll fits on top of
   it. Short of slots, whole stacks go, lowest keep value per weight first.
   Each departure notes "# Town departure room: weight W free (keep T),
-  slots S free (keep 2)" once a visit.
+  slots S free (keep N)" once a visit.
 - **`town_store_keep_min`** (compiled 0, **shipped 3**; owner: "prefer
   objects that they have an abundance of, typically healing potions and
   phase doors, ideally we want to have variety in the backpack"). Short of
