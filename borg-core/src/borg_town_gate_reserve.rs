@@ -43,6 +43,8 @@ pub(crate) fn gates(capability: Capability) -> Vec<(i32, i32)> {
         Capability::BigHeal => vec![band(Param::prepared_dl46_min_depth, Param::prepared_dl46_min_star_heal),
             band(Param::prepared_dl56_min_depth, Param::prepared_dl56_min_star_heal),
             band(Param::prepared_dl100_min_depth, Param::prepared_dl100_min_star_heal_or_life)],
+        // The DL36 row of `borg_restock`: Teleport Level scrolls count with the teleports.
+        Capability::LevelEscape => vec![band(Param::restock_dl36_min_depth, Param::restock_dl36_min_teleport_or_teleport_level)],
         Capability::Speed => vec![band(Param::prepared_dl100_min_depth, Param::prepared_dl100_min_speed_potions)],
         Capability::Mana => vec![band(Param::prepared_dl100_min_depth, Param::prepared_dl100_min_restore_mana)],
         _ => Vec::new(),
@@ -183,7 +185,10 @@ pub(crate) fn keep(st: &BorgState, item: &borg_item, slot: usize) -> Option<i32>
     if deficit(st, capability, departure_depth(st)) > 0
         || scroll_of_teleportation(st, item) && deficit(st, Capability::LevelEscape, departure_depth(st)) > 0
     { return Some(i32::from(item.iqty)); }
-    let need = requirement(capability, departure_depth(st));
+    // A Scroll of Teleportation also counts for the DL36 row: its floor is the larger.
+    let need = requirement(capability, departure_depth(st)).max(if scroll_of_teleportation(st, item) {
+        requirement(Capability::LevelEscape, departure_depth(st))
+    } else { 0 });
     let keep = pack_keep(pack, home, need, reserve_target(capability, depth));
     // This visit's withdrawal stays carried.
     if crate::borg_town_live::home_moved(st, item, false) { return Some(i32::from(item.iqty)); }

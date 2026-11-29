@@ -885,16 +885,21 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
     let worn_copies = |index: usize| best.iter().filter(|&&i| i == index).count() as u8;
     // #1416: at most `melee_cap` spare melee weapons in all. An artifact or
     // a known activation no longer lifts a weapon out of the count.
-    let hard_protected = |entry: &GearChoice| {
+    // PR #1459 rereview: an active swap pins the one copy the engine wields, not the
+    // whole stack; a staged Home loadout or an inscribed stack is pinned whole.
+    let is_swap_stack = |entry: &GearChoice| {
+        matches!(entry.source, GearLocation::Pack(i) if crate::borg_junk::is_swap(st, i as i32))
+    };
+    let whole_pinned = |entry: &GearChoice| {
         matches!(entry.source, GearLocation::Home(i) if crate::borg_town_live::retained_home_gear(st, i))
             || entry.item.desc.contains(&(b'{' as core::ffi::c_char))
-            || matches!(entry.source, GearLocation::Pack(i) if crate::borg_junk::is_swap(st, i as i32))
     };
     let allowed: Option<Vec<u8>> = (melee_cap > 0).then(|| {
         // The stack each entry belongs to (the lighter copy is split from its stack).
         let mut owners: Vec<usize> = Vec::new();
         let entries: Vec<_> = choices.iter().zip(&keep).enumerate().skip(capacity).flat_map(|(index, (entry, &kept))| {
-            let pinned = hard_protected(entry) || entry.observed;
+            let pinned = whole_pinned(entry) || entry.observed;
+            let swap_copy = is_swap_stack(entry) && !pinned;
             let present = entry.item.iqty.saturating_sub(worn_copies(index));
             // Rereview of #1416: every eligible spare counts by the same rule, an
             // artifact or an activation as any other; the ranking by power decides.
@@ -905,7 +910,16 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
             let make = |copies, reserved| CapEntry { copies, pinned, reserved, power: entry.power, weight, source: entry.source };
             // PR #1459 rereview: the lighter role is one copy; the rest of a stack
             // competes by power like any other spare.
-            if lighter_pick == Some(index) && !pinned && counted > 1 {
+            if swap_copy {
+                // One copy is the swap, pinned; the others compete like any spare.
+                owners.push(index);
+                let mut parts = vec![CapEntry { copies: 1, pinned: true, reserved: false, power: entry.power, weight, source: entry.source }];
+                if counted > 1 {
+                    owners.push(index);
+                    parts.push(make(counted - 1, false));
+                }
+                parts
+            } else if lighter_pick == Some(index) && !pinned && counted > 1 {
                 owners.extend([index, index]);
                 vec![make(1, true), make(counted - 1, false)]
             } else {
@@ -922,7 +936,7 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
         let item = entry.item;
         if let Some(allowed) = &allowed {
             let allowed = allowed[index - capacity];
-            let pinned = hard_protected(entry) || entry.observed;
+            let pinned = whole_pinned(entry) || entry.observed;
             let stash = if entry.observed { 0 } else { (keep - worn_copies(index)).min(allowed) };
             let release = if pinned { 0 } else { item.iqty.saturating_sub(worn_copies(index) + allowed) };
             return GearStock { source: entry.source, stash, release, beats_worn: beats_worn[index] };
@@ -1783,6 +1797,16 @@ mod tests {
 
     /// PR #1459 rereview: a stack of two lighter weapons gives the lighter role one copy,
     /// and the regular backup keeps the other place.
+    /// PR #1459 rereview: of a stack of active swap weapons one copy is pinned; the others
+    /// compete, so a better spare keeps its place under the cap of two.
+    #[test]
+    fn only_one_copy_of_a_swap_stack_is_pinned() {
+        use GearLocation::{Home, Pack};
+        let part = |copies, pinned, source, power| CapEntry { copies, pinned, reserved: false, power, weight: 100, source };
+        let entries = [part(1, true, Pack(0), 5), part(2, false, Pack(0), 5), part(1, false, Home(0), 80)];
+        assert_eq!(cap_spares(&entries, 2), [1, 0, 1], "the swap copy and the better spare; the duplicates go");
+    }
+
     #[test]
     fn a_stack_of_lighter_weapons_does_not_take_both_places() {
         use GearLocation::{Home, Pack};

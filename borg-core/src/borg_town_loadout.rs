@@ -328,8 +328,12 @@ pub(crate) fn propose(st: &mut BorgState, tried: &[bool; 12], restoring: bool) -
         {
             continue;
         }
-        // #1442: a swap from the pack or a shop adds a gear stack at Home.
-        if !matches!(source, Source::Store(BORG_HOME, _)) && !crate::borg_town_home_budget::gear_room(st) {
+        // #1442 and PR #1459 rereview: the displaced item is deposited. That adds a gear stack
+        // unless a Home stack takes it, or the withdrawal frees a whole stack (a Home source
+        // of a single item); otherwise the gear group needs a free slot.
+        let frees_stack = matches!(source, Source::Store(BORG_HOME, _)) && item.iqty == 1;
+        let merges = st.store.shops[BORG_HOME].ware.iter().any(|w| crate::borg_town_home_budget::home_merge(w, &old, 1));
+        if !frees_stack && !merges && !crate::borg_town_home_budget::gear_room(st) {
             continue;
         }
         let opens_home = matches!(source, Source::Store(BORG_HOME, _)) && item.iqty == 1;

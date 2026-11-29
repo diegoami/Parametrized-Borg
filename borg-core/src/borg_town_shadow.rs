@@ -732,8 +732,10 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
     }
     let capability = crate::borg_town_capability::observe(st, &stock, &kit,
         crate::borg_town_utility::Journey::of(st), gold_after_urgent);
+    // PR #1459 rereview: a Home purchase needs a move left for its deposit.
     let may_buy_for_home = reserve_on && budget.unmet.is_empty()
-        && crate::borg_town_live::home_buy_available(st);
+        && crate::borg_town_live::home_buy_available(st)
+        && crate::borg_town_home_budget::moves_left(st);
     let home_value = |c: &crate::borg_town_stock::Candidate, item: &borg_item| {
         if reserve_on && c.shop < BORG_HOME as u8
             && crate::borg_town_live::home_kind_cleared(st, c.kind)

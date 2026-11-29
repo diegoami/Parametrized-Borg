@@ -185,3 +185,10 @@ gate's count, 5 for kinds no gate names).
 - P2, a purchase meeting the floor: `keep` returns the whole stack when the gate
   needs every copy (`need >= pack`), so the purchase follow-up stores none of it; a
   Home already at its target still returns `None` (an ordinary stack).
+
+### Rereview of PR #1459 at 3813b83a (Codex, GPT-6, comment 7247912172)
+
+- P2, the DL36 floor: `LevelEscape` has the DL36 band (`requirement`), and a Scroll of
+  Teleportation keeps the larger of its own floor and the DL36 count, so a deposit
+  cannot break the DL36 row once it is met. The floor is the whole DL36 count, not net
+  of the other provider (it over-keeps).

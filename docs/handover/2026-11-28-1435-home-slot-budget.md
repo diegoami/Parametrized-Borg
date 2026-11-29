@@ -202,3 +202,13 @@ nor counts confirmed evictions once.
   are barred once the visit's budget is spent (`moves_left`, in the barred-choice
   filter of `evaluate`), as the gate withdrawal and the follow-ups are. No native
   case counts completed commands.
+
+### Rereview of PR #1459 at 3813b83a (Codex, GPT-6, comment 7247912172)
+
+- P2, a staged loadout: the displaced item's deposit needs a gear slot unless a Home
+  stack takes it (`home_merge`) or the withdrawal frees a whole stack (a Home source
+  of a single item); checked in the loadout's preflight for every source. The live
+  `STORE` still checks supplies only, not wearables; no native case.
+- P2, a purchase after the budget: a Home purchase needs a move left for its deposit
+  (`may_buy_for_home` asks `moves_left`). No native case with a spent budget and an
+  affordable offer.

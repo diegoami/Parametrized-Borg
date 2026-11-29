@@ -9143,7 +9143,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1168` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1158` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1160` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9773,9 +9773,9 @@ Shipped off (RULES 28, PLAN P9); every number is a hypothesis.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_home_gate_reserve` | 0 | flag | 0–1 | `borg_town_gate_reserve.rs:136` |
+| `town_home_gate_reserve` | 0 | flag | 0–1 | `borg_town_gate_reserve.rs:138` |
 | `town_home_gate_min_depth` | 5 | depth | 0–127 | `borg_town_gate_reserve.rs:137` |
-| `town_home_gate_lookahead` | 1 | gates | 0–10 | `borg_town_gate_reserve.rs:123` |
+| `town_home_gate_lookahead` | 1 | gates | 0–10 | `borg_town_gate_reserve.rs:125` |
 
 [Handover](handover/2026-11-28-1417-home-gate-reserve.md)
 
