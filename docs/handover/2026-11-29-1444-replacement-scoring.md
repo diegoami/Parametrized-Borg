@@ -123,7 +123,7 @@ list on CI's test-feature build (22 modules pass; one earlier run failed three
 a setting `track-p` added; the module passed three reruns and the full list
 passed again), smoke 4/4 identical to `smoke-borg-rs`.
 
-### Rereview of PR #1479 at 8cbca8de (Codex, GPT-6, comment 7250835113), and the merge
+### Rereview of PR #1479 at 8cbca8de (Codex, GPT-6, comment 7250984477), and the merge
 
 `track-p` (`6fbb7e3d`) was merged into the branch: two conflicts, both parameter
 citation line numbers (`borg_junk.rs`), regenerated with `check-param-citations.py --fix`.
