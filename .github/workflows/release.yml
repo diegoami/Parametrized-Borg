@@ -168,6 +168,7 @@ jobs:
       - run: BORG_IMPL=rust harness/build.sh
       - run: BORG_IMPL=rust harness/suite.sh smoke harness/out/release-smoke-headless
       - run: harness/diff --suite smoke --expect-impl rust harness/out/release-smoke-headless harness/reference/smoke-borg-rs
+      - run: python3 .github/scripts/run-engine-test.py engine/tests/test_borg_file_config.py BorgFileConfigTest.test_missing_file_plays_like_the_shipped_settings
       - run: cp -a build/rust build/release-headless
       # The window build (X11, curses and borgh frontends in one binary): the
       # same check.

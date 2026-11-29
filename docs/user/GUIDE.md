@@ -212,8 +212,9 @@ python3 harness/pborg-config.py OLD_PBORG_SETTINGS > pborg.yaml
 ### Which core PBorg plays
 
 PBorg plays the **borg-rs core**: a Rust translation of the original C
-Borg, with this project's settings. The project's own first-principles
-core, **reborn**, is frozen, and you select it in one of two ways:
+Borg, with this project's settings. If `pborg.yaml` is missing, PBorg
+uses the shipped settings built into the executable. The project's own
+first-principles core, **reborn**, is frozen, and you select it in one of two ways:
 - `BORG_CORE=reborn` in the environment;
 - `borg_reborn_core: reborn` in `pborg.yaml`, where the shipped value is
   `"borg-rs"`.

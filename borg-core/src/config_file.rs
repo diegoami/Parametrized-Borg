@@ -20,11 +20,12 @@ pub(crate) const CLASSES: [&str; 9] = [
 ];
 
 pub(crate) const PBORG_CONFIG: &[u8] = b"pborg.yaml";
+const SHIPPED_CONFIG: &str = include_str!("../../harness/pborg.yaml");
 
 pub fn warn_missing_pborg_config() {
     if let Ok(path) = borg_txt_path(engine::path_build_user(1024, PBORG_CONFIG)) {
         if matches!(path.try_exists(), Ok(false)) {
-            eprintln!("borg-reborn-rs: {} is missing; using the reborn core defaults", path.display());
+            eprintln!("borg-reborn-rs: {} is missing; using the built-in PBorg settings", path.display());
         }
     }
 }
@@ -84,7 +85,7 @@ fn borg_txt_path(bytes: Vec<u8>) -> Result<std::path::PathBuf, String> {
 fn read_borg_txt(path: &std::path::Path) -> Result<String, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(SHIPPED_CONFIG.to_owned()),
         Err(error) => Err(format!("{}: cannot read configuration: {error}", path.display())),
     }
 }
@@ -131,7 +132,11 @@ pub(crate) fn yaml_settings(text: &str) -> Result<String, String> {
 
 pub(crate) fn borg_txt_contents() -> Result<String, String> {
     let path = borg_txt_path(engine::path_build_user(1024, PBORG_CONFIG))?;
-    yaml_settings(&read_borg_txt(&path)?).map_err(|error| format!("{}: {error}", path.display()))
+    read_settings(&path)
+}
+
+fn read_settings(path: &std::path::Path) -> Result<String, String> {
+    yaml_settings(&read_borg_txt(path)?).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 #[cfg(test)]
@@ -141,7 +146,7 @@ fn borg_txt_setting_at(path: &std::path::Path, name: &str) -> Option<String> {
 
 #[cfg(test)]
 pub(crate) fn borg_txt_value_at(path: &std::path::Path, name: &str) -> Result<Option<String>, String> {
-    Ok(find_setting(&read_borg_txt(path)?, name))
+    Ok(find_setting(&read_settings(path)?, name))
 }
 
 fn find_setting(text: &str, name: &str) -> Option<String> {
@@ -177,16 +182,17 @@ mod tests {
     }
 
     #[test]
-    fn missing_config_is_absent_but_read_and_utf8_errors_are_not() {
+    fn missing_config_uses_shipped_settings_but_read_and_utf8_errors_fail() {
         let root = config_test_dir();
-        let path = root.join("borg.txt");
-        assert_eq!(read_borg_txt(&path).unwrap(), "");
-        assert_eq!(borg_txt_setting_at(&path, "borg_reborn_core"), None);
-        std::fs::write(&path, "# comment\nborg_reborn_core = 1\n").unwrap();
+        let path = root.join("pborg.yaml");
+        assert_eq!(read_settings(&path).unwrap(), yaml_settings(SHIPPED_CONFIG).unwrap());
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(read_settings(&path).unwrap(), "");
+        std::fs::write(&path, "# comment\nborg_reborn_core: 1\n").unwrap();
         assert_eq!(borg_txt_setting_at(&path, "borg_reborn_core"), Some("1".into()));
-        std::fs::write(&path, b"borg_reborn_core = 1\n# \xff").unwrap();
+        std::fs::write(&path, b"borg_reborn_core: 1\n# \xff").unwrap();
         let error = read_borg_txt(&path).unwrap_err();
-        assert!(error.contains("borg.txt") && error.contains("UTF-8"));
+        assert!(error.contains("pborg.yaml") && error.contains("UTF-8"));
         assert!(read_borg_txt(&root).unwrap_err().contains("cannot read configuration"));
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -199,7 +205,7 @@ mod tests {
         let path = root.join(std::ffi::OsStr::from_bytes(b"user-\xff"));
         let decoded = borg_txt_path(path.as_os_str().as_bytes().to_vec()).unwrap();
         assert_eq!(decoded, path);
-        std::fs::write(&path, "borg_reborn_core=0").unwrap();
+        std::fs::write(&path, "borg_reborn_core: 0").unwrap();
         assert_eq!(borg_txt_setting_at(&decoded, "borg_reborn_core"), Some("0".into()));
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -214,8 +220,8 @@ mod tests {
             panic!("an invalid reread silently used defaults");
         }
         let root = config_test_dir();
-        let path = root.join("borg.txt");
-        std::fs::write(&path, "borg_reborn_core=1").unwrap();
+        let path = root.join("pborg.yaml");
+        std::fs::write(&path, "borg_reborn_core: 1").unwrap();
         let result = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "config_file::tests::config_file_is_checked_again_on_reentry", "--nocapture"])
             .env("BORG_CONFIG_TEST_PATH", &path).output().unwrap();

@@ -17,7 +17,8 @@ class BorgFileConfigTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
 
-    def launch(self, name, content=None, overrides=None, directory=False, raw_user=False):
+    def launch(self, name, content=None, overrides=None, directory=False, raw_user=False,
+               shipped=False, remove_yaml=False, turns=200):
         out = self.root / name
         out.mkdir()
         for kind in ['user', 'save', 'archive', 'panic', 'scores']:
@@ -27,15 +28,20 @@ class BorgFileConfigTest(unittest.TestCase):
             user = out / os.fsdecode(b'user-\xff')
             user.mkdir()
         config = user / 'pborg.yaml'
-        if directory:
+        if shipped:
+            subprocess.run([ROOT / 'harness/prepare-pborg-config.sh', user], check=True)
+            if remove_yaml:
+                config.unlink()
+        elif directory:
             config.mkdir()
         elif content is not None:
             config.write_bytes(content)
         argv = ['./angband', '-mborgh', '-n', '-uBorg']
         argv += [f'-d{kind}={user if kind == "user" else out / kind}'
                  for kind in ['user', 'save', 'archive', 'panic', 'scores']]
-        argv += ['--', '-seed', '29', '-race', '0', '-class', '0', '-turns', '200',
+        argv += ['--', '-seed', '29', '-race', '0', '-class', '0', '-turns', str(turns),
                  '-keylog', str(out / 'keys.log'), '-summary', str(out / 'summary.json'),
+                 '-msglog', str(out / 'messages.log'),
                  '-statelog', str(out / 'state.log'), '-menu-letters', '-exact-turns']
         env = {k: v for k, v in os.environ.items() if not k.startswith('BORG_')}
         env.update(TZ='UTC', LANG='C.UTF-8', LC_ALL='C.UTF-8')
@@ -44,12 +50,18 @@ class BorgFileConfigTest(unittest.TestCase):
                                 capture_output=True, timeout=60)
         return out, result
 
-    def test_missing_and_valid_files_keep_their_core_selection(self):
-        out, result = self.launch('missing')
+    def test_missing_file_plays_like_the_shipped_settings(self):
+        shipped, result = self.launch('shipped', shipped=True, turns=3000)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('pborg.yaml is missing', result.stderr)
-        self.assertTrue((out / 'params.json').is_file())
-        self.assertFalse((out / 'params-core.json').exists())
+        missing, result = self.launch('missing', shipped=True, remove_yaml=True, turns=3000)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('pborg.yaml is missing; using the built-in PBorg settings', result.stderr)
+        self.assertFalse((missing / 'user/pborg.yaml').exists())
+        for name in ('params-core.json', 'settings-resolved.json',
+                     'keys.log', 'messages.log', 'state.log'):
+            self.assertEqual((missing / name).read_bytes(), (shipped / name).read_bytes(), name)
+
+    def test_valid_files_keep_their_core_selection(self):
         for core in [0, 1]:
             out, result = self.launch(f'valid-{core}', f'borg_reborn_core: {core}\n'.encode())
             self.assertEqual(result.returncode, 0, result.stderr)
