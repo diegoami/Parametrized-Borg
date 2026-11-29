@@ -2179,6 +2179,8 @@ pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
         "empty-staff" => &[(TV_STAFF, "Teleportation", 1, 0, None)],
         "charged-staff" => &[(TV_STAFF, "Teleportation", 1, 3, None)],
         "split-staffs" => &[(TV_STAFF, "Teleportation", 1, 0, Some(c"@u1")), (TV_STAFF, "Teleportation", 2, 4, Some(c"@u2"))],
+        "empty-healing-staff" => &[(TV_STAFF, "Healing", 1, 0, None)],
+        "charged-healing-staff" => &[(TV_STAFF, "Healing", 1, 2, None)],
         "scrolls" => &[(TV_SCROLL, "Teleportation", 2, 0, None), (TV_SCROLL, "Teleport Level", 1, 0, None)],
         _ => panic!("unknown escape case {case}"),
     };

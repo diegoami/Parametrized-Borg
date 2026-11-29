@@ -929,6 +929,13 @@ class UsableEscapesTest(unittest.TestCase):
         "split-staffs-strict": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "0"},
         "split-staffs-off": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "1000",
                              "BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0"},
+        # the switch at 0 under a strict limit: the earlier accounting (#1450 review)
+        "charged-staff-off": {"BORG_PARAM_ITEM_USE_STAFF_USE_MAX_FAILURE": "0",
+                              "BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0"},
+        "empty-healing-staff": {"BORG_PARAM_CAUTION_CONFUSED_CLW_CURE": "0"},
+        "empty-healing-staff-off": {"BORG_PARAM_INVENTORY_STAFF_CHARGED_STACK": "0",
+                                    "BORG_PARAM_CAUTION_CONFUSED_CLW_CURE": "0"},
+        "charged-healing-staff": {},
         "scrolls": {},
         "cooling-activation": {},
         "ready-activation": {},

@@ -848,7 +848,12 @@ pub(crate) fn teleport_uses(st: &BorgState, value: &impl Fn(Param) -> i32, or_le
     if or_level {
         return st.prepared.use_teleport_or_level;
     }
-    let staff = if crate::borg_item_use::staff_use_ok(st, st.prepared.staff_level, value(Param::item_use_staff_use_max_failure)) {
+    // The failure limit is part of the #1450 fix: with its switch at 0 the staff's
+    // charges count as before (the trait sum never rejected a staff).
+    let limited = value(Param::inventory_staff_charged_stack) != 0;
+    let staff = if !limited
+        || crate::borg_item_use::staff_use_ok(st, st.prepared.staff_level, value(Param::item_use_staff_use_max_failure))
+    {
         st.prepared.staff_charges
     } else {
         0
@@ -1459,7 +1464,12 @@ mod tests {
         st.prepared.use_teleports = 1; // a scroll
         st.prepared.staff_charges = 4;
         st.prepared.staff_level = 20;
-        let limit = |max: i32| move |p: Param| if p as usize == Param::item_use_staff_use_max_failure as usize { max } else { 0 };
+        // The #1450 switch on (1), the failure limit `max`, everything else 0.
+        let limit = |max: i32| move |p: Param| match p as usize {
+            x if x == Param::item_use_staff_use_max_failure as usize => max,
+            x if x == Param::inventory_staff_charged_stack as usize => 1,
+            _ => 0,
+        };
         // device_fail(150, 20) is 4 and device_fail(20, 20) is 155.
         st.borg.trait_[BI_DEV as usize] = 150;
         assert_eq!(teleport_uses(&st, &limit(100), false), 5, "a skilled user: scroll and four charges");
@@ -1468,6 +1478,9 @@ mod tests {
         assert_eq!(teleport_uses(&st, &limit(500), false), 5, "155 is within 500");
         assert_eq!(teleport_uses(&st, &limit(100), false), 1, "155 is over 100: no charge counts");
         assert_eq!(teleport_uses(&st, &limit(100), true), 0, "the DL36 count has no staff");
+        // With the switch at 0 the charges count whatever the limit (as before #1450).
+        let off = |_: Param| 0;
+        assert_eq!(teleport_uses(&st, &off, false), 5, "switch off: no failure limit");
     }
 
     /// #1438: DL20 and DL26 want two uses, DL26 any two of the three basic

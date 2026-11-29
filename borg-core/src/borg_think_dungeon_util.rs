@@ -1372,6 +1372,34 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
                 }
             }
         }
+        "charged-staff-off" => {
+            // The switch at 0 is the earlier accounting: the three charges count
+            // under any failure limit, though the checked use declines the staff.
+            assert_eq!(tr(st, BI_AESCAPE), 4, "the old count");
+            let (used, keys) = checked_use(st);
+            assert_eq!(uses, (3, 0), "as before #1450");
+            assert_eq!((used, keys), (false, vec![]));
+        }
+        "empty-healing-staff" | "empty-healing-staff-off" | "charged-healing-staff" => {
+            // `confusion_cure_carried` (a Staff of Healing with a charge, as
+            // `borg_use_staff_fail` would use it) with no other cure in the pack.
+            let healing = st.item_val.sv_staff_healing;
+            let plain = crate::borg_inventory::borg_slot(st, TV_STAFF as i32, healing);
+            let picked = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, healing);
+            let carried = crate::borg_caution::confusion_cure_carried(st);
+            match case {
+                "empty-healing-staff" => {
+                    assert_ne!(plain, -1, "the plain choice finds the empty staff");
+                    assert_eq!((picked, carried), (-1, false), "no charged stack, no cure");
+                }
+                "empty-healing-staff-off" => {
+                    assert_ne!(plain, -1);
+                    assert_eq!(picked, plain, "the switch off: the earlier choice, an empty pile");
+                    assert!(!carried, "an empty staff is no cure");
+                }
+                _ => assert!(carried, "a charged staff is a cure"),
+            }
+        }
         "cooling-activation" => {
             assert_eq!(tr(st, BI_ATELEPORT), 1, "the old count credits the cloak");
             assert_eq!(uses, (0, 0), "an activation on its timeout is no use");
