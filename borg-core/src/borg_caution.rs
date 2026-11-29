@@ -259,6 +259,36 @@ fn borg_heal_outmatched(st: &mut BorgState, danger: i32) -> bool {
     false
 }
 
+/// Whether `caution_blind_true_seeing` lets the Borg drink a Potion of True
+/// Seeing to cure blindness. 0 keeps today's play.
+fn true_seeing_cures_blind(flag: i32) -> bool {
+    flag != 0
+}
+
+/// borg-reborn-rs (#1498): a Potion of True Seeing cures blindness
+/// (`object.txt`: `effect:CURE:BLIND`), though the Borg used it only as
+/// Detect Invisible; a Warrior died blind holding three. Behind
+/// `caution_blind_true_seeing` it is the last item of the blind-cure chain of
+/// `borg_heal`: `borg_caution` asks it after the stair logic, only in a think
+/// where that chain ran (the `caution_blind_cure_chance` roll passed, no
+/// extreme-danger Teleportation staff, no ESP Warrior) and used no cure
+/// (`blind_cures_dry`). The potion restores no HP, so a staircase the stair
+/// logic takes is taken first (review of #1499; that logic needs flags it
+/// sets itself, so no copy of it is kept here).
+fn borg_true_seeing_cure(st: &mut BorgState) -> bool {
+    if !true_seeing_cures_blind(p(Param::caution_blind_true_seeing))
+        || st.borg.tr(BI_ISBLIND) == 0
+        || st.borg.blind_cures_dry != Some(st.borg.time.now)
+    {
+        return false;
+    }
+    if borg_quaff_potion(st, st.item_val.sv_potion_detect_invis) {
+        borg_note(st, "# Fixing Blindness (True Seeing).");
+        return true;
+    }
+    false
+}
+
 /// Try healing.
 ///
 /// This function tries to heal the borg before trying to flee.
@@ -401,10 +431,11 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             return true;
         }
         // Warriors with ESP won't need it so quickly
-        if !(st.borg.tr(BI_CLASS) == CLASS_WARRIOR
+        let esp_warrior = st.borg.tr(BI_CLASS) == CLASS_WARRIOR
             && st.borg.tr(BI_CURHP)
                 > st.borg.tr(BI_MAXHP) / p(Param::caution_blind_warrior_hp_divisor)
-            && st.borg.tr(BI_ESP) != 0)
+            && st.borg.tr(BI_ESP) != 0;
+        if !esp_warrior
             && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
                 || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
                 || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
@@ -415,6 +446,11 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         {
             borg_note(st, "# Fixing Blindness.");
             return true;
+        }
+        // borg-reborn-rs (#1498): the chain ran and had no cure; `borg_caution`
+        // asks True Seeing next, after the stair logic.
+        if !esp_warrior {
+            st.borg.blind_cures_dry = Some(st.borg.time.now);
         }
     }
 
@@ -4446,6 +4482,11 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1498): True Seeing as a blindness cure, after the stairs.
+    if borg_true_seeing_cure(st) {
+        return true;
+    }
+
     /*** Deal with critical situations ***/
 
     // Require light
@@ -7445,6 +7486,36 @@ mod outmatched_tests {
         assert!(!excessive_danger(18, 14, 5, 2));
         assert!(excessive_danger(19, 14, 5, 2));
         assert!(!excessive_danger(0, 14, 15, 2));
+    }
+
+    #[test]
+    fn true_seeing_blind_cure_is_off_by_default() {
+        let spec = |name| crate::params::SPECS.iter().find(|s| s.name == name).unwrap();
+        let flag = spec("caution_blind_true_seeing");
+        assert_eq!((flag.default, flag.min, flag.max), (0, 0, 1));
+        assert!(!true_seeing_cures_blind(flag.default));
+        assert!(true_seeing_cures_blind(1));
+    }
+
+    #[test]
+    fn true_seeing_is_asked_after_the_stairs_and_not_in_the_heal_chain() {
+        // A source-order check (the stair logic needs flags it sets itself, so
+        // the cure is placed after it rather than guarded by a copy of it): the
+        // True Seeing cure comes after both stair takes, and `borg_heal` has no
+        // True Seeing in it.
+        let src = include_str!("borg_caution.rs");
+        let at = |needle: &str| src.find(needle).unwrap_or_else(|| panic!("missing {needle}"));
+        let ask = at(concat!("if borg_true_seeing", "_cure(st) {"));
+        assert!(at("    // Take stairs up\n") < ask, "up stairs first");
+        assert!(at("    // Take stairs down\n") < ask, "down stairs first");
+        assert!(at("// Take the stairs\n                borg_keypress(st, key(b'>'))") < ask, "the down take itself");
+        let chain = &src[at("// Heal when blind. This is deadly.")..at("// We generally try to conserve ez-heal pots")];
+        assert!(!chain.contains("sv_potion_detect_invis"), "not in the blind-cure chain");
+        // The chain marks a think where it ran and cured nothing, and only then
+        // is True Seeing asked, so a failed roll or a carried cure comes first.
+        assert!(chain.contains(concat!("blind_cures_dry = ", "Some(st.borg.time.now)")));
+        let helper = &src[at("fn borg_true_seeing_cure(st: &mut BorgState)")..at("/// Try healing.")];
+        assert!(helper.contains("blind_cures_dry != Some(st.borg.time.now)"));
     }
 
     #[test]
