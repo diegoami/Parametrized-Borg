@@ -9768,7 +9768,9 @@ function, so they pick the same tool.
   digger in the weapon slot, one that digs strictly better is wielded
   whatever the power model says, and the displaced tool is then a pack
   spare. The routine wear trial no longer swaps one digger for another, so
-  the two cannot take turns. A cursed or sticky wielded digger stays.
+  the two cannot take turns. A cursed or sticky wielded digger stays, and
+  an encumbered Borg does not give up Strength for the replacement, as in
+  the routine wear trial.
 - **Scoring does not touch the loadout.** `digging_skills` restores the
   kit, the traits and the teleport readiness (`use_teleports`,
   `use_teleport_or_level`) that the notice rebuilds.

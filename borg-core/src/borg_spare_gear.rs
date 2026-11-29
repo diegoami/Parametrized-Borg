@@ -971,9 +971,15 @@ pub(crate) fn better_digger_than_wielded(st: &mut BorgState) -> Option<usize> {
     let worn = st.items.items[wield];
     if worn.iqty == 0 || u32::from(worn.tval) != TV_DIGGING || worn.cursed || worn.curses.contains(&true)
         || engine::flag_has(&worn.flags, OF_STICKY as i32) { return None; }
+    // Review of #1467: as in the routine wear trial, an encumbered Borg
+    // does not give up Strength for a replacement, which would slow it
+    // before the displaced tool could be shed.
+    let encumbered = st.borg.tr(BI_ISENCUMB) != 0;
+    let str_mod = crate::headers::list_stats_h::OBJ_MOD_STR as usize;
     let slots: Vec<usize> = (0..wield).filter(|&i| {
         let item = &st.items.items[i];
         u32::from(item.tval) == TV_DIGGING && can_rank(item)
+            && !(encumbered && worn.modifiers[str_mod] > item.modifiers[str_mod])
     }).collect();
     if slots.is_empty() { return None; }
     let tools: Vec<_> = std::iter::once(worn).chain(slots.iter().map(|&i| st.items.items[i])).collect();
@@ -1455,6 +1461,17 @@ fn digger_keep_best_fixture(st: &mut BorgState) {
     assert_eq!(better_digger_than_wielded(st), None, "it does not wield back");
     assert_eq!(release(st, 0), 1, "the displaced shovel is a spare");
     assert!(!crate::borg_item_wear::borg_wear_stuff(st), "nothing is left to wear");
+    // An encumbered Borg keeps a wielded digger that gives Strength.
+    let mut strong = digging_4;
+    strong.modifiers[crate::headers::list_stats_h::OBJ_MOD_STR as usize] = 2;
+    st.items.items[wield] = strong;
+    st.items.items[0] = earthquakes;
+    assert_eq!(better_digger_than_wielded(st), Some(0), "the better digger replaces it when not encumbered");
+    st.borg.trait_[BI_ISENCUMB as usize] = 1;
+    assert_eq!(better_digger_than_wielded(st), None, "an encumbered Borg keeps the Strength");
+    st.items.items[0] = borg_item { modifiers: strong.modifiers, ..earthquakes };
+    assert_eq!(better_digger_than_wielded(st), Some(0), "the Strength is kept by the better digger");
+    st.borg.trait_[BI_ISENCUMB as usize] = 0;
     // A cursed wielded digger, or one that digs as well, stays.
     st.items.items[wield] = borg_item { cursed: true, ..digging_4 };
     st.items.items[0] = earthquakes;
