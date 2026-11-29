@@ -439,7 +439,10 @@ pub fn borg_init_item_val(st: &mut BorgState) {
     st.item_val.sv_wand_acid_ball = borg_lookup_sval_fail(st, tval, "Acid Balls");
     st.item_val.sv_wand_elec_ball = borg_lookup_sval_fail(st, tval, "Lightning Balls");
     st.item_val.sv_wand_dragon_cold = borg_lookup_sval_fail(st, tval, "Dragon's Frost");
-    st.item_val.sv_wand_dragon_fire = borg_lookup_sval_fail(st, tval, "Dragon's Flame");
+    // borg-reborn-rs (#1507): the 4.2 wand is "Dragon's Breath" (a random one of acid,
+    // electricity, fire, cold and poison in an arc), not 3.x's "Dragon's Flame", so the
+    // attack table's `BF_WAND_DRAGON_FIRE` entry never matched a kind.
+    st.item_val.sv_wand_dragon_fire = borg_lookup_sval_fail(st, tval, "Dragon's Breath");
     st.item_val.sv_wand_drain_life = borg_lookup_sval_fail(st, tval, "Drain Life");
 
     tval = engine::tval_find_idx("sword");

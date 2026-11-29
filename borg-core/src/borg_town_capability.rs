@@ -1066,7 +1066,8 @@ const WORTHLESS: &[(u32, &str)] = &[
     (TV_POTION, "Poison"), (TV_POTION, "*Enlightenment*"), (TV_POTION, "Surprise"),
     (TV_POTION, "Salt Water"), (TV_POTION, "Dragon Breath"),
     (TV_WAND, "Stone to Mud"), (TV_WAND, "Stun Monster"), (TV_WAND, "Polymorph"), (TV_WAND, "Darkness"),
-    (TV_WAND, "Clone Monster"), (TV_WAND, "Disable Traps"), (TV_WAND, "Dragon's Breath"),
+    (TV_WAND, "Clone Monster"), (TV_WAND, "Disable Traps"),
+    // borg-reborn-rs (#1507): the Wand of Dragon's Breath is aimed (`BF_WAND_DRAGON_FIRE`).
     (TV_WAND, "Heal Monster"), (TV_WAND, "Haste Monster"),
     (TV_STAFF, "Summoning"), (TV_STAFF, "Haste Monsters"), (TV_STAFF, "Darkness"),
     (TV_STAFF, "Earthquakes"), (TV_STAFF, "Confuse Monsters"), (TV_STAFF, "Cure Light Wounds"),
