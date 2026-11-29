@@ -31,7 +31,7 @@ use crate::borg_update::Detect;
 use crate::engine;
 use crate::params::{value as param, Param};
 use crate::borg_headers::borg_magic_h::{
-    CALL_LIGHT, CLAIRVOYANCE, CREATE_DARKNESS, DETECTION, DETECT_EVIL, DETECT_MONSTERS,
+    CALL_LIGHT, CLAIRVOYANCE, CREATE_DARKNESS, DETECTION, DETECT_EVIL, DETECT_LIFE, DETECT_MONSTERS,
     DETECT_STAIRS, FIND_TRAPS_DOORS_STAIRS, FUME_OF_MORDOR, LIGHT_ROOM, OBJECT_DETECTION,
     MAGIC_MISSILE, NETHER_BOLT, PHASE_DOOR, READ_MINDS, SEEK_BATTLE, SENSE_SURROUNDINGS,
     SPEAR_OF_LIGHT, TELEPORT_SELF,
@@ -46,6 +46,8 @@ use crate::headers::list_terrain_h::FEAT_NONE;
 use crate::headers::list_tvals_h::{TV_FLASK, TV_LIGHT, TV_WAND};
 use crate::headers::ui_event_h::keycode_t;
 use crate::state::BorgState;
+
+const CLASS_DRUID: i32 = 2;
 
 /// `CLASS_NECROMANCER` (list-classes.h order).
 const CLASS_NECROMANCER: i32 = 4;
@@ -369,6 +371,39 @@ fn detect_on_dark_entry(st: &mut BorgState, panel: (i32, i32)) -> bool {
     false
 }
 
+fn life_scan_due(st: &BorgState, panel: (i32, i32)) -> bool {
+    st.borg.tr(BI_CLASS) == CLASS_DRUID && st.borg.tr(BI_CDEPTH) > 0
+        && !st.borg.goal.fleeing && !st.borg.goal.leaving
+        && due(st, st.borg.time.detect_evil, 20)
+        && !st.light.detect_life_attempts.contains(&panel)
+}
+
+fn record_life_scan_attempt(st: &mut BorgState, panel: (i32, i32)) {
+    st.light.detect_life_attempts.insert(panel);
+    st.borg.time.detect_evil = st.borg.time.now;
+}
+
+/// #1523: a Druid can scout from level 1 while keeping at least one SP
+/// and meeting the recovery thresholds. class.txt gives this spell DETECT_LIVING_MONSTERS.
+/// The map update learns the contacts the engine shows after the cast.
+fn detect_life(st: &mut BorgState, panel: (i32, i32)) -> bool {
+    if !life_scan_due(st, panel) {
+        return false;
+    }
+
+    let reserve = crate::borg_recover::recovery_sp_floor(st).max(1);
+    let cost = borg_get_spell_power(st, DETECT_LIFE);
+    if !fits_detection_reserve(st.borg.tr(BI_CURSP), cost, reserve)
+        || !borg_spell_fail(st, DETECT_LIFE, 40)
+    {
+        return false;
+    }
+
+    record_life_scan_attempt(st, panel);
+    borg_note(st, "# Checking for living monsters.");
+    true
+}
+
 /// Refuel, call lite, detect traps/doors/walls/evil, etc
 /// (`borg_check_light`).
 ///
@@ -464,6 +499,10 @@ pub fn borg_check_light(st: &mut BorgState) -> bool {
 
         st.borg.time.detect_evil = st.borg.time.now;
 
+        return true;
+    }
+
+    if do_evil && detect_life(st, (q_y, q_x)) {
         return true;
     }
 
@@ -981,6 +1020,28 @@ mod dark_entry_tests {
     use super::*;
 
     #[test]
+    fn living_scan_uses_its_own_panel_record_and_the_monster_cooldown() {
+        let mut st = BorgState::default();
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        st.borg.trait_[BI_CLASS as usize] = CLASS_DRUID;
+        st.borg.trait_[BI_CDEPTH as usize] = 1;
+        st.borg.trait_[BI_CLEVEL as usize] = 1;
+        st.borg.time.now = 100;
+        st.update.detect_evil = vec![vec![false; 3]; 3];
+
+        assert!(life_scan_due(&st, (0, 0)));
+        record_life_scan_attempt(&mut st, (0, 0));
+        assert!(!life_scan_due(&st, (0, 1)), "shared cooldown");
+        assert!(st.update.detect_evil.iter().flatten().all(|covered| !covered));
+
+        st.borg.time.now += 20;
+        assert!(!life_scan_due(&st, (0, 0)), "same panel");
+        assert!(life_scan_due(&st, (0, 1)), "new panel");
+        st.borg.goal.fleeing = true;
+        assert!(!life_scan_due(&st, (0, 1)));
+    }
+
+    #[test]
     fn dark_entry_requires_a_new_level_or_a_single_step() {
         assert_eq!(entry_direction(None, (12, 8)), Some((0, 0)));
         assert_eq!(entry_direction(Some((12, 7)), (12, 8)), Some((0, 1)));
@@ -1008,6 +1069,8 @@ mod dark_entry_tests {
 
     #[test]
     fn dark_entry_does_not_spend_its_response_reserve() {
+        assert!(!fits_detection_reserve(1, 1, 1), "Detect Life spends the reserve");
+        assert!(fits_detection_reserve(2, 1, 1), "Detect Life leaves the reserve");
         assert!(!fits_detection_reserve(3, 2, 2));
         assert!(fits_detection_reserve(4, 2, 2));
         assert!(!fits_detection_reserve(5, 2, 4));

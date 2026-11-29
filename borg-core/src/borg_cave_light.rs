@@ -34,6 +34,9 @@ pub const BORG_LIGHT: u16 = 0x10;
 /// borg-flow-misc.c). The player grid is always entry 0 of the light set
 /// after `borg_update_light()` when the player has a light.
 pub struct LightState {
+    /// Panels where Detect Life was attempted on this level. The engine
+    /// exposes the contacts themselves. This is only a living-scan retry guard.
+    pub(crate) detect_life_attempts: std::collections::BTreeSet<(i32, i32)>,
     pub(crate) detected_entries: std::collections::BTreeSet<(i32, i32)>,
     /// `borg_light_n`
     pub light_n: i16,
@@ -52,6 +55,7 @@ pub struct LightState {
 impl Default for LightState {
     fn default() -> Self {
         LightState {
+            detect_life_attempts: std::collections::BTreeSet::new(),
             detected_entries: std::collections::BTreeSet::new(),
             light_n: 0,
             light_x: vec![0; AUTO_LIGHT_MAX],
