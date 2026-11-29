@@ -1916,20 +1916,24 @@ pub fn prt(s: &[u8], row: i32, col: i32) {
 #[derive(Clone, Copy)]
 pub struct CarriedObject<'a>(*const crate::headers::object_h::object, PhantomData<&'a Access>);
 
-impl CarriedObject<'_> {
+impl<'a> CarriedObject<'a> {
     /// `quark_str(obj->note)`, the whole inscription, as bytes ("" without
     /// one). obj-util.c:check_for_inscrip searches this string; the Borg's
     /// `item_note` is cut to the 80-byte description (review of #1482).
-    pub(crate) fn note(self) -> &'static [u8] {
-        // SAFETY: the carried object is live; a non-zero quark is a valid
-        // index into the quark table, whose strings are never written or
-        // freed while the game runs, so a `'static` slice is sound.
+    /// The slice lives as long as the handle's `access` borrow (#1483):
+    /// z-quark.c:quarks_free frees every quark when a game ends.
+    pub(crate) fn note(self) -> &'a [u8] {
+        // SAFETY: the carried object is live while the `access` borrow
+        // lasts; a non-zero quark is a valid index into the quark table,
+        // whose strings are never written or freed during a game.
         unsafe {
             let q = (*self.0).note;
             if q == 0 { b"" } else { c_bytes(crate::headers::z_quark_h::quark_str(q)) }
         }
     }
+}
 
+impl CarriedObject<'_> {
     /// The individual ignore flag set by "This item only".
     pub(crate) fn marked_ignored(self) -> bool {
         use crate::headers::object_h::OBJ_NOTICE_IGNORE;
@@ -3474,6 +3478,23 @@ pub fn tval_is_book_k(kidx: usize) -> bool {
 #[derive(Clone, Copy)]
 pub struct FloorObject<'a>(*mut crate::headers::object_h::object, PhantomData<&'a Access>);
 
+impl<'a> FloorObject<'a> {
+    /// `quark_str(obj->note)` when the object has a note (`obj->note`
+    /// non-zero), as bytes. The slice lives as long as the handle's
+    /// `access` borrow (#1483): z-quark.c:quarks_free frees every quark
+    /// when a game ends.
+    pub fn note(self) -> Option<&'a [u8]> {
+        // SAFETY: a live floor object while the `access` borrow lasts; a
+        // non-zero quark is a valid index into the quark table. Quark
+        // strings are never written or freed during a game (the table only
+        // grows; a string keeps its address).
+        unsafe {
+            let q = (*self.0).note;
+            (q != 0).then(|| c_bytes(crate::headers::z_quark_h::quark_str(q)))
+        }
+    }
+}
+
 impl FloorObject<'_> {
     /// A copy of `*obj->kind` (a floor object always has a kind; it points
     /// into `k_info`, which the engine writes at run time: L5).
@@ -3497,19 +3518,6 @@ impl FloorObject<'_> {
     pub fn to_ahd(self) -> (i16, i16, i16) {
         // SAFETY: a live floor object (plain field reads).
         unsafe { ((*self.0).to_a, (*self.0).to_h, (*self.0).to_d) }
-    }
-
-    /// `quark_str(obj->note)` when the object has a note (`obj->note`
-    /// non-zero), as bytes.
-    pub fn note(self) -> Option<&'static [u8]> {
-        // SAFETY: a live floor object; a non-zero quark is a valid index
-        // into the quark table. Quark strings are never written or freed
-        // while the game runs (the table only grows; a string keeps its
-        // address), so a `'static` slice is sound.
-        unsafe {
-            let q = (*self.0).note;
-            (q != 0).then(|| c_bytes(crate::headers::z_quark_h::quark_str(q)))
-        }
     }
 
     /// `obj->pval`.
