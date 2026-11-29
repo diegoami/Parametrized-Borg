@@ -151,11 +151,18 @@ For the dangerous-town-monster experiment, enable
 `bonus_percent` (300), `caster_walk` (0), `wand` (0), and `bonus_whole` (0).
 Set them with `PBORG_SET` for the experimental run.
 
-Old profiles that set `escape_teleport_landing_either`,
-`caution_ranged_vs_immobile`, `caution_immobile_no_return`, or
-`caution_confusion_cure_when_stuck` load with a warning. Remove those lines
-for a current run. Use the original pinned specimen to replay the historical
-teleport or immobile-mode comparisons.
+The borg-rs core warns and ignores these retired profile keys and their
+environment equivalents.
+
+- `escape_teleport_landing_either`, `caution_ranged_vs_immobile`,
+  `caution_immobile_no_return`, `caution_confusion_cure_when_stuck`
+- `danger_mind_blast_upstream`, `caution_retreat_adjacent_faster_upstream`,
+  `messages_dark_rubble_upstream`
+- `caution_retreat_from_faster`, `caution_retreat_faster_margin`,
+  `kill_live_zero_hp`
+
+Remove these keys from current borg-rs profiles. Use the original pinned
+specimens to replay the historical comparisons.
 
 ## The run contract and the logs
 

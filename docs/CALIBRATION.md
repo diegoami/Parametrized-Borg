@@ -16,7 +16,7 @@ The confusion danger weight remains configurable after #1489.
 
 | Parameter | Default | Unit | Bounds | Reads |
 | --- | --- | --- | --- | --- |
-| `danger_rsf_mind_blast_confusion_fear` | 10 | danger | 0–5000 | `borg_danger.rs:1421` |
+| `danger_rsf_mind_blast_confusion_fear` | 10 | danger | 0–5000 | `borg_danger.rs:1420` |
 
 borg-rs carried better-borg-c v14/v15 after our pin `8c5d000a` (borg-rs
 `5e6cd07`, tag `4.2.6-impact-v15`). Three of its fixes are carried here,

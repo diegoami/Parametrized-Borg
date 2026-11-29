@@ -903,7 +903,7 @@ parameters! {
     danger_rsf_storm_fear => (500, "danger", 0, 5000, "borg_danger.rs:1339", "Additional spell danger for RSF_STORM (p += 500;)."),
     danger_rsf_storm_fear_2 => (1000, "danger", 0, 5000, "borg_danger.rs:1342", "Additional spell danger for RSF_STORM (p += 1000;)."),
     danger_rsf_drain_mana_fear => (100, "danger", 0, 5000, "borg_danger.rs:1350", "Additional spell danger for RSF_DRAIN_MANA (p += 100;)."),
-    danger_rsf_mind_blast_confusion_fear => (10, "danger", 0, 5000, "borg_danger.rs:1421", "#1353: the extra spell danger of RSF_MIND_BLAST without confusion resistance (borg-rs v15R: p += 10)."),
+    danger_rsf_mind_blast_confusion_fear => (10, "danger", 0, 5000, "borg_danger.rs:1420", "#1353: the extra spell danger of RSF_MIND_BLAST without confusion resistance (borg-rs v15R: p += 10)."),
     danger_rsf_brain_smash_fear => (200, "danger", 0, 5000, "borg_danger.rs:1362", "Additional spell danger for RSF_BRAIN_SMASH (p += 200 - 2 * st.borg.tr(BI_SAV);)."),
     danger_rsf_bo_acid_fear => (40, "danger", 0, 5000, "borg_danger.rs:1390", "Additional spell danger for RSF_BO_ACID (p += 40;)."),
     danger_rsf_bo_elec_fear => (20, "danger", 0, 5000, "borg_danger.rs:1406", "Additional spell danger for RSF_BO_ELEC (p += 20;)."),
@@ -3406,6 +3406,28 @@ mod tests {
                     borg_param_caution_immobile_no_return = 2\n";
         let env = BTreeMap::from([("CAUTION_CONFUSION_CURE_WHEN_STUCK".to_owned(), "1".to_owned())]);
         assert!(parse(file, &env, SPECS).is_ok());
+    }
+
+    #[test]
+    fn retired_v15r_retreat_and_zero_hp_settings_are_ignored() {
+        for name in [
+            "danger_mind_blast_upstream",
+            "caution_retreat_adjacent_faster_upstream",
+            "messages_dark_rubble_upstream",
+            "caution_retreat_from_faster",
+            "caution_retreat_faster_margin",
+            "kill_live_zero_hp",
+        ] {
+            assert!(retired_parameter_notice(name).is_some(), "{name}");
+            let file = format!("borg_param_{name} = 1");
+            let env = BTreeMap::from([(name.to_ascii_uppercase(), "1".to_owned())]);
+            for settings in [
+                parse(&file, &BTreeMap::new(), SPECS).unwrap(),
+                parse("", &env, SPECS).unwrap(),
+            ] {
+                assert!(settings.iter().all(|setting| setting.spec.name != name), "{name}");
+            }
+        }
     }
 
     #[test]
