@@ -42,7 +42,7 @@ use crate::borg_magic::{
     borg_spell_okay, borg_spell_okay_fail, borg_spell_fail_rate,
 };
 use crate::borg_projection::{
-    borg_distance, borg_inc_motion, borg_los, borg_los_projectable, borg_offset_projectable, borg_projectable_pure,
+    borg_distance, borg_inc_motion, borg_los, borg_los_projectable, borg_offset_projectable,
     borg_target,
 };
 use crate::borg_unseen_belief::BelievedTarget;
@@ -1629,15 +1629,6 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
             dam = ((tr(st, BI_CLEVEL) / 12) * ((50 + i32::from(kill.injury)) + 1)) / 2;
         }
 
-        BORG_ATTACK_ELEC_STRIKE => {
-            if rf(r, RF_IM_ELEC) {
-                dam = 0;
-            } else if !borg_projectable_pure(st, st.borg.c.y, st.borg.c.x, kill.pos.y, kill.pos.x) {
-                /* don't let lightning strike pass through unknown squares */
-                dam = 0;
-            }
-        }
-
         _ => {}
     }
 
@@ -2281,6 +2272,148 @@ fn borg_launch_bolt_at_location(
     n
 }
 
+// lib/gamedata/class.txt, Lightning Strike and Volcanic Eruption.
+// src/project.c computes damage by distance and source diameter.
+#[derive(Clone, Copy)]
+enum DruidBlast {
+    Lightning(i32),
+    Volcanic(i32),
+}
+
+impl DruidBlast {
+    fn radius(self) -> i32 {
+        match self {
+            Self::Lightning(_) => 3,
+            Self::Volcanic(_) => 5,
+        }
+    }
+
+    fn for_each_grid(self, cy: i32, cx: i32, mut visit: impl FnMut(i32, i32, i32)) {
+        let radius = self.radius();
+        for y in (cy - radius)..=(cy + radius) {
+            for x in (cx - radius)..=(cx + radius) {
+                let distance = borg_distance(cy, cx, y, x);
+                if distance <= radius {
+                    visit(y, x, distance);
+                }
+            }
+        }
+    }
+
+    // Twice the mean of the base plus one die, retaining half hit points
+    // until the integer attack scorer needs the projected damage.
+    fn volcanic_mean_twice(level: i32) -> i32 {
+        2 * (level * 3 / 2) + level * 3 + 1
+    }
+
+    fn damage(self, distance: i32, immune_elec: bool, resists_sound: bool) -> i32 {
+        match self {
+            Self::Lightning(level) => {
+                let electricity = if distance == 0 && !immune_elec { (level / 4) * 5 / 2 } else { 0 };
+                let sound = (level + 5 + distance) / (distance + 1);
+                electricity + if resists_sound { sound / 3 } else { sound }
+            }
+            Self::Volcanic(level) => {
+                let mean = Self::volcanic_mean_twice(level);
+                mean.min(5 * mean / (distance + 1)) / 2
+            }
+        }
+    }
+}
+
+fn druid_blast_score(
+    st: &mut BorgState, cy: i32, cx: i32, blast: DruidBlast, unseen: &mut Vec<BelievedTarget>,
+) -> i32 {
+    let spread = param(Param::unseen_belief) != 0 && param(Param::unseen_spread) != 0;
+    let mut score = 0;
+    blast.for_each_grid(cy, cx, |y, x, distance| {
+        if !engine::square_in_bounds(x, y) {
+            return;
+        }
+        let ag = grid(st, x, y);
+        if ag.kill == 0 && ag.take == 0 {
+            return;
+        }
+        if !borg_los(st, cy, cx, y, x) {
+            return;
+        }
+        if ag.kill != 0 {
+            let r = st.kills.kills[usize::from(ag.kill)].r_idx;
+            if r != 0 {
+                let (dam, typ) = match blast {
+                    // Apply both resistances before scoring danger and kill credit once.
+                    DruidBlast::Lightning(_) => (blast.damage(distance, rf(r, RF_IM_ELEC),
+                        rsf(r, RSF_BR_SOUN)), BORG_ATTACK_MISSILE),
+                    DruidBlast::Volcanic(_) => (blast.damage(distance, false, false), BORG_ATTACK_FIRE),
+                };
+                if spread {
+                    st.fight_attack.unseen_blast_slack =
+                        crate::borg_unseen_belief::blast_slack(blast.radius(), y - cy, x - cx);
+                }
+                score += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), dam, typ as i32, 0, unseen);
+                st.fight_attack.unseen_blast_slack = 0;
+            }
+        }
+        if ag.take != 0 && st.takes.takes[usize::from(ag.take)].kidx != 0 {
+            let typ = match blast {
+                DruidBlast::Lightning(_) if distance == 0 => BORG_ATTACK_ELEC,
+                DruidBlast::Lightning(_) => BORG_ATTACK_SOUND,
+                DruidBlast::Volcanic(_) => BORG_ATTACK_FIRE,
+            };
+            score -= borg_launch_destroy_stuff(st, &ag, typ as i32);
+        }
+    });
+    score
+}
+
+#[cfg(test)]
+mod druid_blast_tests {
+    use super::{finish_attack_spell, BorgState, DruidBlast};
+
+    #[test]
+    fn only_aimed_spells_append_one_target_key() {
+        for aimed in [false, true] {
+            let mut st = BorgState::default();
+            st.fight_attack.successful_target = 3;
+            let mut keys = b"mab".map(u32::from).to_vec();
+
+            finish_attack_spell(&mut st, aimed, |_, key| keys.push(key));
+
+            let expected: &[u8] = if aimed { b"mab5" } else { b"mab" };
+            assert_eq!(keys, expected.iter().copied().map(u32::from).collect::<Vec<_>>());
+            assert_eq!(st.fight_attack.successful_target, if aimed { -1 } else { 3 });
+        }
+    }
+
+    #[test]
+    fn lightning_resolves_two_elements_at_one_center() {
+        let blast = DruidBlast::Lightning(12);
+        assert_eq!(blast.damage(0, false, false), 7 + 17);
+        let mut hits = Vec::new();
+        blast.for_each_grid(10, 10, |y, x, distance| {
+            if y == 10 && [10, 11, 13, 14].contains(&x) {
+                hits.push((x, blast.damage(distance, true, false)));
+            }
+        });
+        assert_eq!(hits, [(10, 17), (11, 9), (13, 5)]);
+        assert_eq!(blast.damage(0, false, true), 7 + 17 / 3);
+        assert_eq!(blast.damage(3, false, false), 5);
+    }
+
+    #[test]
+    fn volcanic_uses_diameter_five_around_the_caster() {
+        let blast = DruidBlast::Volcanic(40);
+        assert_eq!(DruidBlast::volcanic_mean_twice(40), 241);
+        let mut hits = Vec::new();
+        blast.for_each_grid(20, 30, |y, x, distance| {
+            if y == 20 && [26, 35, 36].contains(&x) {
+                hits.push((x, blast.damage(distance, false, false)));
+            }
+        });
+        assert_eq!(hits, [(26, 120), (35, 100)]);
+    }
+}
+
 /// Simulate/Apply the optimal result of launching a beam/bolt/ball
 /// (`borg_launch_bolt`).
 ///
@@ -2297,6 +2430,15 @@ pub fn borg_launch_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i
 }
 
 fn choose_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_location: i32) -> ProjectedAttack {
+    choose_bolt_with_score(st, rad, dam, typ, max, 1, |st, y, x, unseen| {
+        borg_launch_bolt_at_location(st, y, x, rad, dam, typ, max, ammo_location, unseen)
+    })
+}
+
+fn choose_bolt_with_score(
+    st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, offset_radius: i32,
+    score: impl Fn(&mut BorgState, i32, i32, &mut Vec<BelievedTarget>) -> i32,
+) -> ProjectedAttack {
     let mut unseen = Vec::new();
     let mut best_unseen = Vec::new();
     let mut b_i: i32 = -1;
@@ -2341,13 +2483,16 @@ fn choose_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_
     while i < i32::from(st.flow.temp_n) {
         let (ty, tx) = st.flow.temp_at(i as usize);
 
-        /* Consider each adjacent spot to and on top of the monster */
-        for o_x in -1..=1 {
-            for o_y in -1..=1 {
+        /* Consider centers around and on top of the monster. */
+        for o_x in -offset_radius..=offset_radius {
+            for o_y in -offset_radius..=offset_radius {
                 /* Acquire location */
                 let x = tx + o_x;
                 let y = ty + o_y;
 
+                if borg_distance(ty, tx, y, x) > offset_radius {
+                    continue;
+                }
                 // borg-reborn-rs (#867): confused, only a direction: the
                 // adjacent monster itself, no offset aim.
                 if confused_aim && (o_x != 0 || o_y != 0 || dist_to(st, tx, ty) != 1) {
@@ -2381,7 +2526,7 @@ fn choose_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_
 
                 /* Consider it if its a ball spell or right on top of it */
                 if (rad >= 2 && u32::from(grid(st, x, y).feat) != FEAT_NONE) || (y == ty && x == tx) {
-                    n = borg_launch_bolt_at_location(st, y, x, rad, dam, typ, max, ammo_location, &mut unseen);
+                    n = score(st, y, x, &mut unseen);
                 }
 
                 /* Teleport Other is now considered */
@@ -3390,6 +3535,19 @@ pub fn borg_attack_aux_spell_bolt(
     max_range: i32,
     is_arc: bool,
 ) -> i32 {
+    score_attack_spell(st, spell, true, |st| {
+        if is_arc {
+            borg_launch_arc(st, rad, dam, typ, max_range)
+        } else {
+            borg_launch_bolt(st, rad, dam, typ, max_range, 0)
+        }
+    })
+}
+
+fn score_attack_spell(
+    st: &mut BorgState, spell: borg_spells, aimed: bool,
+    score: impl FnOnce(&mut BorgState) -> i32,
+) -> i32 {
     /* No firing while blind, confused, or hallucinating */
     if cant_aim(st) {
         return 0;
@@ -3415,11 +3573,7 @@ pub fn borg_attack_aux_spell_bolt(
     }
 
     /* Choose optimal location */
-    let mut b_n = if is_arc {
-        borg_launch_arc(st, rad, dam, typ, max_range)
-    } else {
-        borg_launch_bolt(st, rad, dam, typ, max_range, 0)
-    };
+    let mut b_n = score(st);
 
     let primary = primary_spell_for_class(st);
 
@@ -3465,18 +3619,28 @@ pub fn borg_attack_aux_spell_bolt(
         return b_n;
     }
 
-    /* Cast the spell */
     let queued = borg_spell(st, spell);
+    if !aimed {
+        st.fight_attack.pending_unseen.clear();
+    }
     st.fight_attack.pending_unseen.command_queued(queued);
-
-    /* Use target */
-    borg_keypress(st, key(b'5'));
-
-    /* Set our shooting flag */
-    st.fight_attack.successful_target = -1;
+    finish_attack_spell(st, aimed, |st, key| {
+        borg_keypress(st, key);
+    });
 
     /* Value */
     b_n
+}
+
+// Target tracking describes aimed shots. A caster-centered spell neither
+// answers a direction prompt nor updates that target's tracking state.
+fn finish_attack_spell(
+    st: &mut BorgState, aimed: bool, queue_key: impl FnOnce(&mut BorgState, u32),
+) {
+    if aimed {
+        queue_key(st, key(b'5'));
+        st.fight_attack.successful_target = -1;
+    }
 }
 
 /// borg-reborn-rs (#878): the mean paralysis of a cast `oops` mana short:
@@ -5027,15 +5191,25 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
         /* Spell -- thrust away */
         BF_SPELL_THRUST_AWAY => bolt(st, THRUST_AWAY, 0, cl * (8 + 1) / 2, BORG_ATTACK_FORCE, (cl / 10) + 1),
 
-        /* Spell -- Lightning Strike (HACK pretend it is all elec) */
-        BF_SPELL_LIGHTNING_STRIKE => bolt(
-            st,
-            LIGHTNING_STRIKE,
-            0,
-            ((cl / 4) * (4 + 1) / 2) + cl + 5,
-            BORG_ATTACK_ELEC_STRIKE,
-            mr,
-        ),
+        BF_SPELL_LIGHTNING_STRIKE => score_attack_spell(st, LIGHTNING_STRIKE, true, |st| {
+            let blast = DruidBlast::Lightning(cl);
+            let radius = blast.radius();
+            let attack = choose_bolt_with_score(
+                st, radius, cl + 5, BORG_ATTACK_SOUND as i32, mr, radius,
+                |st, y, x, unseen| {
+                    if borg_offset_projectable(st, st.borg.c.y, st.borg.c.x, y, x) {
+                        druid_blast_score(st, y, x, blast, unseen)
+                    } else {
+                        0
+                    }
+                },
+            );
+            let score = attack.score;
+            if !simulating(st) {
+                attack.target(st, false);
+            }
+            score
+        }),
 
         /* Spell -- Earth Rising */
         BF_SPELL_EARTH_RISING => bolt(
@@ -5047,12 +5221,14 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
             (cl / 5) + 4,
         ),
 
-        /* Spell -- Volcanic Eruption */
-        /* just count the damage.  The earthquake defense is a side bennie,
-         * perhaps... */
-        BF_SPELL_VOLCANIC_ERUPTION => {
-            bolt(st, VOLCANIC_ERUPTION, 0, (((cl * 3) / 2) * ((cl * 3) + 1)) / 2, BORG_ATTACK_FIRE, mr)
-        }
+        BF_SPELL_VOLCANIC_ERUPTION => score_attack_spell(st, VOLCANIC_ERUPTION, false, |st| {
+            st.fight_attack.dmg_acc = 0;
+            st.fight_attack.kill_acc = 0.0;
+            let score = druid_blast_score(st, st.borg.c.y, st.borg.c.x, DruidBlast::Volcanic(cl), &mut Vec::new());
+            st.fight_attack.dmg_best = st.fight_attack.dmg_acc;
+            st.fight_attack.kill_best = st.fight_attack.kill_acc;
+            score
+        }),
 
         /* Spell -- River of Lightning */
         BF_SPELL_RIVER_OF_LIGHTNING => borg_attack_aux_spell_bolt(
