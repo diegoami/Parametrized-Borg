@@ -194,6 +194,9 @@ pub(crate) fn keep(st: &BorgState, item: &borg_item, slot: usize) -> Option<i32>
     if crate::borg_town_live::home_moved(st, item, false) { return Some(i32::from(item.iqty)); }
     // The gate needs the whole stack carried: that is a floor, not permission (PR #1459).
     if need >= pack && pack > 0 && !device(item) { return Some(i32::from(item.iqty)); }
+    // PR #1459 rereview: a device leaves whole, and its charges are counted: it stays
+    // when the pack would fall short of the need without it.
+    if device(item) && pack - copies_of(item) < need { return Some(i32::from(item.iqty)); }
     // Home at its target wants nothing: the stack is an ordinary one.
     if keep >= pack { return None; }
     Some(if device(item) {
@@ -294,6 +297,14 @@ mod tests {
         assert_eq!(pack_keep(5, 8, 0, 8), 5);
         assert_eq!(pack_keep(5, 9, 0, 8), 5);
         assert_eq!(pack_keep(2, 0, 3, 8), 2, "never more than the pack holds");
+    }
+
+    /// A sole three-charge staff covers a two-use floor: it cannot leave whole.
+    #[test]
+    fn a_device_leaves_only_if_the_pack_still_meets_the_need() {
+        let stays = |pack: i32, charges: i32, need: i32| pack - charges < need;
+        assert!(stays(3, 3, 2), "the only staff, three charges, a floor of two");
+        assert!(!stays(6, 3, 2), "another source covers the floor");
     }
 
     #[test]

@@ -835,7 +835,7 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
         if let Some(trim) = trim { return Some(set_action(st, trim)); }
         if allowance < 0 {
             let tried = st.think.town_live.departure_slots;
-            if let Some(swap) = borg_town_loadout::propose(st, &tried, false) {
+            if let Some(swap) = crate::borg_town_home_budget::moves_left(st).then(|| borg_town_loadout::propose(st, &tried, false)).flatten() {
                 borg_note(st, "# Town loadout: preparing a lighter kit at Home");
                 st.think.town_live.departure_slots[swap.equipment_index()] = true;
                 st.think.town_live.departure_swap = Some(swap);
@@ -1090,7 +1090,7 @@ fn choose_plan(st: &mut BorgState) -> bool {
             && (!st.borg.in_shop || (st.think.shop_num == BORG_HOME as i16
                 && crate::borg_town_budget::Facts::of(st).allowance() >= plan.urgent.weight))
         {
-            if let Some(swap) = recall_loadout::start(st, plan.urgent, plan.gold) { return set_action(st, swap); }
+            if let Some(swap) = crate::borg_town_home_budget::moves_left(st).then(|| recall_loadout::start(st, plan.urgent, plan.gold)).flatten() { return set_action(st, swap); }
         }
         if a.code == action::LEAVE { note_departure_room(st); }
         return set_action(st, a);
@@ -1104,7 +1104,7 @@ fn choose_plan(st: &mut BorgState) -> bool {
         if !st.borg.in_shop && !no_sale && !restoring { st.think.town_live.departure = true; }
         if !st.borg.in_shop && !no_sale && (!restoring || !st.think.town_live.retained_gear.is_empty()) {
             let tried = st.think.town_live.departure_slots;
-            if let Some(swap) = borg_town_loadout::propose(st, &tried, restoring) {
+            if let Some(swap) = crate::borg_town_home_budget::moves_left(st).then(|| borg_town_loadout::propose(st, &tried, restoring)).flatten() {
                 borg_note(st, if restoring { "# Town loadout: recovering a stored upgrade" }
                     else { "# Town loadout: preparing a lighter kit at Home" });
                 st.think.town_live.departure_slots[swap.equipment_index()] = true;
