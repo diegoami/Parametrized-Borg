@@ -40,6 +40,36 @@ and use the owner review gate for integration.
    an earlier "set it in a PR" are not that. When CI is green, the session
    says so and asks; it does not merge. A PR the owner said is under review
    is never merged by a session.
+   **Merging once the owner has said so** (owner, 2026-11-29, #1506: the
+   merge was refused by the rules of `track-p`). A protected branch can
+   require more than green CI on the PR head: `track-p` requires
+   `engine-full` on a branch that is up to date with it. This is for a
+   **task branch**. A pinned promotion (rule 1, for example `track-p` →
+   `main`) is the reviewed head itself: the session never updates it, and
+   any change to it goes back through review. After the owner's word on a
+   task branch the session:
+   1. merges the base into the PR branch (never a rebase or a force-push)
+      and, when the merge moved lines in `borg-core/`, runs
+      `scripts/check-param-citations.py --fix`;
+   2. runs the quick checks on the result (CI's `cargo` commands, and the
+      task's own checks), reads the diff they leave, **commits only the
+      intended changes** (the citation refresh) and pushes, so that CI
+      receives the files that were tested. Any other change, generated output
+      or an edit the fixer should not have made, is not committed: it goes to
+      the owner under the last paragraph;
+   3. waits for every check on the resulting head (its three `engine-full`
+      shards run at once, about five minutes in all);
+   4. merges with a merge commit pinned to that head
+      (`gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f
+      merge_method=merge -f sha=<head>`). `track-p` requires the branch to be
+      up to date (`main` does not): if the base advanced while the checks
+      ran and GitHub refuses the merge for that reason, repeat steps 1 to 4
+      on the new head. Any other refusal is diagnosed, not retried;
+   5. closes the task issue by hand after a `track-p` merge (rule 1),
+      removes the worktree (rule 5a) and unsubscribes from the PR.
+
+   A base merge that conflicts, or whose result needs more than step 1's
+   refresh, is reported to the owner, not resolved by guessing.
 1b. **Keep `track-p` current with `main`.** After merging a PR into
    `main`, the session that merged it checks whether its new tip is already
    in `track-p` and owns the sync PR if needed. Check again before merging P
