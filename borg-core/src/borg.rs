@@ -155,6 +155,13 @@ pub struct Borg {
     /// and grid instead of drawing again, judged by the stricter of the two
     /// tolerances (#1094).
     pub phase_unknown_seen: Option<(BorgTime, crate::headers::z_type_h::loc, i32, i32)>,
+    /// borg-reborn-rs (#1498, review of #1499): the think's `time.now` when
+    /// the blind-cure chain of `borg_heal` ran (its `caution_blind_cure_chance`
+    /// roll passed, no extreme-danger Teleportation staff, no ESP Warrior) and
+    /// none of its cures was used; `None` otherwise. `borg_caution` reads it
+    /// after the stair logic to ask for a Potion of True Seeing as the chain's
+    /// last item (`caution_blind_true_seeing`).
+    pub blind_cures_dry: Option<BorgTime>,
     /// borg-reborn-rs (#1094, review of #1096): the think's `time.now` when
     /// the last `phase_door` call was refused by the never-seen gate (`None`
     /// when it was not). The twitchy think then still tries its longer-range
