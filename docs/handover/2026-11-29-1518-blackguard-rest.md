@@ -34,3 +34,8 @@ both HP and mana to fill.
 The local checks cover the defect. The Track P8 zoo run is the proposed
 population check. The published branch is `task/blackguard-rest` and omits
 the issue number in the branch-name convention.
+
+The headless acceptance fixture was run locally and was not committed.
+The committed predicate test covers the recovery decision in isolation.
+CI smoke plays Warrior, Mage and Priest. The Track P8 borg-zoo run is the
+planned Blackguard gameplay check for the combined Track P build.
