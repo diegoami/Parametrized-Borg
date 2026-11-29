@@ -692,6 +692,26 @@ pub(crate) fn returning_to_stairs(st: &BorgState) -> bool {
     st.stair_scum.level == st.borg.time.level && st.stair_scum.returning
 }
 
+/// borg-reborn-rs (`explore_stair_exit_stranded`): stranding has begun, so
+/// the safe area's limit no longer holds. Ends the walk back and a
+/// committed departure (`leave`'s `GOAL_BORE` flow to a staircase), which
+/// would otherwise go on from the old map. True when a committed flow was
+/// dropped. Only what this mode started: an ordinary level exit is not
+/// stair scum's (`departing` unset) and stays.
+pub(crate) fn stranded_cancel(st: &mut BorgState) -> bool {
+    if st.stair_scum.level != st.borg.time.level {
+        return false;
+    }
+    let had = st.stair_scum.departing;
+    st.stair_scum.departing = false;
+    st.stair_scum.returning = false;
+    if had && i32::from(st.borg.goal.type_0) == GOAL_BORE {
+        st.borg.goal.type_0 = 0;
+        return true;
+    }
+    false
+}
+
 /// A new level forgets the last one's doors and walks.
 fn sync_level(st: &mut BorgState) {
     if st.stair_scum.level != st.borg.time.level {
@@ -1179,6 +1199,33 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review of #1534: when stranding begins, stair scum's own committed
+    /// departure (and its walk back) ends; a `GOAL_BORE` flow it did not
+    /// start (an ordinary level exit) and another level's state stay.
+    #[test]
+    fn stranding_ends_its_committed_departure_only() {
+        let mut st = BorgState::default();
+        st.borg.time.level = 500;
+        st.stair_scum.level = 500;
+        st.stair_scum.departing = true;
+        st.stair_scum.returning = true;
+        st.borg.goal.type_0 = GOAL_BORE as i16;
+        assert!(stranded_cancel(&mut st), "its own departure is dropped");
+        assert_eq!(st.borg.goal.type_0, 0);
+        assert!(!st.stair_scum.departing && !st.stair_scum.returning);
+
+        // An ordinary exit: the goal is not stair scum's.
+        st.borg.goal.type_0 = GOAL_BORE as i16;
+        assert!(!stranded_cancel(&mut st), "not departing: the flow stays");
+        assert_eq!(st.borg.goal.type_0, GOAL_BORE as i16);
+
+        // Another level's memory is not this level's.
+        st.stair_scum.level = 400;
+        st.stair_scum.departing = true;
+        assert!(!stranded_cancel(&mut st));
+        assert!(st.stair_scum.departing && st.borg.goal.type_0 == GOAL_BORE as i16);
+    }
 
     /// Review of #1061, P1: Codex's case, a +10 monster first seen two grids
     /// behind, 12 HP, 8 per attack. With the monster's spare action before
