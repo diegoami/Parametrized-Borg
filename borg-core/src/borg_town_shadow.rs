@@ -388,6 +388,8 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
             home_role,
             home_room,
             keep_last_book: protects_class_book(it),
+            // #1417: a carried reserve kind keeps what the gates need, and may store the rest.
+            gate_reserve: if place == Place::Pack { crate::borg_town_gate_reserve::keep(st, it, slot) } else { None },
             protect_disposal: protected_supply
                 || (place == Place::Home && (retained_at_home
                     || (home_policy && it.art_idx != 0 || ranked_item) && !redundant_dagger))
@@ -503,6 +505,9 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
     }
 
     reserve_books(&mut kit);
+    // borg-reborn-rs (#1435): the Home slot budget puts the stacks outside it
+    // at Overflow, once every role is known.
+    crate::borg_town_home_budget::apply(st, &mut kit, live);
 
     st.borg = borg;
     st.traits = traits;
@@ -727,16 +732,21 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
     }
     let capability = crate::borg_town_capability::observe(st, &stock, &kit,
         crate::borg_town_utility::Journey::of(st), gold_after_urgent);
+    // PR #1459 rereview: a Home purchase needs a move left for its deposit.
     let may_buy_for_home = reserve_on && budget.unmet.is_empty()
-        && crate::borg_town_live::home_buy_available(st);
+        && crate::borg_town_live::home_buy_available(st)
+        && crate::borg_town_home_budget::moves_left(st);
     let home_value = |c: &crate::borg_town_stock::Candidate, item: &borg_item| {
         if reserve_on && c.shop < BORG_HOME as u8
             && crate::borg_town_live::home_kind_cleared(st, c.kind)
         {
             return -1;
         }
+        // #1417: a reserve kind below its target is topped up though the kit holds it.
+        let top_up = may_buy_for_home && c.shop < BORG_HOME as u8 && item.flavour_aware && !item.cursed
+            && crate::borg_town_gate_reserve::wants_more(st, item);
         if !may_buy_for_home || c.shop >= BORG_HOME as u8 || c.qty <= 0 || !item.flavour_aware
-            || item.cursed || c.stack_count > 0 || kit.iter().any(|k| k.kind == c.kind)
+            || item.cursed || !top_up && (c.stack_count > 0 || kit.iter().any(|k| k.kind == c.kind))
             || !engine::store_stock(&st.access, usize::from(c.shop)).get(usize::from(c.slot))
                 .is_some_and(|offer| offer.carry_capacity() >= 1)
         {
@@ -745,18 +755,24 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
         let gain = tryon.iter().find(|t| t.shop == c.shop && t.slot == c.slot)
             .map_or(0, |t| t.value);
         let role = borg_town_home::classify(st, item, false, gain);
+        // #1435: a stack the supply budget has no room for is not bought for Home.
+        if matches!(role, Role::LatePotion | Role::Device | Role::Scarce)
+            && !crate::borg_town_home_budget::supply_fits(st, item, c.qty)
+        {
+            return 0;
+        }
         if role == Role::LatePotion {
             // Healing is budgeted against the trip separately. Even a potion
             // with no current coverage gain can start a future Home reserve.
             return role.offer_value(capability.home_offer(c.shop, c.slot).max(1));
         }
         if matches!(role, Role::Device | Role::Scarce) {
-            return role.offer_value(capability.home_offer(c.shop, c.slot));
+            return role.offer_value(capability.home_offer(c.shop, c.slot).max(i64::from(top_up)));
         }
         if !c.is_black_market() || !item.ident || !borg_town_home::known_special(item) {
             return 0;
         }
-        if !role.gear() {
+        if !role.gear() || !crate::borg_town_home_budget::gear_fits(st) {
             return 0;
         }
         let worn = borg_town_home::gear_slot(item).map(|slot| &st.items.items[slot]);
@@ -838,10 +854,13 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
         let mut chosen_from = out.clone();
         for (k, d) in kit.iter().zip(chosen_from.dispositions.iter_mut()) {
             let reverses = match (k.place, *d) {
-                (Place::Pack, Disposition::Store) => crate::borg_town_live::home_moved(st, &st.items.items[usize::from(k.slot)], false),
+                // PR #1459 rereview: no Home store or withdrawal once the visit's budget is spent.
+                (Place::Pack, Disposition::Store) => crate::borg_town_live::home_moved(st, &st.items.items[usize::from(k.slot)], false)
+                    || !crate::borg_town_home_budget::moves_left(st),
                 (Place::Home, Disposition::Take | Disposition::Sell | Disposition::Drop) =>
                     crate::borg_town_recall_loadout::retained_at_home(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)])
-                    || *d == Disposition::Take && crate::borg_town_live::home_moved(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)], true),
+                    || *d == Disposition::Take && (crate::borg_town_live::home_moved(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)], true)
+                        || !crate::borg_town_home_budget::moves_left(st)),
                 _ => false,
             };
             if reverses { *d = Disposition::Keep; }
