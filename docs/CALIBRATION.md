@@ -9336,7 +9336,7 @@ one at that point. Not measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1059` |
+| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1061` |
 
 ### Partial torches burn first (#1546)
 
@@ -9361,7 +9361,27 @@ measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1234` |
+| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1309` |
+
+With `light_drop_partial_torches` (owner, #1546: "dump half consumed, plain
+torches ... if they are wielding better light sources"), a plain partly used
+torch (clean, known, no artifact, ego or inscription, below `fuel_torch`) is
+dropped, the shortest first, while the worn light is better: clean, lit, not
+running out, and brighter (a Torch or Lantern of Brightness), or a lantern or a
+permanent light at least as bright. It goes only while the light left meets the
+light goal (`fuel_goal`): a permanent light always does; a lantern counts its
+fuel, the spare lanterns and the oil it can pour in (`lantern_fuel_on_hand`)
+and the other torches; a brighter torch its own fuel and the other torches. A
+lantern without oil keeps its backup torches (#1263). The dungeon drops it
+under the usual safe-drop check (`borg_drop_inferior_spare`, beside the empty
+lantern shell); the town releases it through `surplus_light`, sold first.
+Both switches ship on: `light_burn_partial_torches` keeps a burning torch in
+place, so the drop applies once a lantern, a permanent light or a brighter torch
+is worn. Not measured by the zoo.
+
+| parameter | default | unit | range | source |
+|---|---|---|---|---|
+| `light_drop_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1069` |
 
 ### Recall-first trial
 

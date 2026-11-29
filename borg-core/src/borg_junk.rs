@@ -2553,6 +2553,15 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
             return true;
         }
     }
+    // borg-reborn-rs (#1546): so does a plain partly used torch while a
+    // better light is worn (`borg_light::partial_torch_drop_slot`).
+    if let Some(slot) = crate::borg_light::partial_torch_drop_slot(st) {
+        if safe_to_drop(st) {
+            note_desc(st, "# Dropping partly used torch ", slot as i32, ".");
+            drop_ignored_pack_stack(st, slot as i32);
+            return true;
+        }
+    }
     let light = surplus_light_drop(st);
     let cutoff = gear_alternatives();
     if cutoff > 0 {
