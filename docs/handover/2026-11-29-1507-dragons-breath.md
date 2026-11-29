@@ -1,5 +1,7 @@
 ## 2026-11-29: the Wand of Dragon's Breath, investigated and not enabled (#1507)
 
+**Superseded by PR #1519** (`2026-11-29-1507-attack-wares.md`), which implements the wand and the Dispel Undead scroll behind switches, with native games. The facts below (the distance falloff of an arc, the menu the Borg must answer) are for checking that PR's rating of the wand.
+
 The owner asked to work on #1507 (attack wares the Borg never uses). A first step
 aimed the Wand of Dragon's Breath; the review of `f5969fed` found it unsafe, and it is
 reverted. The wand stays excluded (`WORTHLESS`), the lookup and the attack entry are as
