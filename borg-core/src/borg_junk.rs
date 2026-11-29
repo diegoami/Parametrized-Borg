@@ -968,6 +968,14 @@ fn drop_lands_here(feat: u32, trap: bool, glyph: bool, pile: bool) -> bool {
     feat == FEAT_FLOOR && !trap && !glyph && !pile
 }
 
+/// A drop made now lands under the Borg (`drop_lands_here` on its grid).
+fn drop_lands_underfoot(st: &BorgState) -> bool {
+    let (x, y) = (st.borg.c.x, st.borg.c.y);
+    let here = st.cave.grid(x, y);
+    drop_lands_here(u32::from(here.feat), here.trap, here.glyph,
+        engine::top_floor_object(&st.access, x, y).is_some())
+}
+
 /// Make sure a discard drop lands under the Borg. obj-pile.c:drop_find_grid
 /// scatters a drop made off plain floor (a shop entrance or stairs, which
 /// hold no objects: cave-square.c:square_isobjectholding) or onto a visible
@@ -980,10 +988,7 @@ fn drop_lands_here(feat: u32, trap: bool, glyph: bool, pile: bool) -> bool {
 /// there. `Some(false)`: no such grid; do not drop now.
 pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
     let (x, y) = (st.borg.c.x, st.borg.c.y);
-    let here = st.cave.grid(x, y);
-    if drop_lands_here(u32::from(here.feat), here.trap, here.glyph,
-        engine::top_floor_object(&st.access, x, y).is_some())
-    {
+    if drop_lands_underfoot(st) {
         return None;
     }
     // Review of #1551 (P3): the step is optional, and a confused walk goes
@@ -1692,6 +1697,11 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         }
     }
     let reserves = protect_supplies.then(|| crate::borg_town_capability::carried_supplies(st));
+    // Re-review of #1552: the partly used torch the preferred drop above left
+    // for want of clear floor is not dropped by this scan either, normal or
+    // desperate, off clear floor; the scan chooses other room.
+    let held_torch = crate::borg_light::partial_torch_drop_slot(st)
+        .filter(|_| !drop_lands_underfoot(st)).map(|slot| slot as i32);
 
     /* Scan the inventory */
     for i in 0..pack_size() {
@@ -1699,6 +1709,10 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         let tval = u32::from(item.tval);
 
         let mut value_boost: i32 = 0;
+
+        if Some(i) == held_torch {
+            continue;
+        }
 
         if reserves.as_ref().is_some_and(|m| m.keeps_exploration_supply(i as usize, item.iqty)) {
             continue;

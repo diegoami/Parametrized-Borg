@@ -109,6 +109,13 @@ reloaded), and the zoo.
   not changed since (`REFERENCE`'s run configurations match). Smoke at the
   fixed head is 4/4 identical to it.
 
+Re-review of 522a63a7 (P2): with no clear grid next to the Borg,
+`borg_drop_hole`'s generic scan, normal or desperate, could pick the same
+partial torch and drop it without a floor check. The scan now skips that torch
+while the Borg is off clear floor (`drop_lands_underfoot`, the test
+`step_to_drop_floor` makes first) and chooses other room. The other items of
+those scans still drop without the check: that is #1549.
+
 The step to clear floor is unit-tested only through the existing
 `drop_lands_here` tests; no smoke game reaches either drop.
 
