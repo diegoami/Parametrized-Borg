@@ -43,6 +43,12 @@ use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
 use crate::state::BorgState;
 
+/// borg-reborn-rs (#1510): whether the cut is small enough for the Staff of
+/// Cure Light Wounds (`item_use_cure_light_cut_max`).
+fn cure_light_cuts_ok() -> bool {
+    crate::borg_item_use::cure_light_cut_ok(i32::from(engine::player_timed(crate::headers::list_player_timed_h::TMD_CUT)))
+}
+
 /// `GOAL_RECOVER` (borg-flow.h): the goal of flowing somewhere safe to rest.
 const GOAL_RECOVER: i16 = 9;
 /// `GOAL_FLEE` (borg-flow.h): the flight to a staircase (#614).
@@ -382,6 +388,8 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         && (borg_activate_item(st, st.act.restore_exp)
             || borg_activate_item(st, st.act.restore_st_lev)
             || borg_activate_item(st, st.act.restore_life)
+            // borg-reborn-rs (#1508): RESTORE_EXP, with the stats.
+            || crate::borg_item_use::borg_zap_restoration_rod(st)
             || borg_spell(st, REVITALIZE)
             || borg_spell(st, REMEMBRANCE)
             || (st.borg.tr(BI_CURHP) > param(Param::recover_unholy_min_hp) && borg_spell(st, UNHOLY_REPRIEVE)))
@@ -396,7 +404,10 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         || st.borg.tr(BI_ISFIXDEX) != 0
         || st.borg.tr(BI_ISFIXCON) != 0
         || st.borg.tr(BI_ISFIXALL) != 0)
-        && (borg_spell(st, RESTORATION) || borg_spell(st, REVITALIZE))
+        && (borg_spell(st, RESTORATION)
+            || borg_spell(st, REVITALIZE)
+            // borg-reborn-rs (#1508): RESTORE_STAT for all five.
+            || crate::borg_item_use::borg_zap_restoration_rod(st))
     {
         return true;
     }
@@ -437,7 +448,8 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     // Cure cuts
     if st.borg.tr(BI_ISCUT) != 0
         && q < param(Param::recover_costly_cut_chance)
-        && (borg_use_staff_fail(st, st.item_val.sv_staff_curing)
+        && ((cure_light_cuts_ok() && crate::borg_item_use::borg_use_cure_light_staff(st))
+            || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
             || borg_zap_rod(st, st.item_val.sv_rod_curing)
             || borg_zap_rod(st, st.item_val.sv_rod_healing)
             || borg_activate_item(st, st.act.heal1)
@@ -468,7 +480,10 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     if st.borg.tr(BI_ISBLIND) != 0
         && q < param(Param::recover_costly_blind_chance)
         && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
+            // borg-reborn-rs (#1509): CURE:BLIND, then telepathy.
+            || crate::borg_item_use::borg_eat_second_sight(st)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
+            || crate::borg_item_use::borg_use_cure_light_staff(st)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
             || borg_quaff_crit(st, false)
             || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
@@ -483,6 +498,7 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
             || borg_quaff_crit(st, false)
+            || crate::borg_item_use::borg_use_cure_light_staff(st)
             || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
             || borg_activate_item(st, st.act.cure_confusion)
             || borg_zap_rod(st, st.item_val.sv_rod_curing))
@@ -570,7 +586,8 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         .iter().any(|&condition| st.borg.tr(condition) != 0);
     let combat_regen = engine::player_has(PF_COMBAT_REGEN);
     let (y, x) = (st.borg.c.y, st.borg.c.x);
-    let rest_hp = st.borg.tr(BI_ISBLIND) == 0
+    let bat_walk = crate::borg_escape::bat_form_defers_rest(st);
+    let rest_hp = !bat_walk && st.borg.tr(BI_ISBLIND) == 0
         && st.borg.tr(BI_ISPOISONED) == 0
         && st.borg.tr(BI_ISCUT) == 0
         && st.borg.tr(BI_ISWEAK) == 0
@@ -637,7 +654,7 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     // Rest until HP and SP are full (player-util.c:1500-1501).
     // Combat regenerators have no mana-rest floor because their SP drains.
-    if mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
+    if !bat_walk && mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
         && p < mana_rest_danger_gate(
             param(Param::recover_mana_rest_full_hp) != 0,
             st.borg.tr(BI_CURHP),
@@ -1753,5 +1770,20 @@ mod unseen_tests {
         assert!(unseen_followed_next(true, true, false), "stays set within the window");
         assert!(!unseen_followed_next(true, false, true), "the window lapsed");
         assert!(!unseen_followed_next(false, false, true), "a first attack");
+    }
+}
+
+#[cfg(test)]
+mod cure_light_staff_tests {
+    /// #1510: object.txt: the staff takes 20 off a cut and off confusion, and
+    /// cures blindness, which is why only a small cut is its business
+    /// (`item_use_cure_light_cut_max`, 40: two uses).
+    #[test]
+    fn the_staff_does_what_the_data_says() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let staff = object.split("name:Cure Light Wounds\ntype:staff").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert!(staff.contains("effect:TIMED_DEC:CUT\ndice:20"));
+        assert!(staff.contains("effect:TIMED_DEC:CONFUSED\ndice:20"));
+        assert!(staff.contains("effect:CURE:BLIND"));
     }
 }

@@ -179,10 +179,18 @@ pub fn borg_quaff_potion(st: &mut BorgState, sval: i32) -> bool {
 }
 
 pub(crate) fn can_read_now(st: &BorgState) -> bool {
-    !engine::no_light()
-        && st.borg.tr(BI_ISBLIND) == 0
-        && st.borg.tr(BI_ISCONFUSED) == 0
-        && st.borg.tr(BI_ISFORGET) == 0
+    can_read_with(
+        engine::no_light(),
+        st.borg.tr(BI_ISBLIND) != 0,
+        st.borg.tr(BI_ISCONFUSED) != 0,
+        st.borg.tr(BI_ISFORGET) != 0,
+    )
+}
+
+/// `can_read_now` on the four conditions: a scroll is read in the light, not
+/// blind, not confused and not amnesiac.
+pub(crate) fn can_read_with(no_light: bool, blind: bool, confused: bool, forget: bool) -> bool {
+    !no_light && !blind && !confused && !forget
 }
 
 /// Attempt to read the given scroll (by sval).
@@ -544,6 +552,41 @@ pub(crate) fn device_would_fire(st: &mut BorgState, tval: u32, sval: i32) -> boo
 /// last resort, not a counted escape), without a key.
 pub(crate) fn staff_use_ok(st: &BorgState, level: i32, max_failure: i32) -> bool {
     device_fail(device_skill(st), level) <= max_failure
+}
+
+/// borg-reborn-rs (#1510, `item_use_cure_light_staff`): use a Staff of Cure
+/// Light Wounds (HEAL_HP 20, CURE:BLIND, TIMED_DEC:CUT 20, TIMED_DEC:CONFUSED
+/// 20) with the failure check. False, and no key, with the switch off.
+pub(crate) fn borg_use_cure_light_staff(st: &mut BorgState) -> bool {
+    param(Param::item_use_cure_light_staff) != 0
+        && borg_use_staff_fail(st, st.item_val.sv_staff_cure_light)
+}
+
+/// borg-reborn-rs (#1508, `item_use_restoration_rod`): zap a Rod of
+/// Restoration (RESTORE_STAT for the five stats, RESTORE_EXP). False, and no
+/// key, with the switch off.
+pub(crate) fn borg_zap_restoration_rod(st: &mut BorgState) -> bool {
+    param(Param::item_use_restoration_rod) != 0 && borg_zap_rod(st, st.item_val.sv_rod_restoration)
+}
+
+/// borg-reborn-rs (#1510, `item_use_cure_light_cut_max`): whether a cut of this
+/// many game turns is small enough for the Staff of Cure Light Wounds
+/// (`TIMED_DEC:CUT` 20, object.txt): a nasty or worse cut is left to the full
+/// cures, as a staff charge per 20 turns would not keep up.
+pub(crate) fn cure_light_cut_ok(cut: i32) -> bool {
+    cut <= param(Param::item_use_cure_light_cut_max)
+}
+
+/// borg-reborn-rs (#1509, `item_use_emergency_mushroom`): the switch.
+pub(crate) fn emergency_mushroom_on() -> bool {
+    param(Param::item_use_emergency_mushroom) != 0
+}
+
+/// borg-reborn-rs (#1509, `item_use_second_sight`): eat a Second Sight
+/// mushroom (CURE:BLIND, then telepathy). False, and no key, with the switch off.
+pub(crate) fn borg_eat_second_sight(st: &mut BorgState) -> bool {
+    param(Param::item_use_second_sight) != 0
+        && borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_second_sight)
 }
 
 /// Attempt to use the given (charged) staff (by sval).
@@ -1128,6 +1171,25 @@ fn drink_permanent_gain(st: &mut BorgState) -> bool {
     (exp && borg_quaff_potion(st, st.item_val.sv_potion_inc_exp)) || (star && borg_quaff_potion(st, sval))
 }
 
+/// borg-reborn-rs (#1508): the item steps that restore experience: with
+/// `rod` a ready Rod of Restoration, which a charging rod does not offer, and
+/// then the Restore Life Levels potion. A ready rod keeps the potion.
+pub(crate) fn restore_experience_items(st: &mut BorgState, rod: bool) -> bool {
+    let (rod_sval, potion_sval) = (st.item_val.sv_rod_restoration, st.item_val.sv_potion_restore_life);
+    restore_experience_with(rod, |st| borg_zap_rod(st, rod_sval), |st| borg_quaff_potion(st, potion_sval), st)
+}
+
+/// `restore_experience_items`' order: the rod (only with `rod`), then the
+/// potion, each step only if the one before did nothing.
+fn restore_experience_with<S>(
+    rod: bool,
+    zap: impl FnOnce(&mut S) -> bool,
+    quaff: impl FnOnce(&mut S) -> bool,
+    st: &mut S,
+) -> bool {
+    (rod && zap(st)) || quaff(st)
+}
+
 /// Use things in a useful, but non-essential, manner.
 pub fn borg_use_things(st: &mut BorgState) -> bool {
     /* Quaff experience restoration potion */
@@ -1138,7 +1200,7 @@ pub fn borg_use_things(st: &mut BorgState) -> bool {
             || borg_activate_item(st, st.act.restore_exp)
             || borg_activate_item(st, st.act.restore_st_lev)
             || borg_activate_item(st, st.act.restore_life)
-            || borg_quaff_potion(st, st.item_val.sv_potion_restore_life))
+            || restore_experience_items(st, param(Param::item_use_restoration_rod) != 0))
     {
         return true;
     }
@@ -1580,5 +1642,31 @@ mod tests {
         assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(1));
         pack[4].aware = true;
         assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(4));
+    }
+}
+
+#[cfg(test)]
+mod restore_experience_tests {
+    use super::restore_experience_with;
+
+    /// #1508 (review of #1519): a ready rod keeps the potion; a charging rod
+    /// (`borg_zap_rod` declines a rod with no charge) lets the potion go; with
+    /// the switch off the rod is never tried.
+    #[test]
+    fn a_ready_rod_keeps_the_potion_and_a_charging_rod_allows_it() {
+        let run = |rod: bool, ready: bool, potion: bool| {
+            let mut calls: Vec<&str> = Vec::new();
+            let used = restore_experience_with(
+                rod,
+                |c: &mut Vec<&str>| { c.push("zap"); ready },
+                |c: &mut Vec<&str>| { c.push("quaff"); potion },
+                &mut calls,
+            );
+            (used, calls)
+        };
+        assert_eq!(run(true, true, true), (true, vec!["zap"]), "a ready rod: the potion is kept");
+        assert_eq!(run(true, false, true), (true, vec!["zap", "quaff"]), "a charging rod: the potion");
+        assert_eq!(run(false, true, true), (true, vec!["quaff"]), "switch off: the potion, as before");
+        assert_eq!(run(true, false, false), (false, vec!["zap", "quaff"]), "neither");
     }
 }

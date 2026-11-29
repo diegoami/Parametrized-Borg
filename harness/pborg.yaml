@@ -304,7 +304,11 @@ borg_param_town_home_reserve: 1
 # the zoo.
 
 borg_param_town_prepared_percent: 8
-borg_param_town_prepared_poison: 3
+# #1503 (owner, 2026-11-29: "too many poison potions now ... buy a little less
+# once it is covered"): the shared poison row 3 -> 2 copies. A Neutralize
+# Poison, a Cure Critical Wounds, a Cure Poison mushroom or a device charge is
+# one copy on it, and the Neutralize Poison's own row below counts it again.
+borg_param_town_prepared_poison: 2
 # #1433 (owner, 2026-11-29: Detect Invisible worth less overall, "but it must be
 # there"): 4 -> 3 copies, and its read curve below 20/10/3 -> 15/8/2 percent.
 borg_param_town_prepared_invisible: 3
@@ -333,7 +337,10 @@ borg_param_town_prepared_fear: 2
 # Shipped on by the owner (2026-11-23) before a zoo measurement; 0 0 0 0 0
 # = the play before #1134.
 borg_param_town_prepared_poison_percent: 0
-borg_param_town_prepared_neutralize: 2
+# #1503: 2 -> 1 copy. The first one is kept (it is what #1140 drinks); the
+# spares are the shared row's and the tail's. Worth 40 percent a copy, so the
+# row's pull was 80 percent of the trip weight at two copies.
+borg_param_town_prepared_neutralize: 1
 borg_param_town_prepared_neutralize_percent: 40
 borg_param_town_prepared_ccw: 2
 borg_param_town_prepared_ccw_percent: 112
@@ -347,8 +354,8 @@ borg_param_town_prepared_ccw_percent: 112
 borg_param_town_prepared_ccw_tail_percent: 50
 # The same for every other prepared remedy (owner, 2026-11-29: "we need to have
 # curves for all of these"; a hypothesis until borg-zoo measures it): past its
-# copies (Detect Invisible 3, Remove Curse 2, confusion 2, fear 2, poison 3,
-# Neutralize Poison 2) each is worth less than the last, never nothing, up to
+# copies (Detect Invisible 3, Remove Curse 2, confusion 2, fear 2, poison 2,
+# Neutralize Poison 1) each is worth less than the last, never nothing, up to
 # this percent of the row's whole requirement. 25: smaller than Cure Critical
 # Wounds', which is the dear one to run short of. 0 = the ceilings of #863.
 borg_param_town_prepared_tail_percent: 25
@@ -401,6 +408,21 @@ borg_param_town_device_escape: 5
 borg_param_town_device_detect: 5
 borg_param_town_device_control: 5
 borg_param_town_device_escape_min_gold: 3000
+
+# The multi-cure bonus (#1504, owner, 2026-11-29: "increase the value of multi
+# cure devices"; buy the cures a Black Market has "if available and
+# affordable"; a hypothesis until borg-zoo measures it). A Rod or Staff of Curing or
+# of Healing, or a Mushroom of Fast Recovery or Clear Mind (the wares the core uses),
+# that answers several afflictions (poison, confusion, blindness, fear, cuts, stun) is worth this percent of the trip weight for each one after
+# the first, at most four (a Staff or Rod of Curing answers five), on top of the
+# rows it already fills. 24: three copies of a shared prepared row (8) for each
+# extra affliction, so a Rod of Curing is worth about as much as a Cure Critical
+# Wounds row copy, to be bought with spare gold only: it counts once the dear
+# rows are paid (town_prepared_dear_after_recall), after Recall, the staples and
+# Cure Critical Wounds; what is carried keeps its bonus below that gate, so it is
+# not sold or dropped after the purchase. A potion is not counted. The Black Market's budget
+# (borg_black_market_max_percentage, 500 kept back) is unchanged. 0 = off.
+borg_param_town_multicure_percent: 24
 
 # P9 candidate settings (#1103), all neutral during P8. Candidate market
 # threshold: 6000 less 100 gold per character level, with a minimum of zero.
@@ -465,7 +487,12 @@ borg_param_town_staple_ccw: 4
 # borg-zoo measures it): the knee 12 -> 8 and the curve scale 175 -> 125 below, and
 # each class's by about the same ratio (knee x 2/3, scale x 5/7), much less buying of
 # spares; the reserve of 6 stays, so the first six are still bought first.
-borg_param_town_staple_phase: 8
+# #1503 (owner, 2026-11-29: "the curve should make it buy less phase doors"):
+# the knee 8 -> 6 and the curve scale 125 -> 100 (each class's by the same ratio,
+# 0.75 and 0.8: knee Warrior, Paladin, Rogue, Blackguard 8, Ranger 11; scale
+# Warrior 42, Priest 71, Paladin 57, Rogue 71, Ranger 85, Blackguard 28). The
+# reserve (3, class values unchanged) is what keeps it there.
+borg_param_town_staple_phase: 6
 borg_param_town_staple_oil: 10
 borg_param_town_staple_food: 4
 borg_param_town_staple_light: 4
@@ -579,15 +606,16 @@ borg_param_town_recall_value_percent: 100
 # scroll is valued on a diminishing curve on the trip weight, each worth less
 # than the last and never nothing, with the reserve a requirement on top.
 # Higher values the spares more. 0 = before #859 (the reserve alone).
-# 250 (owner, 2026-11-29: "do not buy so few; buy more when money can be
+# 180 (#1503, owner, 2026-11-29: "the curve for WoR is also too much", after
+# 250; before that "do not buy so few; buy more when money can be
 # spared", then 400 and 300 were each "too much"; a hypothesis until
 # borg-zoo measures it): weight and demand scale together, so at the usual
-# trip weight the third scroll is worth about two and a half times what it
-# was at 110 (400: four times), and spares are bought whenever the purse has
+# trip weight the third scroll is worth about 1.8 times what it
+# was at 110 (250: 2.5 times, 400: four times), and spares are bought whenever the purse has
 # more than buy_recall_from_gold left. town_recall_value_percent is not read
 # while this is above 0 (the curve does not use the walk it saves).
 
-borg_param_town_recall_curve_scale_percent: 250
+borg_param_town_recall_curve_scale_percent: 180
 
 # The first Word of Recall is urgent (#859, owner: "Word of recall should have
 # a high value"): when the next trip reaches prepared_recall_depth and none
@@ -1304,7 +1332,7 @@ borg_param_town_heal_curve_scale_percent: 100
 # Door curve stretches as healing's (weight and demand together); the oil
 # scale weights each flask's thrown damage (flasks kept as lantern fuel are
 # not changed). 100 = before #682. Class exceptions are below.
-borg_param_town_phase_curve_scale_percent: 125
+borg_param_town_phase_curve_scale_percent: 100
 borg_param_town_oil_curve_scale_percent: 100
 
 # #1119: first discretionary radius-one room-lighting cast needs evidence of darkness.
@@ -1368,8 +1396,11 @@ borg_param_town_ranger_arrows_curve_scale_percent: 0
 # weight, never bought). Impact: see CALIBRATION (#831).
 
 borg_param_town_invisible_count: 2
-borg_param_town_invisible_percent: 15
-borg_param_town_invisible_evil_percent: 8
+# #1503 (owner, 2026-11-29: "and detect invisible", then the 15/8/2 -> 10/5/1
+# proposed "too steep"): the read curve 15/8/2 -> 12/6/2 percent (a fifth off the
+# first two; the spell classes' 2 stays). The prepared copies stay at 3.
+borg_param_town_invisible_percent: 12
+borg_param_town_invisible_evil_percent: 6
 borg_param_town_invisible_spell_percent: 2
 
 # Phase Door reserve (#761, owner 2026-11-20: "we need to value phase doors
@@ -1383,7 +1414,84 @@ borg_param_town_invisible_spell_percent: 2
 # each worth 150 percent of the trip's escape weight (owner, 2026-11-22: "the
 # other ones too": a first 4 left 13-50 percent of the real shopping visits with
 # 5 or fewer, 0-7 percent now).
-borg_param_town_phase_reserve: 6
+# #1503 (owner, 2026-11-29: "a small rebalance of phase door and put its minimum
+# to 3, not 6"; a hypothesis until borg-zoo measures it): the default reserve 6 -> 3.
+# The Priest's 8, the Ranger's and Blackguard's 10 (class overrides below) are
+# unchanged. The copies past the reserve are still valued by the Phase Door curve
+# and its staple knee, so a Borg with gold keeps buying; only the part bought
+# before arrows, oil and potions is smaller.
+borg_param_town_phase_reserve: 3
+# The curves stop (#1503, owner, 2026-11-29: "even if they have 100k au they stop
+# stocking up"; a hypothesis until borg-zoo measures it). The Phase Door, Word of
+# Recall and Detect Invisible curves are diminishing but never reach nothing, and
+# gold left unspent is worth nothing (borg_town_w_gold 0), so a rich Borg bought
+# about thirty Phase Doors before the pack or the weight stopped it (with an
+# unlimited purse; the owner's 100k was an example, not a target). The planner
+# now offers no more than this many of each in all (the pack counted), never fewer
+# than the kind's reserve; 0 = no cap. Phase Door 15 (the Ranger 20, below), Word of
+# Recall 5, Detect Invisible 5. A Cure Critical Wounds and the poison cures have no
+# such cap (the owner asked CCW to keep buying).
+borg_param_town_phase_max: 15
+borg_param_town_recall_max: 5
+borg_param_town_invisible_max: 5
+# Teleportation and Teleport Level scrolls (owner: teleports are escapes too): 8 of each.
+borg_param_town_teleport_max: 8
+
+# What a large purse wants (#1503, owner, 2026-11-29: borgs "sitting on" a big
+# purse "and not covering their needs"; value rising, not linearly, with the money to
+# spend, healing first, then escape, then protection; ALL objects, the Black Market's
+# and weapons and armor too, so that a rich Borg decides to buy something expensive;
+# affliction cures more important than protection, and "all else" less; "100k" was an
+# example, not a target). A hypothesis until borg-zoo measures it, and every
+# threshold and size below is a placeholder, not derived from any purse.
+# A rich Borg's budget never binds, so an expensive ware is kept out by the pack slot
+# and the weight it costs against its value, and a requirement it has met stays met.
+# So two things rise on the same ramp, nothing up to the threshold (the purse after
+# the urgent needs), then x*x/(1+x*x) of the maximum, x the gold past the threshold
+# over the threshold: half the maximum at twice the threshold, nine tenths at four times:
+# - the weight of every row of a category (_percent), most important first:
+#   healing (the heal curve and reserve, wounds, Cure Critical Wounds, the first
+#   cures, restore life levels); cures (poison, confusion, blindness, fear, cuts,
+#   stun, Remove Curse, the prepared confusion and fear rows; not the prepared poison
+#   rows (Neutralize Poison): the owner asked for fewer poison cures once covered); escape (Phase Door, Word of
+#   Recall, teleports, level escapes, escape devices); protection (the resists, the
+#   combat buff); speed; the stat potions; upkeep (enchantment, identification,
+#   recharging, gain experience, the restore-stat reserve, books, banishment,
+#   destruction); all (every other kind of ware: light, food, detection, and so on;
+#   every ware by its effect, so the Black Market's). The staples' knee rows are not
+#   scaled;
+# - the copies wanted (_copies) of healing (Cure Critical Wounds, the prepared row),
+#   cures (each confusion and fear remedy row, not the poison rows, #1503) and escape (Phase Door on the
+#   reserve; town_phase_max rises with it). Valued, not a carry floor.
+# Gear (armor, weapons, rings: borg_town_w_power) has its own ramp, carried in the
+# model as a policy row. 0 = off. The order of the thresholds is the order of need.
+# The curve's steepness (owner: "the curve is more important" than the thresholds):
+# the ramp is the maximum times x^k/(1+x^k), x the gold past the threshold over the
+# threshold. Nothing at the threshold and half the maximum at twice it whatever k; k
+# sets how sharply it turns: 1 rises at once and saturates slowly, 2 starts gently and
+# saturates quickly, 4 is flat, then steep near twice the threshold, then flat.
+borg_param_town_wealth_curve_power: 2
+borg_param_town_wealth_healing_from: 3000
+borg_param_town_wealth_healing_percent: 100
+borg_param_town_wealth_healing_copies: 4
+borg_param_town_wealth_cures_from: 4000
+borg_param_town_wealth_cures_percent: 100
+borg_param_town_wealth_cures_copies: 2
+borg_param_town_wealth_escape_from: 6000
+borg_param_town_wealth_escape_percent: 75
+borg_param_town_wealth_escape_copies: 3
+borg_param_town_wealth_protection_from: 12000
+borg_param_town_wealth_protection_percent: 50
+borg_param_town_wealth_speed_from: 20000
+borg_param_town_wealth_speed_percent: 50
+borg_param_town_wealth_stats_from: 30000
+borg_param_town_wealth_stats_percent: 50
+borg_param_town_wealth_upkeep_from: 16000
+borg_param_town_wealth_upkeep_percent: 50
+borg_param_town_wealth_all_from: 40000
+borg_param_town_wealth_all_percent: 25
+borg_param_town_wealth_gear_from: 5000
+borg_param_town_wealth_gear_percent: 100
 borg_param_town_phase_reserve_percent: 150
 
 # First cures before the Phase Door reserve (#987): a 127-gold Ranger bought
@@ -1763,13 +1871,16 @@ borg_param_caution_immobile_step_to_exit: 1
 # Confusion (#837, owner 2026-11-21, from the three deaths of borg-zoo#566:
 # Mage 834355294 and Necromancer 2074919561 at a grey mushroom patch, Mage
 # 470098014 at a kobold shaman, each with Cure Light Wounds in the pack). 0 = C
-# for each; borg-zoo measures them.
+# for each; borg-zoo measures them. Both shipped 1 on the owner's word
+# (2026-11-29: "set it to one ... activate everything and ship all active"),
+# before a measurement; with the Staff of Cure Light Wounds (#1510) on, the
+# staff is a confusion cure under the same switch.
 # - caution_confused_clw_cure: a Potion of Cure Light Wounds is a confusion
 #   cure (20 turns off, object.txt), after Clear Mind, CSW and CCW.
 # - caution_confused_cure_before_walk: a confused Borg carrying a cure does not
 #   start a Desperate for Stairs walk before it. 2: none at all while confused.
-borg_param_caution_confused_clw_cure: 0
-borg_param_caution_confused_cure_before_walk: 0
+borg_param_caution_confused_clw_cure: 1
+borg_param_caution_confused_cure_before_walk: 1
 borg_param_attack_mobile_threat_first: 1
 borg_param_attack_mobile_threat_percent: 50
 
@@ -2170,7 +2281,7 @@ borg_param_unseen_max_shots: 3
 # unseen_spread 1 = erratic movers and a blast's reach spread the belief.
 borg_param_unseen_death_stops_shots: 0
 borg_param_unseen_light_reveal: 0
-borg_param_unseen_spread: 0
+borg_param_unseen_spread: 1
 # #885: 1 = a floor the engine shows dark loses a stale BORG_LIGHT (lit once
 # by a monster's light). #917: 1 = passable rubble stops the Borg's view, as
 # the engine's (terrain.txt: no LOS). Both shipped 1 (owner, 2026-11-23:
@@ -2471,7 +2582,7 @@ borg_param_attack_preference_warrior_thrown_permille: 1200
 borg_param_town_heal_curve_scale_percent_warrior: 50
 borg_param_town_heal_reserve_hp_percent_warrior: 100
 borg_param_town_devices_percent__warrior: 75
-borg_param_town_phase_curve_scale_percent__warrior: 53
+borg_param_town_phase_curve_scale_percent__warrior: 42
 borg_param_caution_breeder_hunt_max_count__warrior: 7
 borg_param_prepared_dl2_min_clevel__warrior: 6
 borg_param_prepared_dl34_min_hp__warrior: 0
@@ -2483,7 +2594,7 @@ borg_param_prepared_deep_clevel_offset__warrior: 7
 borg_param_prepared_deep_min_clevel__warrior: 0
 borg_param_prepared_deep_max_clevel__warrior: 40
 borg_param_town_staple_clw__warrior: 7
-borg_param_town_staple_phase__warrior: 10
+borg_param_town_staple_phase__warrior: 8
 borg_param_town_staple_oil__warrior: 15
 borg_param_attack_throw_point_blank_divisor__warrior: 0
 borg_param_stair_scum_slack_steps__warrior: 4
@@ -2538,7 +2649,7 @@ borg_param_attack_preference_priest_spell_permille: 1700
 borg_param_town_heal_curve_scale_percent_priest: 125
 borg_param_town_heal_reserve_hp_percent_priest: 250
 borg_param_town_devices_percent__priest: 125
-borg_param_town_phase_curve_scale_percent__priest: 89
+borg_param_town_phase_curve_scale_percent__priest: 71
 borg_param_town_oil_curve_scale_percent__priest: 150
 borg_param_light_detect_evil_spell_min_level__priest: 10
 borg_param_prepared_dl2_min_clevel__priest: 10
@@ -2585,7 +2696,7 @@ borg_param_attack_preference_paladin_melee_permille: 1800
 borg_param_attack_preference_paladin_spell_permille: 1200
 borg_param_town_heal_curve_scale_percent_paladin: 75
 borg_param_town_heal_reserve_hp_percent_paladin: 150
-borg_param_town_phase_curve_scale_percent__paladin: 71
+borg_param_town_phase_curve_scale_percent__paladin: 57
 borg_param_town_oil_curve_scale_percent__paladin: 125
 borg_param_light_detect_evil_spell_min_level__paladin: 10
 borg_param_caution_breeder_hunt_max_count__paladin: 6
@@ -2598,7 +2709,7 @@ borg_param_prepared_deep_clevel_offset__paladin: 9
 borg_param_prepared_deep_min_clevel__paladin: 0
 borg_param_prepared_deep_max_clevel__paladin: 42
 borg_param_town_staple_clw__paladin: 5
-borg_param_town_staple_phase__paladin: 10
+borg_param_town_staple_phase__paladin: 8
 borg_param_town_staple_oil__paladin: 11
 borg_param_attack_throw_point_blank_divisor__paladin: 0
 borg_param_explore_bfs_max_hp__paladin: 31
@@ -2610,7 +2721,7 @@ borg_param_attack_preference_rogue_projectile_permille: 1300
 borg_param_attack_preference_rogue_thrown_permille: 1600
 borg_param_attack_arrow_point_blank_divisor_rogue: 3
 borg_param_town_devices_percent__rogue: 135
-borg_param_town_phase_curve_scale_percent__rogue: 89
+borg_param_town_phase_curve_scale_percent__rogue: 71
 borg_param_town_oil_curve_scale_percent__rogue: 125
 borg_param_caution_breeder_hunt_max_count__rogue: 6
 borg_param_prepared_dl2_min_clevel__rogue: 7
@@ -2622,7 +2733,7 @@ borg_param_prepared_mid_clevel_offset__rogue: 0
 borg_param_prepared_deep_clevel_offset__rogue: 12
 borg_param_prepared_deep_min_clevel__rogue: 0
 borg_param_prepared_deep_max_clevel__rogue: 45
-borg_param_town_staple_phase__rogue: 10
+borg_param_town_staple_phase__rogue: 8
 borg_param_attack_throw_point_blank_divisor__rogue: 0
 borg_param_explore_bfs_max_hp__rogue: 33
 borg_param_stair_scum_slack_steps__rogue: 3
@@ -2632,8 +2743,9 @@ borg_param_town_quiver_trim_reserve__rogue: 60
 borg_param_attack_preference_ranger_projectile_permille: 2000
 borg_param_attack_arrow_point_blank_divisor_ranger: 2
 borg_param_town_devices_percent__ranger: 115
-borg_param_town_phase_curve_scale_percent__ranger: 106
+borg_param_town_phase_curve_scale_percent__ranger: 85
 borg_param_town_phase_reserve__ranger: 10
+borg_param_town_phase_max__ranger: 20
 borg_param_town_first_cure__ranger: 2
 borg_param_town_oil_curve_scale_percent__ranger: 50
 borg_param_caution_breeder_hunt_max_count__ranger: 6
@@ -2650,7 +2762,7 @@ borg_param_town_oil_apart__ranger: 0
 borg_param_town_ranger_arrows_max__ranger: 50
 borg_param_town_ranger_arrows_curve_scale_percent__ranger: 50
 borg_param_town_staple_clw__ranger: 7
-borg_param_town_staple_phase__ranger: 14
+borg_param_town_staple_phase__ranger: 11
 borg_param_town_staple_oil__ranger: 6
 borg_param_explore_bfs_max_hp__ranger: 41
 borg_param_stair_scum_slack_steps__ranger: 3
@@ -2660,7 +2772,7 @@ borg_param_town_departure_free_weight__ranger: 110
 # blackguard
 borg_param_attack_preference_blackguard_melee_permille: 1600
 borg_param_attack_preference_blackguard_spell_permille: 1400
-borg_param_town_phase_curve_scale_percent__blackguard: 35
+borg_param_town_phase_curve_scale_percent__blackguard: 28
 borg_param_caution_breeder_hunt_max_count__blackguard: 8
 borg_param_prepared_dl2_min_clevel__blackguard: 7
 borg_param_prepared_dl34_min_hp__blackguard: 0
@@ -2672,7 +2784,7 @@ borg_param_prepared_deep_clevel_offset__blackguard: 7
 borg_param_prepared_deep_min_clevel__blackguard: 0
 borg_param_prepared_deep_max_clevel__blackguard: 40
 borg_param_town_staple_clw__blackguard: 7
-borg_param_town_staple_phase__blackguard: 10
+borg_param_town_staple_phase__blackguard: 8
 borg_param_town_staple_oil__blackguard: 14
 borg_param_town_phase_reserve__blackguard: 10
 borg_param_attack_throw_point_blank_divisor__blackguard: 0
@@ -2742,3 +2854,16 @@ borg_param_town_keep_last_class_book: 1
 # seed 212818316) died blind at CL17/DL7 holding three; its engine effect is
 # CURE:BLIND (object.txt). Hypothesis: no zoo measurement yet.
 borg_param_caution_blind_true_seeing: 1
+
+# #1507-#1510 (owner, 2026-11-29: "set them to one"): use for the attack and
+# utility wares the Borg never used, each with its use rule and each off the
+# never-used kinds (#443) while on, so the planner may buy and keep it. Every
+# one is a hypothesis: no zoo measurement yet (RULES 14). The Staff of Cure
+# Light Wounds cures confusion with caution_confused_clw_cure (now 1), as the
+# potion.
+borg_param_item_use_cure_light_staff: 1
+borg_param_item_use_second_sight: 1
+borg_param_item_use_emergency_mushroom: 1
+borg_param_item_use_restoration_rod: 1
+borg_param_attack_dragons_breath_wand: 1
+borg_param_attack_dispel_undead_scroll: 1

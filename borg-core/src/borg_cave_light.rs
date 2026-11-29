@@ -36,6 +36,10 @@ pub const BORG_LIGHT: u16 = 0x10;
 /// borg-flow-misc.c). The player grid is always entry 0 of the light set
 /// after `borg_update_light()` when the player has a light.
 pub struct LightState {
+    /// Cast origins (y, x) for this level. Each attempt covers the spell's
+    /// living-only rectangle for retry purposes.
+    pub(crate) detect_life_attempts: std::collections::BTreeSet<(i32, i32)>,
+    pub(crate) detect_life_last_attempt: Option<crate::borg::BorgTime>,
     pub(crate) detected_entries: std::collections::BTreeSet<(i32, i32)>,
     pub(crate) room_lighting: crate::borg_light::RoomLighting,
     /// `borg_light_n`
@@ -55,6 +59,8 @@ pub struct LightState {
 impl Default for LightState {
     fn default() -> Self {
         LightState {
+            detect_life_attempts: std::collections::BTreeSet::new(),
+            detect_life_last_attempt: None,
             detected_entries: std::collections::BTreeSet::new(),
             room_lighting: Default::default(),
             light_n: 0,

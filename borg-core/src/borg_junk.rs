@@ -1273,7 +1273,8 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
         if item.iqty == 0 || crate::borg_light::keep_fuel_stack(st, i as usize)
             || crate::borg_ranged::keep_stack(st, i as usize)
             || keeps_restore_life(st, i as usize, false, false)
-            || crate::borg_town_home::keep_in_dungeon(st, i as usize) { // borg-reborn-rs (#1241): retain useful Home candidates until town.
+            || crate::borg_town_home::keep_in_dungeon(st, i as usize) // borg-reborn-rs (#1241): retain useful Home candidates until town.
+                && !crate::borg_light::unlight_dead_weight(st, &item) { // (#1540): not a light-only light an Unlight class cannot use.
             continue;
         }
 
@@ -1347,6 +1348,13 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
             value = 0;
         }
 
+        /* borg-reborn-rs (#1540): and a light that is only light, which an
+         * Unlight class (the Necromancer) cannot use: an ego lantern kept
+         * its value above the depth's cutoff for the whole game */
+        if crate::borg_light::unlight_dead_weight(st, &item) {
+            value = 0;
+        }
+
         /* Crush missiles that aren't mine */
         if (tval == TV_SHOT || tval == TV_ARROW || tval == TV_BOLT)
             && i32::from(item.tval) != st.borg.tr(BI_AMMO_TVAL)
@@ -1405,6 +1413,19 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
 
     /* if we found something junky, junk it */
     if b_i != -1 {
+        /* borg-reborn-rs (#1540, review of #1542): the drop is ignored where
+         * it lands, under the Borg. Off clear floor (stairs, a trap, a glyph,
+         * a pile) the engine scatters it, and `pickup_always` takes it back
+         * on the next step, so step to clear floor first, as `drop_surplus`
+         * does (#1397). The what-if scan left the traits of the pack
+         * without the item: examine the inventory again before leaving. */
+        if let Some(stepped) = step_to_drop_floor(st) {
+            if fix {
+                crate::borg_trait::borg_notice(st, true);
+            }
+            return stepped;
+        }
+
         /* Message (C prints the value of the last item scanned) */
         note_desc(st, "# Dropping junk ", b_i, &format!(" (valued at {})", value));
 

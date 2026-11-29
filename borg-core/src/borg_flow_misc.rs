@@ -1415,6 +1415,8 @@ pub fn borg_check_rest(st: &mut BorgState, y: i32, x: i32) -> bool {
 }
 
 /// Shared safety checks for ordinary rests and recovery from timed conditions.
+/// Keep the full-HP combat-regeneration guard in `borg_check_rest` so the
+/// complete recovery rest can use these checks directly.
 /// Complete rest permits full-HP combat regenerators to wait for timed effects
 /// (player-util.c:player_resting_complete_special:1495-1510 and
 /// player-timed.c:player_timed_continues_rest:1142-1153).
