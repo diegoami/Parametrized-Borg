@@ -212,3 +212,15 @@ nor counts confirmed evictions once.
 - P2, a purchase after the budget: a Home purchase needs a move left for its deposit
   (`may_buy_for_home` asks `moves_left`). No native case with a spent budget and an
   affordable offer.
+
+### Shipped on (owner, 2026-11-29)
+
+`town_home_slot_groups` and `town_home_gate_reserve` are 1 in `harness/pborg.yaml`
+at the owner's word ("we ship with settings on, after review"), after the Codex
+rereview of #1459 at `d989b748` found no blocker for the shipped settings. Not
+measured (RULES 14); 0 restores the earlier play for a zoo comparison (RULES 20).
+The two last findings of that rereview are fixed in the same PR: no staged loadout
+starts once the visit's Home budget is spent, and a device leaves only if the pack
+still meets the need without it. Checks with the settings on: the native town and
+exploration tests (they read the shipped file) and smoke, 4/4 identical to
+`smoke-borg-rs`, so no re-record.

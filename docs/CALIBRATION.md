@@ -9689,8 +9689,8 @@ one slot from the gear group per that many levels of max depth past
 cross-group exchange (a stack of ten or more taking the weakest gear piece's
 slot) is not built.
 
-Shipped off (RULES 28: it fixes no observed defect; the owner decides when it is
-on, PLAN P9). Every value is a hypothesis; nothing here is measured.
+Shipped on at the owner's word (2026-11-29); 0 restores the single pool. Every
+value is a hypothesis; nothing here is measured.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
@@ -9769,7 +9769,7 @@ reserve fills the supply group of #1435 (`town_home_slot_groups`).
   a gate only once withdrawn. A kind stored this visit is not taken out, and one
   taken out is not stored again (`home_moves`, borg-rs#90).
 
-Shipped off (RULES 28, PLAN P9); every number is a hypothesis.
+Shipped on at the owner's word (2026-11-29); 0 restores the single stack per kind. Every number is a hypothesis.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
