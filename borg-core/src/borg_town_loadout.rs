@@ -525,6 +525,10 @@ impl Swap {
 pub(crate) fn fixture(st: &mut BorgState, case: &str) {
     use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
     static SETUP: AtomicU8 = AtomicU8::new(0);
+    if case == "zero-sale" {
+        zero_sale_fixture(st);
+        return;
+    }
     assert!(matches!(case, "trim" | "arrival" | "arrival-shop" | "restore" | "no-storage" | "reserve-overlap" | "reserve-swap" | "reserve-book" | "reserve-budget" | "swap-spare" | "digger-swap" | "reserve-overweight" | "reserve-overweight-shop"));
     let shop_reserve = case == "reserve-overweight-shop";
     let reserve = shop_reserve || case == "reserve-overweight";
@@ -794,6 +798,46 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
             println!("#1239 town loadout passed: {case}");
             std::process::exit(0);
         }
+    }
+}
+
+/// #1448: an artifact over the melee cap is given to a shop that quotes 0
+/// gold (`birth_no_selling`), not dropped. The setup checks the plan releases
+/// it and every shop that buys it quotes 0; the Borg then plays the visit, and
+/// the case passes once the artifact has left the pack in town (the test reads
+/// the native message).
+#[cfg(feature = "test-town-loadout")]
+fn zero_sale_fixture(st: &mut BorgState) {
+    use crate::borg_spare_gear::{gear_plan, GearLocation};
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static SETUP: AtomicBool = AtomicBool::new(false);
+    let wield = inven_wield() as usize;
+    let artifact = |item: &borg_item| item.iqty > 0 && item.art_idx > 0 && crate::borg_spare_gear::melee_weapon(item);
+    if !SETUP.swap(true, Relaxed) {
+        engine::setup_test_zero_sale(st);
+        crate::borg_item::borg_find_all_items(st);
+        crate::borg_trait::borg_notice(st, true);
+        assert_eq!(crate::borg_town_live::home_melee_spares(), 2, "the shipped cap");
+        assert!(engine::player_opt(crate::headers::list_options_h::OPT_birth_no_selling), "the game's default");
+        let slot = st.items.items[..wield].iter().position(artifact).expect("the Glaive of Pain in the pack");
+        let item = st.items.items[slot];
+        let plan = gear_plan(st, wield, true);
+        assert_eq!(plan.upgrade, None, "the worn Dagger stays the best");
+        let release = |source| plan.stock.iter().find(|e| e.source == source).map(|e| e.release);
+        assert_eq!(release(GearLocation::Pack(slot)), Some(1), "the lowest-power spare of three leaves");
+        assert_eq!((release(GearLocation::Home(0)), release(GearLocation::Home(1))), (Some(0), Some(0)));
+        let native = engine::inven_object(&st.access, slot).expect("the native artifact");
+        let buyers: Vec<usize> = (0..BORG_HOME).filter(|&shop| crate::borg_store_sell::borg_store_buys(&item, shop as i32)).collect();
+        assert!(!buyers.is_empty(), "a shop buys a polearm");
+        for shop in buyers {
+            assert_eq!(native.sale_quote(shop, 1), 0, "shop {shop} quotes gold under birth_no_selling");
+        }
+        return;
+    }
+    assert_eq!(st.borg.tr(BI_CDEPTH), 0, "left town with the artifact");
+    if !st.items.items[..wield].iter().any(artifact) {
+        println!("#1239 town loadout passed: zero-sale");
+        std::process::exit(0);
     }
 }
 

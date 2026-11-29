@@ -2456,6 +2456,118 @@ pub(crate) fn setup_test_town_loadout(
     });
 }
 
+/// borg-reborn-rs (#1448): a CL20 Priest in town with no gold, wielding a
+/// Dagger (1d4) (+25,+50); two spare Daggers (+20,+40) and (+20,+38) at Home;
+/// the Glaive of Pain (artifact.txt: 6d9 (+0,+30), no flags, no activation)
+/// in the pack, the lowest-power spare of three under a cap of two. (An
+/// artifact with an activation, such as 'Narthanc', outranks plain spares in
+/// `borg_power_equipment`: the damage terms saturate.) All runes known, the
+/// town monsters removed. Under `birth_no_selling` (the default) a shop quotes
+/// 0 gold for it.
+#[cfg(feature = "test-town-loadout")]
+pub(crate) fn setup_test_zero_sale(st: &mut BorgState) {
+    use crate::headers::list_tvals_h::{TV_FOOD, TV_LIGHT, TV_SOFT_ARMOR, TV_SWORD};
+    use crate::headers::object_h::{artifact, object, object_kind, OBJ_NOTICE_ASSESSED};
+    use crate::headers::player_h::player;
+    use crate::headers::store_h::stores;
+    use crate::headers::z_rand_h::{aspect, MINIMISE};
+
+    extern "C" {
+        static player_exp: [i32; 50];
+        fn lookup_kind(tval: i32, sval: i32) -> *mut object_kind;
+        fn lookup_artifact_name(name: *const c_char) -> *const artifact;
+        fn make_fake_artifact(obj: *mut object, art: *const artifact) -> bool;
+        fn object_new() -> *mut object;
+        fn object_prep(obj: *mut object, kind: *mut object_kind, level: i32, roll: aspect);
+        fn object_copy(dest: *mut object, src: *const object);
+        fn object_free(obj: *mut object);
+        fn object_flavor_aware(p: *mut player, obj: *mut object);
+        fn gear_object_for_use(p: *mut player, obj: *mut object, qty: i32, message: bool, none_left: *mut bool) -> *mut object;
+        fn inven_carry(p: *mut player, obj: *mut object, absorb: bool, message: bool);
+        fn inven_wield(obj: *mut object, slot: i32);
+        fn wield_slot(obj: *const object) -> i32;
+        fn home_carry(obj: *mut object);
+        fn player_learn_all_runes(p: *mut player);
+        fn update_stuff(p: *mut player);
+        fn delete_monster_idx(c: *mut crate::headers::cave_h::chunk, idx: i32);
+    }
+
+    // SAFETY: test-only setup on the engine thread in town after birth; the
+    // engine owns each object once it enters the gear or Home.
+    lend(st, || unsafe {
+        while !(*player).gear.is_null() {
+            let first = (*player).gear;
+            let detached = gear_object_for_use(player, first, i32::from((*first).number), false, &mut false);
+            object_free((*detached).known);
+            object_free(detached);
+        }
+        (*player).lev = 20;
+        (*player).max_lev = 20;
+        (*player).exp = player_exp[18] * i32::from((*player).expfact) / 100;
+        (*player).max_exp = (*player).exp;
+        (*player).max_depth = 10;
+        (*player).recall_depth = 10;
+        (*player).au = 0;
+        (*player).stat_cur = [16, 12, 17, 14, 15];
+        (*player).stat_max = (*player).stat_cur;
+        player_learn_all_runes(player);
+
+        let know = |obj: *mut object| {
+            let known = object_new();
+            object_copy(known, obj);
+            (*obj).known = known;
+            (*known).notice |= OBJ_NOTICE_ASSESSED as u8;
+            (*obj).notice |= OBJ_NOTICE_ASSESSED as u8;
+            object_flavor_aware(player, obj);
+            obj
+        };
+        let plain = |tval: u32, name: &str, qty: u8| {
+            let kind = lookup_kind(tval as i32, lookup_sval(tval as i32, name));
+            assert!(!kind.is_null(), "unknown fixture item {name}");
+            let obj = object_new();
+            object_prep(obj, kind, 0, MINIMISE);
+            (*obj).number = qty;
+            if tval == TV_LIGHT { (*obj).timeout = 4500; }
+            obj
+        };
+        let dagger = |to_h: i16, to_d: i16| {
+            let obj = plain(TV_SWORD, "Dagger", 1);
+            (*obj).to_h = to_h;
+            (*obj).to_d = to_d;
+            know(obj)
+        };
+        let wear = |obj: *mut object| {
+            inven_carry(player, obj, false, false);
+            inven_wield(obj, wield_slot(obj));
+        };
+        wear(dagger(25, 50));
+        wear(know(plain(TV_SOFT_ARMOR, "Soft Leather Armour", 1)));
+        wear(know(plain(TV_LIGHT, "Wooden Torch", 1)));
+        inven_carry(player, know(plain(TV_FOOD, "Ration of Food", 5)), false, false);
+        let home = stores.add(crate::borg_store::BORG_HOME);
+        assert_eq!((*home).stock_num, 0);
+        home_carry(dagger(20, 40));
+        home_carry(dagger(20, 38));
+        let art = lookup_artifact_name(c"of Pain".as_ptr());
+        assert!(!art.is_null());
+        let glaive = object_new();
+        assert!(make_fake_artifact(glaive, art));
+        inven_carry(player, know(glaive), false, false);
+        // PU_BONUS | PU_HP | PU_MANA, engine/angband/src/player-calcs.h:36-39.
+        (*(*player).upkeep).update |= 0b1101;
+        update_stuff(player);
+        (*player).chp = (*player).mhp;
+        (*player).csp = (*player).msp;
+        let cave = crate::headers::cave_h::cave;
+        for idx in 1..i32::from((*cave).mon_max) {
+            let monster = crate::headers::cave_h::cave_monster(cave, idx);
+            if !(*monster).race.is_null() {
+                delete_monster_idx(cave, idx);
+            }
+        }
+    });
+}
+
 #[cfg(feature = "test-town-loadout")]
 pub(crate) fn strengthen_test_town_loadout(st: &mut BorgState) {
     use crate::headers::player_h::player;

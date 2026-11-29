@@ -14,6 +14,12 @@
 //! the planner never stores or buys it, and clears it at Home. The loop
 //! guards (one decision per visit, a margin for incumbents, a cooldown for
 //! evicted kinds, a move budget) live in [`Memory`], which survives the visit.
+//!
+//! #1444: a stack is valued by what it adds to the Home the group would hold
+//! (a supply by its capability's sources, a piece of gear by the properties it
+//! adds), never by a frozen score of its own. A replacement compares the Home
+//! before and after the move from the same inputs, and the margin applies to
+//! that difference.
 use crate::borg_headers::borg_item_h::borg_item;
 use crate::borg_headers::borg_trait_h::{BI_CLEVEL, BI_MAXDEPTH, BI_MAXSP, BI_RPOIS};
 use crate::borg_town_dispose::{KitItem, Place};
@@ -232,6 +238,25 @@ pub(crate) fn supply_score(capability: Capability, renews: bool, rank: usize, co
     capability.weight() * coverage * fill / 100
 }
 
+/// #1444: what the stacks of one capability give together, the largest first
+/// (`copies` already in that order): each scored at its position.
+fn capability_total(capability: Capability, renews: bool, copies: impl IntoIterator<Item = i32>) -> i64 {
+    copies.into_iter().enumerate().map(|(rank, c)| supply_score(capability, renews, rank, c)).sum()
+}
+
+/// #1444: what a new stack of `copies` adds to a capability whose Home stacks
+/// hold `held` copies each: the capability's value after the move less its
+/// value before, so a stack that would be the only source scores as the first,
+/// and one larger than the current source moves that source to second place.
+pub(crate) fn added_value(capability: Capability, renews: bool, held: &[i32], copies: i32) -> i64 {
+    let mut before = held.to_vec();
+    before.sort_by_key(|&c| std::cmp::Reverse(c));
+    let mut after = before.clone();
+    let at = after.iter().position(|&c| c < copies).unwrap_or(after.len());
+    after.insert(at, copies);
+    capability_total(capability, renews, after) - capability_total(capability, renews, before)
+}
+
 // --- gear scores --------------------------------------------------------------
 
 fn resists(item: &borg_item, element: u32, level: i16) -> bool {
@@ -342,6 +367,74 @@ pub(crate) struct Entry {
     pub(crate) score: i64,
     /// Gear only: what its properties are, for the cover.
     pub(crate) item: Option<borg_item>,
+    /// Supplies (#1444): the capability, whether it renews, and the copies, so
+    /// that the stack is valued among the sources the Home would hold. `None`
+    /// keeps `score` as it is.
+    pub(crate) source: Option<Source>,
+}
+
+/// A supply stack's part in its capability (#1444).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Source {
+    pub(crate) capability: Capability,
+    pub(crate) renews: bool,
+    pub(crate) copies: i32,
+}
+
+/// #1444: the stacks one group would hold, and what one more adds to them.
+struct Held<'a> {
+    entries: &'a [Entry],
+    group: Group,
+    start: &'a Cover,
+    set: Vec<usize>,
+    cover: Cover,
+}
+
+impl<'a> Held<'a> {
+    fn new(entries: &'a [Entry], group: Group, start: &'a Cover, set: Vec<usize>) -> Self {
+        let mut cover = start.clone();
+        for &i in &set { if let Some(item) = &entries[i].item { cover.add(item); } }
+        Held { entries, group, start, set, cover }
+    }
+
+    fn push(&mut self, i: usize) {
+        if let Some(item) = &self.entries[i].item { self.cover.add(item); }
+        self.set.push(i);
+    }
+
+    fn without(&self, v: usize) -> Held<'a> {
+        Held::new(self.entries, self.group, self.start, self.set.iter().copied().filter(|&i| i != v).collect())
+    }
+
+    fn holds(&self, i: usize) -> bool {
+        self.set.contains(&i)
+    }
+
+    /// The capability's value over the held stacks, and `extra`.
+    fn capability_value(&self, capability: Capability, extra: Option<usize>) -> i64 {
+        let mut of: Vec<usize> = self.set.iter().copied().chain(extra)
+            .filter(|&i| self.entries[i].source.is_some_and(|s| s.capability == capability)).collect();
+        of.sort_by_key(|&i| {
+            let e = &self.entries[i];
+            (std::cmp::Reverse(e.source.map_or(0, |s| s.copies)), !e.incumbent, e.slot, i)
+        });
+        let renews = of.first().is_some_and(|&i| self.entries[i].source.is_some_and(|s| s.renews));
+        capability_total(capability, renews, of.iter().map(|&i| self.entries[i].source.map_or(0, |s| s.copies)))
+    }
+
+    /// What stack `i` adds to the held ones: for gear the properties it adds
+    /// and a share of its power, for a supply its capability's value with it
+    /// less without it.
+    fn gain(&self, i: usize) -> i64 {
+        let e = &self.entries[i];
+        match (&e.item, self.group, e.source) {
+            (Some(item), Group::Gear, _) => self.cover.gain(item)
+                + e.score * i64::from(param(Param::town_home_gear_power_percent)) / 100,
+            (_, Group::Supply, Some(source)) => self.capability_value(source.capability, Some(i))
+                - self.capability_value(source.capability, None),
+            _ => e.score,
+        }
+    }
 }
 
 /// The loop guards' memory, across visits (#1435).
@@ -412,55 +505,82 @@ pub(crate) struct Placement {
     pub(crate) value: Vec<i64>,
 }
 
-/// Rank one group and keep the best `capacity`: pinned entries first, then
-/// by score (an incumbent's raised by the margin), the lighter first, the
-/// earlier slot first. A non-incumbent in its cooldown stays out unless its
-/// score has risen past the evicted one's by the margin. Decisions made
-/// earlier in the visit stand; only new entries are placed, in the room left.
+/// Rank one group and keep the best `capacity`. Pinned entries and the ones
+/// the visit already placed inside stay; then (#1444):
+///
+/// 1. the stacks at Home are kept, the best addition first, while there is room;
+/// 2. the free slots take the best additions of the others;
+/// 3. a stack replaces a kept one only when the Home after the move is worth
+///    more than the Home before it, both valued from the same inputs: what the
+///    newcomer adds to the rest must beat what the leaving stack adds to it, by
+///    the margin when a stack at Home would leave for one that is not. A
+///    newcomer for the only source of a capability is so valued as its first
+///    source.
+///
+/// A supply adds nothing at or past a third source and is not kept; a
+/// non-incumbent in its cooldown stays out unless what it adds has risen past
+/// the evicted one's value by the margin. Ties go to the lighter stack, then the
+/// incumbent, then the earlier slot. With `admit_new` false only the stacks at
+/// Home (and pinned ones) are placed.
+#[allow(clippy::too_many_arguments)]
 fn place_group(entries: &[Entry], group: Group, capacity: usize, margin: i64, memory: &Memory,
-    start: &Cover, inside: &mut [bool], values: &mut [i64]) {
-    let mut ids: Vec<usize> = (0..entries.len()).filter(|&i| entries[i].group == group).collect();
-    let mut cover = start.clone();
+    start: &Cover, admit_new: bool, inside: &mut [bool], values: &mut [i64]) {
+    let ids: Vec<usize> = (0..entries.len()).filter(|&i| entries[i].group == group).collect();
     // Entries the visit already decided keep their decision, and so do those a
     // first pass placed (the borrowing pass runs over its result).
     for &i in &ids {
         let e = &entries[i];
         if e.pinned || memory.decision(&e.key) == Some(true) { inside[i] = true; }
     }
-    let mut used = 0usize;
-    for &i in &ids {
-        if inside[i] {
-            used += 1;
-            if let Some(item) = &entries[i].item { cover.add(item); }
+    let fixed: Vec<usize> = ids.iter().copied().filter(|&i| inside[i]).collect();
+    let pool: Vec<usize> = ids.iter().copied()
+        .filter(|&i| !inside[i] && memory.decision(&entries[i].key).is_none() && (admit_new || entries[i].incumbent))
+        .collect();
+    let mut held = Held::new(entries, group, start, fixed.clone());
+    let admits = |gain: i64| group == Group::Gear || gain > 0;
+    let blocked = |i: usize, gain: i64| {
+        let e = &entries[i];
+        !e.incumbent && memory.cooling(&e.key).is_some_and(|old| gain * 100 <= old * (100 + margin))
+    };
+    let rank = |i: usize, gain: i64| {
+        let e = &entries[i];
+        (gain, std::cmp::Reverse(e.weight), e.incumbent, std::cmp::Reverse(e.slot), std::cmp::Reverse(i))
+    };
+    // 1 and 2: the incumbents first, then the others, the best addition first.
+    for incumbents in [true, false] {
+        while held.set.len() < capacity {
+            let best = pool.iter().copied()
+                .filter(|&i| !held.holds(i) && (!incumbents || entries[i].incumbent))
+                .map(|i| (i, held.gain(i)))
+                .filter(|&(i, gain)| admits(gain) && !blocked(i, gain))
+                .max_by_key(|&(i, gain)| rank(i, gain));
+            let Some((i, _)) = best else { break; };
+            held.push(i);
         }
     }
-    ids.retain(|&i| !inside[i] && memory.decision(&entries[i].key).is_none());
-    let value = |i: usize, cover: &Cover| -> i64 {
-        let e = &entries[i];
-        let base = match (&e.item, group) {
-            (Some(item), Group::Gear) => cover.gain(item)
-                + e.score * i64::from(param(Param::town_home_gear_power_percent)) / 100,
-            _ => e.score,
-        };
-        if e.incumbent { base * (100 + margin) / 100 } else { base }
-    };
-    // Greedy: the best marginal score first, recomputed as pieces are kept.
-    while used < capacity && !ids.is_empty() {
-        let blocked = |i: usize, cover: &Cover| {
-            let e = &entries[i];
-            !e.incumbent && memory.cooling(&e.key).is_some_and(|old| value(i, cover) * 100 <= old * (100 + margin))
-        };
-        let best = ids.iter().copied().filter(|&i| !blocked(i, &cover) && (group == Group::Gear || entries[i].score > 0))
-            .max_by_key(|&i| (value(i, &cover), std::cmp::Reverse(entries[i].weight),
-                entries[i].incumbent, std::cmp::Reverse(entries[i].slot), std::cmp::Reverse(i)));
-        let Some(i) = best else { break; };
-        inside[i] = true;
-        values[i] = value(i, &cover);
-        used += 1;
-        if let Some(item) = &entries[i].item { cover.add(item); }
-        ids.retain(|&j| j != i);
+    // 3: replacements, each the Home after the move against the Home before it.
+    // Every one raises the group's value, so the loop ends; the bound is a guard.
+    for _ in 0..=pool.len() * pool.len() {
+        let mut best: Option<(i64, usize, usize)> = None;
+        for &v in held.set.iter().filter(|v| !fixed.contains(v)) {
+            let rest = held.without(v);
+            let before = rest.gain(v);
+            for &c in pool.iter().filter(|&&c| !held.holds(c)) {
+                let after = rest.gain(c);
+                if !admits(after) || blocked(c, after) { continue; }
+                let bar = if entries[v].incumbent && !entries[c].incumbent { 100 + margin } else { 100 };
+                let advantage = after.saturating_mul(100).saturating_sub(before.saturating_mul(bar));
+                if advantage > 0 && best.is_none_or(|(a, _, _)| advantage > a) { best = Some((advantage, v, c)); }
+            }
+        }
+        let Some((_, v, c)) = best else { break; };
+        held = held.without(v);
+        held.push(c);
     }
-    for i in ids { values[i] = value(i, &cover); }
+    for &i in &pool {
+        values[i] = if held.holds(i) { held.without(i).gain(i) } else { held.gain(i) };
+        inside[i] = held.holds(i);
+    }
 }
 
 /// Place all entries. `occupied` counts, per group, the stacks outside the
@@ -472,15 +592,8 @@ pub(crate) fn place(entries: &[Entry], budget: &Budget, memory: &Memory, worn: &
     let used = |group: Group, inside: &[bool]| (0..entries.len()).filter(|&i| entries[i].group == group && inside[i]).count();
     for group in [Group::Gear, Group::Supply] {
         // With the move budget spent, only the stacks already at Home stay.
-        let mut shown: Vec<Entry> = entries.to_vec();
-        if exhausted {
-            for e in &mut shown { if !e.incumbent && !e.pinned { e.score = i64::MIN / 4; } }
-        }
         let start = if group == Group::Gear { worn.clone() } else { Cover::of([]) };
-        place_group(&shown, group, budget.capacity(group), budget.margin, memory, &start, &mut inside, &mut values);
-        if exhausted {
-            for (i, e) in entries.iter().enumerate() { if e.group == group && !e.incumbent && !e.pinned { inside[i] = false; } }
-        }
+        place_group(entries, group, budget.capacity(group), budget.margin, memory, &start, !exhausted, &mut inside, &mut values);
     }
     if budget.borrow_free {
         // A group may use the other's empty slots; the stacks left out
@@ -491,7 +604,7 @@ pub(crate) fn place(entries: &[Entry], budget: &Budget, memory: &Memory, worn: &
             if free == 0 || exhausted { continue; }
             let extra = budget.capacity(group) + free;
             let start = if group == Group::Gear { worn.clone() } else { Cover::of([]) };
-            place_group(entries, group, extra, budget.margin, memory, &start, &mut inside, &mut values);
+            place_group(entries, group, extra, budget.margin, memory, &start, true, &mut inside, &mut values);
         }
     }
     Placement { inside, value: values }
@@ -561,7 +674,7 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
             members: vec![i], group: Group::Supply, key: key_of(&item), incumbent: true,
             pinned: k.just_bought || k.keep_last_book || k.unknown
                 || crate::borg_town_live::home_moved(st, &item, true),
-            weight: k.weight, slot: k.slot, score: 0, item: None,
+            weight: k.weight, slot: k.slot, score: 0, item: None, source: None,
         });
         ranked.push((entries.len() - 1, capability, copies_of(&item)));
     }
@@ -586,7 +699,7 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
                 entries.push(Entry {
                     members: vec![i], group: Group::Supply, key: key_of(&pack_item), incumbent: false,
                     pinned: k.just_bought || k.keep_last_book || k.unknown,
-                    weight: k.weight, slot: k.slot, score: 0, item: None,
+                    weight: k.weight, slot: k.slot, score: 0, item: None, source: None,
                 });
                 ranked.push((entries.len() - 1, capability, copies_of(&pack_item)));
             }
@@ -597,7 +710,9 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
         of.sort_by_key(|&r| (std::cmp::Reverse(ranked[r].2), !entries[ranked[r].0].incumbent, entries[ranked[r].0].slot));
         let renews = renewable(st, capability);
         for (rank, &r) in of.iter().enumerate() {
-            entries[ranked[r].0].score = supply_score(capability, renews, rank, ranked[r].2);
+            let (e, _, copies) = ranked[r];
+            entries[e].score = supply_score(capability, renews, rank, copies);
+            entries[e].source = Some(Source { capability, renews, copies });
         }
     }
 
@@ -613,7 +728,7 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
             pinned: k.just_bought || k.unknown || k.place == Place::Home
                 && (crate::borg_town_live::retained_home_gear(st, usize::from(k.slot))
                     || crate::borg_town_live::home_moved(st, &item, true)),
-            weight: k.weight, slot: k.slot, score: k.power.max(0), item: Some(item),
+            weight: k.weight, slot: k.slot, score: k.power.max(0), item: Some(item), source: None,
         });
     }
 
@@ -626,7 +741,7 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
         if crate::borg_town_home::gear_slot(&item).is_none() { continue; }
         entries.push(Entry {
             members: vec![i], group: Group::Gear, key: key_of(&item), incumbent: true, pinned: true,
-            weight: k.weight, slot: k.slot, score: 0, item: Some(item),
+            weight: k.weight, slot: k.slot, score: 0, item: Some(item), source: None,
         });
     }
 
@@ -724,15 +839,26 @@ fn room_for(merges: bool, stacks: usize, capacity: usize) -> bool {
 }
 
 /// Whether a Home purchase of `item` (`copies` of it) fits the supply budget:
-/// there is room for it (`supply_room`) and its capability scores above 0. A
-/// full group buys nothing new: no victim is planned for a purchase (#1442).
+/// there is room for it (`supply_room`), and it either tops up a Home stack the
+/// budget keeps (a merge, no new slot) or adds value to its capability as the
+/// Home would hold it after the move (#1444: the stacks the budget put outside
+/// this visit are leaving and do not count, so a stack replacing the only
+/// source is its first source). A full group buys nothing new: no victim is
+/// planned for a purchase (#1442).
 pub(crate) fn supply_fits(st: &BorgState, item: &borg_item, copies: i32) -> bool {
     if !enabled() { return true; }
     let Some(capability) = capability_of(st, item) else { return false; };
-    if st.think.town_live.home_budget.cooling(&key_of(item)).is_some() || !supply_room(st, item, copies) { return false; }
-    let same = st.store.shops[BORG_HOME].ware.iter()
-        .filter(|w| w.iqty > 0 && capability_of(st, w) == Some(capability)).count();
-    supply_score(capability, renewable(st, capability), same, copies) > 0
+    let memory = &st.think.town_live.home_budget;
+    if memory.cooling(&key_of(item)).is_some() || !supply_room(st, item, copies) { return false; }
+    let home = &st.store.shops[BORG_HOME].ware;
+    let staying = |w: &&borg_item| w.iqty > 0 && !memory.outside(&key_of(w));
+    if let Some(w) = home.iter().find(|w| home_merge(w, item, copies)) {
+        // It joins that stack: a top-up when the stack stays, none when it leaves.
+        return staying(&w);
+    }
+    let held: Vec<i32> = home.iter().filter(staying)
+        .filter(|w| capability_of(st, w) == Some(capability)).map(copies_of).collect();
+    added_value(capability, renewable(st, capability), &held, copies) > 0
 }
 
 /// #1442: whether the purchase follow-up may store a carried stack: a supply
@@ -752,7 +878,7 @@ mod tests {
 
     fn supply(key: i64, slot: u8, score: i64, incumbent: bool) -> Entry {
         Entry { members: vec![slot as usize], group: Group::Supply, key: [key, 0, 0, 0, 0, 0, 0], incumbent,
-            pinned: false, weight: 1, slot, score, item: None }
+            pinned: false, weight: 1, slot, score, item: None, source: None }
     }
 
     fn budget(gear: usize, supply: usize) -> Budget {
@@ -886,7 +1012,7 @@ mod tests {
         rpois.el_info[ELEM_POIS as usize].res_level = 1;
         let plain = crate::borg_item::blank_item();
         let gear = |key: i64, item: borg_item, slot: u8| Entry { members: vec![slot as usize], group: Group::Gear,
-            key: [key, 0, 0, 0, 0, 0, 0], incumbent: false, pinned: false, weight: 20, slot, score: 0, item: Some(item) };
+            key: [key, 0, 0, 0, 0, 0, 0], incumbent: false, pinned: false, weight: 20, slot, score: 0, item: Some(item), source: None };
         let entries = [gear(1, plain, 0), gear(2, rpois, 1)];
         let placed = place(&entries, &budget(1, 8), &Memory::default(), &Cover::of([]), false);
         assert_eq!(placed.inside, [false, true], "rPois first");
@@ -1025,11 +1151,84 @@ mod tests {
         assert!(!stackable(&scroll, &other), "a different variant is a different stack");
     }
 
+    fn source(key: i64, slot: u8, capability: Capability, copies: i32, incumbent: bool) -> Entry {
+        Entry { source: Some(Source { capability, renews: false, copies }), ..supply(key, slot, 0, incumbent) }
+    }
+
+    /// #1444: a stack that would replace the only source of its capability is
+    /// valued as that capability's first source, not as a second one beside a
+    /// stack that leaves.
+    #[test]
+    fn a_replacement_of_the_only_source_scores_as_the_first_source() {
+        let target = Capability::Teleport.target();
+        assert!(target > 1, "the shipped target fills with more than one copy");
+        // Ten Scrolls of Teleportation, put outside earlier in the visit; a Staff of
+        // Teleportation with `target` charges; a Glyph stack a little below a full
+        // Teleportation source. One slot.
+        let mut memory = Memory::default();
+        memory.decided.push(([1, 0, 0, 0, 0, 0, 0], false));
+        let glyph = Capability::Glyph;
+        let glyph_copies = glyph.target();
+        let entries = [
+            source(1, 0, Capability::Teleport, 10.max(target + 1), true),
+            source(2, 1, Capability::Teleport, target, false),
+            source(3, 2, glyph, glyph_copies, false),
+        ];
+        let staff_alone = supply_score(Capability::Teleport, false, 0, target);
+        let glyph_alone = supply_score(glyph, false, 0, glyph_copies);
+        assert!(staff_alone > glyph_alone && supply_score(Capability::Teleport, false, 1, target) < glyph_alone,
+            "the case needs the staff to win as the first source and lose as the second");
+        let placed = place(&entries, &budget(16, 1), &memory, &Cover::of([]), false);
+        assert_eq!(placed.inside, [false, true, false], "the staff is the only Teleportation source left");
+        assert_eq!(placed.value[1], staff_alone, "valued as the first source");
+    }
+
+    /// #1444: a stack of the same worth as the only source it would replace is
+    /// no move: the Home before and after holds the same Teleportation, so the
+    /// margin keeps the incumbent (the static ranking scored the incumbent as
+    /// the second source and swapped them).
+    #[test]
+    fn an_equal_replacement_of_the_only_source_moves_nothing() {
+        let target = Capability::Teleport.target();
+        let entries = [
+            source(1, 0, Capability::Teleport, target, true),
+            source(2, 1, Capability::Teleport, target + 1, false),
+            source(3, 2, Capability::Glyph, Capability::Glyph.target(), true),
+        ];
+        let placed = place(&entries, &budget(16, 2), &Memory::default(), &Cover::of([]), false);
+        assert_eq!(placed.inside, [true, false, true], "both Teleportation stacks are full: nothing to gain");
+        // A source that adds more than the margin over the one it replaces does move.
+        let entries = [
+            source(1, 0, Capability::Teleport, 1, true),
+            source(2, 1, Capability::Teleport, target, false),
+            source(3, 2, Capability::Glyph, Capability::Glyph.target(), true),
+        ];
+        let small = supply_score(Capability::Teleport, false, 0, 1);
+        let full = supply_score(Capability::Teleport, false, 0, target);
+        assert!(full * 100 > small * 125, "the case needs a gain past the margin");
+        let placed = place(&entries, &budget(16, 2), &Memory::default(), &Cover::of([]), false);
+        assert_eq!(placed.inside, [false, true, true], "the full staff replaces the single scroll");
+    }
+
+    /// #1444: what a new stack adds to its capability is the value after the move
+    /// less the value before: the first source in full, a larger stack moves the
+    /// current one to second place, a third source adds nothing.
+    #[test]
+    fn a_new_stack_is_valued_by_what_it_adds_to_its_capability() {
+        let t = Capability::Teleport;
+        let target = t.target();
+        assert_eq!(added_value(t, false, &[], target), supply_score(t, false, 0, target));
+        assert_eq!(added_value(t, false, &[1], target),
+            supply_score(t, false, 0, target) + supply_score(t, false, 1, 1) - supply_score(t, false, 0, 1));
+        assert_eq!(added_value(t, false, &[target, target], 1), 0, "a third source");
+        assert_eq!(added_value(t, true, &[], target), 0, "a spell renews it");
+    }
+
     #[test]
     fn ties_break_by_weight_then_slot() {
         let gear = |key: i64, weight: i32, slot: u8| Entry { members: vec![slot as usize], group: Group::Gear,
             key: [key, 0, 0, 0, 0, 0, 0], incumbent: false, pinned: false, weight, slot, score: 10,
-            item: Some(crate::borg_item::blank_item()) };
+            item: Some(crate::borg_item::blank_item()), source: None };
         let entries = [gear(1, 30, 0), gear(2, 20, 1), gear(3, 20, 2)];
         let placed = place(&entries, &budget(1, 8), &Memory::default(), &Cover::of([]), false);
         assert_eq!(placed.inside, [false, true, false], "the lighter, then the earlier slot");
