@@ -1567,15 +1567,8 @@ fn unknown_counts_scary(hp: i32, max_hp: i32, percent: i32) -> bool {
     i64::from(hp) * 100 >= i64::from(max_hp) * i64::from(percent)
 }
 
-/// borg-reborn-rs (#724): whether `borg_caution_teleport` lacks the ability:
-/// with `either` (upstream 95387b06) neither a teleport scroll or spell nor
-/// a teleport staff or activation; without it (C), not both.
-fn lacks_teleport(either: bool, teleport: i32, escape: i32) -> bool {
-    if either {
-        teleport == 0 && escape == 0
-    } else {
-        teleport == 0 || escape == 0
-    }
+fn lacks_teleport(teleport: i32, escape: i32) -> bool {
+    teleport == 0 && escape == 0
 }
 
 /// Help determine if "Teleport" seems like a good idea
@@ -1584,13 +1577,8 @@ pub fn borg_caution_teleport(st: &mut BorgState, emergency: i32, turns: i32) -> 
     let q_x = st.core.w_x / borg_panel_wid();
     let q_y = st.core.w_y / borg_panel_hgt();
 
-    // must have the ability
-    // borg-reborn-rs (#724): upstream Angband 95387b06 needs a teleport
-    // scroll or spell (BI_ATELEPORT) **or** a teleport staff or activation
-    // (BI_AESCAPE). C (and borg-rs) needed both, so with only one of them the
-    // landing check never ran, and the Destruction and Teleport Level
-    // defences that ask it never saw a safe landing.
-    if lacks_teleport(param(Param::escape_teleport_landing_either) != 0, st.borg.tr(BI_ATELEPORT), st.borg.tr(BI_AESCAPE)) {
+    // Upstream Angband 95387b06: either teleport ability permits a landing check.
+    if lacks_teleport(st.borg.tr(BI_ATELEPORT), st.borg.tr(BI_AESCAPE)) {
         return false;
     }
 
@@ -2730,13 +2718,9 @@ mod landing_tests {
     #[test]
     fn either_kind_of_teleport_checks_the_landing() {
         for (t, e) in [(1, 0), (0, 1), (1, 1)] {
-            assert!(!lacks_teleport(true, t, e), "upstream: {t} {e}");
+            assert!(!lacks_teleport(t, e), "upstream: {t} {e}");
         }
-        assert!(lacks_teleport(true, 0, 0), "upstream: neither");
-        // C: both were needed.
-        assert!(lacks_teleport(false, 1, 0));
-        assert!(lacks_teleport(false, 0, 1));
-        assert!(!lacks_teleport(false, 1, 1));
+        assert!(lacks_teleport(0, 0), "upstream: neither");
     }
 }
 
@@ -2936,10 +2920,11 @@ mod unknown_landing_tests {
         use crate::borg_poison::pending_hp;
 
         // CON 14 with sickliness (-5 CON) recovers one timer unit per tick.
-        let pending = pending_hp(15, 6);
+        let pending = pending_hp(15, 6, 1);
         assert_eq!(pending, 15);
-        assert_eq!(pending_hp(15, 11), 8);
-        assert_eq!(phase_verdict(true, 8, 23, 100), PhaseVerdict::Fight);
+        assert_eq!(pending_hp(15, 11, 1), 8);
+        let reduced = pending_hp(15, 6, crate::borg_poison::hp_per_tick(1));
+        assert_eq!(phase_verdict(true, 8, 23 - reduced, 100), PhaseVerdict::Fight);
         assert_eq!(phase_verdict(true, 8, 23 - pending, 100), PhaseVerdict::Phase);
         assert_eq!(phase_verdict(false, 8, 23 - pending, 100), PhaseVerdict::Shoot);
 

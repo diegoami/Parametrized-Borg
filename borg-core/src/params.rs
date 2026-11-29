@@ -41,10 +41,10 @@ pub(crate) struct Spec {
 parameters! {
     caution_recall_survival => (0, "flag", 0, 1, "borg_caution.rs:3619", "#758: refuse flight Recall when modelled contact HP reaches current HP during the delay, or a reachable spell/status contribution is unmodelled. Sleepers may wake. Unmodelled risk is reported separately, never as damage. Ordinary trip-home Recall and countdown handling are unchanged. 0 retains today's play."),
     caution_recall_survival_delay => (34, "world_ticks", 15, 100, "borg_caution.rs:3620", "#758: flight Recall survival horizon, in ten-game-turn world ticks, converted with monster/player energy. 34 is the engine's maximum random delay (15 + randint0(20)); a conservative hypothesis."),
-    caution_recall_blow_model => (0, "flag", 0, 1, "borg_caution.rs:3624", "#880: 1 = the flight Recall forecast prices a POISON blow as HP (its dice plus the poison timer: 1 HP per world tick, game-world.c:513-515, from the earliest strike to the end of the delay, at most the 5 + rlev ticks per possible hit the poisoners can add, mon-blows.c:683-684) and every other status blow by its dice, since no status stops the countdown; only SHATTER and ranged spells stay unmodelled; a breeder's unmodelled risk never vetoes; contact HP is capped by the open grids next to the Borg (that many fastest attackers for the whole delay) and discounted for RAND_25/RAND_50 movers. Needs caution_recall_survival = 1. 0 = #758's rule: any blow other than HURT/ACID/ELEC/FIRE/COLD/NONE refuses Recall."),
+    caution_recall_blow_model => (0, "flag", 0, 1, "borg_caution.rs:3322", "#880: 1 = the flight Recall forecast prices a POISON blow as HP (its dice plus the poison timer: 1 HP per world tick before flat reduction, game-world.c:513-515, from the earliest strike to the end of the delay, at most the 5 + rlev ticks per possible hit the poisoners can add, mon-blows.c:683-684) and every other status blow by its dice, since no status stops the countdown; only SHATTER and ranged spells stay unmodelled; a breeder's unmodelled risk never vetoes; contact HP is capped by the open grids next to the Borg (that many fastest attackers for the whole delay) and discounted for RAND_25/RAND_50 movers. Needs caution_recall_survival = 1. 0 = #758's rule: any blow other than HURT/ACID/ELEC/FIRE/COLD/NONE refuses Recall."),
     caution_winning_fight => (0, "mode", 0, 2, "borg_caution.rs:4066", "#759: 1 attacks while estimated turns to kill every attacker are strictly fewer than turns to die; 2 only logs estimates and retains control actions. Uses remaining HP once, attack success, finite supplies, and monster/player speed. Unknown estimates fall through to ordinary caution. 0 retains today's play."),
     caution_winning_fight_margin_percent => (0, "percent of HP", 0, 99, "borg_caution.rs:4070", "#992: require the race-certified priority attack to leave strictly more than this percent of current HP after expected damage. A rejection yields to ordinary caution. Mode 2 logs the reserve check alongside the original verdict. 0 keeps the existing verdict. Phase Door uses the original race."),
-    caution_ranged_only => (0, "flag", 0, 1, "borg_caution.rs:2013", "#838, #852 (owner): 1 = the scary list's ranged entries (`monster | up to CL | classes | ranged | reason`) are kept at range, up to the level for the class, while one of their blows has an effect the character is not protected from (#852: paralysis without Free Action, confusion, poison, blindness or fear without the resistance; any other effect but plain damage has no protection; an entry with only plain-damage blows stays kept): no melee blow at it, no hunt walk to it, and no flow step onto its grid; missiles, spells, throws and devices still reach it, or it is left alone. The flows around it are not changed (#852: path finding is another concern). Not a scare. Works for any listed monster, and needs no step away (caution_ranged_vs_immobile stays as it is). 0 = ranged entries are not read."),
+    caution_ranged_only => (0, "flag", 0, 1, "borg_caution.rs:1960", "#838, #852 (owner): 1 = the scary list's ranged entries (`monster | up to CL | classes | ranged | reason`) are kept at range, up to the level for the class, while one of their blows has an effect the character is not protected from (#852: paralysis without Free Action, confusion, poison, blindness or fear without the resistance; any other effect but plain damage has no protection; an entry with only plain-damage blows stays kept): no melee blow at it, no hunt walk to it, and no flow step onto its grid; missiles, spells, throws and devices still reach it, or it is left alone. The flows around it are not changed (#852: path finding is another concern). Not a scare. Works for any listed monster. 0 = ranged entries are not read."),
     attack_on_sight => (0, "flag", 0, 1, "borg_fight_attack.rs:5855", "#760: prioritize attack-category monsters with their recorded reasons, never classify them as scares. Breeder entries honor the existing stoppable-colony policy. 0 retains today's play."),
     attack_kill_on_sight_min_hp_percent => (0, "percent", 0, 100, "borg_fight_attack.rs:6146", "#969: below this percent of max HP a `kill-on-sight` entry of the scary list (#869: the grey mushroom patch) is not attacked on sight when a known Potion of Cure Light, Serious or Critical Wounds is in the pack or an escape is at hand (stairs underfoot, up or down, or a Phase Door that can be read: borg_fast_fragile::escape_available). The floor only stops the attack on sight: the ordinary attack and caution then decide as for any monster, and the caution may still decline the cure (its own heal gates; caution_confused_clw_cure ships 0), so the Borg may neither attack nor drink. With no such potion, or at or above the floor, the attack still comes first, confused or not. 0 retains today's play (no floor: 11 of 28 deaths at 9085c266 swung confused until death)."),
     attack_kill_on_sight_floor_cure => (0, "flag", 0, 1, "borg_fight_attack.rs:6163", "#1064: 1 = when attack_kill_on_sight_min_hp_percent's floor declines the attack on sight of a `kill-on-sight` entry, the cure potion it counted is drunk in that think, before the flight: confused, Cure Serious and then Cure Critical Wounds (they cure the confusion, object.txt), then Cure Light Wounds (heals 20, shortens the confusion by 20 turns); not confused, the cheapest first. Not when the potion does not outlive the next turn (the damage-only danger at the Borg's grid, #878, at or above its HP plus the heal, capped at the HP missing) and an escape is at hand: the floor then takes the escape in the same think, the stairs underfoot or Phase Door (`phase_door`'s own gates, site `kill-on-sight floor`), and drinks the potion after all when neither can be used (review of #1082). And #867's hold of the confusion cure next to an immobile confuser (attack_confused_by_direction) does not apply to a confuser the floor declines. When the floor counted only an escape (no such potion), the floor itself drinks nothing and the caution re-evaluates its cures with the hold lifted, so a cure the floor does not count (a Cure Mind mushroom) may be taken. 0 = #969 as shipped before (the caution's heal gates and #867's hold could leave it neither attacking nor curing: Druid 781905420 died two steps from the stairs with 8 CLW)."),
@@ -77,7 +77,7 @@ parameters! {
     fast_fragile_group_max => (2, "monsters", 0, 100, "borg_fast_fragile.rs:349", "#842: a monster is not fast-fragile when more than this many others of its race are in view (a swarm: cave spiders, wood spiders, crabans). Hypothesis: no measurement chose 2."),
     fast_fragile_heal_floor => (0, "percent of max HP", 0, 100, "borg_fast_fragile.rs:484", "#926: at or below this percent of the maximum HP the fast-fragile heal ban (fast_fragile_no_heal) lifts, and attack on sight steps aside for a carried cure after Phase Door and the stairs underfoot (Elf Priest 1294425391: 2/11 HP, 4 CLW, no Phase Door left). 0 retains today's play. Hypothesis: no measurement chose a value."),
     fast_fragile_escape_quantile => (0, "percent", 0, 100, "borg_fast_fragile.rs:464", "#926: 0 = \"the next turn kills\" (Phase Door, the stairs underfoot, the cornered exception) weighs the mean damage of the fast-fragile monsters within two grids (today); 1-99 = that quantile of their damage distribution before the Borg's next action (blows, hit chance and speed as the mean; floor/ceil of the energy ratio for the number of actions); 100 = its maximum. Still compared with fast_fragile_escape_percent of HP. Dwarf Necromancer 1398933929 at HP 8 against a wild cat: mean 7.6, median 8, 69th percentile 9, maximum 12. Hypothesis: no measurement chose a value."),
-    fast_fragile_count_dot => (0, "flag", 0, 1, "borg_fast_fragile.rs:430", "#926: 1 = \"the next turn kills\" also counts the Borg's own poison (1 HP a world tick) and cut (1, 2 for a Severe Cut, 3 for a Deep Gash or worse) before its next action (game-world.c:513-538); when they alone take it below 0 HP before its next action (expected world ticks: 10 / the Borg's energy), the Borg drinks the carried potion that stops them before the attack, Phase Door and the stairs (a cut up to 20: CLW, CSW or CCW; a deeper cut: CSW or CCW; poison: Neutralize Poison or CCW; both: CCW), and the heal ban lifts (Half-Elf Necromancer 798380952: HP 0 and a graze). 0 retains today's play."),
+    fast_fragile_count_dot => (0, "flag", 0, 1, "borg_fast_fragile.rs:430", "#926: 1 = \"the next turn kills\" also counts the Borg's own poison (1 HP a world tick before flat reduction) and cut (1, 2 for a Severe Cut, 3 for a Deep Gash or worse) before its next action (game-world.c:513-538); when they alone take it below 0 HP before its next action (expected world ticks: 10 / the Borg's energy), the Borg drinks the carried potion that stops them before the attack, Phase Door and the stairs (a cut up to 20: CLW, CSW or CCW; a deeper cut: CSW or CCW; poison: Neutralize Poison or CCW; both: CCW), and the heal ban lifts (Half-Elf Necromancer 798380952: HP 0 and a graze). 0 retains today's play."),
     fast_fragile_contact_max => (0, "monsters", 0, 100, "borg_fast_fragile.rs:675", "#914: above 0, more than this many awake fast-fragile monsters next to the Borg is a group fight: attack on sight skips its fast-fragile attack on every marked target (one out of contact too), and the heal ban (fast_fragile_no_heal) lifts whether or not an escape is available, a group exception to #842. No hand-off to borg_caution is guaranteed: other attack-on-sight entries, the lone-target attack and the winning fight (fight_before_flight) can act first, and caution tries its heals before borg_escape, so its Phase Door is conditional. fast_fragile_group_max counts only others in view, so three cave spiders in contact passed it (seed 2008390085: the attack took the turn the control spent on Phase Door). At 0, crowded returns before counting: today's play. Compiled 0, shipped 0 (owner, 2026-11-23); 1 is the value to try, a hypothesis. With fast_fragile_by_stats = 0 only the named crow and wild cat are marked (no FRIENDS in monster.txt), so it acts only when two of them are in contact; independent spawns, a crow and a wild cat included, can still be adjacent. No test covers the combined policy."),
     view_rubble_blocks_sight => (0, "flag", 0, 1, "borg_cave_view.rs:258", "#917: 1 = passable rubble stops the Borg\'s view (borg_update_view) and the line of sight the view falls back on (borg_los_sight), as in the engine: the terrain has neither LOS nor PROJECT (lib/gamedata/terrain.txt:346-354), so update_view_one (src/cave-view.c:765-830) and los() (:85-248) stop at it. The rubble itself is still seen, as a wall is; unknown grids stay see-through. A grid in view whose sight changes when the map is read (an unknown grid found to be passable rubble, which the walk test misses) redoes the view (review of #1128, F2). C decides sight with the walk test (borg_cave_floor_grid, borg_cave_floor_bold), which counts passable rubble as floor, so grids behind it get BORG_VIEW: borg_follow_kill_aux then expects a monster on such a lit grid to be visible, deletes the record and refuses it a position belief (unseen_belief), and the Borg may aim or flow at targets it cannot see. Not shown on a recorded game yet. 0 = C\'s view, today\'s play."),
     update_dark_clears_light => (0, "flag", 0, 1, "borg_update.rs:537", "#885: 1 = a floor grid the engine shows neither glowing nor lit loses BORG_LIGHT when the map is read (the Borg's own light set is marked again in the same think, borg_update_light). C keeps the mark, and borg_update_light clears only the grids of the Borg's own light list, so a grid lit once some other way (a monster's light) stays BORG_LIGHT after it goes dark: borg_follow_kill_aux then expects an unseen monster there to be visible, deletes the record and refuses it a position belief (unseen_belief). Not shown on a recorded game yet. 0 = C's marks, today's play."),
@@ -184,7 +184,6 @@ parameters! {
     caution_heal_estimate_percent => (35, "percent", 0, 100, "borg_caution.rs:280", "Controls heal estimate percent."),
     caution_heal_estimate_min => (300, "hp", 0, 10000, "borg_caution.rs:281", "Controls heal estimate min."),
     caution_healing_rod_fail => (500, "permille", 0, 1000, "borg_caution.rs:289", "Controls healing rod fail."),
-    caution_ranged_vs_immobile => (0, "mode", 0, 3, "borg_caution.rs:1936", "#646, #713 (owner): immobile creatures (a monster that never moves and attacks with its blows). 1 (#646) = next to one, step away when confused (up to 3 steps) or carrying a ranged attack (1 step), and hold the confusion cure next to it. 2 (#713; shipped 0) = also keep one whose blows do more than plain damage (poison, confusion, paralysis, fear, drain...: 23 of the 25 in monster.txt, 15 of them at DL10 or shallower and 8 deeper, down to Wiruin at DL80) at range: never melee it, no hunt walk to it, flows keep out of its reach (stair flows may pass, never onto its grid), and always step away from it, while fleeing too, up to 3 times; ranged attacks kill it from afar. 3 = as 2 for every immobile attacker. #852 (owner: \"if it is protected this mode needs not to apply\"): in modes 1-3, an immobile attacker with a blow that does more than plain damage, whose such blows the character is all protected from (paralysis: Free Action; confusion, poison (also the temporary resistance), blindness, fear: the resistance; drains, theft, disenchantment and elements have no protection), is not handled at all: not kept at range, no step away, no cure held, not avoided by the step; a Free Action Borg fights a floating eye. Plain-damage ones (a grey mold) are handled as before. 0 = C."),
     caution_confused_heal_loss => (80, "percent", 0, 100, "borg_caution.rs:304", "Controls confused heal loss."),
     caution_confused_star_loss => (85, "percent", 0, 100, "borg_caution.rs:311", "Controls confused star loss."),
     caution_confused_star_danger_multiplier => (2, "multiplier", 0, 20, "borg_caution.rs:312", "Controls confused star danger multiplier."),
@@ -338,21 +337,19 @@ parameters! {
     caution_stairs_flight_ignore_danger => (0, "flag", 0, 1, "borg_caution.rs:7109", "#750: 1 = a flight's stair flow (GOAL_FLEE, or any GOAL_BORE stair flow while fleeing or leaving: the bored walk up, the bored walks down and the powerdive) refuses no grid for its danger, as the desperate walk; a monster near a clear corridor no longer closes it (807683971: a black naga two grids beside the corridor). Whether a monster stands on the path is caution_stairs_clean_path's test. 0 = C (grids above the flow's fear are refused)."),
     caution_retreat_reentry_ticks => (0, "Borg thinks", 0, 128, "borg_caution.rs:7706", "#932: during a dungeon departure, exclude recent tactical retreat grids from stair routes for up to this many thinks while it remains dangerous. Zero leaves flight unchanged. Try 128 as a pilot hypothesis."),
     caution_stairs_flight_threat_weight => (0, "extra steps at current HP", 0, 100, "borg_caution.rs:7700", "#765: stair flights (GOAL_FLEE, including desperate walks, or a bored ascent while fleeing or leaving) price each entered grid at one step plus this weight times danger divided by current HP. Awake monster grids are blocked. A clean-path veto can trigger a search for a clean detour. 0 = existing stair flows."),
-    caution_immobile_step_to_exit => (0, "flag", 0, 1, "borg_caution.rs:2461", "#736 (owner): 1 = the step away from an immobile attacker (caution_ranged_vs_immobile 1-3) takes, among the grids it may step to, the one with the fewest steps to a staircase, then the least danger. 0 = the least danger only."),
+    caution_immobile_step_to_exit => (0, "flag", 0, 1, "borg_caution.rs:2164", "#736 (owner): 1 = the step away from an immobile threat in the paralyser and poison-fight policies takes, among the grids it may step to, the one with the fewest steps to a staircase, then the least danger. 0 = the least danger only."),
     caution_confused_clw_cure => (0, "flag", 0, 1, "borg_caution.rs:2215", "#837 (owner): 1 = a Potion of Cure Light Wounds is a confusion cure for the Borg: it takes 20 turns off confusion (object.txt TIMED_DEC:CONFUSED, dice 20), enough for a grey mushroom patch's 3 + 1d(level) turns. Added after Clear Mind, Cure Serious and Critical Wounds to the confusion chains of borg_heal ('Fixing Confusion', levels 2 and 5) and of the cures at the end of borg_caution, before a Healing potion. 0 = C (CLW cures blindness only)."),
     caution_stairs_flight_unknown => (0, "mode", 0, 2, "borg_caution.rs:7726", "#881 (Priest 399497898: in a one-exit lattice room 58 of 68 flight paths crossed unseen rock north of it, so the Borg walked into the dead end 25 times): how a weighted stair flight (caution_stairs_flight_threat_weight above 0) treats a grid its map holds as unknown (FEAT_NONE). 0 = one step, like floor (today's play); 1 = one step plus caution_stairs_flight_unknown_steps; 2 = refused: the flight walks known grids only, and a staircase reachable only through unknown grids is not reachable for the flight, nor for the flee tests that ask whether a stair flow reaches the Borg; with no staircase reachable through known grids that turns on Recall in flight (caution_flee_stairs_before_recall) and ranged attacks on a scary level (caution_scary_ranged_no_stairs), review of #897. Acts on the down flight; the up flight below CL 36 in the light and the desperate walk already refuse unknown grids. Hypothesis: no measurement chose a mode."),
     caution_stairs_flight_unknown_steps => (5, "steps", 0, 100, "borg_caution.rs:7726", "#881: with caution_stairs_flight_unknown 1, the extra steps an unknown grid costs a weighted stair flight. The issue's range is 3-10. Hypothesis: no measurement chose 5."),
     caution_confused_cure_before_walk => (0, "mode", 0, 2, "borg_caution.rs:1098", "#837 (owner): 1 = a confused Borg with a confusion cure in the pack does not start a 'Desperate for Stairs' walk (75% of its steps go astray, player_confuse_dir); the cures at the end of borg_caution come first. Not while the cure is held next to an immobile attacker (#646). 2 = no 'Desperate for Stairs' walk at all while confused, cure or not. 0 = C."),
-    caution_confusion_cure_when_stuck => (0, "flag", 0, 1, "borg_caution.rs:2352", "#837 (owner): 1 = next to an immobile confuser, the confusion cure is held only while a step out of its reach can still be taken (a qualifying grid, tries left); with none, cure anyway (#646's hold left the Borg neither stepping nor curing, and it went on to melee confused). Needs caution_ranged_vs_immobile >= 1. 0 = #646's hold whether or not a step is possible."),
-    caution_immobile_step_mobile_first => (0, "flag", 0, 1, "borg_caution.rs:2463", "#837 (owner): 1 = the step away from an immobile attacker (caution_ranged_vs_immobile 1-3) ranks the grids out of its reach by the danger from the monsters that move within two grids of the grid first (lowest wins), then the fewest steps to a staircase (caution_immobile_step_to_exit), then the least danger; the stairs decide only between equally safe grids. The first key is the full damage of the movers (borg_danger_one_kill, full), the last the average danger of the grid (borg_danger), so they are on different scales. Acts only with caution_ranged_vs_immobile >= 1 (shipped 0). 0 = the stairs first."),
-    caution_immobile_no_return => (0, "mode", 0, 2, "borg_caution.rs:2077", "#837 (borg-zoo#576: the step away from a grey mold was undone by the next flow, 'Flowing toward dark-3', in two deaths): after a step away from an immobile attacker (caution_ranged_vs_immobile 1-3), the flows (borg_flow_spread) do not enter its grid or the grids next to it while it is still known there. 1 = only while the Borg is below its full HP; 2 = for the rest of the level. A flight to the stairs is not stopped. 0 = the flows may lead back."),
+    caution_immobile_step_mobile_first => (0, "flag", 0, 1, "borg_caution.rs:2166", "#837 (owner): 1 = the step away from an immobile threat in the paralyser and poison-fight policies ranks the grids out of its reach by the danger from the monsters that move within two grids of the grid first (lowest wins), then the fewest steps to a staircase (caution_immobile_step_to_exit), then the least danger; the stairs decide only between equally safe grids. The first key is the full damage of the movers (borg_danger_one_kill, full), the last the average danger of the grid (borg_danger), so they are on different scales. 0 = the stairs first."),
     caution_poisoned_no_cure_retreat_hp_percent => (0, "percent of max HP", 0, 100, "borg_caution.rs:2537", "#934 (seed 829474344: 12 CLW drunk against poison, two Phase Doors never read, dead at HP 4 still retreating one grid): poisoned, with no usable poison cure (Neutralize Poison or curing food, Cure Critical Wounds, Healing, *Healing*, Life, or a castable Cure Poison or Herbal Curing) and below this percent of the maximum HP, with an escape at hand (a staircase underfoot, or a Phase Door it can read or cast), the escapes are tried before the strategic retreat; when they decline, the retreat goes on as usual (review of #968). Uses only the Poisoned flag: the screen shows no amount (player_timed.txt:255). Hypothesis: 75. 0 retains today's play."),
     caution_retreat_immobile_kill_turns => (0, "turns", 0, 100, "borg_caution.rs:2610", "#933 (seed 829474344: a 25-HP white jelly next to the route never attacked; melee kills it in two turns): the strategic retreat is not taken when the only known monster next to the Borg is an immobile attacker (it cannot follow) that the Borg can melee (not afraid nor cursed with fear; the record no older than caution_one_blow_monster_age and attack_max_target_age) and whose estimated HP its expected melee damage a turn (the real hit chance and blows, without targeting bonuses) takes in at most this many turns, while the danger here from every monster over those turns stays below caution_retreat_immobile_danger_percent of the HP. The attack decides. Hypothesis: 3. 0 retains today's play."),
     caution_retreat_immobile_danger_percent => (100, "percent of HP", 1, 1000, "borg_caution.rs:2633", "#933 (review of #967): with caution_retreat_immobile_kill_turns, the danger here from every monster (borg_danger, one turn) times the turns of the kill must stay below this percent of the current HP. 100: the whole fight costs less than the HP left. Hypothesis."),
     caution_retreat_oscillation_limit => (0, "retreats", 0, 1000, "borg_caution.rs:2686", "#932 (seed 829474344: 74 retreats from a white jelly, each undone by the next stair-flight step): after this many strategic retreats in a row from the same place (the grid the last one left or one next to it, each within caution_retreat_oscillation_thinks thinks of the last, on one level), the next is not taken; the escapes, the outmatched cure and the attack decide. Hypothesis: 3. 0 retains today's play."),
     caution_retreat_oscillation_thinks => (3, "thinks", 1, 100, "borg_caution.rs:2694", "#932: with caution_retreat_oscillation_limit, a retreat continues the run when it comes at most this many thinks after the last one (the loop of 829474344 retreats every second think). Hypothesis."),
     caution_retreat_oscillation_backaway => (0, "flag", 0, 1, "borg_caution.rs:4580", "#1023 (seed 1512540769: a Human Priest backs up from white worm masses, \"Backing up to 88,45 (32 > 1)\", and the stair flight walks back, mixed with retreats from one grid until death): with caution_retreat_oscillation_limit, 1 = the back-away (borg_caution's step to the adjacent grid of least danger) counts in the same run as the strategic retreat and is vetoed by it too. 0 = only strategic retreats count (the arms of borg-zoo#654)."),
-    caution_stairs_immobile_reach => (0, "flag", 0, 1, "borg_caution.rs:2825", "#931 (seed 829474344: the stair flight passed a white jelly 77 times): 1 = the weighted stair flight (caution_stairs_flight_threat_weight > 0) first runs its whole route search, the clean-path check included, refusing every square next to a known immobile attacker (a NEVER_MOVE monster with blows: it hits only its eight neighbours, mon-move.c:1586, 1621-1644); when that finds no usable route it runs the ordinary search. Sleeping attackers count (they wake as the Borg comes near) and a record counts until the usual bookkeeping drops it. The other immobile switches (caution_immobile_no_return, caution_ranged_vs_immobile 2) leave stair flights alone. 0 retains today's play."),
+    caution_stairs_immobile_reach => (0, "flag", 0, 1, "borg_caution.rs:2523", "#931 (seed 829474344: the stair flight passed a white jelly 77 times): 1 = the weighted stair flight (caution_stairs_flight_threat_weight > 0) first runs its whole route search, the clean-path check included, refusing every square next to a known immobile attacker (a NEVER_MOVE monster with blows: it hits only its eight neighbours, mon-move.c:1586, 1621-1644); when that finds no usable route it runs the ordinary search. Sleeping attackers count (they wake as the Borg comes near) and a record counts until the usual bookkeeping drops it. 0 retains today's play."),
     caution_stairs_immobile_reach_extra_steps => (20, "steps", 0, 250, "borg_caution.rs:2831", "#931 (second review of #965): with caution_stairs_immobile_reach, the reach-free route is taken only when it costs at most this many steps more than the ordinary route (StairPath cost, weighted danger included); a costlier detour leaves the ordinary route. 0 = any cost. 20 is a hypothesis (RULES 14)."),
     caution_note_standing_on_stairs => (0, "flag", 0, 1, "borg_caution.rs:930", "#1176 (from the #1173 investigation; C's defect, borg-caution.c:805/983/996): note_standing's on_upstair/on_dnstair are declared false and only ever assigned false, even standing on the tracked staircase, so the danger+standing-on-stair trigger of choose_stairs (borg-caution.c:1121) and the `|| on_*stair` disjuncts of the standing stair takes (1176, 1194) are dead code; the Rust mirrors C. 1 = the flags mean their evident intent (true when the Borg stands on the tracked staircase), which makes the danger arm of the choose_stairs trigger live: a low-level character in real danger on an up staircase takes the stairs up. 0 retains today's play. Shipped 0 per the P9 rule (PLAN.md)."),
     caution_standing_descent_gated => (0, "flag", 0, 1, "borg_caution.rs:4703", "#1178 (from the #1173 investigation; C's own bookkeeping: stair_more is set before the descent flows it belongs to — the leaving block, the power dive, borg_leave_level's dive — and survives their failure until a new level clears it, borg-update.c:2172): 1 = caution's standing \"Take stairs down\" applies more_refused's descent gates (not prepared for the next depth unless brave, hungry or weak or low on food, a held sale, no light), so a stale flag can complete a descent only when the gates agree; a flag the same think's own dive set passes them again, and the hungry standing descent C allows is refused. 0 retains today's play. Shipped 0 per the P9 rule (PLAN.md)."),
@@ -680,7 +677,7 @@ parameters! {
     caution_cornered_radius => (2, "grids", 0, 100, "borg_caution.rs:6754", "#504: cornered only with a known monster within this many grids (a fight is on)."),
     caution_breeder_boost_danger_tenths => (0, "tenths", 0, 1000, "borg_caution.rs:6806", "#504 (owner): standing against breeders with no easy escape, danger here at or above the HP x this / 10 makes the Borg use the cornered boosts (fear cure, Speed, Heroism, Berserk Strength, Blessing); 0 = off."),
     caution_cornered_spell_fail => (25, "percent", 0, 100, "borg_caution.rs:6895", "#504: cornered, a buff spell (Haste Self, Heroism, Berserk Strength, Bless) is cast only at or below this failure percent, so a failing cast is not retried turn after turn under fire."),
-    caution_emergency_speed_danger_percent => (0, "percent of HP", 0, 10_000, "borg_caution.rs:6882", "#913: above 0, borg_caution drinks a Potion of Speed (or casts Haste Self, at most caution_cornered_spell_fail percent failure) after the healing paths (and, where they act, the #1140 poison race, the immobile step-away and borg_defend) and before the swap, the stair walks, the retreat and the escapes, fleeing or not, when the summed danger of the awake known monsters within caution_emergency_speed_radius that are faster than the Borg by caution_emergency_speed_margin (a haste forecast: an observed FAST counts +10, a monster's SLOW is not subtracted, mon-move.c:1928-1938) reaches this percent of the current HP. borg_defend's Speed is never asked while fleeing, #469's only inside borg_attack, #504's only without Phase Door. 0 retains today's play (compiled). Shipped 0 (owner, 2026-11-23); 50, the #747 stair test's share (caution_desperate_fast_danger_percent), is the value to try (hypothesis). It reads st.borg.temp.fast, not trait_timed_sync: with #941 off it can fire before the game's first Potion of Speed, and after it the stuck flag makes it return at the already-fast guard; only a drink after the game's first Speed (any rule's) needs trait_timed_sync = 1 (#941). A failed Haste Self cast leaves the Borg eligible again."),
+    caution_emergency_speed_danger_percent => (0, "percent of HP", 0, 10_000, "borg_caution.rs:6570", "#913: above 0, borg_caution drinks a Potion of Speed (or casts Haste Self, at most caution_cornered_spell_fail percent failure) after the healing paths (and, where they act, the #1140 poison race, borg_defend) and before the swap, the stair walks, the retreat and the escapes, fleeing or not, when the summed danger of the awake known monsters within caution_emergency_speed_radius that are faster than the Borg by caution_emergency_speed_margin (a haste forecast: an observed FAST counts +10, a monster's SLOW is not subtracted, mon-move.c:1928-1938) reaches this percent of the current HP. borg_defend's Speed is never asked while fleeing, #469's only inside borg_attack, #504's only without Phase Door. 0 retains today's play (compiled). Shipped 0 (owner, 2026-11-23); 50, the #747 stair test's share (caution_desperate_fast_danger_percent), is the value to try (hypothesis). It reads st.borg.temp.fast, not trait_timed_sync: with #941 off it can fire before the game's first Potion of Speed, and after it the stuck flag makes it return at the already-fast guard; only a drink after the game's first Speed (any rule's) needs trait_timed_sync = 1 (#941). A failed Haste Self cast leaves the Borg eligible again."),
     caution_emergency_speed_radius => (2, "grids", 1, 20, "borg_caution.rs:6888", "#913: with caution_emergency_speed_danger_percent, the distance within which a faster monster counts. Hypothesis."),
     caution_emergency_speed_margin => (5, "speed points", 0, 40, "borg_caution.rs:6889", "#913: with caution_emergency_speed_danger_percent, a monster is faster at this many speed points above the Borg (at least 1). Hypothesis: as fast_fragile_speed_margin."),
     caution_cornered_throw_first => (0, "choice", 0, 2, "borg_caution.rs:7024", "#719 (owner): \"if I am cornered I should throw missile and then boost myself\". 1 = while no monster is adjacent and an attack from range would do damage (borg_attack_estimate), the cornered boost waits and the Borg attacks first; it buffs once a monster is next to it or nothing reaches. 2 = the same for the hard breeder fight's boost (the Phase Door rule's boost already follows its own attack, so mode 2 adds nothing there). 0 = buff first (today)."),
@@ -1065,7 +1062,6 @@ parameters! {
     escape_phase_adjacent_rule => (0, "flag", 0, 1, "borg_escape.rs:902", "#584 (owner): 1 = at every Phase Door site (docs/PHASE-DOOR.md), if the Borg can Phase Door, no Phase Door unless an awake enemy is on an adjacent square and the fight is judged lost (escape_phase_lost_test). The rule only refuses the Phase Door: the escape levels go on with their other escapes, and if none acts the Borg attacks (its best attack by its own ranking; with no enemy adjacent only a ranged one) or, with an awake monster in view, boosts (Speed first, then Heroism, Berserk Strength, Bless; else borg_defend's resistances, Protection from Evil, shields and staves). Decided once per think; #539's escape_phase_adjacent_only check is skipped while it is on. 0 = each site's own check (C, #539)."),
     escape_teleport_block => (0, "flag", 0, 1, "borg_escape.rs:1729", "#829: 1 = a teleport curse stops every teleport of the player. The Borg learns it from \"Your X prevents you teleporting.\" and \"Teleportation forbidden!\" (the engine's own words, whatever the item's identification state) and keeps it while the watched equipment is unchanged or until \"The anti-teleportation curse is removed!\"; Phase Door (every site, inside phase_door), Teleportation and Teleport Level scrolls, the staff of Teleportation, the teleport activations and the teleporting spells are then refused, so the site goes on with its next escape. A no-teleport grid is not asked for Phase Door (the engine does not stop it). 0 = as before (BI_CRSNOTEL only, at the sites that ask borg_allow_teleport)."),
     escape_phase_lost_danger_percent => (100, "percent of HP", 0, 1000, "borg_escape.rs:1010", "#584: with escape_phase_adjacent_rule, an adjacent fight is judged lost (Phase Door allowed) when escape_phase_lost_test is 0: the danger where the Borg stands at or above this percent of the current HP; 100 = the Borg could die this turn."),
-    escape_teleport_landing_either => (0, "flag", 0, 1, "borg_escape.rs:1593", "#724 (upstream Angband 95387b06): 1 = borg_caution_teleport checks the teleport landing with a teleport scroll or spell (BI_ATELEPORT) or a teleport staff or activation (BI_AESCAPE); 0 = C and borg-rs (both needed, so with only one the check never ran and the Destruction and Teleport Level defences never saw a safe landing)."),
     escape_phase_lost_mana => (1, "flag", 0, 1, "borg_escape.rs:1009", "#625 (owner): with escape_phase_adjacent_rule on and escape_phase_lost_test 1 or 2, 1 = the fight test weighs the chosen attack's true damage by its success chance (a spell's fail rate, a device's activation failure) and uses it only for the casts the current mana pays for, all of it (owner: the escape reserve is not set aside; a wand: its charges; a rod: one), then the best other attack that needs no mana, or melee; 0 = the chosen attack at full damage every turn (#612)."),
     escape_phase_lost_test => (1, "choice", 0, 2, "borg_escape.rs:1009", "#584 (owner): with escape_phase_adjacent_rule, how an adjacent fight is judged lost (Phase Door allowed): 0 = the danger where the Borg stands at or above escape_phase_lost_danger_percent of the HP; 1 = the fight compared: killing the adjacent awake monsters one after another (their HP left) takes more turns than the danger where it stands needs to kill the Borg; its damage a turn is the larger of its melee and the true damage of the attack it would choose now, of any kind (a Mage casts next to an enemy); 2 = as 1, and the mean danger of the sampled landing grids is below the danger here."),
     escape_fox_form => (0, "flag", 0, 1, "borg_escape.rs:524", "#551: 1 = a Druid about to take a flight step (GOAL_FLEE) at least escape_fox_form_min_steps from its goal casts Fox Form (double movement, Free Action) first, and keeps the shape while the flight lasts: an item or a spell answers the game's \"Change back and ...?\" with y (same command, no extra energy). 0 = C (never cast; any shape is reverted at once)."),
@@ -3060,6 +3056,9 @@ fn retired_parameter_notice(name: &str) -> Option<&'static str> {
         _ => name,
     };
     match base {
+        "escape_teleport_landing_either" => Some("ignoring retired teleport landing setting (#1451); either teleport ability now qualifies"),
+        "caution_ranged_vs_immobile" | "caution_immobile_no_return" | "caution_confusion_cure_when_stuck" =>
+            Some("ignoring retired immobile-monster step-away settings (#1453)"),
         "junk_inferior_sandal_ac_margin" => Some("ignoring retired sandal junking setting (#1265)"),
         "prepared_depth_plan" | "prepared_depth_early_levels_per_dl"
         | "prepared_depth_early_until_level" | "prepared_depth_late_levels_below" =>
@@ -3303,6 +3302,101 @@ pub(crate) fn write_settings_receipt() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shipped_parameters() -> String {
+        crate::config_file::yaml_settings(include_str!("../../harness/pborg.yaml")).unwrap()
+    }
+
+    #[test]
+    fn consolidated_settings_preserve_all_nine_classes() {
+        let text = shipped_parameters();
+        let shipped = parse(&text, &BTreeMap::new(), SPECS).unwrap();
+        let resolved_shipped = resolve(&shipped);
+        // Values from ddd0af6d, in engine class order.
+        let before = [
+            (Param::town_heal_curve_scale_percent, [50, 150, 125, 125, 150, 75, 100, 100, 100]),
+            (Param::town_heal_reserve_hp_percent, [100, 300, 250, 250, 300, 150, 200, 200, 200]),
+            (Param::town_devices_percent, [75, 150, 100, 125, 150, 100, 135, 115, 100]),
+            (Param::town_phase_curve_scale_percent, [75, 175, 175, 125, 175, 100, 125, 150, 50]),
+            (Param::town_oil_curve_scale_percent, [100, 100, 150, 150, 100, 125, 125, 50, 100]),
+            (Param::town_staple_clw, [7, 6, 5, 6, 5, 5, 6, 7, 7]),
+            (Param::town_staple_csw, [6, 5, 5, 5, 5, 6, 6, 6, 6]),
+            (Param::town_staple_phase, [16, 12, 12, 12, 12, 14, 16, 20, 16]),
+            (Param::town_staple_oil, [15, 10, 9, 8, 14, 11, 10, 6, 14]),
+            (Param::town_departure_free_weight, [150, 60, 80, 90, 70, 120, 100, 110, 135]),
+            (Param::town_quiver_trim_reserve, [55, 30, 40, 45, 35, 50, 60, 70, 40]),
+            (Param::prepared_dl2_min_clevel, [6, 9, 8, 10, 10, 9, 7, 8, 7]),
+            (Param::explore_bfs_max_hp, [28, 32, 33, 28, 28, 31, 33, 41, 27]),
+            (Param::explore_bfs_hp_per_level, [2, 1, 2, 2, 2, 2, 2, 2, 2]),
+            (Param::stair_scum_slack_steps, [4, 2, 2, 2, 2, 4, 3, 3, 4]),
+            (Param::explore_mix_max_clevel, [5, 8, 7, 9, 9, 8, 6, 7, 6]),
+        ];
+        for (param, expected) in before {
+            let index = param as usize;
+            let setting = &shipped[index];
+            let spec = setting.spec;
+            assert_eq!(setting.origin, "borg.txt", "{}", spec.name);
+            assert!(setting.class_values.len() < CLASSES.len(), "{}", spec.name);
+
+            // A common override takes effect for inheriting classes, including
+            // where a compiled class default would otherwise be present.
+            let changed = if setting.value == spec.min { spec.max } else { spec.min };
+            let env = BTreeMap::from([(spec.name.to_ascii_uppercase(), changed.to_string())]);
+            let overridden = parse(&text, &env, SPECS).unwrap();
+            let after = resolve(&overridden);
+            for (class, expected) in expected.into_iter().enumerate() {
+                let (value, _) = pick_for(&resolved_shipped[index], Some(class), None);
+                assert_eq!(value, expected, "{} for {}", spec.name, CLASSES[class]);
+                let expected_after = if setting.class_values.contains_key(CLASSES[class]) {
+                    expected
+                } else {
+                    changed
+                };
+                assert_eq!(pick_for(&after[index], Some(class), None).0, expected_after);
+            }
+        }
+    }
+
+    #[test]
+    fn breeder_switches_follow_shipped_policy_and_explicit_custom_values() {
+        let text = shipped_parameters();
+        let switches = [
+            (Param::caution_breeder_fight, 1),
+            (Param::danger_hunt_breeder_no_acid_fear, 1),
+            (Param::recover_rest_breeders, 1),
+            (Param::caution_breeder_stoppable, 1),
+            (Param::caution_breeder_avoid, 0),
+            (Param::caution_breeder_exit, 0),
+        ];
+        let shipped = parse(&text, &BTreeMap::new(), SPECS).unwrap();
+        let mut custom = BTreeMap::from([("CAUTION_BREEDER_POLICY".to_owned(), "-1".to_owned())]);
+        for (param, value) in switches {
+            let setting = &shipped[param as usize];
+            assert_eq!(setting.origin, "default", "{}", setting.spec.name);
+            custom.insert(setting.spec.name.to_ascii_uppercase(), (1 - value).to_string());
+        }
+        let shipped = resolve(&shipped);
+        let custom = resolve(&parse(&text, &custom, SPECS).unwrap());
+        for class in 0..CLASSES.len() {
+            let shipped_receipt = settings_receipt(&shipped, class);
+            let custom_receipt = settings_receipt(&custom, class);
+            for (param, value) in switches {
+                let spec = &SPECS[param as usize];
+                let default = compiled_default(spec, Some(class));
+                assert_eq!(shipped_receipt.effective_settings.get(spec.name).copied().unwrap_or(default), value);
+                assert_eq!(custom_receipt.effective_settings.get(spec.name).copied().unwrap_or(default), 1 - value);
+            }
+        }
+    }
+
+    #[test]
+    fn retired_teleport_and_immobile_keys_load_from_old_profiles() {
+        let file = "borg_param_escape_teleport_landing_either = 0\n\
+                    borg_param_caution_ranged_vs_immobile__warrior = 3\n\
+                    borg_param_caution_immobile_no_return = 2\n";
+        let env = BTreeMap::from([("CAUTION_CONFUSION_CURE_WHEN_STUCK".to_owned(), "1".to_owned())]);
+        assert!(parse(file, &env, SPECS).is_ok());
+    }
 
     #[test]
     fn enchant_decurse_bounds_precedence_and_provenance() {
@@ -3565,7 +3659,6 @@ mod tests {
         let shipped = parse(&yaml, &BTreeMap::new(), SPECS).unwrap();
         for (param, expected) in [
             (Param::prepared_clevel_depth_margin, 0),
-            (Param::prepared_dl2_min_clevel, 0),
             (Param::prepared_recall_depth, 5),
             (Param::town_recall_prepared_depth_percent, 100),
             (Param::prepared_cure_min, 2),
@@ -3580,6 +3673,7 @@ mod tests {
             assert_eq!(shipped[param as usize].origin, "borg.txt");
         }
         for (param, old, new) in [
+            (Param::prepared_dl2_min_clevel, 0, 9),
             (Param::prepared_deep_caster_ramp_max_clevel, 44, 46),
             (Param::prepared_dl34_plus_min_clevel, 40, 42),
         ] {
@@ -3607,6 +3701,7 @@ mod tests {
         assert_eq!(compiled[dl2_hp].value, 30);
         assert_eq!((shipped[dl2_hp].value, shipped[dl2_hp].origin), (0, "borg.txt"));
 
+        let effective = resolve(&shipped);
         let dl34_levels = [7, 11, 10, 12, 13, 10, 8, 9, 9];
         let dl59_levels = [8, 13, 12, 14, 14, 12, 10, 11, 10];
         for (index, class) in CLASSES.into_iter().enumerate() {
@@ -3614,13 +3709,13 @@ mod tests {
                 assert_eq!(class_value(&shipped, param, class), Some((0, "borg.txt")), "{class}");
             }
 
-            let (mix, _) = class_value(&shipped, Param::explore_mix_max_clevel, class).unwrap();
+            let (mix, _) = pick_for(&effective[Param::explore_mix_max_clevel as usize], Some(index), None);
             for (param, expected) in [
                 (Param::prepared_dl2_min_clevel, mix + 1),
                 (Param::prepared_dl34_min_clevel, dl34_levels[index]),
                 (Param::prepared_dl59_min_clevel, dl59_levels[index]),
             ] {
-                assert_eq!(class_value(&shipped, param, class), Some((expected, "borg.txt")), "{class}");
+                assert_eq!(pick_for(&effective[param as usize], Some(index), None), (expected, "borg.txt"), "{class}");
             }
         }
 
@@ -3664,7 +3759,6 @@ mod tests {
             assert_eq!((shipped[param as usize].value, shipped[param as usize].origin), (expected, "borg.txt"));
         }
 
-        let effective = resolve(&shipped);
         for (index, spec) in SPECS.iter().enumerate().filter(|(_, spec)| spec.name.starts_with("prepared_") || spec.name.starts_with("restock_dl")) {
             for (class, name) in CLASSES.into_iter().enumerate() {
                 assert_eq!(pick_for(&effective[index], Some(class), None).1, "borg.txt",

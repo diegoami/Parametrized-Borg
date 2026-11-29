@@ -356,13 +356,6 @@ pub struct BorgMonInfo {
     /// borg-reborn-rs (#593): this scan knows a monster of one of those
     /// races hurt or afraid.
     pub scary_calmed: bool,
-    /// borg-reborn-rs (#646, reviews of #659): the immobile attackers the Borg
-    /// stepped away from this level, by grid (y, x), with the confused steps
-    /// and the ranged steps counted apart (kill indices are reused), and the
-    /// level's arrival time they belong to: a bounded number of steps each,
-    /// so a flow that passes them again does not loop.
-    pub immobile_stepped: [[u8; 4]; 16],
-    pub immobile_stepped_level: BorgTime,
     /// borg-reborn-rs (#1147, `caution_walk_away_immobile`): the think
     /// (`time.now`) in which the Borg stood next to a walk-away monster with
     /// no grid out of its reach to step to; in that think a blow at it is
