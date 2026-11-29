@@ -2153,6 +2153,172 @@ pub(crate) fn setup_test_digger_kit(st: &mut BorgState, weapon: bool) {
     });
 }
 
+/// borg-reborn-rs (#1505): the recorded High-Elf Paladin's weapons on a
+/// dungeon level, in a constructed kit (the recorded save is in
+/// borg-cemetery). The gear is replaced by a Wooden Torch, Soft Leather
+/// Armour of fire resistance, a Sling and Iron Shots and rations (as in
+/// `setup_test_digger_kit`, so that no ranged coverage is lost), STR 18/10,
+/// and two weapons:
+/// - `upgrade` false: 'Narthanc' wielded and a War Hammer (3d3) (+2,+5)
+///   <+1 STR> in the pack, one rune of it unknown (a `{??}` item, which the
+///   ranked plan leaves to the routine trial). A prayer book is loaded to
+///   0.6 of the carry limit with 'Narthanc' wielded plus half a pound: one
+///   point of speed lost, the speed threshold the hammer's STR keeps clear
+///   (adj_str_wgt of 18/10 is 22, of 18/20 is 24).
+/// - `upgrade` true: a plain Dagger wielded and 'Narthanc' in the pack, a
+///   light load: a genuine upgrade the plan must still make.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn setup_test_weight_kit(st: &mut BorgState, case: &str) {
+    let upgrade = case == "weight-upgrade";
+    // Review of #1506: 'Narthanc' Fire Bolt as the only ranged attack.
+    let no_launcher = case == "weight-swap-ranged";
+    // Review of #1506: a known War Hammer (+2,+6) [+6] <+1 STR> beside
+    // 'Narthanc', the hidden-rune hammer wielded.
+    let third = case == "weight-third-weapon";
+    use crate::headers::list_tvals_h::{TV_BOW, TV_FOOD, TV_HAFTED, TV_LIGHT, TV_PRAYER_BOOK, TV_SHOT, TV_SOFT_ARMOR, TV_SWORD};
+    use crate::headers::object_h::{artifact, object, object_kind, OBJ_NOTICE_ASSESSED};
+    use crate::headers::player_h::player;
+    use crate::headers::z_rand_h::{aspect, MINIMISE};
+    use crate::headers::list_stats_h::OBJ_MOD_STR;
+
+    extern "C" {
+        static player_exp: [i32; 50];
+        fn lookup_kind(tval: i32, sval: i32) -> *mut object_kind;
+        fn lookup_artifact_name(name: *const c_char) -> *const artifact;
+        fn make_fake_artifact(obj: *mut object, art: *const artifact) -> bool;
+        fn object_new() -> *mut object;
+        fn object_prep(obj: *mut object, kind: *mut object_kind, level: i32, roll: aspect);
+        fn object_copy(dest: *mut object, src: *const object);
+        fn object_free(obj: *mut object);
+        fn object_flavor_aware(p: *mut player, obj: *mut object);
+        fn gear_object_for_use(p: *mut player, obj: *mut object, qty: i32, message: bool, none_left: *mut bool) -> *mut object;
+        fn inven_carry(p: *mut player, obj: *mut object, absorb: bool, message: bool);
+        fn inven_wield(obj: *mut object, slot: i32);
+        fn wield_slot(obj: *const object) -> i32;
+        fn player_learn_all_runes(p: *mut player);
+        fn update_stuff(p: *mut player);
+        fn weight_remaining(p: *mut player) -> i32;
+    }
+
+    // SAFETY: test-only setup on the engine thread, on the first dungeon
+    // think. The kinds and the artifact come from the live tables; the
+    // engine owns the objects once they enter the gear.
+    lend(st, || unsafe {
+        while !(*player).gear.is_null() {
+            let first = (*player).gear;
+            let detached = gear_object_for_use(player, first, i32::from((*first).number), false, &mut false);
+            object_free((*detached).known);
+            object_free(detached);
+        }
+        // Past the unidentified-weapon bonus (level 15, depth 10), as in
+        // the digger kit.
+        (*player).lev = 27;
+        (*player).max_lev = 27;
+        (*player).exp = player_exp[25] * i32::from((*player).expfact) / 100;
+        (*player).max_exp = (*player).exp;
+        (*player).max_depth = 27;
+        // STR 18/10: adj_str_wgt 22; the hammer's +1 makes it 18/20, 24.
+        (*player).stat_cur = [28, 10, 14, 14, 17];
+        (*player).stat_max = (*player).stat_cur;
+        player_learn_all_runes(player);
+
+        let know = |obj: *mut object| {
+            let known = object_new();
+            object_copy(known, obj);
+            (*obj).known = known;
+            (*known).notice |= OBJ_NOTICE_ASSESSED as u8;
+            (*obj).notice |= OBJ_NOTICE_ASSESSED as u8;
+            object_flavor_aware(player, obj);
+            obj
+        };
+        let plain = |tval: u32, name: &CStr, qty: u8| {
+            let kind = lookup_kind(tval as i32, lookup_sval(tval as i32, name.to_str().unwrap()));
+            assert!(!kind.is_null(), "unknown fixture item {name:?}");
+            let obj = object_new();
+            object_prep(obj, kind, 0, MINIMISE);
+            (*obj).number = qty;
+            if tval == TV_LIGHT { (*obj).timeout = 4500; }
+            know(obj)
+        };
+        let wear = |obj: *mut object| {
+            inven_carry(player, obj, false, false);
+            inven_wield(obj, wield_slot(obj));
+        };
+        wear(plain(TV_LIGHT, c"Wooden Torch", 1));
+        let armour = plain(TV_SOFT_ARMOR, c"Soft Leather Armour", 1);
+        let fire = crate::headers::list_elements_h::ELEM_FIRE as usize;
+        (*armour).el_info[fire].res_level = 1;
+        (*(*armour).known).el_info[fire].res_level = 1;
+        wear(armour);
+        inven_carry(player, plain(TV_FOOD, c"Ration of Food", 5), false, false);
+        if !no_launcher {
+            wear(plain(TV_BOW, c"Sling", 1));
+            inven_carry(player, plain(TV_SHOT, c"Iron Shot", 30), false, false);
+        }
+
+        let mut hidden: *mut object = std::ptr::null_mut();
+        let narthanc = || {
+            let art = lookup_artifact_name(c"Narthanc".as_ptr());
+            assert!(!art.is_null());
+            let obj = object_new();
+            assert!(make_fake_artifact(obj, art));
+            know(obj)
+        };
+        if upgrade {
+            wear(plain(TV_SWORD, c"Dagger", 1));
+            inven_carry(player, narthanc(), false, false);
+        } else {
+            wear(narthanc());
+            // A known War Hammer (3d3) (+2,+5) <+1 STR> with one hidden rune:
+            // the known copy lacks its cold resistance, so the item is `{??}`.
+            let hammer = plain(TV_HAFTED, c"War Hammer", 1);
+            (*hammer).to_h = 2;
+            (*hammer).to_d = 5;
+            (*hammer).modifiers[OBJ_MOD_STR as usize] = 1;
+            (*(*hammer).known).to_h = 2;
+            (*(*hammer).known).to_d = 5;
+            (*(*hammer).known).modifiers[OBJ_MOD_STR as usize] = 1;
+            let cold = crate::headers::list_elements_h::ELEM_COLD as usize;
+            (*hammer).el_info[cold].res_level = 1;
+            inven_carry(player, hammer, false, false);
+            if third {
+                let better = plain(TV_HAFTED, c"War Hammer", 1);
+                (*better).to_h = 2;
+                (*better).to_d = 6;
+                (*better).to_a = 6;
+                (*better).modifiers[OBJ_MOD_STR as usize] = 1;
+                (*(*better).known).to_h = 2;
+                (*(*better).known).to_d = 6;
+                (*(*better).known).to_a = 6;
+                (*(*better).known).modifiers[OBJ_MOD_STR as usize] = 1;
+                inven_carry(player, better, false, false);
+            }
+            hidden = hammer;
+        }
+        update_stuff(player);
+        if !upgrade {
+            // player-calcs.c:2224-2226 slows a player carrying more than half
+            // the limit, 100 * adj_str_wgt[STR], by one per tenth of it;
+            // weight_remaining is 60 * adj_str_wgt less the load less one.
+            // Load the pack to 0.6 of the limit and half a pound over.
+            let total = (*(*player).upkeep).total_weight;
+            let adj = (weight_remaining(player) + total + 1) / 60;
+            let book = plain(TV_PRAYER_BOOK, c"[Novice's Handbook]", 1);
+            (*book).weight = (60 * adj + 5 - total) as i16;
+            (*(*book).known).weight = (*book).weight;
+            inven_carry(player, book, false, false);
+            (*(*player).upkeep).update |= 1; // PU_BONUS (player-calcs.h:36).
+            update_stuff(player);
+            // The load is set with 'Narthanc' wielded. The third-weapon case
+            // starts with the hidden-rune hammer wielded instead.
+            if third {
+                inven_wield(hidden, wield_slot(hidden));
+                update_stuff(player);
+            }
+        }
+    });
+}
+
 /// borg-reborn-rs (#1438): known escapes put in the pack: `empty-staff` a
 /// Staff of Teleportation with no charges, `charged-staff` one with three,
 /// `split-staffs` an empty singleton and a charged stack of two (inscribed

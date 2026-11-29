@@ -1477,6 +1477,13 @@ pub(crate) fn resupply_model(st: &BorgState, stock: &Stock) -> Model {
     observe_supplies(st, stock, None, Journey::of(st), i64::from(st.borg.tr(BI_GOLD)))
 }
 
+/// #1486: the Cure Critical Wounds row (its weight and demand) of the model the
+/// live planner builds for this state, for the native fixtures.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn ccw_row_for_test(st: &BorgState) -> Option<(i64, i64)> {
+    resupply_model(st, &Stock::default()).curves.get(PREP_CCW).map(|row| (row[1], row[2]))
+}
+
 impl Model {
     fn exploration_target(&self, cap: usize) -> Option<i64> {
         // A low purse can rule out a purchase without making carried

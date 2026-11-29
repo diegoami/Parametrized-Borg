@@ -121,7 +121,7 @@ fn ware_role(st: &BorgState, item: &borg_item) -> (i8, i64) {
 /// **The state is restored by assignment, not recomputed**: every part a
 /// try-on can write - `borg` (traits, `has`, activations, the stat-gain
 /// arrays, `ready_morgoth`), `traits`, `trait_swap`, the items,
-/// `prepared.buffer` and `think.do_spell` - is snapshotted first and put
+/// `prepared.buffer`, the teleport readiness (the kit builder below re-notices the real items itself) and `think.do_spell` - is snapshotted first and put
 /// back after, so the observation stays observation. Light sources use equipment-only power
 /// for their properties, with endurance supplied by the capability model.
 /// Diggers are evaluated as tools rather than worn as weapons. Without a free pack slot
@@ -163,6 +163,8 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
     let trait_swap = st.trait_swap.clone();
     let items = st.items.items.clone();
     let buffer = st.prepared.buffer.clone();
+    // The notice also rebuilds the teleport readiness (#1438, #1450): put the real loadout's back.
+    let readiness = st.prepared.readiness();
     let do_spell = st.think.do_spell;
 
     let base = i64::from(crate::borg_power::borg_power(st));
@@ -202,6 +204,7 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
     st.trait_swap = trait_swap;
     st.items.items = items;
     st.prepared.buffer = buffer;
+    st.prepared.set_readiness(readiness);
     st.think.do_spell = do_spell;
     (tryon, slots)
 }
@@ -557,6 +560,29 @@ pub(crate) struct LivePlan {
 #[cfg(feature = "test-town-loadout")]
 pub(crate) fn kit_for_test(st: &mut BorgState) -> Vec<KitItem> {
     kit_of(st, true)
+}
+
+/// #1450: the try-on of a plain Cloak from a shop in place of the worn cloak,
+/// for the readiness check of the native escape fixtures.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn try_on_cloak_for_test(st: &mut BorgState) {
+    use crate::headers::list_tvals_h::TV_CLOAK;
+    let mut ware = crate::borg_item::blank_item();
+    ware.tval = TV_CLOAK as u8;
+    ware.sval = u8::try_from(engine::lookup_sval(TV_CLOAK as i32, "Cloak")).expect("the Cloak kind");
+    ware.iqty = 3;
+    ware.aware = true;
+    ware.ident = true;
+    st.store.shops[2].ware[0] = ware;
+    let stock = Stock {
+        candidates: vec![crate::borg_town_stock::Candidate {
+            shop: 2, slot: 0, kind: 0, tval: ware.tval, sval: ware.sval, price: 1, qty: 3, weight: 10,
+            slots_cost: 1, stack_count: 0, class: 0,
+        }],
+        ..Stock::default()
+    };
+    let (tried, _) = try_on(st, &stock);
+    assert_eq!(tried.len(), 1, "the cloak was tried on");
 }
 
 pub(crate) fn live_plan(st: &mut BorgState) -> LivePlan {

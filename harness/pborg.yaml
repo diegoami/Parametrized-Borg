@@ -2525,6 +2525,16 @@ borg_param_swap_digger_tunnel: 1
 # wielded digger off to bare hands. 0 keeps the inherited choices.
 borg_param_wear_digger_keeps_weapon: 1
 
+# #1505: the ranked gear plan weighs a candidate without the weapon it
+# displaces and without its own pack copy, so near a speed threshold of the
+# load it can wear a piece that really slows the character. The routine
+# trial weighs the whole kit and wielded the other piece back, one wield per
+# turn (a recorded Paladin: 976 wields between 'Narthanc' and a War Hammer
+# <+1 STR>, at a load of 1,329 against a threshold of 1,320 that only
+# 'Narthanc' crosses). With 1 the plan's upgrade is declined while that trial
+# says it lowers the power measured now. 0 keeps the inherited choice.
+borg_param_wear_ranked_power_check: 1
+
 # #1464: one digging tool is enough. Of the diggers worn or carried only the
 # best stays: the most digging power (DIG_1/2/3 level plus the tunnelling
 # modifier), then the lighter, then the better combat bonuses. The others
@@ -2835,3 +2845,9 @@ borg_param_poison_cure_pending_percent: 50
 borg_param_town_book_lookahead_levels: 1
 # Keep the last owned copy of each class spellbook, including dungeon books.
 borg_param_town_keep_last_class_book: 1
+
+# #1498 (owner, 2026-11-29: "it must be set to one"): a Potion of True Seeing
+# is the last item of the blind-cure chain. A Warrior (zoo run 46223496874,
+# seed 212818316) died blind at CL17/DL7 holding three; its engine effect is
+# CURE:BLIND (object.txt). Hypothesis: no zoo measurement yet.
+borg_param_caution_blind_true_seeing: 1

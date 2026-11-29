@@ -22,6 +22,7 @@ test_store_loop.py
 test_stair_handoff.py EmergencyStairHandoffTest
 test_stair_handoff.py TownRecallReadinessTest
 test_stair_handoff.py CcwShortageNoteTest
+test_stair_handoff.py CcwRowTest
 test_stair_handoff.py UsableEscapesTest
 test_stair_handoff.py WandAttackProbeTest
 test_stair_handoff.py HealingRestockTest
@@ -33,6 +34,7 @@ test_stair_handoff.py MoreRefusedGatesTest
 test_stair_handoff.py NoteStandingFlagsTest
 test_stair_handoff.py BreederDoorLoopTest
 test_stair_handoff.py DiggerSwapLoopTest
+test_stair_handoff.py WeightSwapLoopTest
 test_stair_handoff.py StaleKoboldDoorTest
 test_stair_handoff.py StairScumLootRoutesTest
 FIXTURES

@@ -10239,3 +10239,73 @@ letters was overwritten and the stack dropped.
 | `junk_harmful_ignore_off_shop` | 0 | 1 | flag | 0–1 | see `params.rs` |
 
 [Handover](handover/2026-11-29-1481-shop-ignore-loop.md)
+
+## The ranked plan and the wear trial agree on a swap (#1505)
+
+A recorded level 11 High-Elf Paladin (Track P build `213ba7a8`) wielded 976
+times on staircases, alternating the Dagger 'Narthanc' (1d4) (+9,+12) [+10]
+and a War Hammer (3d3) (+2,+5) <+1>, both `{??}`. Two paths choose the
+weapon slot under the ranked gear plan (`town_gear_home_backups`), and they
+weighed the same swap differently:
+- The routine trial in `borg_wear_stuff` weighs the whole kit with the
+  displaced weapon in the pack. The hammer's +1 STR lifts the carry limit
+  from 2,200 to 2,400, so the load of 1,329 is over the point where
+  'Narthanc' loses a point of speed (1,320, `borg_trait.rs`: half the limit
+  plus a tenth) and well under the hammer's (1,440). The trial scored the
+  hammer above 'Narthanc' by about 53,000 and wielded it. The hammer is
+  `{??}`, so it is not in the plan (`can_rank`), and the trial owns it.
+- The plan (`borg_spare_gear::gear_plan`) scores each candidate with the
+  pack's other candidates removed and the displaced weapon gone, so it
+  weighed 'Narthanc' at 1,192, under the threshold, and scored it above the
+  hammer by 5,173. 'Narthanc' is a visible artifact weapon, which the plan
+  may wear without its runes. It wielded 'Narthanc' back, at the real load.
+
+With `wear_ranked_power_check`, the plan's upgrade is declined while the
+whole-kit trial (`borg_item_wear.rs:trial_power`, the trial block the
+routine path uses, without the ranged-coverage veto) says the swap lowers
+the power the Borg measures now (`borg.power`). The two can no longer
+disagree on the same swap, whatever bonus or load tips the balance. A
+combat weapon still replaces a worn digger whatever the power
+(`wear_digger_keeps_weapon`, above): that is policy, not a power choice.
+With no empty pack slot to simulate, the plan is followed as before.
+
+From the Codex (GPT-6) review of the PR:
+- The ranged-coverage veto of the wear trial reads the kit while the
+  candidate is worn. The first version of the split read it after the old
+  piece was restored, so with 'Narthanc' as the only ranged attack the
+  hammer's trial saw 'Narthanc's Fire Bolt still there and passed.
+  `trial_power` now returns the coverage with the trial
+  (`weight-swap-ranged`: no launcher, the hammer must not be wielded, at
+  the flag 0 and 1).
+- The plan names one candidate per slot. When it is declined, the slot's
+  group goes to the routine trial, which tries every candidate of it on the
+  whole kit (`weight-third-weapon`: a known War Hammer (+2,+6) [+6] <+1 STR>
+  is wielded over the hidden-rune hammer, and 'Narthanc' stays declined).
+- A piece the plan owns, tried by the routine trial after its group was
+  declined, keeps the plan's eligibility of the piece it replaces
+  (`allows_ranked_wear`: not sticky, not the One Ring, not marked), for the
+  weapon slot and for each finger. Without it the trial could score taking
+  off a sticky ring, which the engine does not offer. Rereview of the PR;
+  covered by a unit test of the predicate, no native ring case.
+- The town organizer (`borg_town_live::organize_gear`) applies the same
+  check before it schedules `WEAR_UPGRADE`, so it does not wear what the
+  ordinary pass declined. Checked by inspection; there is no native town
+  case.
+
+The native cases `weight-swap-loop` (the two weapons at a load half a pound
+over 'Narthanc's threshold: one wield, to the hammer, kept) and
+`weight-upgrade` (a plain Dagger wielded, 'Narthanc' in the pack: still
+worn, once) run in `engine/tests/test_stair_handoff.py`
+(`WeightSwapLoopTest`). At 0 the plan wields 'Narthanc' back on the next
+think. On the recorded checkpoint (borg-cemetery PR 177) the same change
+keeps the hammer until a scroll read lowers the load under 1,320, then the
+plan wields 'Narthanc' once.
+
+It ships at 1 in `harness/pborg.yaml`, a fix of a loop rather than a tuning.
+The smoke suite plays the same games at the shipped value.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `wear_ranked_power_check` | 0 | 1 | flag | 0–1 | `borg_item_wear.rs:947` |
+
+[Handover](handover/2026-11-29-1505-weight-swap-loop.md)
