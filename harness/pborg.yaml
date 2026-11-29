@@ -1452,7 +1452,8 @@ borg_param_town_teleport_max: 8
 # - the weight of every row of a category (_percent), most important first:
 #   healing (the heal curve and reserve, wounds, Cure Critical Wounds, the first
 #   cures, restore life levels); cures (poison, confusion, blindness, fear, cuts,
-#   stun, Remove Curse, the prepared remedy rows); escape (Phase Door, Word of
+#   stun, Remove Curse, the prepared confusion and fear rows; not the prepared poison
+#   rows (Neutralize Poison): the owner asked for fewer poison cures once covered); escape (Phase Door, Word of
 #   Recall, teleports, level escapes, escape devices); protection (the resists, the
 #   combat buff); speed; the stat potions; upkeep (enchantment, identification,
 #   recharging, gain experience, the restore-stat reserve, books, banishment,
@@ -1460,7 +1461,7 @@ borg_param_town_teleport_max: 8
 #   every ware by its effect, so the Black Market's). The staples' knee rows are not
 #   scaled;
 # - the copies wanted (_copies) of healing (Cure Critical Wounds, the prepared row),
-#   cures (each poison, confusion and fear remedy row) and escape (Phase Door on the
+#   cures (each confusion and fear remedy row, not the poison rows, #1503) and escape (Phase Door on the
 #   reserve; town_phase_max rises with it). Valued, not a carry floor.
 # Gear (armor, weapons, rings: borg_town_w_power) has its own ramp, carried in the
 # model as a policy row. 0 = off. The order of the thresholds is the order of need.

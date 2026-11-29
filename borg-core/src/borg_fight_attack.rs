@@ -5147,11 +5147,7 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
         BF_WAND_DRAGON_COLD => wand(st, iv.sv_wand_dragon_cold, 3, 160, BORG_ATTACK_COLD),
 
         /* Wand -- dragon fire */
-        // borg-reborn-rs (#1507): the 4.2 Wand of Dragon's Breath (object.txt: SELECT one
-        // of ARC acid, electricity, fire, cold or poison, dice 160, 30 degrees; 1+d3
-        // charges). The element is random, so it is aimed as a bolt of pure damage at a
-        // little over half its dice: a monster may resist the one drawn.
-        BF_WAND_DRAGON_FIRE => wand(st, iv.sv_wand_dragon_fire, 0, 100, BORG_ATTACK_MISSILE),
+        BF_WAND_DRAGON_FIRE => wand(st, iv.sv_wand_dragon_fire, 3, 200, BORG_ATTACK_FIRE),
 
         /* Wand -- annihilation */
         BF_WAND_ANNIHILATION => wand(st, iv.sv_wand_annihilation, 0, 250, BORG_ATTACK_OLD_DRAIN),
