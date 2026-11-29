@@ -272,9 +272,9 @@ class value with the `__<class>` name (`PBORG_SET` names are
 writer:
 - the zoo's adapter rewrites a name the shipped file carries and appends one
   it doesn't, so a profile can set any class value;
-- `harness/run.sh`'s `PBORG_SET` refuses a name that isn't a key of the
-  run's `pborg.yaml`, so it can only rewrite the class lines `harness/pborg.yaml`
-  ships (today the 27 `town_*` ones).
+- With the shipped borg-rs template, `harness/run.sh` also appends absent
+  `borg_param_*` keys from `PBORG_SET`. The borg-rs parser validates the
+  names and values. Other keys must already appear in the template.
 
 The class name's case follows the form: in a `borg_param_*` name it is exact
 (`__mage`, not `__MAGE`), in a `borg_*` setting's name it is case-insensitive

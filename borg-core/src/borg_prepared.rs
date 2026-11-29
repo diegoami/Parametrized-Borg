@@ -78,6 +78,18 @@ pub struct PreparedState {
     pub use_teleport_or_level: i32,
 }
 
+impl PreparedState {
+    /// The teleport readiness a notice rebuilds (#1438, #1450), for code that
+    /// runs a hypothetical notice and puts the real loadout's back.
+    pub(crate) fn readiness(&self) -> [i32; 4] {
+        [self.use_teleports, self.use_teleport_or_level, self.staff_charges, self.staff_level]
+    }
+
+    pub(crate) fn set_readiness(&mut self, readiness: [i32; 4]) {
+        [self.use_teleports, self.use_teleport_or_level, self.staff_charges, self.staff_level] = readiness;
+    }
+}
+
 /// `MAX_REASON`: the size of `borg_prepared_buffer`
 const MAX_REASON: usize = 1024;
 

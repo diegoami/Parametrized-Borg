@@ -35,7 +35,7 @@ use crate::borg_headers::borg_magic_h::{
 use crate::borg_headers::borg_trait_h::{
     BI_ACCW, BI_ACUREPOIS, BI_AESCAPE, BI_AEZHEAL, BI_AFUEL, BI_AHEAL, BI_ALIFE, BI_AMISSILES,
     BI_APHASE, BI_ATELEPORT, BI_ATELEPORTLVL, BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CRSFEAR, BI_CURHP,
-    BI_CURSP, BI_ESP, BI_FOOD, BI_FRACT, BI_GOLD, BI_IFIRE, BI_ISAFRAID, BI_ISBLIND, BI_ISCONFUSED,
+    BI_CURSP, BI_DAM_RED, BI_ESP, BI_FOOD, BI_FRACT, BI_GOLD, BI_IFIRE, BI_ISAFRAID, BI_ISBLIND, BI_ISCONFUSED,
     BI_ISCUT, BI_ISFIXCON, BI_ISFIXDEX, BI_ISFIXINT, BI_ISFIXSTR, BI_ISFIXWIS, BI_ISHEAVYSTUN,
     BI_ISHUNGRY, BI_ISIMAGE, BI_ISPOISONED, BI_ISSTUN, BI_ISWEAK, BI_KING, BI_LIGHT, BI_MAXCLEVEL,
     BI_MAXDEPTH, BI_MAXHP, BI_MAXSP, BI_RBLIND, BI_RCONF, BI_RECALL, BI_RFEAR, BI_RPOIS, BI_SPEED,
@@ -315,18 +315,10 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // This is checked twice, once, here, to see if he is in low danger
     // and again at the end of borg_caution, when all other avenues have
     // failed
-    // borg-reborn-rs (#646): no cure next to an immobile confuser, which
-    // confuses again at once (borg-cemetery#75), unless the monsters that
-    // move are as dangerous as the HP left.
-    // borg-reborn-rs (#867): or next to an immobile confuser, the attack
-    // first. One note, naming the reason (review of #868).
-    let hold = confusion_cure_hold(st);
-    match hold {
-        Some(CureHold::Attack) => borg_note(st, "# Not fixing Confusion next to an immobile confuser: attacking first (#867)"),
-        Some(CureHold::Step) => borg_note(st, "# Not fixing Confusion next to an immobile attacker (#646)"),
-        None => {}
+    let hold_cure = cure_held_for_attack(st);
+    if hold_cure {
+        borg_note(st, "# Not fixing Confusion next to an immobile confuser: attacking first (#867)");
     }
-    let hold_cure = hold.is_some();
     if st.borg.tr(BI_ISCONFUSED) != 0 && !hold_cure {
         if pct_down >= p(Param::caution_confused_heal_loss)
             && danger - heal_heal < st.borg.tr(BI_CURHP)
@@ -1092,14 +1084,12 @@ pub(crate) fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool 
     // for Stairs walk": 75% of its steps go astray (`player_confuse_dir`,
     // `player-util.c:1353`; the walk into the wall of the Necromancer's last
     // turns). With a cure in the pack the cures at the end of `borg_caution`
-    // come first, unless it is held next to an immobile attacker (#646).
-    // Not the #867 hold (review of #868): it holds the cure for an attack,
-    // which a confused walk would replace.
+    // come first. The #867 hold can still give the turn to an attack.
     // At 2, no confused walk at all, cure or not.
     let walk_mode = p(Param::caution_confused_cure_before_walk);
     if walk_mode != 0
         && st.borg.tr(BI_ISCONFUSED) != 0
-        && (walk_mode >= 2 || (confusion_cure_carried(st) && !cure_held_for_step(st)))
+        && (walk_mode >= 2 || confusion_cure_carried(st))
     {
         borg_note(st, "# Confused: no walk to the stairs (#837)");
         return false;
@@ -1918,47 +1908,6 @@ fn annoying_effect(name: &[u8]) -> bool {
     name != b"HURT" && name != b"NONE"
 }
 
-/// borg-reborn-rs (#713): `caution_ranged_vs_immobile` at 2 or 3 keeps race
-/// `r_idx` at range: an immobile attacker (`immobile_attacker`) with an
-/// annoying blow at 2 (23 of the 25 in `monster.txt`: 15 at DL10 or shallower,
-/// 8 deeper, down to Wiruin at DL80),
-/// any at 3. At 1 (#646) none is.
-fn immobile_annoying(mode: i32, immobile: bool, annoying: bool) -> bool {
-    mode >= 2 && immobile && (mode >= 3 || annoying)
-}
-
-/// borg-reborn-rs (#713, owner: "step away from immobile creature with
-/// annoying effects and only attack them from a distance, if you have to"):
-/// in the dungeon, the Borg keeps race `r_idx` at range: no melee
-/// (`borg_thrust_damage_one`), no walk to it (`borg_flow_kill`), and a step
-/// out of its reach when next to it (`immobile_step_away`).
-pub(crate) fn immobile_kept_at_range(st: &BorgState, r_idx: usize) -> bool {
-    let mode = p(Param::caution_ranged_vs_immobile);
-    // borg-reborn-rs (#726): the blows are read only for an immobile
-    // attacker (it has a blow array); a race without one, such as the
-    // placeholder one past the last race, aborted in race_blow_effect_name.
-    if mode < 2 || st.borg.tr(BI_CDEPTH) <= 0 || !immobile_handled(st, r_idx) {
-        return false;
-    }
-    // borg-reborn-rs (#852, owner): a blow the character is protected from is
-    // not annoying.
-    let annoying = unprotected_annoying(&race_blow_effects(r_idx), |bi| protected(st, bi));
-    immobile_annoying(mode, true, annoying)
-}
-
-/// borg-reborn-rs (#852, owner: "if it is protected this mode needs not to
-/// apply"): race `r_idx` is an immobile attacker (`immobile_attacker`) that
-/// `caution_ranged_vs_immobile` (1-3) handles. Not one whose blows include
-/// an annoying effect and whose annoying effects the character is all
-/// protected from (`protected`): a floating eye for a Free Action Borg, a
-/// grey mushroom patch for one resisting confusion. It is neither kept at
-/// range nor stepped away from, the confusion cure is not held next to it,
-/// and the step does not avoid it. A plain-damage one (a grey mold) is
-/// handled as before.
-fn immobile_handled(st: &BorgState, r_idx: usize) -> bool {
-    immobile_attacker(r_idx) && not_protected_from_all(&race_blow_effects(r_idx), |bi| protected(st, bi))
-}
-
 /// borg-reborn-rs (#852): the trait that protects the character from a blow
 /// effect, as `borg_danger_one_kill` reads it (`borg_danger.rs`, the
 /// `MONBLOW_POISON`, `BLIND`, `CONFUSE`, `TERRIFY` and `PARALYZE` branches;
@@ -1982,9 +1931,7 @@ fn unprotected_annoying(effects: &[&[u8]], has: impl Fn(u32) -> bool) -> bool {
 }
 
 /// borg-reborn-rs (#852): a monster with `effects` still concerns the
-/// caution rules (a `ranged` entry of the scary list, an immobile attacker for
-/// `caution_ranged_vs_immobile`): one of its blows has an effect the character
-/// is not protected from. Plain damage (`HURT`, `NONE`) does not count when it
+/// ranged-target and step-away rules when it has an unprotected blow effect. Plain damage (`HURT`, `NONE`) does not count when it
 /// has another blow; one with only plain-damage blows (or none) still does.
 fn not_protected_from_all(effects: &[&[u8]], has: impl Fn(u32) -> bool) -> bool {
     !effects.iter().any(|e| annoying_effect(e)) || unprotected_annoying(effects, has)
@@ -2032,84 +1979,12 @@ fn scary_ranged_entry(st: &BorgState, r_idx: usize) -> bool {
     crate::scary_list::ranged_reason(list, r_idx, || engine::race_base_name(r_idx), who).is_some()
 }
 
-/// borg-reborn-rs (#713, #838): race `r_idx` is kept at range: an immobile
-/// attacker (`caution_ranged_vs_immobile` 2, 3) or a `ranged` entry of the
-/// scary list (`caution_ranged_only`): never a melee target, no walk to it
-/// or onto its grid. Only the immobile ones keep the flows out of their reach
-/// (`in_reach_of_kept`; #852: the list leaves path finding alone).
+/// A ranged-only or walk-away target is skipped by melee, hunting and flow steps.
 pub(crate) fn kept_at_range(st: &BorgState, r_idx: usize) -> bool {
-    immobile_kept_at_range(st, r_idx)
-        || listed_ranged(st, r_idx)
+    listed_ranged(st, r_idx)
         // borg-reborn-rs (#1147): a walk-away monster too, except in the
         // think the Borg is cornered beside it (the last resort is a blow).
         || (walk_away_listed(st, r_idx) && st.borg.mon.walk_away_cornered != Some(st.borg.time.now))
-}
-
-/// borg-reborn-rs (#713): grid (`x`, `y`) is, or is next to, the grid of an
-/// immobile creature kept at range (its reach; `caution_ranged_vs_immobile`
-/// 2, 3). Off: no scan. #852 (owner): not the scary list's `ranged` entries,
-/// whose flows are a path-finding concern of their own.
-pub(crate) fn in_reach_of_kept(st: &BorgState, x: i32, y: i32) -> bool {
-    if p(Param::caution_ranged_vs_immobile) < 2 || st.flow.to_stairs {
-        return false;
-    }
-    (-1..=1).any(|dy| {
-        (-1..=1).any(|dx| {
-            let (gx, gy) = (x + dx, y + dy);
-            engine::square_in_bounds_fully(gx, gy) && {
-                let k = st.cave.grid(gx, gy).kill;
-                k != 0 && immobile_kept_at_range(st, usize::from(st.kills.kills[usize::from(k)].r_idx))
-            }
-        })
-    })
-}
-
-/// borg-reborn-rs (#837, borg-zoo#576): `caution_immobile_no_return`. Grid
-/// (`x`, `y`) is, or is next to, the grid of an immobile attacker the Borg has
-/// stepped away from on this level and that is still known there. The step
-/// away (#646) was undone by the next flow in the two grey mold deaths of
-/// #576 (`Flowing toward dark-3` led back beside the mold in the dark), and
-/// the monster is not "kept at range" (a grey mold's blows are plain damage),
-/// so `in_reach_of_kept` did not see it. 1: only while the Borg is below its
-/// full HP (it rests, then the usual rules decide again); 2: for the level.
-/// Off: no scan. A flight to the stairs is not stopped, as for the kept ones.
-pub(crate) fn in_reach_of_stepped_from(st: &BorgState, x: i32, y: i32) -> bool {
-    let mode = p(Param::caution_immobile_no_return);
-    if mode == 0 || st.flow.to_stairs || st.borg.mon.immobile_stepped_level != st.borg.time.level {
-        return false;
-    }
-    if mode == 1 && st.borg.tr(BI_CURHP) >= st.borg.tr(BI_MAXHP) {
-        return false;
-    }
-    st.borg.mon.immobile_stepped.iter().any(|e| {
-        let (ey, ex) = (i32::from(e[0]), i32::from(e[1]));
-        (e[2] > 0 || e[3] > 0)
-            && (ey - y).abs() <= 1
-            && (ex - x).abs() <= 1
-            && engine::square_in_bounds_fully(ex, ey)
-            && {
-                let k = st.cave.grid(ex, ey).kill;
-                k != 0 && immobile_handled(st, usize::from(st.kills.kills[usize::from(k)].r_idx))
-            }
-    })
-}
-
-/// borg-reborn-rs (#713): an immobile creature kept at range is next to the
-/// Borg.
-fn kept_at_range_next_to(st: &BorgState) -> bool {
-    kept_attacker_next_to(st, st.borg.c.y, st.borg.c.x).is_some()
-}
-
-/// borg-reborn-rs (#713, review of #717): the first known immobile attacker
-/// next to grid (`y`, `x`) that is kept at range, by kill index. A plain
-/// damage one listed first must not hide a kept one beside it.
-fn kept_attacker_next_to(st: &BorgState, y: i32, x: i32) -> Option<usize> {
-    (1..usize::try_from(st.kills.nxt).unwrap_or(0)).find(|&i| {
-        let kill = &st.kills.kills[i];
-        immobile_kept_at_range(st, usize::from(kill.r_idx))
-            && (i32::from(kill.pos.y) - y).abs() <= 1
-            && (i32::from(kill.pos.x) - x).abs() <= 1
-    })
 }
 
 /// The first known immobile attacker next to grid (`y`, `x`) that matches
@@ -2174,39 +2049,6 @@ fn mobile_danger_at(st: &mut BorgState, y: i32, x: i32) -> i32 {
     danger
 }
 
-/// borg-reborn-rs (#646, reviews of #659): whether another step away from the
-/// immobile attacker at grid `pos` is allowed on this level, and if so record
-/// it. With a ranged attack one step per attacker; confused up to
-/// `CONFUSED_STEPS` (a confused step goes astray 75% of the time), counted
-/// apart, so the confused tries do not use up the ranged step ("move away,
-/// drink cure, throw flask"). Keyed on the grid, as kill indices are reused
-/// (six grey mushroom patches took index 18 on one level); a full memory
-/// refuses the step (fails closed).
-const CONFUSED_STEPS: u8 = 3;
-fn step_allowed(mon: &mut crate::borg::BorgMonInfo, level: BorgTime, pos: (u8, u8), confused: bool) -> bool {
-    if mon.immobile_stepped_level != level {
-        mon.immobile_stepped = [[0; 4]; 16];
-        mon.immobile_stepped_level = level;
-    }
-    let (count, limit) = if confused { (2, CONFUSED_STEPS) } else { (3, 1) };
-    let used = |e: &[u8; 4]| e[2] > 0 || e[3] > 0;
-    if let Some(e) = mon.immobile_stepped.iter_mut().find(|e| used(e) && (e[0], e[1]) == pos) {
-        if e[count] >= limit {
-            return false;
-        }
-        e[count] += 1;
-        return true;
-    }
-    match mon.immobile_stepped.iter_mut().find(|e| !used(e)) {
-        Some(e) => {
-            *e = [pos.0, pos.1, 0, 0];
-            e[count] = 1;
-            true
-        }
-        None => false,
-    }
-}
-
 /// borg-reborn-rs (#837, owner): `caution_confused_clw_cure`. A Potion of
 /// Cure Light Wounds takes 20 turns off confusion (`object.txt`
 /// `TIMED_DEC:CONFUSED`), which clears a grey mushroom patch's 3 + 1d(level)
@@ -2247,43 +2089,6 @@ pub(crate) fn confusion_cure_carried(st: &mut BorgState) -> bool {
     // possibly an empty pile, with `inventory_staff_charged_stack` 0).
     let staff = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, st.item_val.sv_staff_healing);
     staff != -1 && st.items.items[staff as usize].pval != 0
-}
-
-/// borg-reborn-rs (#837): whether `step_allowed` would allow another step
-/// away from the attacker at `pos`, without recording one.
-fn step_left(mon: &crate::borg::BorgMonInfo, level: BorgTime, pos: (u8, u8), confused: bool) -> bool {
-    if mon.immobile_stepped_level != level {
-        return true;
-    }
-    let (count, limit) = if confused { (2, CONFUSED_STEPS) } else { (3, 1) };
-    let used = |e: &[u8; 4]| e[2] > 0 || e[3] > 0;
-    match mon.immobile_stepped.iter().find(|e| used(e) && (e[0], e[1]) == pos) {
-        Some(e) => e[count] < limit,
-        None => mon.immobile_stepped.iter().any(|e| !used(e)),
-    }
-}
-
-/// Why the confusion cure is held (`confusion_cure_hold`).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CureHold {
-    /// #867: next to an immobile confuser, the attack goes first.
-    Attack,
-    /// #646: next to an immobile attacker, the step away goes first.
-    Step,
-}
-
-/// Whether the confusion cure is held, and why, at both cure sites
-/// (`borg_heal` and the cures at the end of `borg_caution`), which note the
-/// reason once each (review of #868: the hold no longer notes it itself).
-/// The attack (#867) is asked first.
-fn confusion_cure_hold(st: &mut BorgState) -> Option<CureHold> {
-    if cure_held_for_attack(st) {
-        Some(CureHold::Attack)
-    } else if cure_held_for_step(st) {
-        Some(CureHold::Step)
-    } else {
-        None
-    }
 }
 
 /// borg-reborn-rs (#867, owner: "I threw flasks at the patch immediately"):
@@ -2333,38 +2138,6 @@ fn attack_hold(
     !floor_declines(st, confuser) && attack_first(st)
 }
 
-/// borg-reborn-rs (#646, review of #659): the confusion cure is held next to
-/// an immobile attacker, so the step away (`immobile_step_away`) comes
-/// first, unless the moving monsters near are as dangerous as the HP left.
-///
-/// borg-reborn-rs (#837, `caution_confusion_cure_when_stuck`): held only
-/// while `immobile_step_away` can still step (a qualifying grid, tries left).
-/// With none the Borg neither stepped nor cured, and melee went on confused.
-fn cure_held_for_step(st: &mut BorgState) -> bool {
-    if p(Param::caution_ranged_vs_immobile) == 0 || st.borg.tr(BI_ISCONFUSED) == 0 {
-        return false;
-    }
-    let (cy, cx) = (st.borg.c.y, st.borg.c.x);
-    let Some(who) = kept_attacker_next_to(st, cy, cx).or_else(|| immobile_attacker_next_to(st, cy, cx, |race| immobile_handled(st, race))) else {
-        return false;
-    };
-    if mobile_danger(st) >= st.borg.tr(BI_CURHP) {
-        return false;
-    }
-    if p(Param::caution_confusion_cure_when_stuck) != 0 {
-        let pos = (st.kills.kills[who].pos.y as u8, st.kills.kills[who].pos.x as u8);
-        // In town `immobile_step_away` never steps.
-        let can_step = st.borg.tr(BI_CDEPTH) != 0
-            && step_left(&st.borg.mon, st.borg.time.level, pos, true)
-            && best_step_away(st).is_some();
-        if !can_step {
-            borg_note(st, "# No step out of reach of the immobile attacker: curing confusion anyway (#837)");
-            return false;
-        }
-    }
-    true
-}
-
 /// borg-reborn-rs (#867, review of #868): whether `borg_attack` has an
 /// attack to make now: its estimate has a winner with damage or kills. The
 /// kills count too: a 2-HP patch caps the damage at 2, which the confused
@@ -2380,81 +2153,11 @@ fn confused_attack_open(st: &mut BorgState) -> bool {
     estimate.is_some_and(|damage| damage > 0 || st.fight_attack.est_kills > 0.0)
 }
 
-/// borg-reborn-rs (#646): whether to step away from an adjacent immobile
-/// attacker: confused, or with a ranged attack, and the monsters that move
-/// less dangerous than the HP left.
-fn step_away_wanted(confused: bool, missiles: i32, mobile_danger: impl FnOnce() -> i32, hp: i32) -> bool {
-    (confused || missiles > 0) && mobile_danger() < hp
-}
-
-/// borg-reborn-rs (#646, owner): "always choose ranged against immobile but
-/// annoying monsters". With `caution_ranged_vs_immobile`, next to an
-/// immobile attacker while confused (it strikes again before a cure is
-/// worth anything) or while carrying a ranged attack (`BI_AMISSILES`:
-/// flasks below CL15, ammunition), step to a free grid out of its reach;
-/// the ranged attack follows from there. Not when the monsters that move
-/// are as dangerous as the HP left. A confused step goes astray 75% of
-/// the time (`player_confuse_dir`, `player-util.c:1358`); it is tried
-/// again on the next turn.
-pub(crate) fn immobile_step_away(st: &mut BorgState) -> bool {
-    let ranged_rule = p(Param::caution_ranged_vs_immobile) != 0;
-    if !ranged_rule || st.borg.tr(BI_CDEPTH) == 0 {
-        return false;
-    }
+/// Choose a free grid outside the reach of immobile threats for the
+/// paralyser (#1125) and poison-fight (#1140) policies. An equally dangerous
+/// grid qualifies, including when the adjacent paralyser is asleep.
+fn best_step_out_of_immobile_reach(st: &mut BorgState) -> Option<usize> {
     let (cy, cx) = (st.borg.c.y, st.borg.c.x);
-    // Review of #717: a kept attacker first, so a plain-damage one beside
-    // it does not take its place.
-    let Some(who) = kept_attacker_next_to(st, cy, cx).or_else(|| immobile_attacker_next_to(st, cy, cx, |race| immobile_handled(st, race))) else {
-        return false;
-    };
-    let confused = st.borg.tr(BI_ISCONFUSED) != 0;
-    let (missiles, hp) = (st.borg.tr(BI_AMISSILES), st.borg.tr(BI_CURHP));
-    // borg-reborn-rs (#713): a creature kept at range (2 and 3) is stepped
-    // away from whether or not the Borg has a ranged attack or is confused.
-    let kept = immobile_kept_at_range(st, usize::from(st.kills.kills[who].r_idx));
-    let wanted = if kept {
-        mobile_danger(st) < hp
-    } else {
-        ranged_rule && step_away_wanted(confused, missiles, || mobile_danger(st), hp)
-    };
-    if !wanted {
-        return false;
-    }
-    let Some(i) = best_step_away(st) else { return false };
-    let pos = (st.kills.kills[who].pos.y as u8, st.kills.kills[who].pos.x as u8);
-    // #713: a creature kept at range allows the confused tries' count of
-    // steps (3), not the single ranged step.
-    if !step_allowed(&mut st.borg.mon, st.borg.time.level, pos, confused || kept) {
-        return false;
-    }
-    let name = engine::race_name(usize::from(st.kills.kills[who].r_idx));
-    let why = if kept { ", kept at range (#713)" } else if confused { ", confused" } else { ", ranged first" };
-    borg_note(st, &format!("# Stepping away from immobile {}{} (#646)", String::from_utf8_lossy(&name), why));
-    borg_keypress(st, i2d(i32::from(engine::ddd(i))));
-    st.borg.goal.type_0 = 0;
-    true
-}
-
-/// The grid `immobile_step_away` steps to (an index into the eight
-/// directions), if any: a free floor grid with no trap, out of the reach of
-/// every immobile attacker, less dangerous than this one. Chosen by
-/// `caution_immobile_step_to_exit` (#736) and `caution_immobile_step_mobile_first`
-/// (#837); records nothing (`cure_held_for_step` asks it too).
-fn best_step_away(st: &mut BorgState) -> Option<usize> {
-    best_step_away_from(st, false)
-}
-
-/// `best_step_away`; borg-reborn-rs (#1125): with `paralyser`, the step out
-/// of a never-moving paralyser's reach: a grid as dangerous as this one
-/// qualifies too (a sleeping paralyser adds no danger here, yet its reach is
-/// still to be left), and the bounce test does not apply (one step out of a
-/// monster that never moves cannot bounce; the 400-turn flow loop of seed
-/// 453254028 had already raised the anti-bounce count past its limit, which
-/// refused every grid).
-fn best_step_away_from(st: &mut BorgState, paralyser: bool) -> Option<usize> {
-    let (cy, cx) = (st.borg.c.y, st.borg.c.x);
-    // Review of #659: only a grid less dangerous than this one, and not the
-    // grid of a bounce (as the back-away).
     let here = borg_danger(st, cy, cx, 1, true, false);
     // borg-reborn-rs (#736, owner): toward the exit. With
     // `caution_immobile_step_to_exit`, among the grids the step may take, the
@@ -2468,14 +2171,16 @@ fn best_step_away_from(st: &mut BorgState, paralyser: bool) -> Option<usize> {
         let x = cx + i32::from(engine::ddx_ddd(i));
         let y = cy + i32::from(engine::ddy_ddd(i));
         let ag = *st.cave.grid(x, y);
-        if !borg_cave_floor_grid(&ag) || lava_forbids_step(st, &ag) || ag.kill != 0 || (ag.trap && !ag.glyph) || (!paralyser && bouncing(st, y, x)) {
+        if !borg_cave_floor_grid(&ag) || lava_forbids_step(st, &ag) || ag.kill != 0 || (ag.trap && !ag.glyph) {
             continue;
         }
-        if engine::feat_is_shop(i32::from(ag.feat)) || immobile_attacker_next_to(st, y, x, |race| immobile_handled(st, race)).is_some() {
+        if engine::feat_is_shop(i32::from(ag.feat)) || immobile_attacker_next_to(st, y, x, |race| {
+            immobile_attacker(race) && not_protected_from_all(&race_blow_effects(race), |bi| protected(st, bi))
+        }).is_some() {
             continue;
         }
         let k = borg_danger(st, y, x, 1, true, false);
-        if !step_danger_ok(k, here, paralyser) {
+        if k > here {
             continue;
         }
         // #837: with `caution_immobile_step_mobile_first`, the danger from the
@@ -2487,13 +2192,6 @@ fn best_step_away_from(st: &mut BorgState, paralyser: bool) -> Option<usize> {
         }
     }
     best.map(|(i, _)| i)
-}
-
-/// A step away goes only to a grid less dangerous than this one (review of
-/// #659); borg-reborn-rs (#1125): out of a paralyser's reach (`paralyser`),
-/// as dangerous qualifies too.
-fn step_danger_ok(there: i32, here: i32, paralyser: bool) -> bool {
-    there < here || (paralyser && there == here)
 }
 
 /// The common start of the retreat and back-away tests: some danger and
@@ -2993,7 +2691,7 @@ pub(crate) fn paralyser_step_away(st: &mut BorgState) -> bool {
         return false;
     };
     let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[who].r_idx))).into_owned();
-    let Some(i) = best_step_away_from(st, true) else {
+    let Some(i) = best_step_out_of_immobile_reach(st) else {
         borg_note(st, &format!("# Next to the paralysing {name} without Free Action: no grid out of its reach (#1125)"));
         return false;
     };
@@ -3206,7 +2904,7 @@ fn walk_away_best_step(st: &mut BorgState) -> Option<(usize, String)> {
             continue;
         }
         let danger = borg_danger(st, y, x, 1, true, false);
-        if !step_danger_ok(danger, here, true) {
+        if danger > here {
             continue;
         }
         let g = y as usize * w + x as usize;
@@ -3594,9 +3292,8 @@ pub(crate) fn flight_recall_survivable(st: &mut BorgState) -> bool {
 /// Recall's, over the triage's own delay (`ticks`: 34, or 15 with no up
 /// staircase known), and against its own budget (the HP plus the CLW/CSW it
 /// carries, drunk late) instead of the HP alone. The running poison is
-/// charged as what it takes during that delay (`pending`, at most `ticks`),
-/// plus what new poison the monsters add, never more than a HP a tick; the
-/// flight Recall charges the whole delay against the HP (#880), which
+/// charged within the delay along with new poison from monsters. The
+/// flight Recall charges the whole delay for a running timer (#880), which
 /// refused a Borg at 25/25 HP with a CLW and no monster near.
 pub(crate) fn poison_recall_survivable(st: &mut BorgState, budget: i32, ticks: i32, pending: i32) -> bool {
     recall_survivable_with(st, Some(PoisonRecall { budget, ticks, pending }))
@@ -3611,10 +3308,11 @@ struct PoisonRecall {
 }
 
 /// The poison the triage's Recall gate charges: the running counter's HP
-/// within the delay plus the new poison, at most one HP a world tick.
-fn poison_recall_charge(ticks: i32, pending: i32, new: f64) -> f64 {
-    let ticks = f64::from(ticks.max(0));
-    (f64::from(pending.max(0)).min(ticks) + new.max(0.0)).min(ticks)
+/// within the delay plus the new poison, capped at the HP the delay allows.
+fn poison_recall_charge(ticks: i32, pending: i32, new_ticks: f64, per_tick: i32) -> f64 {
+    let per_tick = f64::from(per_tick);
+    let cap = f64::from(ticks.max(0)) * per_tick;
+    (f64::from(pending.max(0)) + new_ticks.max(0.0) * per_tick).min(cap)
 }
 
 fn recall_survivable_with(st: &mut BorgState, poison: Option<PoisonRecall>) -> bool {
@@ -3699,13 +3397,15 @@ fn recall_survivable_with(st: &mut BorgState, poison: Option<PoisonRecall>) -> b
         let cap = recall_contact_cap(&contact_rates, open, player_energy, ticks);
         if cap < exposure { capped = Some((exposure, open)); exposure = cap; }
     }
+    let per_tick = crate::borg_poison::hp_per_tick(st.borg.tr(BI_DAM_RED));
     let poison_hp = if let Some(b) = poison {
         let new = if blow_model {
-            recall_poison_hp(ticks, false, poison_strike, poison_timer, st.borg.tr(BI_RPOIS) != 0)
+            recall_poison_ticks(ticks, false, poison_strike, poison_timer, st.borg.tr(BI_RPOIS) != 0)
         } else { 0.0 };
-        poison_recall_charge(ticks, b.pending, new)
+        poison_recall_charge(ticks, b.pending, new, per_tick)
     } else if blow_model {
-        recall_poison_hp(ticks, st.borg.tr(BI_ISPOISONED) != 0, poison_strike, poison_timer, st.borg.tr(BI_RPOIS) != 0)
+        recall_poison_ticks(ticks, st.borg.tr(BI_ISPOISONED) != 0, poison_strike, poison_timer, st.borg.tr(BI_RPOIS) != 0)
+            * f64::from(per_tick)
     } else { 0.0 };
     exposure += poison_hp;
     if poison_hp > 0.0 || breeders_waived > 0 || capped.is_some() {
@@ -3738,18 +3438,19 @@ mod recall_survival_tests {
     fn poison_recall_charges_the_delay_against_hp_and_healing() {
         // Third review of #1146: 20 HP, no up staircase known, no monster:
         // the 15-tick delay costs 15 poison HP, below 20.
-        let short = poison_recall_charge(15, 30, 0.0);
+        let short = poison_recall_charge(15, 30, 0.0, 1);
+        assert_eq!(poison_recall_charge(34, 0, 20.0, 0), 0.0);
         assert_eq!(short, 15.0);
         assert!(recall_forecast_allows(short, 0, 20));
         // 25/25 HP with one CLW (a budget of 45): 34 ticks cost 34, below 45;
         // the flight Recall charged the 34 against 25 alone and refused.
-        let long = poison_recall_charge(34, 50, 0.0);
+        let long = poison_recall_charge(34, 50, 0.0, 1);
         assert_eq!(long, 34.0);
         assert!(recall_forecast_allows(long, 0, 45));
         assert!(!recall_forecast_allows(long, 0, 25));
         // A short running poison and a poisoner's new poison: one HP a tick.
-        assert_eq!(poison_recall_charge(34, 5, 6.0), 11.0);
-        assert_eq!(poison_recall_charge(34, 30, 10.0), 34.0, "never more than a HP a tick");
+        assert_eq!(poison_recall_charge(34, 5, 6.0, 1), 11.0);
+        assert_eq!(poison_recall_charge(34, 30, 10.0, 1), 34.0, "never more than a HP a tick");
         // Monster contact still counts on top.
         assert!(!recall_forecast_allows(long + 12.0, 0, 45));
     }
@@ -3836,19 +3537,19 @@ fn status_blow_priced(effect: &[u8]) -> bool {
         | b"EAT_FOOD" | b"EAT_LIGHT" | b"DISENCHANT" | b"DRAIN_CHARGES")
 }
 
-/// #1010: the fight's rate of the poison timer; #880's `recall_poison_hp`
+/// #1010: the fight's rate of the poison timer; #880's `recall_poison_ticks`
 /// is the Recall delay's bounded window (from the earliest strike, at most
 /// the timer the poisoners can add). Both rest on the same engine fact, 1 HP
 /// a world tick, which is the reference: change one, check the other.
 /// Poison costs 1 HP a world tick while its timer runs (game-world.c:
 /// 513-515; a tick is 10 game turns, game-world.c:1080-1081), and each hit
 /// adds 5 + randint1(rlev) ticks, more than a tick a hit: a poisoner in
-/// contact keeps the timer running. In Borg turns that is `10 / energy` HP a
-/// turn (1 at normal speed). Resisting poison blocks the timer
+/// contact keeps the timer running. Each Borg turn has `10 / energy`
+/// world ticks on average (1 at normal speed). Resisting poison blocks the timer
 /// (player_timed.txt POISONED `fail:2:POIS`). One poisoner's share: several
 /// still cost one HP a tick, so a sum over monsters over-counts.
-fn poison_hp_per_turn(poisons: bool, resists: bool, player_energy: f64) -> f64 {
-    if poisons && !resists { 10.0 / player_energy.max(1.0) } else { 0.0 }
+fn poison_hp_per_turn(poisons: bool, resists: bool, player_energy: f64, per_tick: i32) -> f64 {
+    if poisons && !resists { 10.0 / player_energy.max(1.0) * f64::from(per_tick) } else { 0.0 }
 }
 
 /// #880: during the Recall delay the Borg only waits for the countdown,
@@ -3857,7 +3558,7 @@ fn poison_hp_per_turn(poisons: bool, resists: bool, player_energy: f64) -> f64 {
 /// blow (BLIND, CONFUSE, TERRIFY, PARALYZE, HALLU, LOSE_*, EXP_*,
 /// DISENCHANT, DRAIN_CHARGES, EAT_*, BLACK_BREATH) costs the HP of its
 /// dice, already counted for every blow at every monster turn; POISON
-/// adds the poison timer, priced by `recall_poison_hp`. Only SHATTER
+/// adds the poison timer, counted by `recall_poison_ticks`. Only SHATTER
 /// (mon-blows.c:1086-1110: an earthquake, which can hit the player) has HP beyond
 /// its dice. The fight certificate (`unknown_fight`) is unchanged.
 fn recall_blow_unmodelled(effect: &[u8]) -> bool {
@@ -3870,7 +3571,7 @@ fn recall_blow_unmodelled(effect: &[u8]) -> bool {
 /// game-world.c:1080-1081). Each POISON hit adds 5 + randint1(rlev) ticks
 /// (mon-blows.c:683-684, rlev the race level); POISONED is not
 /// NONSTACKING (player_timed.txt), so hits add up (player-timed.c:1059-
-/// 1070). Several poisoners still cost at most one HP per tick. The bound
+/// 1070). Several poisoners still produce one poison hit per tick. The bound
 /// is the smaller of the window from the earliest possible strike to the
 /// end of the delay and the most timer the poisoners can add in it
 /// (`timer_ticks`, every action a hit at the largest roll). Already
@@ -3879,8 +3580,8 @@ fn recall_blow_unmodelled(effect: &[u8]) -> bool {
 /// resist poison only blocks new poison (player_timed.txt POISONED
 /// `fail:2:POIS`, checked by player_inc_check when the timer would grow,
 /// player-timed.c:926-967), while a running timer keeps costing HP
-/// (game-world.c:513-515; #954, P7 review). Damage reduction is ignored.
-fn recall_poison_hp(ticks: i32, already_poisoned: bool, earliest_strike_tick: Option<f64>, timer_ticks: f64, resists: bool) -> f64 {
+/// (game-world.c:513-519; #954, P7 review). The caller prices each tick.
+fn recall_poison_ticks(ticks: i32, already_poisoned: bool, earliest_strike_tick: Option<f64>, timer_ticks: f64, resists: bool) -> f64 {
     if ticks <= 0 { return 0.0; }
     let ticks = f64::from(ticks);
     if already_poisoned { return ticks; }
@@ -4022,14 +3723,14 @@ mod incoming_units_tests {
         assert!(!super::recall_blow_unmodelled(b"EXP_10"));
         assert!(super::recall_blow_unmodelled(b"SHATTER"), "an earthquake's HP is not its dice");
         // One timer, 1 HP per world tick, bounded by the delay and by the timer the hits can add.
-        assert_eq!(super::recall_poison_hp(34, false, Some(4.0), 99.0, false), 30.0);
-        assert_eq!(super::recall_poison_hp(34, false, Some(0.0), 99.0, false), 34.0);
-        assert_eq!(super::recall_poison_hp(34, false, Some(0.0), 6.0, false), 6.0, "one white worm hit: 5 + randint1(1)");
-        assert_eq!(super::recall_poison_hp(34, false, Some(40.0), 99.0, false), 0.0, "arrives after Recall");
-        assert_eq!(super::recall_poison_hp(34, false, None, 0.0, false), 0.0);
-        assert_eq!(super::recall_poison_hp(34, true, None, 0.0, false), 34.0, "an existing timer still ticks");
-        assert_eq!(super::recall_poison_hp(34, true, Some(0.0), 99.0, true), 34.0, "a running timer ticks under resistance (#954)");
-        assert_eq!(super::recall_poison_hp(34, false, Some(0.0), 99.0, true), 0.0, "resist poison blocks new poison");
+        assert_eq!(super::recall_poison_ticks(34, false, Some(4.0), 99.0, false), 30.0);
+        assert_eq!(super::recall_poison_ticks(34, false, Some(0.0), 99.0, false), 34.0);
+        assert_eq!(super::recall_poison_ticks(34, false, Some(0.0), 6.0, false), 6.0, "one white worm hit: 5 + randint1(1)");
+        assert_eq!(super::recall_poison_ticks(34, false, Some(40.0), 99.0, false), 0.0, "arrives after Recall");
+        assert_eq!(super::recall_poison_ticks(34, false, None, 0.0, false), 0.0);
+        assert_eq!(super::recall_poison_ticks(34, true, None, 0.0, false), 34.0, "an existing timer still ticks");
+        assert_eq!(super::recall_poison_ticks(34, true, Some(0.0), 99.0, true), 34.0, "a running timer ticks under resistance (#954)");
+        assert_eq!(super::recall_poison_ticks(34, false, Some(0.0), 99.0, true), 0.0, "resist poison blocks new poison");
         // White worm mass: speed 100 = energy 5, DL1. One action per two
         // ticks, each hit at most 6 ticks of timer: stacking keeps it going.
         assert_eq!(super::recall_poison_timer_ticks(2.0, 5.0, 1), 6.0);
@@ -4245,7 +3946,8 @@ pub(crate) fn category_attack_safe_with(st: &mut BorgState, target: usize, gate_
     if p(Param::caution_attack_price_status_blows) != 0 {
         let resists = st.borg.tr(BI_RPOIS) != 0 || st.borg.temp.res_pois;
         let energy = f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize));
-        let damage = target_damage.hp_per_turn + poison_hp_per_turn(target_damage.poisons, resists, energy);
+        let per_tick = crate::borg_poison::hp_per_tick(st.borg.tr(BI_DAM_RED));
+        let damage = target_damage.hp_per_turn + poison_hp_per_turn(target_damage.poisons, resists, energy, per_tick);
         return !target_damage.unpriced_damage && category_threat_safe(hp, damage, other_danger, limit);
     }
     !target_damage.unknown_damage && category_threat_safe(hp, target_damage.hp_per_turn, other_danger, limit)
@@ -4332,10 +4034,11 @@ mod category_threat_tests {
         for e in [b"PARALYZE".as_slice(), b"CONFUSE", b"BLIND", b"TERRIFY", b"HALLU", b"SHATTER", b"BLACK_BREATH", b"HURT"] {
             assert!(!super::status_blow_priced(e), "{}", String::from_utf8_lossy(e));
         }
-        assert_eq!(super::poison_hp_per_turn(true, false, 10.0), 1.0, "a tick a turn at normal speed");
-        assert_eq!(super::poison_hp_per_turn(true, false, 20.0), 0.5, "a fast Borg takes half a tick a turn");
-        assert_eq!(super::poison_hp_per_turn(true, true, 10.0), 0.0, "resisted");
-        assert_eq!(super::poison_hp_per_turn(false, false, 10.0), 0.0);
+        assert_eq!(super::poison_hp_per_turn(true, false, 10.0, 1), 1.0, "a tick a turn at normal speed");
+        assert_eq!(super::poison_hp_per_turn(true, false, 20.0, 1), 0.5, "a fast Borg takes half a tick a turn");
+        assert_eq!(super::poison_hp_per_turn(true, false, 10.0, 0), 0.0, "flat reduction absorbs the poison");
+        assert_eq!(super::poison_hp_per_turn(true, true, 10.0, 1), 0.0, "resisted");
+        assert_eq!(super::poison_hp_per_turn(false, false, 10.0, 1), 0.0);
         // The Mage 461220874's worm: 1d2 crawl about 0.9 a turn plus the
         // timer against HP 20: attackable.
         assert!(super::category_threat_safe(20, 0.9 + 1.0, 0, 40));
@@ -4553,7 +4256,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         start_leaving(st, "# Leaving (a poison fight lost, #1140)");
         start_fleeing(st, "# Fleeing (a poison fight lost, #1140)");
         if immobile {
-            if let Some(i) = best_step_away_from(st, true) {
+            if let Some(i) = best_step_out_of_immobile_reach(st) {
                 borg_note(st, "# Stepping out of reach of a poisoner that never moves (#1140)");
                 borg_keypress(st, i2d(i32::from(engine::ddd(i))));
                 st.borg.goal.type_0 = 0;
@@ -4568,18 +4271,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         return true;
     }
 
-    // borg-reborn-rs (#713): a creature kept at range is stepped away from
-    // while fleeing too (the jelly's Paladin was "fleeing" all along, with no
-    // stairs it could reach).
-    if st.borg.goal.fleeing && kept_at_range_next_to(st) && immobile_step_away(st) {
-        return true;
-    }
     if !st.borg.goal.fleeing {
-        // borg-reborn-rs (#646): away from an immobile attacker first.
-        if immobile_step_away(st) {
-            return true;
-        }
-
         // Start being cautious and trying to not die
         if st.borg.tr(BI_CLASS) == CLASS_MAGE
             && !st.borg.morgoth_position
@@ -4621,7 +4313,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         }
     }
 
-    // borg-reborn-rs (#913): Speed after healing (and #1140, #646/#713, defend) and before the swap, the
+    // borg-reborn-rs (#913): Speed after healing (and #1140 and defend) and before the swap, the
     // stair walks, the retreat and the escapes below, when faster monsters are on the Borg
     // (fleeing too: borg_defend's Speed is never asked while fleeing).
     if emergency_speed(st) {
@@ -5003,14 +4695,11 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     /*** Cures ***/
 
     // cure confusion, second check, first (slightly different) in
-    // borg_heal; borg-reborn-rs (#646): held there too.
-    let hold = if st.borg.tr(BI_ISCONFUSED) != 0 { confusion_cure_hold(st) } else { None };
-    match hold {
-        Some(CureHold::Attack) => borg_note(st, "# Not fixing Confusion next to an immobile confuser: attacking first (#867, cures)"),
-        Some(CureHold::Step) => borg_note(st, "# Not fixing Confusion next to an immobile attacker (#646, cures)"),
-        None => {}
+    // borg_heal.
+    let held = cure_held_for_attack(st);
+    if held {
+        borg_note(st, "# Not fixing Confusion next to an immobile confuser: attacking first (#867, cures)");
     }
-    let held = hold.is_some();
     if st.borg.tr(BI_ISCONFUSED) != 0 && !held {
         if st.borg.tr(BI_MAXHP) - st.borg.tr(BI_CURHP) >= p(Param::caution_confused_emergency_loss)
             && (borg_quaff_potion(st, st.item_val.sv_potion_healing)
@@ -9032,64 +8721,7 @@ mod breeder_avoid_tests {
 }
 
 #[cfg(test)]
-mod immobile_tests {
-    use super::*;
-
-    #[test]
-    fn step_away_from_an_immobile_attacker_only_when_it_helps() {
-        // #646: confused (a cure next to it is wasted) or with a ranged
-        // attack (fire from out of reach); never when the monsters that
-        // move are as dangerous as the HP left.
-        assert!(step_away_wanted(true, 0, || 0, 10), "confused");
-        assert!(step_away_wanted(false, 3, || 0, 10), "flasks or ammunition");
-        assert!(!step_away_wanted(false, 0, || 0, 10), "neither: melee it as before");
-        assert!(!step_away_wanted(true, 3, || 10, 10), "the movers are as dangerous as the HP left");
-    }
-
-    #[test]
-    fn steps_away_are_bounded_per_grid_and_fail_closed() {
-        let mut mon = crate::borg::BorgMonInfo::default();
-        assert!(step_allowed(&mut mon, 100, (5, 7), false));
-        assert!(!step_allowed(&mut mon, 100, (5, 7), false), "ranged: once per attacker");
-        assert!(step_allowed(&mut mon, 100, (9, 9), true));
-        assert!(step_allowed(&mut mon, 100, (9, 9), true));
-        assert!(step_allowed(&mut mon, 100, (9, 9), true));
-        assert!(!step_allowed(&mut mon, 100, (9, 9), true), "confused: three tries");
-        assert!(step_allowed(&mut mon, 200, (5, 7), false), "a new level");
-        // Second review of #659: the confused tries do not use up the
-        // ranged step ("move away, drink cure, throw flask").
-        let mut mixed = crate::borg::BorgMonInfo::default();
-        for _ in 0..3 { assert!(step_allowed(&mut mixed, 100, (4, 4), true)); }
-        assert!(!step_allowed(&mut mixed, 100, (4, 4), true));
-        assert!(step_allowed(&mut mixed, 100, (4, 4), false), "the ranged step is still there");
-        assert!(!step_allowed(&mut mixed, 100, (4, 4), false));
-        // Review of #659: a full memory refuses, it does not step unbounded.
-        let mut full = crate::borg::BorgMonInfo::default();
-        for k in 0..16u8 { assert!(step_allowed(&mut full, 100, (k, 1), false)); }
-        assert!(!step_allowed(&mut full, 100, (20, 1), false), "the 17th fails closed");
-        assert!(!step_allowed(&mut full, 100, (20, 1), false));
-    }
-}
-
-#[cfg(test)]
-mod immobile_range_tests {
-    use super::{annoying_effect, immobile_annoying};
-
-    /// #713: which blows are annoying, and the modes.
-    #[test]
-    fn kept_at_range() {
-        for e in [&b"POISON"[..], b"CONFUSE", b"PARALYZE", b"TERRIFY", b"EXP_10", b"EAT_LIGHT", b"ACID"] {
-            assert!(annoying_effect(e), "{}", String::from_utf8_lossy(e));
-        }
-        assert!(!annoying_effect(b"HURT"), "plain damage");
-        assert!(immobile_annoying(2, true, true), "the yellow jelly at 2");
-        assert!(!immobile_annoying(2, true, false), "2: a plain-damage one is fought");
-        assert!(immobile_annoying(3, true, false), "3: any immobile attacker");
-        assert!(!immobile_annoying(3, false, true), "a monster that moves");
-        assert!(!immobile_annoying(1, true, true), "1 is #646: none kept at range");
-        assert!(!immobile_annoying(0, true, true), "0 is C");
-    }
-
+mod ranged_target_tests {
     /// #852: the protection for each blow effect, as `borg_danger_one_kill`.
     #[test]
     fn effect_protections() {
@@ -9632,53 +9264,6 @@ fn resume_emergency_down_flight(st: &mut BorgState, danger: i32) -> bool {
     false
 }
 
-#[cfg(test)]
-mod confused_step_tests {
-    use super::{step_allowed, step_left};
-
-    /// #837: the peek agrees with the recording check, for the confused
-    /// tries (three) and the ranged step (one), on a new level and a full memory.
-    #[test]
-    fn peek_matches_the_recorded_step() {
-        let mut mon = crate::borg::BorgMonInfo::default();
-        let pos = (10u8, 20u8);
-        for confused in [true, false] {
-            let level = if confused { 1 } else { 2 };
-            let limit = if confused { 3 } else { 1 };
-            for tried in 0..=limit {
-                let peek = step_left(&mon, level, pos, confused);
-                assert_eq!(peek, tried < limit, "confused {confused}, {tried} used");
-                // `step_allowed` agrees, and only it records.
-                assert_eq!(step_allowed(&mut mon, level, pos, confused), peek);
-            }
-        }
-    }
-
-    /// #837: `caution_immobile_no_return` ships 0: no grid is ever in the reach
-    /// of an attacker the Borg stepped away from, however many it recorded.
-    #[test]
-    fn no_return_is_off_by_default() {
-        let mut st = crate::state::BorgState::default();
-        st.borg.mon.immobile_stepped_level = st.borg.time.level;
-        st.borg.mon.immobile_stepped[0] = [10, 20, 1, 0];
-        assert!(!super::in_reach_of_stepped_from(&st, 20, 10));
-        assert!(!super::in_reach_of_stepped_from(&st, 21, 11));
-    }
-
-    /// A full memory (sixteen attackers) refuses a new one, as `step_allowed` does.
-    #[test]
-    fn full_memory_refuses_a_new_attacker() {
-        let mut mon = crate::borg::BorgMonInfo::default();
-        for k in 0..16u8 {
-            assert!(step_allowed(&mut mon, 1, (k, k), true));
-        }
-        assert!(!step_left(&mon, 1, (99, 99), true));
-        assert!(!step_allowed(&mut mon, 1, (99, 99), true));
-        assert!(step_left(&mon, 1, (3, 3), true), "a known attacker keeps its tries");
-        assert!(step_left(&mon, 2, (99, 99), true), "a new level forgets them");
-    }
-}
-
 /// borg-reborn-rs (#984): with `caution_recall_dl1_hold_up`, a Word of
 /// Recall counting down on DL1 holds caution's "Take stairs up" (the `if`
 /// that calls this): the staircase leads to town, where the Recall fires and
@@ -9764,7 +9349,7 @@ mod paralyser_tests {
     //! #1125's decisions with the race facts given (unit tests have no
     //! engine tables): race 7 paralyses and never moves (a floating eye),
     //! race 8 paralyses and moves (a ghoul), race 9 neither.
-    use super::{kills_tail, paralyser_among, step_danger_ok};
+    use super::{kills_tail, paralyser_among};
     use crate::borg_flow_kill::BorgKill;
     use crate::headers::z_type_h::loc;
 
@@ -9813,14 +9398,6 @@ mod paralyser_tests {
         assert_eq!(find(&ghoul, (10, 11), false, false, false), Some(1), "its reach is closed too");
         let neither = [BorgKill::BLANK, kill(9, 10, 10, true)];
         assert_eq!(find(&neither, (10, 11), false, false, false), None);
-    }
-
-    #[test]
-    fn the_step_may_keep_the_danger_out_of_a_paralysers_reach() {
-        assert!(step_danger_ok(0, 200, false));
-        assert!(!step_danger_ok(0, 0, false), "#646: only a less dangerous grid");
-        assert!(step_danger_ok(0, 0, true), "#1125: a sleeping eye adds no danger here");
-        assert!(!step_danger_ok(5, 0, true), "never a more dangerous one");
     }
 
     /// The bounce reset keeps the forgotten eye's record (point 4): the
