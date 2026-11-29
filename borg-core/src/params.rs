@@ -1422,6 +1422,7 @@ parameters! {
     attack_dragon_paranoia_chance => (2, "percent", 0, 100, "borg_fight_attack.rs:4517", "Attack dragon paranoia chance: existing policy percent."),
     attack_leap_min_target_score => (10, "score", 0, 100000, "borg_fight_attack.rs:4643", "Attack leap min target score: existing policy score."),
     attack_leap_max_distance => (4, "grids", 1, 4, "borg_fight_attack.rs:4655", "Attack leap max distance: existing policy grids."),
+    attack_necromancer_spell_scoring => (0, "flag", 0, 1, "borg_fight_attack.rs:4067", "#1514-1516: use engine targeting and resource returns for Tap Unlife, Dispel Life, Dark Spear and Vampire Strike, including landing danger."),
     attack_vampire_max_distance => (20, "grids", 1, 20, "borg_fight_attack.rs:4895", "Attack vampire max distance: existing policy grids."),
     attack_vampire_sleep_danger_horizon => (1, "turns", 1, 10, "borg_fight_attack.rs:4963", "Attack vampire sleep danger horizon: existing policy turns."),
     attack_vampire_sleep_danger_multiplier => (2, "multiplier", 0, 10, "borg_fight_attack.rs:4965", "Attack vampire sleep danger multiplier: existing policy multiplier."),

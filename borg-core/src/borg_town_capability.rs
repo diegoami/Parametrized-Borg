@@ -1893,8 +1893,8 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // The extras the plan really added, in units, for the retention rules
     // (`Model::hard_target`): [escape, healing, cures].
     let mut applied = [i64::from(wealth_escape) * UNIT, 0, 0];
-    let phase_reserve = i64::from(param(Param::town_phase_reserve).max(crate::borg_kit::start_phase_reserve())).max(0)
-        + i64::from(wealth_escape);
+    let phase_base = i64::from(param(Param::town_phase_reserve).max(crate::borg_kit::start_phase_reserve())).max(0);
+    let phase_reserve = phase_base + i64::from(wealth_escape);
     if phase_reserve > 0 {
         curve(PHASE_RESERVE, scale_percent(risk(BORG_TOWN_W_ESCAPE), param(Param::town_phase_reserve_percent)) * phase_reserve,
             -(phase_reserve * UNIT));
@@ -2238,7 +2238,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
                 c.qty > 0 && c.price > 0
                     && crate::borg_town_budget::is_recall_scroll(st, c.tval, c.sval)
             });
-        if csw_staples_covered(&model, required_fuel, food_floor, phase_reserve) && !recall_due {
+        // #1550 (owner, 2026-11-29: "yes add it too"): the base Phase Door reserve,
+        // not the purse's extra copies, as the multi-cure gate (`phase_covered`).
+        if csw_staples_covered(&model, required_fuel, food_floor, phase_base) && !recall_due {
             add_csw_reserve(&mut model, stock, st.item_val.sv_potion_cure_serious, csw_weight);
         }
     }
@@ -2285,9 +2287,11 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // The weight is in the model, so a recorded plan replays as scored.
     // borg-reborn-rs (#1503): the gear weight's rise with the purse, in the model.
     let gear = wealth_ramp(gold_after_urgent, i64::from(param(Param::town_wealth_gear_from)), i64::from(param(Param::town_wealth_gear_percent)));
+    // The Phase Door part of the gate is the base reserve, read in `finish_policy_rows`
+    // (#1550), not the purse's wealth-adjusted `phase_reserve`.
     let multicure = multicure_on().then(|| (
         scale_percent(cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), param(Param::town_multicure_percent)),
-        dear_now && csw_staples_covered(&model, required_fuel, food_floor, phase_reserve)));
+        dear_now && light_food_covered(&model, required_fuel, food_floor)));
     finish_policy_rows(&mut model, gear, applied, multicure);
     debug_assert!(model.valid());
     model
@@ -2297,7 +2301,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
 /// (review of 510b124c, P2): the wealth policy row first, so the Cure Critical Wounds
 /// target the multi-cure gate reads (`ccw_covered`, through `hard_target`) is the base
 /// target without the purse's extras, then the multi-cure row. `multicure` is the unit
-/// value of an extra affliction and whether the Recall gate and the staples are covered.
+/// value of an extra affliction and whether the Recall gate, the light and the food are
+/// covered; the Phase Door reserve is read here, on its base target (`phase_covered`,
+/// #1550), as Cure Critical Wounds is.
 ///
 /// The bonus is earned on the pack plus the Home (`Model::gain`): a device stored at the
 /// Home covers it, so a duplicate earns nothing, and the columns stay separate so a
@@ -2309,7 +2315,7 @@ fn finish_policy_rows(model: &mut Model, gear: i64, applied: [i64; 3], multicure
         set_row(model, [WEALTH_POLICY as i64, gear, UNIT + applied[0], applied[1], applied[2]]);
     }
     if let Some((unit, gated)) = multicure {
-        let covered = gated && ccw_covered(model);
+        let covered = gated && ccw_covered(model) && phase_covered(model);
         let (weight, demand) = multicure_row(unit, covered, model.curves[MULTI_CURE][3] + model.curves[MULTI_CURE][4]);
         model.curves[MULTI_CURE][1] = weight;
         model.curves[MULTI_CURE][2] = demand;
@@ -2526,9 +2532,22 @@ fn multicure_extra(out: &[(usize, i64)]) -> i64 {
     (answered - 1).clamp(0, MULTICURE_TARGET)
 }
 
+/// borg-reborn-rs (#1550): the Phase Door reserve's own target (without the purse's
+/// extra copies, `hard_target`) is carried, and at least one scroll, as
+/// `csw_staples_covered` asks of a reserve that is off. With `town_wealth_escape_copies`
+/// a rich Borg's reserve of three can be raised (to six at 3, the value it shipped
+/// before #1550); those optional spares do not hold back the multi-cure bonus. The
+/// Cure Serious Wounds reserve's gate reads the same base (`phase_base`).
+fn phase_covered(model: &Model) -> bool {
+    model.curves[PHASE][3] >= model.hard_target(PHASE_RESERVE).max(UNIT)
+}
+
+fn light_food_covered(model: &Model, light_goal: i64, food_floor: i64) -> bool {
+    model.curves[LIGHT][3] >= light_goal * UNIT && model.curves[FOOD][3] >= food_floor
+}
+
 fn csw_staples_covered(model: &Model, light_goal: i64, food_floor: i64, phase_reserve: i64) -> bool {
-    model.curves[LIGHT][3] >= light_goal * UNIT
-        && model.curves[FOOD][3] >= food_floor
+    light_food_covered(model, light_goal, food_floor)
         && model.curves[PHASE][3] >= phase_reserve.max(1) * UNIT
 }
 
@@ -3534,6 +3553,7 @@ mod tests {
         for (carried, want_weight) in [(2, 400), (1, 0)] {
             let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
             m.curves[PREP_CCW] = [PREP_CCW as i64, 600, -6 * UNIT, carried * UNIT, 0];
+            m.curves[PHASE][3] = UNIT; // the Phase Door part of the gate (#1550): met
             finish_policy_rows(&mut m, 0, [0, 4 * UNIT, 0], Some((100, true)));
             assert_eq!(m.hard_target(PREP_CCW), 2 * UNIT, "the policy row is written before the gate reads it");
             assert_eq!(m.curves[MULTI_CURE][1], want_weight, "{carried} Cure Critical Wounds carried of a base of two");
@@ -3581,6 +3601,57 @@ mod tests {
             m.change_home(&stored, -1);
             assert_eq!((m.curves[MULTI_CURE][3], m.curves[MULTI_CURE][4]), (4 * UNIT, 0), "separate columns");
             assert_eq!(m.gain(&[(MULTI_CURE, 4 * UNIT)]), 0, "dear {dear}: still covered once, not twice");
+        }
+    }
+
+    /// #1550: a regular purchase and a Home-bound one score the multi-cure row on the
+    /// same pack-plus-Home baseline, below the Recall gate and above it. A carried Staff
+    /// of Curing covers a Rod of Curing on both paths, and moving the staff to the Home
+    /// leaves both scores where they were; with no staff the rod earns the full bonus
+    /// on both paths once the gate is paid.
+    #[test]
+    fn a_carried_staff_covers_the_multi_cure_bonus_for_regular_and_home_offers() {
+        let (shop, slot, unit) = (5u8, 0u8, 100);
+        let scored = |dear: bool, pack: i64, home: i64| {
+            let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+            let (w, d) = multicure_row(unit, dear, pack + home);
+            m.curves[MULTI_CURE] = [MULTI_CURE as i64, w, d, pack, home];
+            m.supplies.push([i64::from(shop), i64::from(slot), MULTI_CURE as i64, MULTICURE_TARGET * UNIT]);
+            (m.ware(shop, slot, 1), m.home_offer(shop, slot))
+        };
+        let staff = MULTICURE_TARGET * UNIT;
+        for dear in [false, true] {
+            assert_eq!(scored(dear, staff, 0), (0, 0), "dear {dear}: the staff in the pack covers both offers");
+            assert_eq!(scored(dear, 0, staff), (0, 0), "dear {dear}: moved to the Home, still covered on both");
+        }
+        assert_eq!(scored(true, 0, 0), (400, 400), "no staff, gate paid: the full bonus on both paths");
+        assert_eq!(scored(false, 0, 0), (0, 0), "no staff, gate not paid: nothing on either path");
+        // Half a staff's coverage carried leaves the same remainder on both paths,
+        // wherever that half is.
+        let half = 2 * UNIT;
+        assert_eq!(scored(true, half, 0), (200, 200));
+        assert_eq!(scored(true, 0, half), (200, 200));
+    }
+
+    /// #1550: the multi-cure gate reads the base Phase Door reserve, not the target the
+    /// purse raised. With the other checks met and a reserve of three raised to six by
+    /// the purse's extra copies, three carried scrolls unlock the bonus and two do not.
+    #[test]
+    fn the_multi_cure_gate_reads_the_base_phase_door_reserve() {
+        for (carried, want_weight) in [(6, 400), (3, 400), (2, 0)] {
+            let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+            m.curves[PHASE_RESERVE] = [PHASE_RESERVE as i64, 600, -6 * UNIT, 0, 0];
+            m.curves[PHASE][3] = carried * UNIT;
+            finish_policy_rows(&mut m, 0, [3 * UNIT, 0, 0], Some((100, true)));
+            assert_eq!(m.hard_target(PHASE_RESERVE), 3 * UNIT, "the base reserve");
+            assert_eq!(m.curves[MULTI_CURE][1], want_weight, "{carried} Phase Door carried of a base of three");
+        }
+        // A reserve that is off still asks for one scroll, as the staples check does.
+        for (carried, want_weight) in [(1, 400), (0, 0)] {
+            let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+            m.curves[PHASE][3] = carried * UNIT;
+            finish_policy_rows(&mut m, 0, [0, 0, 0], Some((100, true)));
+            assert_eq!(m.curves[MULTI_CURE][1], want_weight, "reserve off, {carried} carried");
         }
     }
 
@@ -4984,12 +5055,17 @@ pub(crate) fn restore_life_reserve(st: &BorgState) -> i32 {
 
 impl Model {
     /// borg-reborn-rs (#1241): marginal future use of a shop copy against Home stock.
+    /// borg-reborn-rs (#1550): the multi-cure row against the pack plus the Home, as
+    /// a regular purchase (`gain`): the bonus is earned once, wherever the device is,
+    /// so a Rod of Curing bound for the Home earns nothing while a Staff of Curing is
+    /// carried. The columns stay separate (`take`, `reserve`).
     pub(crate) fn home_offer(&self, shop: u8, slot: u8) -> i64 {
         self.units(i64::from(shop), i64::from(slot), 1).into_iter()
             .filter(|(id, _)| !HEAL_KINDS.contains(id))
             .map(|(id, n)| {
                 let row = &self.curves[id];
-                self.value(id, row, row[4] + n) - self.value(id, row, row[4])
+                let held = if id == MULTI_CURE { row[3] + row[4] } else { row[4] };
+                self.value(id, row, held + n) - self.value(id, row, held)
             }).sum()
     }
 }
