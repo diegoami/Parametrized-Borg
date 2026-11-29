@@ -29,6 +29,16 @@ Alchemist stripped of Cure Critical Wounds it buys none, leaves with one, and
 notes `# Town: leaving with 1 of 3 Cure Critical Wounds for DL10; weaker cures
 do not count` (`test_a_missing_third_critical_potion_is_noted_...`).
 
+The purchase test is an outcome test, not proof that the floor drives the
+purchase: in a live visit many rows reward Critical potions (the staples, the
+prepared row and its tail, the requirement tails, the healing reserve and curve,
+the Home reserves). With the floor off and all of those set to zero the Borg
+still bought five, so no live control isolates the floor. The floor's own value
+is proven in the planner model (`the_ccw_row_covers_the_departure_gate`: the
+third copy is worth something with the floor and nothing without), and its
+shortage note has a live control: with `town_ccw_gate_floor` 0 the same visit
+reports nothing.
+
 **3. The CCW rows together** (read, `track-p` at `6fbb7e3d`). #1478 built on the
 floor of #1438 and the two agree: the row's requirement is `max(town_prepared_ccw,
 the floor)` copies, valued whether or not the Recall gate is paid; the early

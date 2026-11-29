@@ -121,7 +121,7 @@ fn ware_role(st: &BorgState, item: &borg_item) -> (i8, i64) {
 /// **The state is restored by assignment, not recomputed**: every part a
 /// try-on can write - `borg` (traits, `has`, activations, the stat-gain
 /// arrays, `ready_morgoth`), `traits`, `trait_swap`, the items,
-/// `prepared.buffer`, the teleport readiness and `think.do_spell` - is snapshotted first and put
+/// `prepared.buffer`, the teleport readiness (the kit builder below re-notices the real items itself) and `think.do_spell` - is snapshotted first and put
 /// back after, so the observation stays observation. Light sources use equipment-only power
 /// for their properties, with endurance supplied by the capability model.
 /// Diggers are evaluated as tools rather than worn as weapons. Without a free pack slot
@@ -427,8 +427,6 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
     let trait_swap = st.trait_swap.clone();
     let items = st.items.items.clone();
     let buffer = st.prepared.buffer.clone();
-    // The notice also rebuilds the teleport readiness (#1438, #1450): put the real loadout's back.
-    let readiness = st.prepared.readiness();
     let do_spell = st.think.do_spell;
     let hole = usize::try_from(crate::borg_inventory::borg_first_empty_inventory_slot(st)).ok();
     let base = i64::from(crate::borg_power::borg_power(st));
@@ -519,7 +517,6 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
     st.trait_swap = trait_swap;
     st.items.items = items;
     st.prepared.buffer = buffer;
-    st.prepared.set_readiness(readiness);
     st.think.do_spell = do_spell;
     kit
 }

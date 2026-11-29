@@ -194,7 +194,13 @@ class TownArrivalUnloadTest(unittest.TestCase):
     def test_the_third_critical_potion_is_bought_for_the_dl10_gate(self):
         # #1438: a DL10 trip with one Cure Critical Wounds, weaker cures already
         # stocked and gold to spare. The gate wants three Critical, and Cure
-        # Light and Serious do not stand in for them.
+        # Light and Serious do not stand in for them. This is an outcome test:
+        # the purchase is overdetermined (the staples, the prepared row and its
+        # tail, the healing reserve and the Home reserves all reward Critical
+        # potions; with the floor off and all of those zeroed the Borg still
+        # bought five), so it does not show the floor drives it. The floor's
+        # own value is proven in the planner model (`the_ccw_row_covers_the_
+        # departure_gate`), and its shortage note in the test below.
         visit = self.first_visit(8, kit={CURE_CRITICAL: 1, CURE_LIGHT: 4, CURE_SERIOUS: 4, PHASE_DOOR: 6},
                                  settings={"borg_town_target_depth": 10})
         self.assertRegex(visit.log, r"You bought [^\n]*Cure Critical Wounds")
@@ -209,6 +215,12 @@ class TownArrivalUnloadTest(unittest.TestCase):
         self.assertNotRegex(visit.log, r"You bought [^\n]*Cure Critical Wounds")
         self.assertEqual(visit.carried("Cure Critical Wounds"), 1)
         self.assertRegex(visit.log, r"# Town: leaving with 1 of 3 Cure Critical Wounds for DL10; weaker cures do not count")
+        # The note is the floor's: with the floor off the same visit reports nothing.
+        off = self.first_visit(8, store_without=CURE_CRITICAL,
+                               kit={CURE_CRITICAL: 1, CURE_LIGHT: 4, CURE_SERIOUS: 4, PHASE_DOOR: 6},
+                               settings={"borg_town_target_depth": 10, "borg_param_town_ccw_gate_floor": 0})
+        self.assertNotRegex(off.log, r"leaving with \d of \d Cure Critical Wounds")
+        self.assertEqual(off.carried("Cure Critical Wounds"), 1)
 
     def test_a_refused_home_deposit_does_not_hold_the_borg_in_town(self):
         # Re-review of #1476 (P1): the departure deposit of protected surplus
