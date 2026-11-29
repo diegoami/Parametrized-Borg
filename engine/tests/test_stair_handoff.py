@@ -820,6 +820,29 @@ class WandAttackProbeTest(unittest.TestCase):
 
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class NecromancerAttackTest(unittest.TestCase):
+    def test_necromancer_spell_targets_and_outcomes(self):
+        with tempfile.TemporaryDirectory(prefix="necromancer-attacks-") as directory:
+            paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+            for path in paths.values():
+                path.mkdir()
+            write_pborg_config(paths["user"])
+            shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("BORG_", "BORGH_"))}
+            env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF="necromancer-attacks")
+            for setting, expected in [(None, "necromancer attacks passed"), ("0", "necromancer comparison passed")]:
+                if setting is not None:
+                    env["BORG_PARAM_ATTACK_NECROMANCER_SPELL_SCORING"] = setting
+                result = subprocess.run(
+                    [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                     "--", "-seed", "42", "-race", "0", "-class", "4", "-menu-letters", "-keys", "250"],
+                    cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(expected, result.stdout)
+
+
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class StairScumLootRoutesTest(unittest.TestCase):
     def test_loot_flow_uses_a_safe_detour_or_yields(self):
         with tempfile.TemporaryDirectory(prefix="stair-scum-loot-routes-") as directory:

@@ -25,6 +25,7 @@ test_stair_handoff.py CcwShortageNoteTest
 test_stair_handoff.py CcwRowTest
 test_stair_handoff.py UsableEscapesTest
 test_stair_handoff.py WandAttackProbeTest
+test_stair_handoff.py NecromancerAttackTest
 test_stair_handoff.py HealingRestockTest
 test_stair_handoff.py LeaveLevelUpstairsTest
 test_stair_handoff.py DarkVeinLoopTest
