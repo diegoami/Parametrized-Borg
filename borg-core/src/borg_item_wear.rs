@@ -1870,7 +1870,11 @@ pub(crate) mod digger_fixture {
         use crate::borg_headers::borg_trait_h::BI_DIG;
         use crate::headers::list_terrain_h::{FEAT_GRANITE, FEAT_MAGMA};
         let worn = st.borg.tr(BI_DIG);
+        st.prepared.use_teleports = 3;
+        st.prepared.use_teleport_or_level = 4;
         let carried = crate::borg_flow::carried_digger_skill(st);
+        assert_eq!((st.prepared.use_teleports, st.prepared.use_teleport_or_level), (3, 4),
+            "the trial restores the teleport readiness");
         let on = param(Param::wear_digger_keeps_weapon) != 0;
         let digs = crate::borg_flow::borg_can_dig(st, false, FEAT_GRANITE as u8);
         println!("digger-dig-gate: worn skill {worn}, carried {carried:?}, granite {digs}");

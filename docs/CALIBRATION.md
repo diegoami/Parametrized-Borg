@@ -1194,8 +1194,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:1589` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1591` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2644` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2644` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2647` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2647` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1075` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1548` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1529` |
@@ -9773,7 +9773,8 @@ function, so they pick the same tool.
   the routine wear trial.
 - **Scoring does not touch the loadout.** `digging_skills` restores the
   kit, the traits and the teleport readiness (`use_teleports`,
-  `use_teleport_or_level`) that the notice rebuilds.
+  `use_teleport_or_level`) that the notice rebuilds; `carried_digger_skill`
+  (#1361) does the same.
 - **A lone digger stays**, and so does the combat weapon: a combat weapon
   is never a digger peer, so #1361's rule is untouched, and nothing here
   wields anything.
