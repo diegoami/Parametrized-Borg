@@ -7031,6 +7031,10 @@ pub(crate) fn run_wand_probe_regression(st: &mut BorgState, case: &str) -> ! {
     st.kills.kills[1] = BorgKill { r_idx: race as u16, pos: target, when: now, seen: true, awake: true, ..BorgKill::BLANK };
     st.cave.grid_mut(target.x, target.y).kill = 1;
 
+    // As `borg_attack` sets it up: the target's grid on the list of aims.
+    st.flow.temp_n = 0;
+    st.flow.temp_push(target.y, target.x);
+    st.kills.kills[1].power = 20;
     let tmp = std::mem::replace(&mut st.traits.simulate, true);
     let worth = borg_calculate_attack_effectiveness(st, BF_WAND_MAGIC_MISSILE as i32);
     st.traits.simulate = tmp;
