@@ -35,7 +35,8 @@ messages at `974a4f4d`).
 - Test-only frontend hooks (`main-borgh.c`, test-junk-consumables builds):
   `BORGH_TEST_SHOP_ENTRANCE=N` starts the town fixture on store N's
   entrance; `BORGH_TEST_MARK_IGNORED=TVAL:SVAL` marks that kind's carried
-  stacks ignored, as on the Cemetery save.
+  stacks ignored, as on the Cemetery save, and
+  `BORGH_TEST_MARK_INSCRIPTION=TEXT` inscribes them.
 - Native regression `test_harmful_stack_on_a_shop_entrance_is_dropped_off_it`
   in `engine/tests/test_junk_consumables.py`: from the Alchemist's entrance
   the shipped settings step off and drop the stack, and later game turns
@@ -43,6 +44,9 @@ messages at `974a4f4d`).
   `test_a_stack_marked_on_a_shop_entrance_goes_alone`: a marked stack
   followed by Cure Light Wounds and Phase Door; only the marked stack leaves
   the pack. It fails on `a7036811` (8 Phase Door dropped).
+  `test_a_marked_stack_inscribed_no_drop_stays`: the marked stack inscribed
+  with 60 letters, then `!d` or `!*`, is neither re-inscribed nor dropped;
+  it fails with `d0b925fe`'s guard.
 - The Cemetery save with the switch on steps off, drops only the marked
   stack, keeps its 8 Phase Door, shops, and goes down (CL3 on DL1 at turn
   46,303 after 3,000 keys). With the switch at 0 it still loops.
@@ -55,6 +59,18 @@ messages at `974a4f4d`).
   letter. The inscription had already made Angband drop the stack, so the
   `d` dropped the next one (8 Phase Door on the Cemetery save). Fixed: the
   inscription alone, and the regression above.
+
+## Re-review of #1482 (Codex, `d0b925fe`)
+
+- P1 verified fixed on the Cemetery save.
+- P2: the `!d`/`!*` guard read `item_note`, cut to the 80-byte description,
+  so a long inscription hid the marker and the Borg overwrote it and dropped
+  the stack. Fixed: `CarriedObject::note` (`engine.rs`) returns the whole
+  native inscription, which the guard searches as
+  obj-util.c:check_for_inscrip does.
+- Not changed: `borg_discard_town_consumable` (#1253) reads `item_note` the
+  same way before its `k a`. There a hidden `!d` only marks the stack (no
+  drop, no loss), and the next think skips the marked stack.
 
 ## Not checked
 

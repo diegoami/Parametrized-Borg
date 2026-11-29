@@ -1020,17 +1020,19 @@ pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
 /// only inscribed: cmd-obj.c:do_cmd_inscribe (211) sets PN_IGNORE, and
 /// ignore_drop then drops the marked stack at once. A queued `d` would
 /// find the next stack in the freed slot (review of #1482: 8 Phase Door).
-/// A `!d` or `!*` inscription stops that drop (obj-ignore.c:662), so such
-/// a stack leaves the turn to other actions. cmd-pickup.c (77, 419) never
+/// A `!d` or `!*` anywhere in the native inscription stops that drop
+/// (obj-ignore.c:662), so such a stack leaves the turn to other actions. cmd-pickup.c (77, 419) never
 /// picks an ignored object up again. `None`: the ignore menu takes the
 /// stack out of the pack.
 fn harmful_ignore_blocked(st: &mut BorgState, slot: usize) -> Option<bool> {
     if engine::feat_is_shop(i32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat)) {
         return Some(step_to_drop_floor(st).unwrap_or(false));
     }
-    if engine::inven_object(&st.access, slot).is_some_and(|item| item.marked_ignored()) {
-        let note = crate::borg_item::item_note(st, &st.items.items[slot]);
-        if note.windows(2).any(|mark| matches!(mark, b"!d" | b"!*")) {
+    if let Some(item) = engine::inven_object(&st.access, slot).filter(|item| item.marked_ignored()) {
+        // obj-ignore.c:662 reads the whole native inscription
+        // (check_for_inscrip); a long one can push the marker past the
+        // Borg's description (review of #1482).
+        if item.note().windows(2).any(|mark| matches!(mark, b"!d" | b"!*")) {
             return Some(false);
         }
         note_desc(st, "# Dropping ignored harmful stack ", slot as i32, ".");

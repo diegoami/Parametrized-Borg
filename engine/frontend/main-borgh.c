@@ -894,10 +894,13 @@ static void place_on_fixture_shop_entrance(void)
 /* borg-reborn-rs (review of #1482): BORGH_TEST_MARK_IGNORED=TVAL:SVAL marks
  * the carried stacks of that kind ignored ("This item only",
  * ui-object.c:1796) without the PN_IGNORE notice, as a stack ignored on a
- * shop entrance stays in the pack (obj-ignore.c:684). Test builds only. */
+ * shop entrance stays in the pack (obj-ignore.c:684).
+ * BORGH_TEST_MARK_INSCRIPTION=TEXT also inscribes them, as
+ * cmd-obj.c:do_cmd_inscribe stores a note. Test builds only. */
 static void mark_fixture_ignored(void)
 {
 	const char *spec = getenv("BORGH_TEST_MARK_IGNORED");
+	const char *note = getenv("BORGH_TEST_MARK_INSCRIPTION");
 	int tval, sval, marked = 0;
 	struct object *obj;
 	if (!spec) return;
@@ -906,6 +909,7 @@ static void mark_fixture_ignored(void)
 	for (obj = player->gear; obj; obj = obj->next) {
 		if (obj->tval != tval || obj->sval != sval || !obj->known) continue;
 		obj->known->notice |= OBJ_NOTICE_IGNORE;
+		if (note) obj->note = quark_add(note);
 		marked++;
 	}
 	if (!marked) quit("borgh: BORGH_TEST_MARK_IGNORED matched no carried stack");

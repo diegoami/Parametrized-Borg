@@ -10120,13 +10120,17 @@ is next to it, so other checks take the turn. Off a shop square a stack
 already marked ignored is only inscribed instead of going through the menu
 again: cmd-obj.c:do_cmd_inscribe sets `PN_IGNORE`, and ignore_drop drops the
 marked stack at once (cmd-pickup.c 77, 419 never pick it up again). A stack
-inscribed `!d` or `!*` keeps its slot and leaves the turn to other checks.
+whose native inscription holds `!d` or `!*` (`CarriedObject::note`, the whole
+quark that obj-util.c:check_for_inscrip searches, not the Borg's 80-byte
+description) keeps its slot and its note and leaves the turn to other checks.
 0 is #1256's ignore wherever the Borg stands. The throw policy is unchanged.
 
 Review of #1482 (Codex, `a7036811`): the first version inscribed the marked
 stack and then queued `d` with its letter. The inscription had already
 dropped it, so the `d` dropped the next stack in that slot (8 Phase Door on
-the Cemetery save).
+the Cemetery save). The re-review (`d0b925fe`) found the `!d`/`!*` check read
+the Borg's description, which cuts a long inscription: a marker after 60
+letters was overwritten and the stack dropped.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|

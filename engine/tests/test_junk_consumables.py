@@ -197,6 +197,24 @@ class JunkConsumablesTest(unittest.TestCase):
         self.assertNotIn("You have no more Scrolls of Phase Door", messages)
         self.assertGreater(frames[-1]["turn"], frames[0]["turn"])
 
+    def test_a_marked_stack_inscribed_no_drop_stays(self):
+        # Re-review of #1482 (P2). obj-ignore.c:ignore_drop reads the whole
+        # inscription; the Borg's description cuts a long one at 80 bytes.
+        # A marker after 60 letters must still keep the stack and its note.
+        kit = [(SLOWNESS, 5, True, 0), (CURE_LIGHT_WOUNDS, 2, True, 0), (PHASE_DOOR, 8, True, 0)]
+        for marker in ("!d", "!*"):
+            with self.subTest(marker=marker):
+                env = {"BORGH_TEST_SHOP_ENTRANCE": "4", "BORGH_TEST_MARK_IGNORED": "%d:%d" % SLOWNESS,
+                       "BORGH_TEST_MARK_INSCRIPTION": "a" * 60 + " " + marker}
+                messages, frames = self.launch(kit, keys=90, env=env)
+                self.assertIn("# Stepping to clear floor before dropping", messages)
+                self.assertNotIn("# Dropping ignored harmful stack", messages)
+                self.assertNotIn("Inscribing 5 Potions of Slowness", messages)
+                self.assertNotIn("# Discarding known harmful stack", messages)
+                self.assertNotIn("You drop 5 Potions of Slowness", messages)
+                self.assertNotIn("You drop 8 Scrolls of Phase Door", messages)
+                self.assertGreater(frames[-1]["turn"], frames[0]["turn"])
+
     def test_town_drinks_the_stat_trade_it_accepts_and_sells_the_one_it_refuses(self):
         # #1371. The fixture is a Human Warrior (Strength 17, Intelligence
         # and Wisdom 10, Dexterity and Constitution 16). Its class drinks
