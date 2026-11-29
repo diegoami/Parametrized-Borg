@@ -77,10 +77,13 @@ fn menu_letter(i: i32) -> keycode_t {
 fn borg_can_play_spell(as_: &BorgMagic) -> bool {
     // There are some spells not worth testing
     // they can just be used when the borg is ready to use it.
+    if as_.spell_enum == BAT_FORM && crate::borg_escape::bat_form_on() {
+        return false;
+    }
     match as_.spell_enum {
         LIGHTNING_STRIKE | TAP_UNLIFE | TAP_MAGICAL_ENERGY | REMOVE_CURSE | TREMOR
         | WORD_OF_DESTRUCTION | GRONDS_BLOW | DECOY | GLYPH_OF_WARDING | SINGLE_COMBAT
-        | VAMPIRE_STRIKE | COMMAND | CURSE | FORCEFUL_BLOW | MAIM_FOE | BAT_FORM => return false,
+        | VAMPIRE_STRIKE | COMMAND | CURSE | FORCEFUL_BLOW | MAIM_FOE => return false,
         _ => {}
     }
 

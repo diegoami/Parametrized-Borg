@@ -6,6 +6,7 @@
 //! probabilities. Destination and duration can be declared independently.
 
 use std::collections::{BTreeMap, BTreeSet};
+use crate::borg_town_home::Role;
 use crate::borg_headers::borg_h::{BORG_TOWN_TARGET_DEPTH, BORG_TOWN_TRIP_TURNS, BORG_TOWN_W_GOLD,
     BORG_TOWN_DEPTH_GAIN, BORG_TOWN_EXPLORE_TURNS, BORG_TOWN_STAIR_TURNS, BORG_TOWN_FOOD_TURNS,
     BORG_TOWN_LIGHT_TURNS, BORG_TOWN_RISK, BORG_TOWN_HOME_DISCOUNT, BORG_TOWN_W_SPACE, BORG_TOWN_POWER_SCALE};
@@ -207,7 +208,10 @@ impl Utility {
     }
 
     pub fn power(&self, raw: i64) -> i64 {
-        coverage(self.weights.power, raw.max(0), self.journey.demand(Need::Power))
+        // borg-reborn-rs (#1503): gear weighs more with a large purse, from the
+        // plan's own model row so a replay values it as the plan did.
+        let rise = self.capability.as_ref().map_or(0, |m| m.gear_percent());
+        coverage(self.weights.power.saturating_mul(100 + rise) / 100, raw.max(0), self.journey.demand(Need::Power))
     }
 
     fn change(&mut self, it: &KitItem, sign: i64) {
@@ -241,8 +245,24 @@ impl Utility {
 /// the old helper unchanged so historical v4 records retain their semantics.
 pub fn urgent_needs(st: &BorgState, trip: &crate::borg_town_usefulness::Trip) -> Vec<Need> {
     let advanced_cure = [BI_AHEAL, BI_AEZHEAL, BI_ALIFE].iter().any(|&i| st.borg.tr(i) > 0);
-    crate::borg_town_usefulness::urgent_needs(st, trip).into_iter()
-        .filter(|n| !advanced_cure || !matches!(n, Need::Healing | Need::Poison)).collect()
+    let mut out: Vec<Need> = crate::borg_town_usefulness::urgent_needs(st, trip).into_iter()
+        .filter(|n| !advanced_cure || !matches!(n, Need::Healing | Need::Poison)).collect();
+    if recall_urgent(st) { out.push(Need::Trip); }
+    out
+}
+
+/// borg-reborn-rs (#859, owner: "Word of recall should have a high value"):
+/// with `town_recall_urgent`, the first Word of Recall is urgent when the
+/// next trip reaches the dive gate (`prepared_recall_depth`) and none is
+/// carried: without it the Borg cannot dive, whatever else it buys.
+pub(crate) fn recall_urgent(st: &BorgState) -> bool {
+    let gate = urgent_recall_gate(param(Param::town_recall_urgent_depth), param(Param::prepared_recall_depth)); // borg-reborn-rs (#984)
+    param(Param::town_recall_urgent) != 0
+        && recall_gate_reached(Journey::of(st).depth, gate, st.borg.tr(BI_RECALL))
+}
+
+fn recall_gate_reached(trip_depth: i64, gate: i32, carried: i32) -> bool {
+    gate > 0 && trip_depth >= i64::from(gate) && carried < 1
 }
 
 /// Opportunity cost of occupying pack room: the utility of finding an
@@ -251,6 +271,405 @@ pub fn urgent_needs(st: &BorgState, trip: &crate::borg_town_usefulness::Trip) ->
 pub(crate) fn burden(space_weight: i64, slots: i32, weight: i64, free_slots: i32, carry: i64) -> i64 {
     space_weight.max(0) * UNIT * i64::from(slots.max(0)) / (i64::from(free_slots.max(0)) + 1)
         + space_weight.max(0) * UNIT * weight.max(0) / carry.max(1)
+}
+
+/// borg-reborn-rs (#859, owner: "every time they leave they should leave
+/// with some space for a few objects of a different kind"): the room a town
+/// departure keeps free, as weight under the carry allowance and as pack
+/// slots. Both zero (off) by default.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Room {
+    pub weight: i64,
+    pub slots: i32,
+}
+
+pub(crate) fn departure_room() -> Room {
+    Room {
+        weight: i64::from(param(Param::town_departure_free_weight)),
+        slots: param(Param::town_departure_free_slots),
+    }
+}
+
+/// The storing settings `dispositions` reads, passed in so that tests can set
+/// them (the registry gives tests its compiled defaults). A plan record
+/// carries them from schema 13 (#957), so a replay stores as the visit did.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Storing {
+    /// #711: `town_store_only_overweight`.
+    pub(crate) only_overweight: bool,
+    /// #859: the departure room.
+    pub(crate) room: Room,
+    /// #859: `town_store_keep_min`.
+    pub(crate) keep_min: i32,
+    /// #557: `town_recall_reserve`, and the gold floor that makes it count
+    /// (`buy_recall_from_gold`): together they set the Recall room the
+    /// storing target adds (review of #962).
+    pub(crate) recall_reserve: i32,
+    pub(crate) recall_floor: i32,
+    pub(crate) home_stack_limit: i32,
+    /// #1435: `town_home_slot_groups`. Recorded in bit 1 of the
+    /// `only_overweight` slot of a plan record's `storing` row.
+    pub(crate) slot_groups: bool,
+}
+
+impl Storing {
+    /// The process's settings: what a live solve uses.
+    pub(crate) fn settings() -> Self {
+        Storing {
+            only_overweight: param(Param::town_store_only_overweight) != 0,
+            room: departure_room(),
+            keep_min: param(Param::town_store_keep_min),
+            recall_reserve: param(Param::town_recall_reserve),
+            recall_floor: crate::borg_store_buy::recall_purchase_floor(),
+            home_stack_limit: param(Param::town_home_stack_limit),
+            slot_groups: crate::borg_town_home_budget::enabled(),
+        }
+    }
+
+    /// As a plan record writes them: `[free weight, free slots, keep_min,
+    /// only_overweight, recall_reserve, recall_floor, home_stack_limit]`.
+    pub(crate) fn to_array(self) -> [i64; 7] {
+        [self.room.weight, i64::from(self.room.slots), i64::from(self.keep_min),
+            i64::from(self.only_overweight) | i64::from(self.slot_groups) << 1,
+            i64::from(self.recall_reserve), i64::from(self.recall_floor), i64::from(self.home_stack_limit)]
+    }
+
+    pub(crate) fn from_array(a: [i64; 7]) -> Self {
+        Storing {
+            only_overweight: a[3] & 1 != 0,
+            slot_groups: a[3] & 2 != 0,
+            room: Room { weight: a[0], slots: a[1] as i32 },
+            keep_min: a[2] as i32,
+            recall_reserve: a[4] as i32,
+            recall_floor: a[5] as i32,
+            home_stack_limit: a[6] as i32,
+        }
+    }
+}
+
+/// Repeated copies of these known kinds are interchangeable at Home.
+pub(crate) fn home_limited_kind(tval: u8) -> bool {
+    use crate::headers::list_tvals_h::{TV_FLASK, TV_FOOD, TV_MUSHROOM, TV_POTION, TV_SCROLL};
+    matches!(u32::from(tval), TV_FLASK | TV_FOOD | TV_MUSHROOM | TV_POTION | TV_SCROLL)
+}
+
+pub(crate) fn home_stack_limit() -> usize {
+    param(Param::town_home_stack_limit) as usize
+}
+
+/// Work with physical copies and slots, rather than aggregate capability
+/// estimates (which can include spells or substitute kinds).
+fn home_stock(kit: &[KitItem]) -> (BTreeMap<u32, i32>, BTreeMap<u32, usize>) {
+    let mut pack = BTreeMap::new();
+    let mut home = BTreeMap::new();
+    for item in kit.iter().filter(|item| item.home_limited && !item.unknown && !item.unknown_flavour) {
+        match item.place {
+            Place::Pack => *pack.entry(item.kind).or_default() += item.qty,
+            Place::Home => *home.entry(item.kind).or_default() += 1,
+        }
+    }
+    (pack, home)
+}
+
+fn usable_floor(u: &Utility, item: &KitItem, held: i32, minimum: i32) -> i32 {
+    minimum.max(1).max(u.capability.as_ref().map_or(0, |model| model.home_stock_floor(item, held)))
+}
+
+/// #1318 (review of #1323): the reserved stack of a scarce dungeon book,
+/// the one stack per kind `keep_last_book` protects. One copy is the Home
+/// reserve; further copies in the same stack are surplus.
+fn reserved_scarce_book(item: &KitItem) -> bool {
+    item.home_role == Role::Scarce && item.keep_last_book
+}
+
+fn home_disposal_copies(input: &StepInput, u: &Utility, item: &KitItem) -> i32 {
+    if input.urgent.iter().any(|purchase| {
+        let candidate = &input.candidates[purchase.candidate];
+        candidate.shop == 7 && candidate.slot == item.slot
+    }) {
+        return 0;
+    }
+    // Detect Invisible has independent pack protection. Only withdraw
+    // surplus for disposal if every copy can go through native overflow.
+    if input.revision >= 19 && item.protect_disposal && !item.home_unwanted
+        && !item.home_room.is_some_and(|[_, _, acquire]| acquire == 0)
+    {
+        return 0;
+    }
+    let full_pack = input.limits.pack_slots <= 0;
+    if let Some([carry, merge, _]) = item.home_room {
+        let copies = item.qty.min(if full_pack { carry.min(merge) } else { carry });
+        if input.revision < 16 && copies < item.qty { return 0; }
+        return copies;
+    }
+    let blocked = u.capability.as_ref().is_some_and(|model| model.available.iter()
+        .any(|r| r[0] == 7 && r[1] == i64::from(item.slot) && r[2] == 0));
+    if blocked || full_pack && !item.joins_pack { 0 } else { item.qty }
+}
+
+fn change_home_stock(u: &mut Utility, item: &KitItem, sign: i64) {
+    if let Some(model) = &mut u.capability { model.change_home(item, sign); }
+    if let Some(need) = usize::try_from(item.need).ok().and_then(|n| u.home.get_mut(n)) {
+        *need = (*need + sign * item.reduction * i64::from(item.qty)).max(0);
+    }
+}
+
+/// Clear deliberately unwanted stock ahead of small duplicate stacks.
+/// After the withdrawal, the carried stack is sold or dropped.
+fn prune_home(input: &StepInput, u: &mut Utility, limit: usize, minimum: i32,
+    pack: &BTreeMap<u32, i32>, home: &mut BTreeMap<u32, usize>,
+    dispositions: (&mut [Disposition], &mut Vec<i32>, &mut Freed),
+) {
+    let (out, copies, freed) = dispositions;
+    let mut order: Vec<_> = input.kit.iter().enumerate()
+        .filter(|(_, item)| item.place == Place::Home && (item.home_unwanted || item.home_limited)).collect();
+    order.sort_by_key(|(_, item)| (!item.home_unwanted, item.qty, item.slot));
+    let mut partial_stacks = BTreeMap::<u32, usize>::new();
+    for (i, item) in order {
+        let count = home.get(&item.kind).copied().unwrap_or(0);
+        let held = pack.get(&item.kind).copied().unwrap_or(0);
+        let pending = partial_stacks.get(&item.kind).copied().unwrap_or(0);
+        let surplus = limit > 0 && count > limit + pending && held >= usable_floor(u, item, held, minimum);
+        if !(item.home_unwanted || surplus)
+            || item.unknown || item.unknown_flavour
+            // Kind-level purchase history cannot make an existing surplus
+            // Home stack a purchase. The carried reserve is checked above.
+            || (item.just_bought && (input.revision < 17 || !surplus))
+            || (item.sell_shop < 0 && !(input.revision >= 15 && item.home_unwanted))
+        { continue; }
+        // A recent shop purchase shields the merged pack stack from
+        // ordinary sale. Leave surplus at Home until it can be disposed of.
+        if input.revision >= 18 && !item.home_unwanted
+            && input.kit.iter().any(|carried| carried.place == Place::Pack
+                && carried.kind == item.kind && carried.just_bought)
+        { continue; }
+        let qty = home_disposal_copies(input, u, item);
+        if qty <= 0 { continue; }
+        out[i] = if item.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
+        let proceeds = item.proceeds * i64::from(qty) / i64::from(item.qty);
+        if qty == item.qty {
+            if let Some(stacks) = home.get_mut(&item.kind) { *stacks -= 1; }
+            freed.home_slots += 1;
+        } else {
+            // This slot stays occupied, but is already the next surplus
+            // to finish. Keep the larger stacks reserved by the policy.
+            *partial_stacks.entry(item.kind).or_default() += 1;
+            copies.resize(input.kit.len(), 0);
+            copies[i] = qty;
+        }
+        change_home_stock(u, &KitItem { qty, ..*item }, -1);
+        freed.gold += proceeds;
+    }
+}
+
+/// borg-reborn-rs (#1241): clear one low-priority stack per solve. Native room describes this
+/// withdrawal; the next solve will see the actual pack and Home again.
+fn prune_low_priority_home(
+    input: &StepInput, u: &mut Utility, out: &mut [Disposition],
+    copies: &mut Vec<i32>, freed: &mut Freed,
+) {
+    let mut stock: Vec<_> = input.kit.iter().enumerate().filter(|(i, item)| {
+        item.place == Place::Home && out[*i] == Disposition::Keep
+            && (item.home_role == Role::Reject || item.home_role == Role::Renewable
+                || item.home_role == Role::Overflow
+                || input.revision < 23 && item.home_role == Role::Common
+                || reserved_scarce_book(item) && item.qty > 1)
+    }).collect();
+    stock.sort_by_key(|(_, item)| (item.home_role != Role::Reject, item.home_role != Role::Overflow, item.qty, item.slot));
+    for (i, item) in stock {
+        let book_surplus = reserved_scarce_book(item) && item.qty > 1;
+        if item.just_bought || item.protect_disposal || item.keep_last_book && !book_surplus || item.unknown_flavour
+            || input.revision >= 23 && item.unknown && item.home_role != Role::Reject
+        {
+            continue;
+        }
+        let pack = input.kit.iter().filter(|p| p.place == Place::Pack && p.kind == item.kind);
+        if pack.clone().any(|p| p.just_bought) {
+            continue;
+        }
+        let held: i32 = pack.map(|p| p.qty).sum();
+        // Keep explicit kit reserves even when a spell supplies the same effect.
+        // A replaceable convenience alone does not justify a Home slot.
+        let needed = if item.home_role == Role::Common
+            || input.revision >= 22 && item.home_role == Role::Renewable
+        {
+            u.capability.as_ref().map_or(0, |m| {
+                let one = KitItem { qty: 1, ..*item };
+                let first_useful = item.home_role == Role::Common && held == 0 && m.take(&one) > 0;
+                i32::from(first_useful).max(m.home_stock_floor(item, held) - held)
+            })
+        } else { 0 };
+        let other_home: i32 = input.kit.iter().enumerate().filter(|(j, other)| {
+            *j != i && other.place == Place::Home && other.kind == item.kind
+                && out[*j] == Disposition::Keep
+        }).map(|(_, other)| other.qty).sum();
+        let surplus = if book_surplus { item.qty - 1 } else { item.qty - (needed - other_home).max(0) };
+        // An unsellable common stack that would merge with a needed carried
+        // stack is safer left in Home. Reject gear has no carried reserve.
+        let mut qty = home_disposal_copies(input, u, item).min(surplus);
+        if item.home_role.common() && item.sell_shop < 0 && held > 0 {
+            qty = 0;
+        }
+        if qty <= 0 {
+            continue;
+        }
+        out[i] = if item.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
+        copies.resize(input.kit.len(), 0);
+        copies[i] = qty;
+        freed.home_slots += i32::from(qty == item.qty);
+        freed.gold += item.proceeds * i64::from(qty) / i64::from(item.qty);
+        change_home_stock(u, &KitItem { qty, ..*item }, -1);
+        break;
+    }
+}
+
+/// #1435: the plan was made with the Home slot groups.
+pub(crate) fn grouped(input: &StepInput) -> bool {
+    input.storing.is_some_and(|storing| storing.slot_groups)
+}
+
+/// Aim for a third of Home slots in scarce supplies. This only affects
+/// priorities when choosing what to store or replace, never slot capacity.
+pub(crate) fn home_supply_balance(input: &StepInput, out: &[Disposition]) -> Option<(i32, i32)> {
+    if input.revision < crate::borg_town_record::HOME_BALANCE_SCHEMA { return None; }
+    // #1435: with the slot groups the supply share is a hard budget (the roles
+    // outside it are Overflow), not a goal.
+    if grouped(input) { return None; }
+    let mut capacity = input.home_slots;
+    let mut supplies = 0;
+    for (i, item) in input.kit.iter().enumerate() {
+        let disposition = out.get(i).copied().unwrap_or(Disposition::Keep);
+        capacity += i32::from(item.place == Place::Home);
+        let remains = match item.place {
+            Place::Home => disposition == Disposition::Keep,
+            Place::Pack => disposition == Disposition::Store,
+        };
+        supplies += i32::from(remains && item.home_role.reserve_supply());
+    }
+    Some((supplies, capacity / 3))
+}
+
+/// Prefer a lower-priority stack that can leave in one withdrawal. Within
+/// scarce supplies, a more valuable reserve can replace a weaker one.
+pub(crate) fn home_replacement(input: &StepInput, u: &Utility, out: &[Disposition], kind: u32, priority: u8, future: i64) -> Option<usize> {
+    let balance = home_supply_balance(input, out);
+    let incoming_supply = Role::supply_rank(priority);
+    input.kit.iter().enumerate().filter_map(|(i, item)| {
+        let rank = item.home_role.rank();
+        // #1435: with the slot groups a stack inside its group's budget is
+        // never traded for one of the other group (the ranking decided).
+        if grouped(input) && crate::borg_town_home_budget::group_of(item.home_role).is_some() {
+            return None;
+        }
+        if item.place != Place::Home || out[i] != Disposition::Keep
+            || item.kind == kind || item.just_bought || item.keep_last_book || item.protect_disposal
+            || item.unknown && item.home_role != Role::Reject
+            || input.kit.iter().any(|pack| pack.place == Place::Pack && pack.kind == item.kind
+                && (pack.just_bought || item.sell_shop < 0 || item.home_room.is_some_and(|[_, merge, _]| merge > 0)))
+            || home_disposal_copies(input, u, item) != item.qty
+        {
+            return None;
+        }
+        let value = u.power(item.power) + u.capability.as_ref().map_or(0, |model| {
+            model.take(item) - model.reserve(item, -1, u.home_discount)
+        });
+        let mut promotes_supply = false;
+        if let Some((supplies, goal)) = balance {
+            let gear = item.home_role.gear();
+            if !incoming_supply && item.home_role.reserve_supply() && supplies <= goal
+                || incoming_supply && gear && item.power > 0
+                || priority == Role::Scarce.rank() && gear && supplies >= goal && future <= value
+            {
+                return None;
+            }
+            promotes_supply = incoming_supply && supplies < goal && gear && item.power <= 0;
+        }
+        let gear_gain = if balance.is_some() && item.home_role.gear() { item.power } else { 0 };
+        (promotes_supply || rank < priority || rank == priority && rank == Role::Scarce.rank() && future > value)
+            .then_some(((rank, value, gear_gain, item.qty, item.slot), i))
+    }).min_by_key(|(score, _)| *score).map(|(_, i)| i)
+}
+
+/// When Home and the carried kit cover a kind, its nonurgent offers
+/// have no claim on the shopping budget. Use the after-disposition kit.
+pub(crate) fn saturated_home_kinds(input: &StepInput, u: &Utility, dispositions: &[Disposition], copies: &[i32]) -> BTreeSet<u32> {
+    let Some(storing) = input.storing.filter(|storing| storing.home_stack_limit > 0) else {
+        return BTreeSet::new();
+    };
+    let (mut pack, mut home) = home_stock(input.kit);
+    for (i, (item, &action)) in input.kit.iter().zip(dispositions).enumerate() {
+        if !item.home_limited || item.unknown || item.unknown_flavour { continue; }
+        let qty = copies.get(i).copied().filter(|&qty| qty > 0).unwrap_or(item.qty);
+        match (item.place, action) {
+            (Place::Pack, Disposition::Sell | Disposition::Store | Disposition::Drop) => {
+                *pack.entry(item.kind).or_default() -= qty;
+            }
+            (Place::Home, Disposition::Take) => {
+                *pack.entry(item.kind).or_default() += qty;
+                *home.entry(item.kind).or_default() -= usize::from(qty == item.qty);
+            }
+            (Place::Home, Disposition::Sell | Disposition::Drop) => *home.entry(item.kind).or_default() -= usize::from(qty == item.qty),
+            _ => {}
+        }
+        if action == Disposition::Store { *home.entry(item.kind).or_default() += 1; }
+    }
+    input.kit.iter().filter(|item| item.home_limited && !item.unknown && !item.unknown_flavour)
+        .filter_map(|item| {
+            let held = pack.get(&item.kind).copied().unwrap_or(0);
+            (home.get(&item.kind).copied().unwrap_or(0) >= storing.home_stack_limit as usize
+                && held >= usable_floor(u, item, held, storing.keep_min)).then_some(item.kind)
+        }).collect()
+}
+
+/// What storing frees before the purchases: the departure room, plus the
+/// room the Word of Recall reserve still needs (#859: a Borg with 20,000 gold
+/// at the allowance could not take a 0.5 lb scroll, and the dive gate waited
+/// for it). The purchases then leave the departure room free, so the scroll
+/// fits on top of it. Off when the departure room is.
+fn storing_target(input: &StepInput, u: &Utility, room: Room) -> Room {
+    if room == Room::default() { return room; }
+    let (weight, slots) = u.capability.as_ref()
+        .map_or((0, 0), |m| crate::borg_town_capability::recall_room(m, u.recall_reserve, &input.candidates));
+    // borg-reborn-rs (#1239): keep Recall's slot reserve under schema 21.
+    Room {
+        weight: room.weight + if input.shop_overloaded { 0 } else { weight },
+        slots: room.slots + slots,
+    }
+}
+
+/// The order the pack is visited in: lowest keep value per weight first. With
+/// `town_store_keep_min` (#859, owner: "prefer objects that they have an
+/// abundance of, typically healing potions and phase doors, ideally we want
+/// to have variety in the backpack"), stacks with copies past the minimum come
+/// first, priced by one copy: on a diminishing curve the tenth Cure Light
+/// Wounds is worth little, the only Detect Invisible a lot.
+fn store_order(input: &StepInput, u: &Utility, out: &[Disposition], surplus: impl Fn(&KitItem) -> bool) -> Vec<usize> {
+    let mut pack: Vec<usize> = (0..input.kit.len()).filter(|&i| input.kit[i].place == Place::Pack).collect();
+    let priced = |k: &KitItem| if surplus(k) { KitItem { qty: 1, ..*k } } else { *k };
+    let spare = |k: &KitItem| k.home_role.reserve() && !k.just_bought && u.keep(k) == 0;
+    let below_supply_goal = home_supply_balance(input, out).is_some_and(|(supply, goal)| supply < goal);
+    pack.sort_by(|&a, &b| {
+        let (ka, kb) = (priced(&input.kit[a]), priced(&input.kit[b]));
+        let wa = (i64::from(ka.weight) * i64::from(ka.qty)).max(1);
+        let wb = (i64::from(kb.weight) * i64::from(kb.qty)).max(1);
+        let priority = |it: &KitItem| {
+            if input.revision < 23 { return (false, 0); }
+            (below_supply_goal && it.home_role.reserve_supply(), it.home_role.rank())
+        };
+        priority(&kb).cmp(&priority(&ka))
+            .then_with(|| spare(&kb).cmp(&spare(&ka)))
+            .then_with(|| surplus(&input.kit[b]).cmp(&surplus(&input.kit[a])))
+            .then((i128::from(u.keep(&ka)) * i128::from(wb)).cmp(&(i128::from(u.keep(&kb)) * i128::from(wa))))
+            .then(input.kit[a].slot.cmp(&input.kit[b].slot))
+    });
+    pack
+}
+
+/// borg-reborn-rs (#859): a pack stack of flasks of oil.
+fn is_flask(st: &BorgState, it: &KitItem) -> bool {
+    use crate::headers::list_tvals_h::TV_FLASK;
+    it.place == Place::Pack && st.items.items.get(usize::from(it.slot))
+        .is_some_and(|i| i.iqty > 0 && u32::from(i.tval) == TV_FLASK)
 }
 
 /// borg-reborn-rs (#831): a pack stack of Scrolls of Detect Invisible whose
@@ -264,29 +683,112 @@ fn keeps_detect_invisible(st: &BorgState, it: &KitItem) -> bool {
 /// Compare carrying, storing and selling on marginal utility, updating
 /// the shared supply after EVERY disposition. The Home is a free option
 /// for later trips even when the pack is not overweight.
-pub fn dispositions(input: &StepInput, u: &mut Utility, st: &BorgState) -> (Vec<Disposition>, Freed) {
-    dispositions_with(input, u, st, param(Param::town_store_only_overweight) != 0)
+pub fn dispositions(input: &StepInput, u: &mut Utility, st: &BorgState) -> (Vec<Disposition>, Freed, Vec<i32>) {
+    // #957: the record's settings when a replay has them; older records and
+    // live solves read the process's.
+    dispositions_by(input, u, st, input.storing.unwrap_or_else(Storing::settings))
 }
 
 /// `dispositions` with `town_store_only_overweight` given (#711).
-fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_overweight: bool) -> (Vec<Disposition>, Freed) {
+#[cfg(test)]
+fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_overweight: bool) -> (Vec<Disposition>, Freed, Vec<i32>) {
+    dispositions_by(input, u, st, Storing { only_overweight, ..Storing::default() })
+}
+
+/// `dispositions` with the storing settings given.
+/// The third value records explicit quantities for split and short-kit
+/// moves. A zero or absent quantity denotes the whole stack.
+fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: Storing) -> (Vec<Disposition>, Freed, Vec<i32>) {
+    let Storing { only_overweight, room, keep_min, home_stack_limit, .. } = storing;
     let mut out = vec![Disposition::Keep; input.kit.len()];
     let mut freed = Freed::default();
+    let mut copies: Vec<i32> = Vec::new();
     let carry = i64::from(st.borg.tr(BI_CARRY)).max(2) / 2;
-    let mut home_free = input.home_slots;
-    let mut pack: Vec<usize> = (0..input.kit.len()).filter(|&i| input.kit[i].place == Place::Pack).collect();
-    pack.sort_by(|&a, &b| {
-        let wa = (i64::from(input.kit[a].weight) * i64::from(input.kit[a].qty)).max(1);
-        let wb = (i64::from(input.kit[b].weight) * i64::from(input.kit[b].qty)).max(1);
-        (i128::from(u.keep(&input.kit[a])) * i128::from(wb))
-            .cmp(&(i128::from(u.keep(&input.kit[b])) * i128::from(wa)))
-            .then(input.kit[a].slot.cmp(&input.kit[b].slot))
-    });
-    for i in pack {
-        let it = &input.kit[i];
-        if u.capability.as_ref().is_some_and(|model| model.protects_fuel(it)) {
+    let limit = home_stack_limit.max(0) as usize;
+    let ranked_home = input.revision >= 23;
+    let (mut pack_counts, mut home_counts) = if limit > 0 { home_stock(input.kit) } else { Default::default() };
+    // borg-reborn-rs (#1239): let the loadout pass make room at Home.
+    if !input.departure && (limit > 0 || input.kit.iter().any(|item| item.home_unwanted)) {
+        prune_home(input, u, limit, keep_min, &pack_counts, &mut home_counts, (&mut out, &mut copies, &mut freed));
+    }
+    if input.revision >= 21 && !input.departure {
+        prune_low_priority_home(input, u, &mut out, &mut copies, &mut freed);
+    }
+    let mut home_free = input.home_slots + freed.home_slots;
+    let target = storing_target(input, u, room);
+    // A stack only frees a slot when all of it goes, so the surplus comes
+    // first only when the pack is short of weight, not of slots.
+    let surplus_first = keep_min > 0 && input.limits.pack_slots >= target.slots;
+    let surplus = |k: &KitItem| surplus_first && k.qty > keep_min;
+    // borg-reborn-rs (#859, re-review of #864): the minimum is a floor, not
+    // only an order. While storing for weight, a stack that serves a need
+    // (potions, scrolls, torches, food: `need` or `serves`) or a stack of
+    // flasks of oil (owner: "check that flasks are taken"; oil serves no
+    // `need`, its value is the capability model's) is kept whole once it is
+    // down to `keep_min` copies: not stored, sold or dropped, so the live
+    // path (one copy per solve, #507) stops there. An item that serves no
+    // need (a lone armour piece) has no floor and can still go; short of
+    // slots, whole stacks go.
+    let floored = |k: &KitItem| surplus_first && k.qty <= keep_min && !k.unknown_flavour
+        && (k.need >= 0 || k.serves != 0 || is_flask(st, k));
+    for i in store_order(input, u, &out, surplus) {
+        let whole = &input.kit[i];
+        if whole.home_role == Role::Reject && !whole.just_bought
+            || whole.home_unwanted && !whole.unknown && !whole.unknown_flavour
+        {
+            out[i] = if whole.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
+            u.change(whole, -1);
+            if let Some(held) = pack_counts.get_mut(&whole.kind) { *held -= whole.qty; }
+            freed.pack_slots += 1;
+            freed.weight += i64::from(whole.weight) * i64::from(whole.qty);
+            if out[i] == Disposition::Sell { freed.gold += whole.proceeds; }
             continue;
         }
+        // The copies past the minimum, when they go first. They travel with
+        // the disposition (the third value returned), so the plan's action moves the
+        // surplus and not the whole stack (#859, review F1). The live
+        // executor still moves one copy and solves again (#507).
+        let restore_keep = u.capability.as_ref().map_or(0, |model| model.restore_life_keep(whole));
+        if restore_keep > 0 && restore_keep >= whole.qty { continue; }
+        let held = pack_counts.get(&whole.kind).copied().unwrap_or(0);
+        let capped = limit > 0 && whole.home_limited && !whole.unknown && !whole.unknown_flavour
+            && home_counts.get(&whole.kind).copied().unwrap_or(0) >= limit;
+        let capped_floor = if capped { (usable_floor(u, whole, held, keep_min) - (held - whole.qty)).max(0) } else { 0 };
+        if capped && capped_floor >= whole.qty { continue; }
+        // borg-reborn-rs (#1151, plan schema 20): a stack keeps the copies
+        // every weighted reserve it serves still needs (the light reserve,
+        // physical fuel counted; Phase Door, ranged, Restore Life, ...), and
+        // the rest can go, stored, sold or dropped; before, a fuel stack was
+        // skipped whole when all of it would undercut the light reserve.
+        // Review of #1155: the floor is set before the move is priced, so a
+        // six-scroll Phase Door reserve is neither stored nor sold down to
+        // `town_store_keep_min`.
+        let reserve = if input.revision >= 20 {
+            u.capability.as_ref().map_or(0, |model| model.reserve_keep(whole))
+        } else { 0 };
+        // Rereview of #1417: the floor holds for any reserve stack, so a stack the
+        // departure needs is not the first picked for weight or pack room.
+        let gate_floor = whole.gate_reserve.map_or(0, |keep| keep.min(whole.qty));
+        if reserve >= whole.qty || gate_floor >= whole.qty { continue; }
+        // #1318 (review of #1323): from the reserved scarce book stack, one
+        // copy goes to Home at a time; the rest stay carried.
+        let book_floor = if reserved_scarce_book(whole) { whole.qty - 1 }
+            else { i32::from(whole.keep_last_book && whole.qty > 1) };
+        // #1417: a reserve kind keeps what the gates need and the Home does not still want.
+        let gate_stash = whole.gate_reserve.is_some_and(|keep| keep < whole.qty);
+        let floor = capped_floor.max(restore_keep).max(reserve).max(book_floor).max(gate_floor)
+            .max(if surplus(whole) { keep_min } else { 0 });
+        let qty = whole.qty - floor;
+        let proceeds = if restore_keep > 0 || capped || reserve > 0 || book_floor > 0 {
+            whole.proceeds * i64::from(qty) / i64::from(whole.qty)
+        } else { whole.proceeds };
+        let part = KitItem { qty, proceeds, ..*whole };
+        let partial = floor > 0 && !whole.unknown_flavour;
+        let it = if partial { &part } else { whole };
+        if input.revision < 20 && u.capability.as_ref().is_some_and(|model| model.protects_fuel(whole)) {
+            continue;
+        }
+        if floored(whole) { continue; }
         if it.unknown_flavour && !it.just_bought && (input.revision < 8 || it.sell_shop >= 0) {
             out[i] = if it.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
             u.change(it, -1);
@@ -304,19 +806,24 @@ fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_ov
             |m| m.reserve(it, 1, u.home_discount)) + u.power(it.power) * u.home_discount / UNIT;
         // A worthless Home stack can pay for room even under no-selling.
         // Unknown durable items and this visit's purchases stay protected.
-        let spare = input.kit.iter().enumerate().find(|(j, k)| k.place == Place::Home
-            && out[*j] == Disposition::Keep
+        let spare = if input.departure { None } else if ranked_home && it.home_role.rank() != 0 {
+            (home_free <= 0 && it.home_role.reserve())
+                .then(|| home_replacement(input, u, &out, it.kind, it.home_role.rank(), future)).flatten()
+        } else { input.kit.iter().enumerate().find(|(j, k)| k.place == Place::Home
+            && out[*j] == Disposition::Keep && !k.home_role.reserve()
+            && (!ranked_home || k.home_role.rank() == 0)
             && !u.capability.as_ref().is_some_and(|m| m.available.iter().any(|r| r[0] == 7 && r[1] == i64::from(k.slot) && r[2] == 0))
             && !(input.revision >= 9 && input.urgent.iter().any(|f| {
                 let c = &input.candidates[f.candidate]; c.shop == 7 && c.slot == k.slot
             })) && !k.unknown && !k.just_bought && k.sell_shop >= 0
+            && !k.keep_last_book && (input.revision < 19 || !k.protect_disposal)
             && u.power(k.power) == 0 && (if let Some(m) = &u.capability {
                 m.take(k) == 0 && m.reserve(k, -1, u.home_discount) == 0
             } else { k.unknown_flavour ||
                 usize::try_from(k.need).ok().and_then(|n| Need::ALL.get(n)).is_none_or(|&n| {
                     let units = k.reduction * i64::from(k.qty);
                     u.gain(n, units) == 0 && u.reserve(n, u.home[index(n)]) == u.reserve(n, (u.home[index(n)] - units).max(0))
-                }) }) ).map(|(j, _)| j);
+                }) }) ).map(|(j, _)| j) };
         let home_cost = u.space_weight.max(0) * UNIT / (i64::from(home_free.max(0)) + 1);
         let loses_cure = (u.cut && it.serves & (1 << index(Need::Healing)) != 0 && u.wound_cures <= i64::from(it.qty))
             || (u.poisoned && it.serves & (1 << index(Need::Poison)) != 0 && u.poison_cures <= i64::from(it.qty));
@@ -335,7 +842,27 @@ fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_ov
         // Detect Invisible is carried, or stored while overweight, never
         // sold or dropped; the copy cap (`borg_town_max_non_missile_copies`)
         // still sends the copies past it away.
-        let protected = it.unknown || it.just_bought || urgent_loss || keeps_detect_invisible(st, it);
+        // borg-reborn-rs (#1239): use the observed kit flag for departure. The replay's
+        // compact list of types and quantities has no real slot or sval
+        // data, which could otherwise protect an unrelated scroll.
+        let potion_or_scroll_protected = if input.departure || capped {
+            it.protect_disposal
+        } else { keeps_detect_invisible(st, it) };
+        // borg-reborn-rs (#1151, plan schema 20): an unknown pack item is
+        // kept to learn its runes, but one known to be cursed that adds no
+        // power is not worth carrying over the weight allowance (a CL17 Mage
+        // at -12 speed carried a 25 lb cursed Lochaber Axe). It is stored if
+        // it is worth that, else sold or dropped. An unknown item with no
+        // known curse stays protected.
+        let cursed_spare = input.revision >= 20 && it.cursed_spare && it.place == Place::Pack
+            && u.power(it.power) == 0 && input.limits.weight + freed.weight < 0;
+        // borg-reborn-rs (#1239): departure may shed recently acquired surplus.
+        // The same physical and modeled floors still protect the trip kit.
+        let bought_surplus = input.departure && input.limits.weight + freed.weight < 0
+            && partial && whole.home_limited && (whole.need >= 0 || whole.serves != 0 || reserve > 0);
+        let recent_purchase = it.just_bought && !bought_surplus;
+        let protected = (it.unknown && !cursed_spare) || recent_purchase || urgent_loss || potion_or_scroll_protected
+            || (whole.keep_last_book && !partial);
         // borg-reborn-rs (#651, plan schema 12): what this visit bought is
         // carried, not stored: a Cure Light Wounds bought to carry went to
         // the Home and was bought again (borg-cemetery#75).
@@ -346,28 +873,99 @@ fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_ov
         // is over its weight allowance. The pack is visited lowest keep value
         // per weight first, and `freed.weight` ends the storing once it is
         // under; a stack worth more kept for later than carried now stays.
-        let overweight = input.limits.weight + freed.weight < 0;
+        // borg-reborn-rs (#859): with `town_departure_free_weight` or
+        // `town_departure_free_slots`, storing goes on until the departure
+        // room (and the Recall reserve's) is free, not only to the allowance.
+        let overweight = input.limits.weight + freed.weight < target.weight
+            || (target.slots > 0 && input.limits.pack_slots + freed.pack_slots < target.slots);
         let worth_more_at_home = !only_overweight && future - home_cost > loss - cost;
-        let store = !(input.revision >= 12 && it.just_bought) && !urgent_loss && (input.revision < 6 || future > 0 || protected || loss > 0) && (home_free > 0 || spare.is_some()) && (worth_more_at_home ||
-            overweight && (loss > 0 || future > 0 || protected));
+        // Different artifacts can share the same base kind (e.g. the
+        // elemental daggers), but each artifact is already unique.
+        let spare_is_unique = it.home_role.reserve() && (it.home_role == Role::Artifact
+            || gate_stash
+            || !input.kit.iter().enumerate().any(|(j, k)| {
+                k.kind == it.kind && (k.place == Place::Home && out[j] == Disposition::Keep
+                    || ranked_home && out[j] == Disposition::Store)
+            }));
+        // The copies join the stack Home already holds: no new slot.
+        let merges_at_home = input.kit.iter().enumerate().any(|(j, k)| k.place == Place::Home
+            && k.kind == it.kind && out[j] == Disposition::Keep);
+        let stash_for_later = spare_is_unique && (loss <= cost || gate_stash)
+            && (it.home_role.gear() || it.home_role == Role::LatePotion || gate_stash
+                || future > (if ranked_home { 0 } else { home_cost }));
+        let low_priority = if ranked_home { it.home_role == Role::Renewable } else { it.home_role.common() };
+        let optional_stock = ranked_home && it.home_role == Role::Common;
+        let useful_spare = !optional_stock || (future > home_cost && home_free > 0
+            && !input.kit.iter().enumerate().any(|(j, k)| k.kind == it.kind
+                && (k.place == Place::Home && out[j] == Disposition::Keep || out[j] == Disposition::Store)));
+        // #1435: a stack outside the Home budget is carried (or sold), not stored.
+        let outside_budget = it.home_role == Role::Overflow;
+        let store = !capped && !low_priority && useful_spare && !outside_budget && !(input.revision >= 12 && recent_purchase)
+            && !urgent_loss && (input.revision < 6 || future > 0 || protected || loss > 0 || stash_for_later)
+            && (home_free > 0 || spare.is_some() || gate_stash && merges_at_home)
+            && (stash_for_later || worth_more_at_home || overweight && (loss > 0 || future > 0 || protected));
+        // borg-reborn-rs (#1151, plan schema 20): over the weight allowance
+        // itself, with no room at Home, the copies past a stack's floor (the
+        // light reserve, `town_store_keep_min`, the Restore Life reserve) are
+        // excess: sold, or dropped when no shop buys them, the least
+        // valuable per weight first until the pack is under its allowance.
+        // The floor keeps every weighted reserve. A drop applies only to a
+        // fuel stack, whose split the live executor carries out
+        // (`execute_outside`); it drops other stacks whole.
+        let excess = input.revision >= 20 && partial && (it.sell_shop >= 0 || it.fuel > 0)
+            && input.limits.weight + freed.weight < 0;
+        let worthless = capped || loss <= cost && (future <= home_cost || low_priority || !useful_spare) && !it.home_role.reserve()
+            && !(outside_budget && it.place == Place::Pack);
         let action = if store { Disposition::Store }
-            else if !protected && loss <= cost && future <= home_cost {
+            else if !protected && (worthless || excess || bought_surplus) {
                 if it.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop }
             } else { Disposition::Keep };
+        // Second re-review of #1155: a drop whose split keeps a reserve is
+        // planned only for a stack the live executor splits (a fuel stack,
+        // Restore Life Levels, a kind at its Home limit: `execute_outside`).
+        // It drops any other stack whole, so seven Phase Door with a reserve
+        // of six and no buyer would all go: kept instead.
+        let unsplittable = action == Disposition::Drop && partial && (reserve > 0 || book_floor > 0 || gate_floor > 0)
+            && it.fuel <= 0 && restore_keep <= 0 && !capped && !input.departure;
+        let action = if unsplittable { Disposition::Keep } else { action };
         out[i] = action;
+        // Review of #1155: what goes only because the pack is over its
+        // allowance is the copies that cover the deficit, not all past the
+        // floor (one 2.2 lb torch for a 1 lb deficit, not thirty).
+        let trimmed;
+        // borg-reborn-rs (#1239): remove enough surplus to cover the deficit.
+        let trim_to_deficit = bought_surplus && action != Disposition::Keep
+            || excess && !worthless && matches!(action, Disposition::Sell | Disposition::Drop);
+        let (it, weight) = if trim_to_deficit {
+            let deficit = -(input.limits.weight + freed.weight);
+            let one = i64::from(it.weight.max(1));
+            let need = i32::try_from(((deficit + one - 1) / one).max(1)).unwrap_or(i32::MAX);
+            if need < it.qty {
+                trimmed = KitItem { qty: need, proceeds: whole.proceeds * i64::from(need) / i64::from(whole.qty), ..*it };
+                (&trimmed, one * i64::from(need))
+            } else { (it, weight) }
+        } else { (it, weight) };
         if action != Disposition::Keep {
             u.change(it, -1);
-            freed.pack_slots += 1;
+            if let Some(held) = pack_counts.get_mut(&it.kind) { *held -= it.qty; }
+            freed.pack_slots += i32::from(!partial);
             freed.weight += weight;
+            if partial {
+                copies.resize(input.kit.len(), 0);
+                copies[i] = it.qty;
+            }
             if action == Disposition::Store {
                 if home_free <= 0 {
                     if let Some(j) = spare {
-                        out[j] = Disposition::Sell;
+                        out[j] = if input.kit[j].sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
                         if input.revision >= 9 {
                             if let Some(m) = &mut u.capability { m.change_home(&input.kit[j], -1); }
                             if let Ok(n) = usize::try_from(input.kit[j].need) {
                                 if let Some(v) = u.home.get_mut(n) { *v = (*v - input.kit[j].reduction * i64::from(input.kit[j].qty)).max(0); }
                             }
+                        }
+                        if limit > 0 && input.kit[j].home_limited {
+                            if let Some(count) = home_counts.get_mut(&input.kit[j].kind) { *count -= 1; }
                         }
                         freed.home_slots += 1;
                         freed.gold += input.kit[j].proceeds;
@@ -376,15 +974,19 @@ fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_ov
                 }
                 home_free -= 1;
                 freed.home_slots -= 1;
-                if let Some(m) = &mut u.capability { m.change_home(it, 1); }
-                if let Some(n) = need { u.home[index(n)] += it.reduction * i64::from(it.qty); }
+                if limit > 0 && it.home_limited { *home_counts.entry(it.kind).or_default() += 1; }
+                change_home_stock(u, it, 1);
             } else if action == Disposition::Sell { freed.gold += it.proceeds; }
         }
     }
     // Reprice each withdrawal against the kit after previous withdrawals;
     // several Home stacks must not all satisfy the same missing need.
     for (i, it) in input.kit.iter().enumerate().filter(|(_, it)| it.place == Place::Home) {
-        if out[i] != Disposition::Keep || it.unknown_flavour { continue; }
+        if out[i] != Disposition::Keep || it.unknown_flavour || it.home_unwanted { continue; }
+        let held = pack_counts.get(&it.kind).copied().unwrap_or(0);
+        if limit > 0 && it.home_limited && home_counts.get(&it.kind).copied().unwrap_or(0) >= limit
+            && held >= usable_floor(u, it, held, keep_min)
+        { continue; }
         if input.revision >= 9 && u.capability.as_ref().is_some_and(|m|
             m.available.iter().any(|r| r[0] == 7 && r[1] == i64::from(it.slot) && r[2] == 0)) { continue; }
         // One urgent copy is already accounted for. Re-evaluate the remaining
@@ -392,8 +994,24 @@ fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_ov
         if input.revision >= 9 && input.urgent.iter().any(|f| {
             let c = &input.candidates[f.candidate]; c.shop == 7 && c.slot == it.slot
         }) { continue; }
-        let weight = i64::from(it.weight) * i64::from(it.qty);
         let slots = input.limits.pack_slots + freed.pack_slots;
+        // borg-reborn-rs (#1239): screen Home withdrawals for slots during shopping.
+        let weight_room = if input.shop_overloaded { i64::MAX } else { input.limits.weight + freed.weight - room.weight };
+        let short = if limit > 0 && it.home_limited { usable_floor(u, it, held, keep_min) - held } else { 0 };
+        let withdrawal = it.home_room.filter(|_| short > 0)
+            .map(|[carry, merge, acquire]| {
+                let slot_room = if slots > room.slots { carry } else { merge.min(carry) };
+                let by_weight = if it.weight > 0 { weight_room / i64::from(it.weight) } else { i64::from(it.qty) };
+                let qty = i64::from(it.qty.min(short).min(slot_room).min(acquire)).min(by_weight);
+                (qty as i32, merge)
+            });
+        let mut taken = *it;
+        if let Some((qty, _)) = withdrawal {
+            if qty <= 0 { continue; }
+            taken.qty = qty;
+        }
+        let it = &taken;
+        let weight = i64::from(it.weight) * i64::from(it.qty);
         let need = usize::try_from(it.need).ok().and_then(|n| Need::ALL.get(n)).copied();
         let units = it.reduction * i64::from(it.qty);
         let value = u.capability.as_ref().map_or_else(|| need.map_or(0, |n| u.gain(n, units)), |m| m.take(it)) + u.power(it.power);
@@ -401,17 +1019,28 @@ fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_ov
             let h = u.home[index(n)];
             u.reserve(n, h) - u.reserve(n, (h - units).max(0))
         }), |m| -m.reserve(it, -1, u.home_discount)) + u.power(it.power) * u.home_discount / UNIT;
-        let opening = i32::from(!it.joins_pack || input.revision < 9);
+        let opening = i32::from(withdrawal.map_or(!it.joins_pack || input.revision < 9, |(qty, merge)| qty > merge));
         let cost = burden(u.space_weight, opening, weight, slots, carry);
-        if slots >= opening && weight <= input.limits.weight + freed.weight && value - cost > future_loss {
+        // borg-reborn-rs (#859): a withdrawal leaves the departure room free.
+        let whole = it.qty == input.kit[i].qty;
+        let wearable_upgrade = it.home_role.gear() && it.power > 0;
+        if !input.departure && slots - room.slots >= opening && weight <= weight_room && (wearable_upgrade || value - cost > future_loss) {
             out[i] = Disposition::Take;
+            if withdrawal.is_some() {
+                copies.resize(input.kit.len(), 0);
+                copies[i] = it.qty;
+            }
+            if limit > 0 && it.home_limited { *pack_counts.entry(it.kind).or_default() += it.qty; }
             u.change(it, 1);
-            if let Some(m) = &mut u.capability { m.change_home(it, -1); }
-            if let Some(n) = need { u.home[index(n)] = (u.home[index(n)] - units).max(0); }
+            change_home_stock(u, it, -1);
+            if whole && limit > 0 && it.home_limited {
+                if let Some(count) = home_counts.get_mut(&it.kind) { *count -= 1; }
+            }
             freed.pack_slots -= opening;
-            freed.home_slots += 1;
+            freed.home_slots += i32::from(whole);
             freed.weight -= weight;
-        } else if value == 0 && future_loss == 0 && !it.unknown && (input.revision < 6 || !it.just_bought) && it.proceeds > 0 && it.sell_shop >= 0 {
+        } else if !input.departure && whole && value == 0 && future_loss == 0 && !it.home_role.reserve() && !it.unknown && (input.revision < 6 || !it.just_bought)
+            && !it.keep_last_book && (input.revision < 19 || !it.protect_disposal) && it.proceeds > 0 && it.sell_shop >= 0 {
             out[i] = Disposition::Sell;
             if input.revision >= 9 {
                 if let Some(m) = &mut u.capability { m.change_home(it, -1); }
@@ -421,7 +1050,7 @@ fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_ov
             freed.gold += it.proceeds;
         }
     }
-    (out, freed)
+    (out, freed, copies)
 }
 
 /// Merge substitute supplies into one group per NEED. Every option is
@@ -434,9 +1063,11 @@ pub fn shared_groups(groups: Vec<Group>, input: &StepInput, candidates: &[crate:
     let mut by_need: BTreeMap<u8, Vec<Group>> = BTreeMap::new();
     let mut out = Vec::new();
     let input = StepInput {
+        departure: false,
+        shop_overloaded: input.shop_overloaded,
         revision: input.revision, capability: input.capability, utility: input.utility, candidates: candidates.to_vec(), facts: input.facts, tryon: input.tryon, limits: input.limits,
-        black_market_reserve: input.black_market_reserve, black_market_percentage: input.black_market_percentage, urgent: input.urgent.clone(), params: input.params, traits: input.traits, power: input.power, carried: input.carried,
-        cure_spell: input.cure_spell, kit: input.kit, home_slots: input.home_slots };
+        black_market_reserve: input.black_market_reserve, black_market_percentage: input.black_market_percentage, urgent: input.urgent.clone(), params: input.params, traits: input.traits, power: input.power, carried: input.carried, storing: input.storing,
+        cure_spell: input.cure_spell, reads_now: input.reads_now, kit: input.kit, home_slots: input.home_slots };
     let input = &input;
     for group in groups {
         let need = group.options.iter().skip(1).flat_map(|o| &o.picks).next()
@@ -585,14 +1216,443 @@ mod tests {
     }
 
     fn input<'a>(kit: &'a [KitItem]) -> StepInput<'a> {
-        StepInput { revision: 7, capability: None, utility: true, black_market_reserve: 0, black_market_percentage: -1, candidates: Vec::new(), facts: &[], tryon: &[],
+        StepInput { departure: false, shop_overloaded: false, storing: None, revision: 7, capability: None, utility: true, black_market_reserve: 0, black_market_percentage: -1, candidates: Vec::new(), facts: &[], tryon: &[],
             limits: Limits { gold: 300, pack_slots: 15, weight: 1000 }, urgent: Vec::new(),
-            params: [0; PARAMS], traits: &[], power: 0, carried: &[], cure_spell: false, kit, home_slots: 20 }
+            params: [0; PARAMS], traits: &[], power: 0, carried: &[], cure_spell: false, reads_now: false, kit, home_slots: 20 }
     }
 
     fn recall(place: Place) -> KitItem {
-        KitItem { joins_pack: false, place, slot: 0, kind: 42, qty: 1, weight: 5, need: index(Need::Trip) as i8,
-            reduction: UNIT, serves: 0, power: 0, proceeds: 0, sell_shop: 4, unknown: false, unknown_flavour: false, just_bought: false }
+        KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place, slot: 0, kind: 42, qty: 1, weight: 5, need: index(Need::Trip) as i8,
+            reduction: UNIT, serves: 0, power: 0, proceeds: 0, sell_shop: 4, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0 }
+    }
+
+    #[test]
+    fn full_priest_home_releases_low_priority_stacks_and_keeps_a_slot_for_gear() {
+        use crate::borg_town_record::{action, first_executable_action, step, PLAN_SCHEMA};
+        let st = state(9, 20, 160);
+        let idle = KitItem { home_role: Role::Gear, need: -1, reduction: 0,
+            sell_shop: -1, ..recall(Place::Home) };
+        let mut kit: Vec<_> = (0..24).map(|slot| KitItem {
+            slot, kind: 100 + u32::from(slot), ..idle
+        }).collect();
+        kit[0] = KitItem { home_role: Role::Renewable, kind: 1, qty: 38, sell_shop: 4, ..kit[0] };
+        kit[1] = KitItem { home_role: Role::Renewable, kind: 1, qty: 3, sell_shop: 4, ..kit[1] };
+        kit[2] = KitItem { home_role: Role::Renewable, qty: 27, sell_shop: 4, ..kit[2] };
+        kit[3] = KitItem { home_role: Role::Common, qty: 3, sell_shop: 4, ..kit[3] };
+        kit[4] = KitItem { slot: 4, ..recall(Place::Home) };
+        kit[5] = KitItem { home_role: Role::Device, weight: 20, ..kit[5] };
+        kit[23] = KitItem { home_role: Role::Reject, sell_shop: -1, ..kit[23] };
+        let spare = KitItem { place: Place::Pack, kind: 200, ..idle };
+        kit.push(spare);
+        let storing = Storing { only_overweight: true, home_stack_limit: 2, ..Storing::default() };
+
+        let decide = |kit: &[KitItem], home_slots, pack_slots| {
+            let mut inp = input(kit);
+            inp.revision = PLAN_SCHEMA;
+            inp.home_slots = home_slots;
+            inp.limits.pack_slots = pack_slots;
+            inp.storing = Some(storing);
+            let mut out = step(&inp);
+            let mut u = Utility::of(&st, kit, false);
+            (out.dispositions, out.freed, out.copies) = dispositions_by(&inp, &mut u, &st, storing);
+            let selected = first_executable_action(&[], &[], &out, &[], kit, home_slots, pack_slots, 1000);
+            (out.dispositions, out.freed, selected)
+        };
+        let (actions, freed, chosen) = decide(&kit, 0, 7);
+        assert_eq!(chosen.0, action::DROP_HOME);
+        assert_eq!(chosen.1, [7, 23, 1, 0]);
+        assert!(matches!(actions[4], Disposition::Keep | Disposition::Take), "Recall");
+        assert_eq!(actions[5], Disposition::Keep, "charged device");
+        assert_eq!(actions[6], Disposition::Keep, "alternate equipment");
+        assert_eq!(actions[23], Disposition::Drop);
+        assert_eq!(actions[24], Disposition::Store);
+        assert_eq!(freed.home_slots, 0, "the spare takes the freed slot");
+        let mut withdrawn = kit.remove(23);
+        withdrawn.place = Place::Pack;
+        withdrawn.slot = 1;
+        kit.push(withdrawn);
+        assert_eq!(decide(&kit, 1, 6).2.0, action::DROP);
+        kit.pop();
+        assert_eq!(decide(&kit, 1, 7).2.0, action::STORE);
+        kit.pop();
+        assert_eq!(decide(&kit, 1, 7).2.0, action::SELL_HOME);
+
+        // A known curse takes precedence over unloading pack weight, even
+        // before the inferior spare's remaining runes are identified.
+        let bad_pack = [KitItem { unknown: true, ..withdrawn }];
+        let mut inp = input(&bad_pack);
+        inp.revision = PLAN_SCHEMA;
+        inp.limits.weight = -300;
+        let mut u = Utility::of(&st, &bad_pack, false);
+        assert_eq!(dispositions_by(&inp, &mut u, &st, storing).0, [Disposition::Drop]);
+    }
+
+    #[test]
+    fn an_upgrade_can_be_taken_from_a_full_home() {
+        let st = state(9, 20, 160);
+        let upgrade = KitItem { home_role: Role::Gear, power: 200000, need: -1,
+            reduction: 0, ..recall(Place::Home) };
+        let kit = [upgrade];
+        let mut inp = input(&kit);
+        inp.revision = crate::borg_town_record::PLAN_SCHEMA;
+        inp.home_slots = 0;
+        let mut u = Utility::of(&st, &kit, false);
+        let (out, freed, _) = dispositions_by(&inp, &mut u, &st, Storing::default());
+        assert_eq!(out, [Disposition::Take]);
+        assert_eq!(freed.home_slots, 1);
+    }
+
+    #[test]
+    fn renewable_home_stock_respects_the_explicit_reserve() {
+        use crate::borg_town_capability::{Model, HOME};
+        let st = state(9, 20, 160);
+        let kit = [KitItem { home_role: Role::Renewable, qty: 3, need: -1, reduction: 0,
+            home_room: Some([3, 0, 3]), ..recall(Place::Home) }];
+        let mut inp = input(&kit);
+        inp.revision = crate::borg_town_record::PLAN_SCHEMA;
+        inp.limits.weight = 0;
+
+        let solve = |inp: &StepInput, demand| {
+            let mut u = Utility::of(&st, &kit, false);
+            u.capability = Some(Model { available: Vec::new(), packing: None,
+                curves: vec![[0, 100 * UNIT, demand, 0, 3 * UNIT]],
+                supplies: vec![[HOME, 0, 0, UNIT]],
+            });
+            dispositions_by(inp, &mut u, &st, Storing::default())
+        };
+
+        let (out, freed, copies) = solve(&inp, -UNIT);
+        assert_eq!(out, [Disposition::Sell]);
+        assert_eq!(copies, [2]);
+        assert_eq!(freed.home_slots, 0);
+
+        let (_, freed, copies) = solve(&inp, UNIT);
+        assert_eq!(copies, [3], "convenience value without a floor yields the slot");
+        assert_eq!(freed.home_slots, 1);
+
+        inp.revision = 21;
+        let (_, _, copies) = solve(&inp, -UNIT);
+        assert_eq!(copies, [3], "schema 21 keeps its original decisions");
+    }
+
+    #[test]
+    fn home_cleanup_keeps_the_last_useful_common_copy_and_leaves_room_if_no_offer() {
+        use crate::borg_town_capability::Model;
+        use crate::borg_town_record::{action, first_executable_action, step, PLAN_SCHEMA};
+        let st = state(9, 20, 160);
+        let stock = KitItem { home_role: Role::Common, qty: 3, need: -1, reduction: 0,
+            home_room: Some([3, 0, 3]), ..recall(Place::Home) };
+        let model = Model { available: Vec::new(), packing: None,
+            curves: vec![[0, 100 * UNIT, -UNIT, 0, 3 * UNIT]],
+            supplies: vec![[crate::borg_town_capability::HOME, 0, 0, UNIT]],
+        };
+        let kit = [stock];
+        let mut inp = input(&kit);
+        inp.revision = 22;
+        inp.capability = Some(&model);
+        inp.limits.weight = 0;
+        let mut u = Utility::of(&st, &kit, false);
+        u.capability = Some(model.clone());
+        let (out, freed, copies) = dispositions_by(&inp, &mut u, &st, Storing::default());
+        assert_eq!(out, [Disposition::Sell]);
+        assert_eq!(copies, [2]);
+        assert_eq!(freed.home_slots, 0, "the last copy still occupies its slot");
+
+        let no_stock: [KitItem; 0] = [];
+        let mut inp = input(&no_stock);
+        inp.revision = PLAN_SCHEMA;
+        let out = step(&inp);
+        assert_eq!(first_executable_action(&[], &[], &out, &[], &[], 2, 7, 100).0, action::LEAVE);
+    }
+
+    #[test]
+    fn a_full_home_makes_room_for_light_gear_before_parting_with_scarce_supplies() {
+        use crate::borg_town_record::{action, first_executable_action, step, PLAN_SCHEMA};
+        let st = state(10, 20, 160);
+        let stock = KitItem { need: -1, reduction: 0, ..recall(Place::Home) };
+        let device = KitItem { home_role: Role::Device, kind: 1, slot: 0, ..stock };
+        let intermittent = KitItem { home_role: Role::Common, kind: 2, slot: 1, qty: 7, ..stock };
+        let heavy = KitItem { home_role: Role::Gear, kind: 3, slot: 2, weight: 150, ..stock };
+        let light = KitItem { home_role: Role::LightGear, kind: 4, place: Place::Pack, weight: 20, ..stock };
+        let kit = [device, intermittent, heavy, light];
+        let mut inp = input(&kit);
+        inp.revision = PLAN_SCHEMA;
+        inp.home_slots = 0;
+        inp.storing = Some(Storing { only_overweight: true, ..Storing::default() });
+        let mut out = step(&inp);
+        let mut u = Utility::of(&st, &kit, false);
+        (out.dispositions, out.freed, out.copies) = dispositions(&inp, &mut u, &st);
+        assert_eq!(out.dispositions, [Disposition::Keep, Disposition::Sell, Disposition::Keep, Disposition::Store]);
+        let chosen = first_executable_action(&[], &[], &out, &[], &kit, 0, 15, 1000);
+        assert_eq!((chosen.0, chosen.1), (action::SELL_HOME, [4, 1, 7, 0]));
+    }
+
+    #[test]
+    fn full_home_trades_the_worst_spare_for_a_priority_potion() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(10, 23, 160);
+        let gear = KitItem { home_role: Role::SpareWeapon, need: -1, reduction: 0, ..recall(Place::Home) };
+        let kit = [
+            KitItem { kind: 1, slot: 0, power: -100, ..gear },
+            KitItem { kind: 2, slot: 1, power: -200, ..gear },
+            KitItem { kind: 3, slot: 2, home_role: Role::Artifact, protect_disposal: true, ..gear },
+            KitItem { kind: 4, slot: 0, place: Place::Pack, home_role: Role::LatePotion, ..gear },
+        ];
+        let mut inp = input(&kit);
+        inp.revision = PLAN_SCHEMA;
+        inp.home_slots = 0;
+        let mut u = Utility::of(&st, &kit, false);
+        let (actions, _, _) = dispositions(&inp, &mut u, &st);
+        assert_eq!(actions, [Disposition::Keep, Disposition::Sell, Disposition::Keep, Disposition::Store]);
+    }
+
+    #[test]
+    fn the_supply_share_guides_replacement_without_limiting_storage() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(10, 23, 160);
+        let stock = KitItem { need: -1, reduction: 0, ..recall(Place::Home) };
+        let gear = KitItem { home_role: Role::Gear, power: -10, ..stock };
+        let mut kit: Vec<_> = (0..24).map(|slot| KitItem { kind: u32::from(slot), slot, ..gear }).collect();
+        let out = vec![Disposition::Keep; kit.len()];
+        for (stocked, expected) in [(7, Some(7)), (8, None), (9, None)] {
+            for item in &mut kit[..stocked] { item.home_role = Role::Device; }
+            let mut inp = input(&kit);
+            inp.revision = PLAN_SCHEMA;
+            inp.home_slots = 0;
+            let u = Utility::of(&st, &kit, false);
+            assert_eq!(home_supply_balance(&inp, &out), Some((stocked as i32, 8)));
+            assert_eq!(home_replacement(&inp, &u, &out, 100, Role::Device.rank(), 0), expected);
+            assert!(home_replacement(&inp, &u, &out, 100, Role::LatePotion.rank(), 1).is_some());
+        }
+    }
+
+    /// #1317 (review of #1322): a resist swap stored at Home adds no power
+    /// below the swap depth (`borg_trait_swap.rs`). At a full Home below the
+    /// supply share, an incoming priority potion replaces expendable stock;
+    /// the swap, protected by the ranked plan as `kit_of` marks it, stays.
+    #[test]
+    fn a_priority_potion_replaces_expendable_stock_not_a_zero_power_resist_swap() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(10, 23, 160);
+        let stock = KitItem { need: -1, reduction: 0, ..recall(Place::Home) };
+        let swap = KitItem { home_role: Role::Gear, power: 0, protect_disposal: true, kind: 1, slot: 0, ..stock };
+        let common = KitItem { home_role: Role::Common, kind: 2, slot: 1, qty: 3, sell_shop: 4, ..stock };
+        let filler = KitItem { home_role: Role::Gear, power: -50, protect_disposal: true, ..stock };
+        let mut kit = vec![swap, common];
+        kit.extend((2..24).map(|slot| KitItem { kind: 1 + u32::from(slot), slot, ..filler }));
+        let potion = KitItem { place: Place::Pack, home_role: Role::LatePotion, kind: 99, slot: 0, sell_shop: -1, ..stock };
+        kit.push(potion);
+        let mut inp = input(&kit);
+        inp.revision = PLAN_SCHEMA;
+        inp.home_slots = 0;
+        let out = vec![Disposition::Keep; kit.len()];
+        let u = Utility::of(&st, &kit, false);
+        assert_eq!(home_supply_balance(&inp, &out), Some((0, 8)), "below the supply share");
+        assert_eq!(home_replacement(&inp, &u, &out, potion.kind, Role::LatePotion.rank(), 1), Some(1),
+            "the Common stack is the replacement, not the swap");
+        let mut u = Utility::of(&st, &kit, false);
+        let (actions, _, _) = dispositions(&inp, &mut u, &st);
+        assert_eq!((actions[0], actions[1], actions[24]), (Disposition::Keep, Disposition::Sell, Disposition::Store),
+            "{actions:?}");
+        assert!(actions[2..24].iter().all(|&a| a == Disposition::Keep), "{actions:?}");
+
+        // With no expendable stock left, the zero-power swap is promoted
+        // unless the ranked plan protects it: the case this guards.
+        kit[1] = KitItem { kind: 2, slot: 1, ..filler };
+        for (protected, expected) in [(true, None), (false, Some(0))] {
+            kit[0].protect_disposal = protected;
+            let mut inp = input(&kit);
+            inp.revision = PLAN_SCHEMA;
+            inp.home_slots = 0;
+            let u = Utility::of(&st, &kit, false);
+            assert_eq!(home_replacement(&inp, &u, &out, potion.kind, Role::LatePotion.rank(), 1), expected,
+                "protected {protected}");
+        }
+    }
+
+    /// #1435: a full Home with the slot groups. A stack the budget put at
+    /// Overflow is cleared at Home and never stored from the pack; a stack
+    /// inside its group's budget is not traded for one of the other group.
+    #[test]
+    fn the_slot_groups_clear_overflow_and_keep_every_admitted_stack() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(10, 23, 160);
+        let stock = KitItem { need: -1, reduction: 0, sell_shop: 4, ..recall(Place::Home) };
+        let gear = KitItem { home_role: Role::Gear, power: 0, ..stock };
+        let mut kit: Vec<_> = (0..24).map(|slot| KitItem { kind: 10 + u32::from(slot), slot, ..gear }).collect();
+        // The 24 Home slots: 16 gear, 7 supplies and one stack outside the budget.
+        for item in &mut kit[16..23] { item.home_role = Role::Scarce; }
+        kit[23].home_role = Role::Overflow;
+        let incoming = KitItem { place: Place::Pack, slot: 0, kind: 99, home_role: Role::Scarce, sell_shop: -1, ..stock };
+        kit.push(incoming);
+        let grouped = Storing { only_overweight: true, slot_groups: true, ..Storing::default() };
+        let mut inp = input(&kit);
+        inp.revision = PLAN_SCHEMA;
+        inp.home_slots = 0;
+        inp.storing = Some(grouped);
+        let mut u = Utility::of(&st, &kit, false);
+        let (actions, _, _) = dispositions(&inp, &mut u, &st);
+        assert_eq!(actions[23], Disposition::Sell, "the Overflow stack is cleared: {actions:?}");
+        assert!(actions[..23].iter().all(|&a| a == Disposition::Keep), "{actions:?}");
+        // With every Home stack inside, a full Home takes no trade of gear for a supply.
+        kit[23].home_role = Role::Gear;
+        let inp = StepInput { storing: Some(grouped), revision: PLAN_SCHEMA, home_slots: 0, ..input(&kit) };
+        let out = vec![Disposition::Keep; kit.len()];
+        let u = Utility::of(&st, &kit, false);
+        assert_eq!(home_supply_balance(&inp, &out), None, "the share is a budget, not a goal");
+        assert_eq!(home_replacement(&inp, &u, &out, 99, Role::LatePotion.rank(), 1), None,
+            "no admitted stack is replaced by the other group");
+        // The same Home without the groups trades a zero-power gear piece for the potion.
+        let single = StepInput { storing: Some(Storing { slot_groups: false, ..grouped }), ..inp };
+        assert!(home_replacement(&single, &u, &out, 99, Role::LatePotion.rank(), 1).is_some());
+        // A carried Overflow stack is not stored.
+        kit[23].home_role = Role::Reject;
+        kit[24].home_role = Role::Overflow;
+        kit[16].home_role = Role::Reject;
+        let mut inp = input(&kit);
+        inp.revision = PLAN_SCHEMA;
+        inp.home_slots = 1;
+        inp.storing = Some(Storing { only_overweight: false, slot_groups: true, ..Storing::default() });
+        let mut u = Utility::of(&st, &kit, false);
+        let (actions, _, _) = dispositions(&inp, &mut u, &st);
+        assert_ne!(actions[24], Disposition::Store, "a stack outside the budget is not stored: {actions:?}");
+    }
+
+    /// #1417: a second deposit of a reserve kind. Home holds Teleportation and
+    /// is full; the carried copies the pack does not need are stored into that
+    /// stack. With the pack at its keep, or without the reserve, nothing moves.
+    #[test]
+    fn a_reserve_kind_below_its_target_is_stored_into_the_stack_home_holds() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(10, 23, 160);
+        let stock = KitItem { need: -1, reduction: 0, sell_shop: -1, ..recall(Place::Home) };
+        let teleport = KitItem { home_role: Role::Scarce, kind: 7, qty: 2, slot: 0, ..stock };
+        let filler = KitItem { home_role: Role::Gear, power: 50, protect_disposal: true, ..stock };
+        let mut kit = vec![teleport];
+        kit.extend((1..24).map(|slot| KitItem { kind: 100 + u32::from(slot), slot, ..filler }));
+        let carried = KitItem { place: Place::Pack, slot: 0, qty: 3, ..teleport };
+        kit.push(carried);
+        let store = |kit: &[KitItem], only_overweight: bool| {
+            let mut inp = input(kit);
+            inp.revision = PLAN_SCHEMA;
+            inp.home_slots = 0;
+            inp.storing = Some(Storing { only_overweight, ..Storing::default() });
+            let mut u = Utility::of(&st, kit, false);
+            let (actions, _, copies) = dispositions(&inp, &mut u, &st);
+            (actions[24], copies.get(24).copied().unwrap_or(0))
+        };
+        assert_eq!(store(&kit, false).0, Disposition::Keep, "today: one Home stack per kind");
+        // Home wants every copy beyond the pack's keep of 1: two go.
+        kit[24].gate_reserve = Some(1);
+        assert_eq!(store(&kit, true), (Disposition::Store, 2), "stored although not overweight");
+        // The pack keeps everything when Home is at the target.
+        kit[24].gate_reserve = Some(3);
+        assert_eq!(store(&kit, true).0, Disposition::Keep, "nothing more is wanted");
+    }
+
+    /// #1318: a spare dungeon book is Scarce. An incoming intermittent
+    /// spare never replaces it; a scarce reserve may, as for other supplies.
+    #[test]
+    fn a_spare_dungeon_book_survives_an_incoming_common_item() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(10, 23, 160);
+        let stock = KitItem { need: -1, reduction: 0, ..recall(Place::Home) };
+        let book = KitItem { home_role: Role::Scarce, kind: 1, slot: 0, ..stock };
+        let gear = KitItem { home_role: Role::Gear, power: 50, protect_disposal: true, ..stock };
+        let mut kit = vec![book];
+        kit.extend((1..24).map(|slot| KitItem { kind: 1 + u32::from(slot), slot, ..gear }));
+        let out = vec![Disposition::Keep; kit.len()];
+        let mut inp = input(&kit);
+        inp.revision = PLAN_SCHEMA;
+        inp.home_slots = 0;
+        let u = Utility::of(&st, &kit, false);
+        assert_eq!(home_replacement(&inp, &u, &out, 100, Role::Common.rank(), 0), None);
+        assert_eq!(home_replacement(&inp, &u, &out, 100, Role::Renewable.rank(), 0), None);
+    }
+
+    /// #1318 (review of #1323): from the reserved stack of a scarce dungeon
+    /// book, one copy goes to Home; a Home stack of several keeps one.
+    #[test]
+    fn one_dungeon_book_copy_is_the_home_reserve() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(10, 23, 160);
+        let book = KitItem { home_role: Role::Scarce, keep_last_book: true, need: -1, reduction: 0,
+            kind: 7, slot: 0, qty: 3, sell_shop: -1, power: 10, ..recall(Place::Pack) };
+        let solve = |kit: &[KitItem], home_slots: i32| {
+            let mut inp = input(kit);
+            inp.revision = PLAN_SCHEMA;
+            inp.home_slots = home_slots;
+            // Over the weight allowance, the weight-driven storing applies.
+            inp.limits.weight = -1000;
+            let mut u = Utility::of(&st, kit, false);
+            dispositions(&inp, &mut u, &st)
+        };
+        let (actions, _, copies) = solve(&[book], 5);
+        assert_eq!(actions, [Disposition::Store], "the spare goes to Home");
+        assert_eq!(copies, [1], "one copy, not the stack less one");
+
+        let home = KitItem { place: Place::Home, home_room: Some([3, 3, 3]), ..book };
+        let (actions, _, copies) = solve(&[home], 5);
+        assert_eq!(actions, [Disposition::Drop], "copies beyond the reserve leave Home");
+        assert_eq!(copies, [2]);
+        let (actions, _, _) = solve(&[KitItem { qty: 1, ..home }], 5);
+        assert_eq!(actions, [Disposition::Keep], "a single Home copy is the reserve");
+    }
+
+    /// #1318 (second review of #1323): with the same book in two Home stacks,
+    /// the Scarce stack is the reserve, and the other stack and the copies
+    /// above one leave over successive solves.
+    #[test]
+    fn two_home_stacks_of_one_dungeon_book_keep_one_copy() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(10, 23, 160);
+        let first = KitItem { home_role: Role::Scarce, keep_last_book: true, need: -1, reduction: 0,
+            kind: 7, slot: 0, qty: 3, sell_shop: -1, place: Place::Home, home_room: Some([3, 3, 3]),
+            ..recall(Place::Home) };
+        let second = KitItem { home_role: Role::Renewable, slot: 1, qty: 1, home_room: Some([1, 1, 1]), ..first };
+        let mut kit = [first, second];
+        crate::borg_town_shadow::reserve_books(&mut kit);
+        assert!(kit[0].keep_last_book && !kit[1].keep_last_book, "the Scarce stack is the reserve");
+        let solve = |kit: &[KitItem]| {
+            let mut inp = input(kit);
+            inp.revision = PLAN_SCHEMA;
+            inp.home_slots = 5;
+            let mut u = Utility::of(&st, kit, false);
+            dispositions(&inp, &mut u, &st)
+        };
+        let (actions, _, _) = solve(&kit);
+        assert_eq!(actions, [Disposition::Keep, Disposition::Drop], "the second stack leaves first");
+        let (actions, _, copies) = solve(&kit[..1]);
+        assert_eq!((actions[0], copies[0]), (Disposition::Drop, 2), "then the copies above one");
+    }
+
+    #[test]
+    fn the_last_empty_slot_goes_to_scarce_stock_ahead_of_a_normal_shop_spare() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(10, 20, 160);
+        let optional = KitItem { home_role: Role::Common, kind: 1, slot: 0, ..recall(Place::Pack) };
+        let scarce = KitItem { home_role: Role::Scarce, kind: 2, slot: 1, ..optional };
+        let kit = [optional, scarce];
+        let mut inp = input(&kit);
+        inp.revision = PLAN_SCHEMA;
+        inp.limits.weight = -1000;
+        inp.home_slots = 1;
+        let mut u = Utility::of(&st, &kit, false);
+        u.space_weight = 0;
+        let (actions, _, _) = dispositions(&inp, &mut u, &st);
+        assert_eq!(actions[1], Disposition::Store);
+        assert_ne!(actions[0], Disposition::Store);
+
+        for (role, stores) in [(Role::Common, true), (Role::Renewable, false)] {
+            let stock = [KitItem { home_role: role, ..optional }];
+            let mut inp = input(&stock);
+            inp.revision = PLAN_SCHEMA;
+            inp.limits.weight = -1000;
+            inp.home_slots = 1;
+            let mut u = Utility::of(&st, &stock, false);
+            u.space_weight = 0;
+            assert_eq!(dispositions(&inp, &mut u, &st).0[0] == Disposition::Store, stores);
+        }
     }
 
     #[test]
@@ -674,7 +1734,7 @@ mod tests {
         let mut inp = input(&kit);
         inp.limits.weight = -3;
         let mut u = Utility::of(&st, &kit, false);
-        let (d, freed) = dispositions_with(&inp, &mut u, &st, true);
+        let (d, freed, _) = dispositions_with(&inp, &mut u, &st, true);
         assert_eq!(d.iter().filter(|&&x| x == Disposition::Store).count(), 1, "{d:?}");
         assert_eq!(d[0], Disposition::Store, "the least valuable goes: {d:?}");
         assert!(inp.limits.weight + freed.weight >= 0, "under the allowance after it");
@@ -696,7 +1756,7 @@ mod tests {
         st.borg.trait_[BI_RECALL as usize] = 1;
         let kit = [recall(Place::Pack)];
         let mut u = Utility::of(&st, &kit, false);
-        let (actions, freed) = dispositions(&input(&kit), &mut u, &st);
+        let (actions, freed, _) = dispositions(&input(&kit), &mut u, &st);
         assert_eq!(actions, [Disposition::Store]);
         assert_eq!((freed.gold, freed.home_slots), (0, -1), "no sale or purchase needed");
         assert_eq!(u.carried[index(Need::Trip)], 0);
@@ -704,7 +1764,7 @@ mod tests {
         st.core.cfg[BORG_TOWN_TARGET_DEPTH as usize] = 30;
         let kit = [recall(Place::Home)];
         let mut u = Utility::of(&st, &kit, false);
-        let (actions, _) = dispositions(&input(&kit), &mut u, &st);
+        let (actions, _, _) = dispositions(&input(&kit), &mut u, &st);
         assert_eq!(actions, [Disposition::Take]);
     }
 
@@ -749,7 +1809,7 @@ mod tests {
         let kit = [recall(Place::Pack)];
         let mut u = Utility::of(&st, &kit, false);
         u.recall_reserve = 1;
-        let (actions, _) = dispositions(&input(&kit), &mut u, &st);
+        let (actions, _, _) = dispositions(&input(&kit), &mut u, &st);
         assert_eq!(actions, [Disposition::Keep], "the reserve scroll stays in the pack");
     }
 
@@ -806,9 +1866,9 @@ mod tests {
         let candidate = |kind, slot, price| Candidate { shop: 4, slot, kind, tval: 1, sval: 0,
             price, qty: 2, weight: 4, slots_cost: 1, stack_count: 0, class: slot as u16 };
         let candidates = vec![candidate(100, 0, 20), candidate(101, 1, 35)];
-        let facts = [WareFact { shop: 4, slot: 0, kind: 100, class: 0, slots_cost: 1, weight: 4,
+        let facts = [WareFact { home_value: 0, shop: 4, slot: 0, kind: 100, class: 0, slots_cost: 1, weight: 4,
             need: index(Need::Healing) as i8, reduction: 20 * UNIT, serves: 0 },
-            WareFact { shop: 4, slot: 1, kind: 101, class: 1, slots_cost: 1, weight: 4,
+            WareFact { home_value: 0, shop: 4, slot: 1, kind: 101, class: 1, slots_cost: 1, weight: 4,
             need: index(Need::Healing) as i8, reduction: 40 * UNIT, serves: 0 }];
         let mut inp = input(&[]);
         inp.candidates = candidates.clone();
@@ -911,7 +1971,7 @@ mod tests {
         let mut inp = input(&kit);
         inp.home_slots = 0;
         inp.limits.weight = -1900;
-        let (actions, freed) = dispositions(&inp, &mut u, &st);
+        let (actions, freed, _) = dispositions(&inp, &mut u, &st);
         assert_eq!(actions, [Disposition::Sell, Disposition::Store]);
         assert_eq!((freed.gold, freed.home_slots, freed.weight), (0, 0, 2000));
     }
@@ -936,12 +1996,69 @@ mod tests {
         assert_eq!(Utility::of(&st, &[], false).gold_weight, 0);
     }
     #[test]
+    fn overweight_priest_can_retrieve_an_ordinary_home_supply() {
+        let mut st = state(4, 20, 120);
+        st.core.cfg[BORG_TOWN_W_SPACE as usize] = 0;
+        let kit = [KitItem { qty: 2, ..recall(Place::Home) }];
+        let mut inp = input(&kit);
+        inp.limits.weight = -104;
+        let solve = |revision| {
+            inp.revision = revision;
+            inp.shop_overloaded = revision == 21;
+            let mut u = Utility::of(&st, &kit, false);
+            u.home_discount = 0;
+            dispositions(&inp, &mut u, &st).0
+        };
+        let mut solve = solve;
+        assert_eq!(solve(20), [Disposition::Keep]);
+        assert_eq!(solve(21), [Disposition::Take]);
+    }
+
+    #[test]
+    fn departure_can_sell_purchased_recall_surplus_and_keeps_the_reserve() {
+        let mut st = state(8, 20, 120);
+        // Recorded traits reconstruct a compact list with scroll sval zero.
+        // Its apparent match to Detect Invisible does not describe this kit slot.
+        let mut rebuilt = crate::borg_item::blank_item();
+        rebuilt.tval = crate::headers::list_tvals_h::TV_SCROLL as u8;
+        st.items.items.push(rebuilt);
+        let kit = [KitItem { qty: 18, home_limited: true, just_bought: true, ..recall(Place::Pack) }];
+        let mut inp = input(&kit);
+        inp.revision = 21;
+        inp.shop_overloaded = true;
+        inp.home_slots = 0;
+        inp.limits.weight = -52;
+        let storing = Storing { only_overweight: true, keep_min: 3, ..Storing::default() };
+        let mut u = Utility::of(&st, &kit, false);
+        assert_eq!(dispositions_by(&inp, &mut u, &st, storing).0, [Disposition::Keep]);
+        inp.departure = true;
+        let mut u = Utility::of(&st, &kit, false);
+        let (actions, freed, copies) = dispositions_by(&inp, &mut u, &st, storing);
+        assert_eq!(actions, [Disposition::Sell]);
+        assert_eq!(copies, [11]);
+        assert_eq!(freed.weight, 55);
+        assert!(kit[0].qty - copies[0] >= storing.keep_min);
+
+        let no_buyer = [KitItem { sell_shop: -1, ..kit[0] }];
+        inp.kit = &no_buyer;
+        let mut u = Utility::of(&st, &no_buyer, false);
+        let (actions, freed, copies) = dispositions_by(&inp, &mut u, &st, storing);
+        assert_eq!(actions, [Disposition::Drop]);
+        assert_eq!((freed.weight, copies[0]), (55, 11));
+
+        let protected = [KitItem { protect_disposal: true, ..no_buyer[0] }];
+        inp.kit = &protected;
+        let mut u = Utility::of(&st, &protected, false);
+        assert_eq!(dispositions_by(&inp, &mut u, &st, storing).0, [Disposition::Keep]);
+    }
+
+    #[test]
     fn a_home_join_can_be_withdrawn_into_a_full_pack() {
         let mut st=state(10,10,100);st.core.cfg[BORG_TOWN_W_SPACE as usize]=0;
         let kit=[KitItem {joins_pack:true,just_bought:true,..recall(Place::Home)}];
         let mut inp=input(&kit);inp.revision=9;inp.limits.pack_slots=0;
         let mut u=Utility::of(&st,&kit,false);u.home_discount=0;
-        let (d,freed)=dispositions(&inp,&mut u,&st);assert_eq!(d,[Disposition::Take]);assert_eq!(freed.pack_slots,0);
+        let (d,freed,_)=dispositions(&inp,&mut u,&st);assert_eq!(d,[Disposition::Take]);assert_eq!(freed.pack_slots,0);
         let kit=[KitItem {joins_pack:false,..kit[0]}];let mut inp=input(&kit);inp.revision=9;inp.limits.pack_slots=0;
         let mut u=Utility::of(&st,&kit,false);u.home_discount=0;
         assert_eq!(dispositions(&inp,&mut u,&st).0,[Disposition::Keep]);
@@ -1028,4 +2145,699 @@ mod tests {
         assert_ne!(dispositions(&inp, &mut u, &st).0, [Disposition::Keep]);
     }
 
+    /// #859 (owner): a pack at its allowance makes the departure room by
+    /// storing, the surplus of its abundant stack first: the variety stays.
+    #[test]
+    fn the_departure_room_is_made_from_the_surplus_first() {
+        let mut st = state(0, 1, 20);
+        st.borg.trait_[BI_ACLW as usize] = 12;
+        st.borg.trait_[BI_APHASE as usize] = 1;
+        let potions = KitItem { slot: 0, kind: 50, qty: 12, weight: 4, need: index(Need::Healing) as i8,
+            reduction: 20 * UNIT, ..recall(Place::Pack) };
+        let phase = KitItem { slot: 1, kind: 51, qty: 1, weight: 5, need: index(Need::Escape) as i8, ..recall(Place::Pack) };
+        let kit = [potions, phase];
+        let mut inp = input(&kit);
+        inp.limits.weight = 0;
+        let storing = |keep_min| Storing { only_overweight: true, room: Room { weight: 30, slots: 0 }, keep_min, ..Storing::default() };
+        // Off: nothing goes, the pack is within its allowance.
+        let mut u = Utility::of(&st, &kit, false);
+        assert_eq!(dispositions_by(&inp, &mut u, &st, Storing { only_overweight: true, ..Storing::default() }).0,
+            [Disposition::Keep, Disposition::Keep]);
+        // With the room and three copies kept: nine potions free 36, the
+        // Phase Door stays, and no slot is freed (the stack stays).
+        let mut u = Utility::of(&st, &kit, false);
+        let (d, freed, copies) = dispositions_by(&inp, &mut u, &st, storing(3));
+        assert_eq!(d, [Disposition::Store, Disposition::Keep], "the surplus goes first");
+        assert_eq!((freed.weight, freed.pack_slots), (36, 0));
+        assert_eq!(copies, [9, 0], "the nine travel with the disposition");
+        // A minimum at or past the stack: the stack is floored and stays.
+        let mut u = Utility::of(&st, &kit, false);
+        let (d, freed, _) = dispositions_by(&inp, &mut u, &st, storing(12));
+        assert_eq!((d[0], freed.pack_slots), (Disposition::Keep, 0), "the floor keeps it whole");
+    }
+
+    /// #957 (review of #962): the step's entry point stores as the record's
+    /// settings say, not the process's: the same kit with the departure
+    /// room recorded stores the surplus, and with none recorded keeps it.
+    #[test]
+    fn the_recorded_storing_settings_decide_the_dispositions() {
+        let mut st = state(0, 1, 20);
+        st.borg.trait_[BI_ACLW as usize] = 12;
+        st.borg.trait_[BI_APHASE as usize] = 1;
+        let potions = KitItem { slot: 0, kind: 50, qty: 12, weight: 4, need: index(Need::Healing) as i8,
+            reduction: 20 * UNIT, ..recall(Place::Pack) };
+        let phase = KitItem { slot: 1, kind: 51, qty: 1, weight: 5, need: index(Need::Escape) as i8, ..recall(Place::Pack) };
+        let kit = [potions, phase];
+        let mut inp = input(&kit);
+        inp.limits.weight = 0;
+        inp.storing = Some(Storing { only_overweight: true, room: Room { weight: 30, slots: 0 }, keep_min: 3, ..Storing::default() });
+        let mut u = Utility::of(&st, &kit, false);
+        assert_eq!(dispositions(&inp, &mut u, &st).0, [Disposition::Store, Disposition::Keep]);
+        inp.storing = Some(Storing { only_overweight: true, ..Storing::default() });
+        let mut u = Utility::of(&st, &kit, false);
+        assert_eq!(dispositions(&inp, &mut u, &st).0, [Disposition::Keep, Disposition::Keep]);
+    }
+
+    /// #859 (re-review of #864): the live path stores one copy per solve
+    /// (#507). Solved again at every count, a stack of 12 with three kept
+    /// goes down to three and stops there, freeing no slot; the minimum is a
+    /// floor, not only an order.
+    #[test]
+    fn the_live_walk_stops_at_the_minimum() {
+        let mut st = state(0, 1, 20);
+        let storing = Storing { only_overweight: true, room: Room { weight: 30, slots: 0 }, keep_min: 3, ..Storing::default() };
+        let mut stored_at = Vec::new();
+        for qty in (1..=12).rev() {
+            st.borg.trait_[BI_ACLW as usize] = qty;
+            let potions = KitItem { slot: 0, kind: 50, qty, weight: 4, need: index(Need::Healing) as i8,
+                reduction: 20 * UNIT, ..recall(Place::Pack) };
+            let kit = [potions];
+            let mut inp = input(&kit);
+            inp.limits.weight = 0;
+            let mut u = Utility::of(&st, &kit, false);
+            let (d, freed, _) = dispositions_by(&inp, &mut u, &st, storing);
+            if d[0] == Disposition::Store {
+                stored_at.push(qty);
+                assert_eq!(freed.pack_slots, 0, "a stack that stays frees no slot ({qty} copies)");
+            }
+        }
+        assert_eq!(stored_at, (4..=12).rev().collect::<Vec<_>>(), "stored down to the minimum, never below it");
+    }
+
+    /// #859: the floor is for stacks that serve a need. A lone item that
+    /// serves none (an armour piece) still goes home while the pack is short
+    /// of weight.
+    #[test]
+    fn an_item_that_serves_no_need_has_no_floor() {
+        let st = state(0, 1, 20);
+        let armour = KitItem { slot: 0, kind: 70, qty: 1, weight: 200, need: -1, serves: 0, reduction: 0,
+            power: 0, ..recall(Place::Pack) };
+        let kit = [armour];
+        let mut inp = input(&kit);
+        inp.limits.weight = -100;
+        let storing = |keep_min| Storing { only_overweight: true, room: Room { weight: 30, slots: 0 }, keep_min, ..Storing::default() };
+        let mut u = Utility::of(&st, &kit, false);
+        let off = dispositions_by(&inp, &mut u, &st, storing(0)).0[0];
+        let mut u = Utility::of(&st, &kit, false);
+        let on = dispositions_by(&inp, &mut u, &st, storing(3)).0[0];
+        assert_eq!(on, off, "the minimum changes nothing for an item that serves no need");
+    }
+
+    /// #859 (owner: "check that flasks are taken"): oil serves no `need`,
+    /// but a stack of flasks is floored too. Walked one solve per copy, 12
+    /// flasks go home down to three; at three or fewer they are kept, not
+    /// stored, sold or dropped (the re-review of `c2dc7793` found three
+    /// flasks sold).
+    #[test]
+    fn flasks_are_floored_too() {
+        let mut st = state(0, 1, 20);
+        st.items.items.push(crate::borg_item::blank_item());
+        st.items.items[0].tval = crate::headers::list_tvals_h::TV_FLASK as u8;
+        let storing = Storing { only_overweight: true, room: Room { weight: 30, slots: 0 }, keep_min: 3, ..Storing::default() };
+        let mut gone = Vec::new();
+        for qty in (1..=12).rev() {
+            st.items.items[0].iqty = qty as u8;
+            let oil = KitItem { slot: 0, kind: 80, qty, weight: 10, need: -1, serves: 0, reduction: 0,
+                sell_shop: 1, ..recall(Place::Pack) };
+            let kit = [oil];
+            let mut inp = input(&kit);
+            inp.limits.weight = 0;
+            let mut u = Utility::of(&st, &kit, false);
+            let d = dispositions_by(&inp, &mut u, &st, storing).0[0];
+            if d != Disposition::Keep { gone.push(qty); }
+        }
+        assert_eq!(gone, (4..=12).rev().collect::<Vec<_>>(), "flasks leave down to the minimum, never below it");
+    }
+
+    #[test]
+    fn unwanted_treasure_scrolls_make_room_for_a_useful_staple() {
+        let st = state(9, 26, 198);
+        let treasure = KitItem { protect_disposal: false, home_unwanted: true, home_limited: true, kind: 78, qty: 20,
+            need: -1, reduction: 0, proceeds: 0, sell_shop: 4, ..recall(Place::Pack) };
+        let useful = KitItem { protect_disposal: false, home_limited: true, kind: 51, slot: 1, qty: 4,
+            need: index(Need::Escape) as i8, reduction: UNIT, ..recall(Place::Pack) };
+        let at_home = KitItem { place: Place::Home, qty: 40, joins_pack: true, ..treasure };
+        let kit = [treasure, useful, at_home];
+        let mut inp = input(&kit);
+        inp.home_slots = 0;
+        inp.limits.pack_slots = 2;
+        inp.limits.weight = -300;
+        let storing = Storing { only_overweight: true, ..Storing::default() };
+        let mut u = Utility::of(&st, &kit, false);
+        let (out, _, _) = dispositions_by(&inp, &mut u, &st, storing);
+        assert_eq!(out, [Disposition::Sell, Disposition::Store, Disposition::Sell]);
+        let unmapped = KitItem { unknown: true, unknown_flavour: true, sell_shop: -1, ..at_home };
+        let kit = [unmapped];
+        let inp = input(&kit);
+        let mut u = Utility::of(&st, &kit, false);
+        assert_eq!(dispositions_by(&inp, &mut u, &st, storing).0, [Disposition::Keep]);
+    }
+
+    #[test]
+    fn unsellable_home_stock_is_withdrawn_and_then_dropped() {
+        use crate::borg_town_record::{action, first_executable_action, step};
+        let st = state(9, 26, 198);
+        let poison = KitItem { slot: 3, kind: 79, qty: 4, home_unwanted: true,
+            home_limited: true, home_room: Some([4, 0, 4]), sell_shop: -1, need: -1,
+            reduction: 0, ..recall(Place::Home) };
+        let select = |kit: &[KitItem], revision, slots| {
+            let mut inp = input(kit);
+            inp.revision = revision;
+            inp.limits.pack_slots = slots;
+            let storing = Storing::default();
+            let mut u = Utility::of(&st, kit, false);
+            let mut out = step(&inp);
+            (out.dispositions, out.freed, out.copies) = dispositions_by(&inp, &mut u, &st, storing);
+            let (code, at, _, _) = first_executable_action(&[], &[], &out, &[], kit, 0, slots, 20);
+            (code, at, out.freed)
+        };
+        let (code, at, freed) = select(&[poison], 15, 1);
+        assert_eq!((code, at), (action::DROP_HOME, [7, 3, 4, 0]));
+        assert_eq!(freed.home_slots, 1);
+        assert_eq!(freed.gold, 0);
+        assert_eq!(select(&[poison], 15, 0).0, action::LEAVE, "requires native pack room");
+        assert_eq!(select(&[poison], 14, 1).0, action::LEAVE, "preserve the old replay decision");
+        let carried = KitItem { slot: 1, place: Place::Pack, home_room: None, ..poison };
+        let (code, at, freed) = select(&[carried], 15, 0);
+        assert_eq!((code, at), (action::DROP, [-1, 1, 4, 0]));
+        assert_eq!(freed.pack_slots, 1);
+    }
+
+    #[test]
+    fn two_home_stacks_protect_the_carried_floor_and_release_the_rest() {
+        let mut st = state(9, 26, 198);
+        st.borg.trait_[BI_APHASE as usize] = 20;
+        let pack = KitItem { home_role: Default::default(), home_room: None, protect_disposal: false, home_unwanted: false, home_limited: true, kind: 51, qty: 20, need: index(Need::Escape) as i8,
+            reduction: UNIT, sell_shop: 4, proceeds: 0, ..recall(Place::Pack) };
+        let home = KitItem { place: Place::Home, qty: 40, joins_pack: true, ..pack };
+        let kit = [pack, home, KitItem { slot: 1, ..home }, KitItem { slot: 2, qty: 19, ..home }];
+        let mut inp = input(&kit);
+        let storing = Storing { keep_min: 6, home_stack_limit: 2, ..Storing::default() };
+        inp.storing = Some(storing);
+        inp.limits.pack_slots = 2;
+        let mut u = Utility::of(&st, &kit, false);
+        let (actions, freed, copies) = dispositions_by(&inp, &mut u, &st, storing);
+        assert_eq!(actions, [Disposition::Sell, Disposition::Keep, Disposition::Keep, Disposition::Sell]);
+        assert_eq!(copies[0], 14);
+        assert_eq!(freed.pack_slots, 0, "the carried reserve keeps its slot");
+        assert_eq!(freed.home_slots, 1);
+        assert_eq!(freed.gold, 0, "the no-selling birth option still accepts excess");
+        assert_eq!(saturated_home_kinds(&inp, &u, &actions, &copies), BTreeSet::from([51]));
+    }
+
+    #[test]
+    fn a_capped_home_can_replenish_a_short_kit_and_leave_other_kinds_available() {
+        let mut st = state(9, 26, 198);
+        st.borg.trait_[BI_APHASE as usize] = 2;
+        let phase = KitItem { home_role: Default::default(), home_room: None, protect_disposal: false, home_unwanted: false, home_limited: true, kind: 51, qty: 2,
+            need: index(Need::Escape) as i8, reduction: UNIT, ..recall(Place::Pack) };
+        let home = KitItem { place: Place::Home, qty: 6, home_room: Some([6, 4, 35]), ..phase };
+        let food = KitItem { kind: 52, qty: 1, ..phase };
+        let kit = [phase, home, KitItem { slot: 1, ..home }, food];
+        let mut inp = input(&kit);
+        let storing = Storing { keep_min: 6, home_stack_limit: 2, ..Storing::default() };
+        inp.storing = Some(storing);
+        inp.revision = 15;
+        inp.limits.pack_slots = 0;
+        inp.limits.weight = 20;
+        let mut u = Utility::of(&st, &kit, false);
+        u.home_discount = 0;
+        u.space_weight = 0;
+        let (actions, freed, copies) = dispositions_by(&inp, &mut u, &st, storing);
+        assert_eq!(&actions[..3], &[Disposition::Keep, Disposition::Take, Disposition::Keep]);
+        assert_eq!(copies[1], 4);
+        assert_eq!(freed.weight, -20);
+        assert_eq!(freed.home_slots, 0, "the two remaining copies still occupy the Home slot");
+        assert_eq!(freed.pack_slots, 0, "all four copies join the carried stack");
+        assert_eq!(saturated_home_kinds(&inp, &u, &actions, &copies), BTreeSet::from([51]));
+        use crate::borg_town_record::{action, first_executable_action, step};
+        let mut out = step(&inp);
+        out.dispositions = actions;
+        out.copies = copies;
+        let (code, at, _, _) = first_executable_action(&[], &[], &out, &[], &kit, 0, 0, 20);
+        assert_eq!((code, at[1], at[2]), (action::TAKE_HOME, i64::from(home.slot), 4));
+    }
+
+    #[test]
+    fn topping_up_from_home_still_allows_the_surplus_to_be_sold() {
+        use crate::borg_town_shadow::kit_just_bought;
+        use crate::borg_store::BORG_HOME;
+        use crate::headers::list_tvals_h::TV_SCROLL;
+
+        let mut st = state(9, 26, 198);
+        let mut item = crate::borg_item::blank_item();
+        item.tval = TV_SCROLL as u8;
+        item.sval = 12;
+        let phase = KitItem { kind: 51, qty: 2, home_limited: true,
+            need: index(Need::Escape) as i8, ..recall(Place::Pack) };
+        let home = KitItem { place: Place::Home, home_room: Some([19, 19, 19]), qty: 19, ..phase };
+        let storing = Storing { keep_min: 6, home_stack_limit: 2, ..Storing::default() };
+        let solve = |st: &BorgState, kit: &[KitItem], revision| {
+            let mut inp = input(kit);
+            inp.revision = revision;
+            inp.storing = Some(storing);
+            let mut u = Utility::of(st, kit, false);
+            u.home_discount = 0;
+            u.space_weight = 0;
+            dispositions_by(&inp, &mut u, st, storing)
+        };
+        let observe = |st: &BorgState, held, surplus| [
+            KitItem { qty: held, just_bought: kit_just_bought(st, &item, Place::Pack, true), ..phase },
+            KitItem { qty: surplus, just_bought: kit_just_bought(st, &item, Place::Home, false), ..home },
+            KitItem { slot: 1, qty: 40, just_bought: kit_just_bought(st, &item, Place::Home, false), ..home },
+            KitItem { slot: 2, qty: 40, just_bought: kit_just_bought(st, &item, Place::Home, false), ..home },
+        ];
+
+        st.borg.trait_[BI_APHASE as usize] = 2;
+        let (actions, _, copies) = solve(&st, &observe(&st, 2, 19), 18);
+        assert_eq!(actions, [Disposition::Keep, Disposition::Take, Disposition::Keep, Disposition::Keep]);
+        assert_eq!(copies[1], 4);
+
+        st.buy.bought_item_num = 1;
+        st.buy.bought_item_store[0] = BORG_HOME as i32;
+        st.buy.bought_item_tval[0] = i32::from(item.tval);
+        st.buy.bought_item_sval[0] = i32::from(item.sval);
+        assert!(kit_just_bought(&st, &item, Place::Pack, false), "uncapped keepers keep the usual protection");
+        st.borg.trait_[BI_APHASE as usize] = 6;
+        let kit = observe(&st, 6, 15);
+        let (actions, freed, _) = solve(&st, &kit, 18);
+        assert_eq!(actions, [Disposition::Keep, Disposition::Sell, Disposition::Keep, Disposition::Keep]);
+        assert_eq!(freed.home_slots, 1);
+        assert_eq!(solve(&st, &kit, 16).0, [Disposition::Keep; 4]);
+
+        // The sale withdrawal itself does not replace the keeper history.
+        st.borg.trait_[BI_APHASE as usize] = 21;
+        let kit = [observe(&st, 21, 15)[0],
+            KitItem { slot: 1, qty: 40, ..home }, KitItem { slot: 2, qty: 40, ..home }];
+        let (actions, freed, copies) = solve(&st, &kit, 18);
+        assert_eq!(actions, [Disposition::Sell, Disposition::Keep, Disposition::Keep]);
+        assert_eq!(copies[0], 15, "the six-scroll reserve stays carried");
+        assert_eq!(freed.pack_slots, 0);
+
+        st.buy.bought_item_store[0] = 4;
+        st.borg.trait_[BI_APHASE as usize] = 6;
+        let kit = observe(&st, 6, 15);
+        assert!(kit[0].just_bought, "actual shop purchases stay protected");
+        let (actions, freed, _) = solve(&st, &kit, 18);
+        assert_eq!(actions, [Disposition::Keep; 4], "do not withdraw stock the pack cannot sell");
+        assert_eq!(freed.home_slots, 0);
+        assert_eq!(solve(&st, &kit, 17).0[1], Disposition::Sell, "schema 17 keeps its recorded decision");
+
+        st.buy.bought_item_num = 0;
+        assert_eq!(solve(&st, &observe(&st, 6, 15), 18).0[1], Disposition::Sell,
+            "cleanup resumes when the purchase history clears");
+    }
+
+    #[test]
+    fn home_disposal_uses_native_room_even_at_the_acquisition_cap() {
+        use crate::borg_town_capability::Model;
+        let st = state(9, 26, 198);
+        let pack = KitItem { home_unwanted: false, home_limited: true, protect_disposal: true, kind: 51, qty: 35,
+            sell_shop: 4, proceeds: 0, ..recall(Place::Pack) };
+        let home = KitItem { place: Place::Home, qty: 7, home_room: Some([7, 0, 0]), ..pack };
+        let storing = Storing { home_stack_limit: 2, ..Storing::default() };
+        for (room, expected) in [(Some([7, 0, 0]), Disposition::Sell),
+            (Some([0, 0, 0]), Disposition::Keep), (None, Disposition::Keep)] {
+            let kit = [pack, home, KitItem { slot: 1, ..home }, KitItem { slot: 2, qty: 5, home_room: room, ..home }];
+            let mut inp = input(&kit);
+            inp.limits.pack_slots = 1;
+            let mut u = Utility::of(&st, &kit, false);
+            u.capability = Some(Model { available: vec![[7, 2, 0]], packing: None,
+                curves: Vec::new(), supplies: Vec::new() });
+            assert_eq!(dispositions_by(&inp, &mut u, &st, storing).0[3], expected);
+        }
+    }
+
+    #[test]
+    fn protected_detection_surplus_waits_until_all_withdrawn_copies_can_overflow() {
+        let st = state(9, 26, 198);
+        let pack = KitItem { home_limited: true, protect_disposal: true, kind: 51,
+            qty: 10, need: index(Need::Escape) as i8, ..recall(Place::Pack) };
+        let home = KitItem { place: Place::Home, qty: 7, joins_pack: true, ..pack };
+        let storing = Storing { home_stack_limit: 2, ..Storing::default() };
+        for (held, acquire, expected) in [(10, 7, Disposition::Keep), (34, 1, Disposition::Keep),
+            (35, 0, Disposition::Sell)] {
+            let kit = [KitItem { qty: held, ..pack }, KitItem { home_role: Default::default(), home_room: Some([7, 7, acquire]), ..home },
+                KitItem { slot: 1, qty: 40, ..home }, KitItem { slot: 2, qty: 40, ..home }];
+            let mut inp = input(&kit);
+            inp.revision = 19;
+            inp.storing = Some(storing);
+            let mut u = Utility::of(&st, &kit, false);
+            let (actions, freed, _) = dispositions_by(&inp, &mut u, &st, storing);
+            assert_eq!(actions, [Disposition::Keep, expected, Disposition::Keep, Disposition::Keep]);
+            assert_eq!(freed.home_slots, i32::from(expected == Disposition::Sell));
+            inp.revision = 18;
+            let mut u = Utility::of(&st, &kit, false);
+            assert_eq!(dispositions_by(&inp, &mut u, &st, storing).0[1], Disposition::Sell);
+        }
+    }
+
+    #[test]
+    fn surplus_disposal_with_a_full_pack_preserves_the_home_slot_until_empty() {
+        use crate::borg_town_capability::Model;
+        use crate::borg_town_record::{action, first_executable_action, step};
+        let st = state(9, 26, 198);
+        let pack = KitItem { home_limited: true, home_unwanted: false, protect_disposal: true, kind: 51, qty: 35,
+            sell_shop: 4, need: index(Need::Escape) as i8, proceeds: 0, ..recall(Place::Pack) };
+        let home = KitItem { place: Place::Home, qty: 40, home_room: Some([5, 5, 0]), ..pack };
+        let storing = Storing { home_stack_limit: 2, ..Storing::default() };
+        for (qty, expected, freed_slots) in [(7, 5, 0), (2, 2, 1)] {
+            let kit = [pack, home, KitItem { slot: 1, ..home },
+                KitItem { slot: 2, qty, joins_pack: qty <= 5, ..home }];
+            let mut inp = input(&kit);
+            inp.revision = 19;
+            inp.storing = Some(storing);
+            inp.limits.pack_slots = 0;
+            inp.home_slots = 0;
+            let mut u = Utility::of(&st, &kit, false);
+            u.capability = Some(Model { available: vec![[7, 2, 0]], packing: None,
+                curves: Vec::new(), supplies: Vec::new() });
+            let mut out = step(&inp);
+            (out.dispositions, out.freed, out.copies) = dispositions_by(&inp, &mut u, &st, storing);
+            assert_eq!(out.dispositions, [Disposition::Keep, Disposition::Keep, Disposition::Keep, Disposition::Sell]);
+            assert_eq!(out.freed.home_slots, freed_slots);
+            assert_eq!(out.freed.pack_slots, 0);
+            assert_eq!(out.freed.gold, 0);
+            let (code, at, _, _) = first_executable_action(&[], &[], &out, &[], &kit, 0, 0, 20);
+            assert_eq!((code, at), (action::SELL_HOME, [4, 2, expected, 0]));
+            assert_eq!(saturated_home_kinds(&inp, &u, &out.dispositions, &out.copies), BTreeSet::from([51]));
+            if qty == 7 {
+                inp.revision = 15;
+                assert_eq!(dispositions_by(&inp, &mut u, &st, storing).0[3], Disposition::Keep);
+            }
+        }
+    }
+
+    /// #859 (review F1): the plan's first action stores the surplus the
+    /// disposition priced, and the whole stack when nothing is split.
+    #[test]
+    fn the_first_store_action_moves_the_surplus_not_the_stack() {
+        use crate::borg_town_record::{action, first_action, step};
+        let mut st = state(0, 1, 20);
+        st.borg.trait_[BI_ACLW as usize] = 12;
+        let potions = KitItem { slot: 3, kind: 50, qty: 12, weight: 4, need: index(Need::Healing) as i8,
+            reduction: 20 * UNIT, ..recall(Place::Pack) };
+        let first_store = |kit: &[KitItem], keep_min: i32| {
+            let mut inp = input(kit);
+            inp.limits.weight = 0;
+            let mut out = step(&inp);
+            let mut u = Utility::of(&st, kit, false);
+            let (d, _, copies) = dispositions_by(&inp, &mut u, &st,
+                Storing { only_overweight: true, room: Room { weight: 30, slots: 0 }, keep_min, ..Storing::default() });
+            out.dispositions = d;
+            out.copies = copies;
+            first_action(&inp.candidates, &[], &out, &[], kit)
+        };
+        let kit = [potions];
+        let (code, at, _, _) = first_store(&kit, 3);
+        assert_eq!((code, at[1], at[2]), (action::STORE, 3, 9), "twelve copies, three kept: nine go");
+        let (code, at, _, _) = first_store(&kit, 0);
+        assert_eq!((code, at[2]), (action::STORE, 12), "keep_min 0: the whole stack");
+        // An unknown flavour is never split: it is sold whole, as before.
+        let unknown = [KitItem { need: -1, reduction: 0, unknown: true, unknown_flavour: true, ..potions }];
+        let (code, at, _, _) = first_store(&unknown, 3);
+        assert_eq!((code, at[2]), (action::SELL, 12), "an unknown flavour is not split");
+    }
+
+    /// #859: short of slots, whole stacks go until the room is free.
+    #[test]
+    fn the_departure_room_frees_slots_with_whole_stacks() {
+        let st = state(0, 1, 20);
+        let kit: Vec<KitItem> = (0..3).map(|i| KitItem { slot: i, kind: 60 + u32::from(i), qty: 5, weight: 5,
+            need: index(Need::Food) as i8, ..recall(Place::Pack) }).collect();
+        let mut inp = input(&kit);
+        inp.limits.pack_slots = 0;
+        let mut u = Utility::of(&st, &kit, false);
+        let (_, freed, _) = dispositions_by(&inp, &mut u, &st,
+            Storing { only_overweight: true, room: Room { weight: 0, slots: 2 }, keep_min: 3, ..Storing::default() });
+        assert_eq!(freed.pack_slots, 2, "two stacks, not their surplus");
+    }
+
+    /// #859: a withdrawal from the Home leaves the departure room free.
+    #[test]
+    fn a_withdrawal_leaves_the_departure_room_free() {
+        let mut st = state(29, 20, 200);
+        st.core.cfg[BORG_TOWN_TARGET_DEPTH as usize] = 30;
+        let kit = [recall(Place::Home)];
+        let mut inp = input(&kit);
+        inp.limits.weight = 40;
+        let mut u = Utility::of(&st, &kit, false);
+        assert_eq!(dispositions_by(&inp, &mut u, &st, Storing::default()).0, [Disposition::Take]);
+        let mut u = Utility::of(&st, &kit, false);
+        assert_eq!(dispositions_by(&inp, &mut u, &st,
+            Storing { room: Room { weight: 40, slots: 0 }, ..Storing::default() }).0, [Disposition::Keep]);
+    }
+
+    /// #859: storing makes room for the Recall the reserve still needs on
+    /// top of the departure room (a Borg with 20,000 gold at its allowance
+    /// could not take a 0.5 lb scroll). Off with the room.
+    #[test]
+    fn storing_makes_room_for_the_recall_reserve_too() {
+        let st = state(0, 1, 20);
+        let recall = crate::borg_town_capability::NAMES.iter().position(|&n| n == "Recall").unwrap();
+        let mut u = Utility::of(&st, &[], false);
+        u.capability = Some(crate::borg_town_capability::Model { available: Vec::new(), packing: None,
+            curves: (0..crate::borg_town_capability::NAMES.len()).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(),
+            supplies: vec![[5, 3, recall as i64, UNIT]] });
+        u.recall_reserve = 1;
+        let mut inp = input(&[]);
+        inp.candidates = vec![crate::borg_town_stock::Candidate { shop: 5, slot: 3, kind: 1, tval: 0, sval: 0, price: 125,
+            qty: 4, weight: 5, slots_cost: 1, stack_count: 0, class: 0 }];
+        assert_eq!(storing_target(&inp, &u, Room { weight: 30, slots: 2 }), Room { weight: 35, slots: 3 });
+        inp.revision = 21;
+        inp.shop_overloaded = true;
+        assert_eq!(storing_target(&inp, &u, Room { weight: 30, slots: 2 }), Room { weight: 30, slots: 3 });
+        assert_eq!(storing_target(&inp, &u, Room::default()), Room::default());
+    }
+
+    /// #1151: the observed kit of a CL17 Gnome Mage at -12 speed (game 14,
+    /// turn 9,221,029; borg-cemetery scenario
+    /// mage-overweight-cursed-kit-9221204): 34 spare Wooden Torches of 5,000
+    /// turns against a 20,000-turn reserve, a cursed Lochaber Axe {cursed,
+    /// ??}, a Dagger {??} with no known curse, three Phase Door, a full Home,
+    /// and 99.3 lb over the departure room with the shipped storing
+    /// settings. Schema 20 keeps four torches and lets thirty go, and lets
+    /// the axe go; the dagger, unknown and not known cursed, stays. Schema 19
+    /// (the recorded visit) kept everything.
+    #[test]
+    fn an_overweight_mage_unloads_surplus_torches_and_a_cursed_spare() {
+        use crate::borg_town_capability::{Model, NAMES, PACK};
+        let light = NAMES.iter().position(|&n| n == "light turns").unwrap();
+        let st = state(5, 17, 105);
+        let torch_turns = 5000 * UNIT;
+        let torches = KitItem { slot: 6, kind: 300, qty: 34, weight: 22, need: -1, reduction: 0,
+            sell_shop: 0, fuel: torch_turns, ..recall(Place::Pack) };
+        let axe = KitItem { slot: 20, kind: 301, qty: 1, weight: 250, need: -1, reduction: 0,
+            sell_shop: -1, unknown: true, cursed_spare: true, ..recall(Place::Pack) };
+        let dagger = KitItem { slot: 15, kind: 302, qty: 1, weight: 12, need: -1, reduction: 0,
+            sell_shop: -1, unknown: true, ..recall(Place::Pack) };
+        let phase = KitItem { slot: 5, kind: 303, qty: 3, weight: 5, need: index(Need::Escape) as i8,
+            ..recall(Place::Pack) };
+        let kit = [torches, axe, dagger, phase];
+        let model = || {
+            let mut curves: Vec<[i64; 5]> = (0..NAMES.len()).map(|i| [i as i64, 0, UNIT, 0, 0]).collect();
+            curves[light] = [light as i64, 100 * UNIT, -4 * torch_turns, 34 * torch_turns, 0];
+            Model { available: Vec::new(), packing: None, curves, supplies: vec![[PACK, 6, light as i64, torch_turns]] }
+        };
+        let shipped = Storing { only_overweight: true, room: Room { weight: 50, slots: 2 }, keep_min: 3,
+            home_stack_limit: 2, ..Storing::default() };
+        let solve = |revision: i64| {
+            let mut inp = input(&kit);
+            inp.revision = revision;
+            inp.home_slots = 0;
+            inp.limits.weight = -943;
+            let mut u = Utility::of(&st, &kit, false);
+            u.capability = Some(model());
+            dispositions_by(&inp, &mut u, &st, shipped)
+        };
+        let (d, freed, copies) = solve(20);
+        assert_eq!(d[0], Disposition::Sell, "the surplus torches go");
+        assert_eq!(copies[0], 30, "four torches cover the 20,000-turn reserve");
+        assert_eq!(d[1], Disposition::Drop, "the cursed spare goes");
+        assert_eq!(d[2], Disposition::Keep, "an unknown item with no known curse stays");
+        assert_eq!(freed.weight, 30 * 22 + 250);
+        assert_eq!(freed.pack_slots, 1, "the torch stack keeps its slot");
+        let (d, freed, _) = solve(19);
+        assert_eq!(&d[..3], &[Disposition::Keep; 3], "the recorded visit kept the kit");
+        assert_eq!(freed.weight, 0);
+        // Within the allowance (only the departure room short) with a full
+        // Home: no sale and no drop, the cursed spare is not junk yet.
+        let mut inp = input(&kit);
+        inp.revision = 20;
+        inp.home_slots = 0;
+        inp.limits.weight = 20;
+        let mut u = Utility::of(&st, &kit, false);
+        u.capability = Some(model());
+        let (d, freed, _) = dispositions_by(&inp, &mut u, &st, shipped);
+        assert_eq!(&d[..3], &[Disposition::Keep; 3], "nothing is sold or dropped within the allowance");
+        assert_eq!(freed.weight, 0);
+        // With room at Home, the surplus torches are stored (the cursed
+        // spare is worth nothing there and goes).
+        inp.home_slots = 5;
+        inp.limits.weight = -943;
+        let mut u = Utility::of(&st, &kit, false);
+        u.capability = Some(model());
+        let (d, _, copies) = dispositions_by(&inp, &mut u, &st, shipped);
+        assert_eq!((d[0], copies[0]), (Disposition::Store, 30));
+        assert_eq!(d[1], Disposition::Drop);
+    }
+
+    #[test]
+    fn class_book_reserve_keeps_one_copy_and_allows_spares_to_be_sold() {
+        let st = state(5, 17, 105);
+        let book = KitItem { keep_last_book: true, need: -1, reduction: 0,
+            proceeds: 100, ..recall(Place::Pack) };
+        let solve = |kit: &[KitItem]| {
+            let mut inp = input(kit);
+            inp.home_slots = 0;
+            let mut u = Utility::of(&st, kit, false);
+            dispositions_with(&inp, &mut u, &st, true)
+        };
+        assert_eq!(solve(&[book]).0, [Disposition::Keep]);
+        let (dispositions, freed, copies) = solve(&[KitItem { qty: 2, ..book }]);
+        assert_eq!(dispositions, [Disposition::Sell]);
+        assert_eq!(copies, [1]);
+        assert_eq!(freed.gold, 50);
+        let home = KitItem { place: Place::Home, ..book };
+        let spare = KitItem { keep_last_book: false, gate_reserve: None, ..book };
+        assert_eq!(solve(&[spare, home]).0, [Disposition::Sell, Disposition::Keep]);
+        assert_eq!(solve(&[KitItem { qty: 2, sell_shop: -1, ..book }]).0, [Disposition::Keep]);
+    }
+
+    /// #1151 (review of #1155): selling for weight keeps every reserve. An
+    /// overweight Borg with six Phase Door against a reserve of six, a full
+    /// Home and `town_store_keep_min` 3 keeps all six (the excess rule sold
+    /// three). Torches no shop buys drop only the copies past the light
+    /// reserve, and an unsplittable stack with no buyer is not dropped
+    /// for weight.
+    #[test]
+    fn selling_for_weight_keeps_every_reserve() {
+        use crate::borg_town_capability::{Model, NAMES, PACK};
+        let col = |name: &str| NAMES.iter().position(|&n| n == name).unwrap();
+        let (phase, reserve, light) = (col("phase"), 61, col("light turns"));
+        let st = state(5, 17, 105);
+        let scrolls = KitItem { slot: 5, kind: 303, qty: 6, weight: 5, need: -1, reduction: 0,
+            sell_shop: 5, ..recall(Place::Pack) };
+        let model = |reserve_units: i64| {
+            let mut curves: Vec<[i64; 5]> = (0..NAMES.len()).map(|i| [i as i64, 0, UNIT, 0, 0]).collect();
+            curves[phase] = [phase as i64, 100 * UNIT, 10 * UNIT, 6 * UNIT, 0];
+            curves[reserve] = [reserve as i64, 100 * UNIT, -reserve_units, 6 * UNIT, 0];
+            Model { available: Vec::new(), packing: None, curves,
+                supplies: vec![[PACK, 5, phase as i64, UNIT], [PACK, 5, reserve as i64, UNIT]] }
+        };
+        let shipped = Storing { only_overweight: true, room: Room { weight: 50, slots: 2 }, keep_min: 3,
+            home_stack_limit: 2, ..Storing::default() };
+        let solve = |kit: &[KitItem], m: Model| {
+            let mut inp = input(kit);
+            inp.revision = 20;
+            inp.home_slots = 0;
+            inp.limits.weight = -943;
+            let mut u = Utility::of(&st, kit, false);
+            u.capability = Some(m);
+            dispositions_by(&inp, &mut u, &st, shipped)
+        };
+        let kit = [scrolls];
+        let (d, freed, _) = solve(&kit, model(6 * UNIT));
+        assert_eq!((d[0], freed.weight), (Disposition::Keep, 0), "the reserve of six stays");
+        // A reserve of three: the floor covers it, so the three past it are excess.
+        let (d, _, copies) = solve(&kit, model(3 * UNIT));
+        assert_eq!((d[0], copies[0]), (Disposition::Sell, 3));
+        // No buyer for a stack that the executor drops whole: not dropped for weight.
+        let unsold = [KitItem { sell_shop: -1, ..scrolls }];
+        let (d, _, _) = solve(&unsold, model(3 * UNIT));
+        assert_ne!(d[0], Disposition::Drop, "a split drop would lose the floor");
+        // Torches no shop buys: the copies past the light reserve are dropped.
+        let torch_turns = 5000 * UNIT;
+        let torches = [KitItem { slot: 6, kind: 300, qty: 34, weight: 22, need: -1, reduction: 0,
+            sell_shop: -1, fuel: torch_turns, ..recall(Place::Pack) }];
+        let mut curves: Vec<[i64; 5]> = (0..NAMES.len()).map(|i| [i as i64, 0, UNIT, 0, 0]).collect();
+        curves[light] = [light as i64, 100 * UNIT, -4 * torch_turns, 34 * torch_turns, 0];
+        let m = Model { available: Vec::new(), packing: None, curves, supplies: vec![[PACK, 6, light as i64, torch_turns]] };
+        let (d, _, copies) = solve(&torches, m.clone());
+        assert_eq!((d[0], copies[0]), (Disposition::Drop, 30));
+        // Re-review of #1155: 1 lb over the allowance, one 2.2 lb torch covers
+        // the deficit; the other 29 past the reserve stay.
+        let mut inp = input(&torches);
+        inp.revision = 20;
+        inp.home_slots = 0;
+        inp.limits.weight = -10;
+        let mut u = Utility::of(&st, &torches, false);
+        u.capability = Some(m);
+        let (d, freed, copies) = dispositions_by(&inp, &mut u, &st, shipped);
+        assert_eq!((d[0], copies[0], freed.weight), (Disposition::Drop, 1, 22));
+        // Re-review of #1155: the reserve is the floor before the move is
+        // priced. With room at Home, six Phase Door against a reserve of six
+        // are not stored down to `town_store_keep_min`.
+        let mut inp = input(&kit);
+        inp.revision = 20;
+        inp.home_slots = 5;
+        inp.limits.weight = -943;
+        let mut u = Utility::of(&st, &kit, false);
+        u.capability = Some(model(6 * UNIT));
+        let (d, freed, _) = dispositions_by(&inp, &mut u, &st, shipped);
+        assert_eq!((d[0], freed.weight), (Disposition::Keep, 0), "the reserve is not stored");
+        // Nine against a reserve of six, full Home: the three past it are
+        // true surplus, sold for weight.
+        let nine = [KitItem { qty: 9, ..scrolls }];
+        let mut nine_model = model(6 * UNIT);
+        nine_model.curves[reserve][3] = 9 * UNIT;
+        nine_model.curves[phase][3] = 9 * UNIT;
+        let (d, _, copies) = solve(&nine, nine_model);
+        assert_eq!((d[0], copies[0]), (Disposition::Sell, 3));
+        // Second re-review of #1155: seven Phase Door against a reserve of
+        // six, no buyer, a full Home, within the allowance: the executor
+        // would drop all seven, so the surplus copy is not planned as a drop.
+        let seven = [KitItem { qty: 7, sell_shop: -1, ..scrolls }];
+        let mut seven_model = model(6 * UNIT);
+        seven_model.curves[reserve][3] = 7 * UNIT;
+        seven_model.curves[phase][3] = 7 * UNIT;
+        seven_model.curves[phase][1] = 0; // a copy past the reserve worth less than its burden
+        for limit in [-943, 100] {
+            let mut inp = input(&seven);
+            inp.revision = 20;
+            inp.home_slots = 0;
+            inp.limits.weight = limit;
+            let mut u = Utility::of(&st, &seven, false);
+            u.capability = Some(seven_model.clone());
+            let (d, _, _) = dispositions_by(&inp, &mut u, &st, shipped);
+            assert_eq!(d[0], Disposition::Keep, "weight room {limit}");
+        }
+    }
+
+    /// #859: the first Recall is urgent once the next trip reaches the dive
+    /// gate and none is carried; never with the gate off.
+    #[test]
+    fn the_first_recall_is_urgent_at_the_dive_gate() {
+        assert!(recall_gate_reached(5, 5, 0));
+        assert!(recall_gate_reached(9, 5, 0));
+        assert!(!recall_gate_reached(4, 5, 0), "the trip stays above the gate");
+        assert!(!recall_gate_reached(5, 5, 1), "one is carried");
+        assert!(!recall_gate_reached(5, 0, 0), "no gate");
+    }
+
+}
+
+/// borg-reborn-rs (#984): the trip depth from which `recall_urgent` makes the
+/// first Word of Recall urgent: `town_recall_urgent_depth`, or the dive gate
+/// (`prepared_recall_depth`, #859) when it is 0. The dive gate itself is not
+/// moved. 312081895 left town at 235 gold for a DL2 trip with none: above
+/// the dive gate, the floor (`buy_recall_from_gold`) left no copy to buy,
+/// and with the floor off the solve still spent the gold on other supplies.
+fn urgent_recall_gate(urgent_depth: i32, dive_gate: i32) -> i32 {
+    if urgent_depth > 0 { urgent_depth } else { dive_gate }
+}
+
+#[cfg(test)]
+mod urgent_recall_depth_tests {
+    use super::{recall_gate_reached, urgent_recall_gate};
+
+    #[test]
+    fn the_urgent_recall_depth_moves_only_the_urgent_gate() {
+        assert_eq!(urgent_recall_gate(0, 5), 5, "0: the dive gate, as #859");
+        assert_eq!(urgent_recall_gate(1, 5), 1);
+        assert!(!recall_gate_reached(2, urgent_recall_gate(0, 5), 0), "today: a DL2 trip stays above the gate");
+        assert!(recall_gate_reached(2, urgent_recall_gate(1, 5), 0), "from DL1: a DL2 trip with none carried (312081895)");
+        assert!(!recall_gate_reached(2, urgent_recall_gate(1, 5), 1), "one is carried");
+        assert!(!recall_gate_reached(0, urgent_recall_gate(1, 5), 0), "no trip into the dungeon");
+    }
 }
