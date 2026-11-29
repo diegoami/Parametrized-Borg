@@ -7781,6 +7781,93 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
   already fills the five detection charges, and a Staff of Mapping then adds
   next to nothing there. The variety is at most one device per situation, four
   devices, not a long list.
+- **`town_phase_max`, `town_recall_max`, `town_invisible_max`, `town_teleport_max`** (#1503; compiled
+  0 = off, **shipped 15 (Ranger 20), 5, 5, 8** (Teleportation and Teleport Level each); per class with `@<class>`). The Phase
+  Door, Word of Recall and Detect Invisible curves are diminishing and never reach
+  nothing, and gold left unspent is worth nothing (`borg_town_w_gold` 0), so a Borg
+  with an unlimited purse kept buying: at the shipped knee (6, 80 percent a copy) the
+  marginal Phase Door is still worth about 4,700 of a first copy's 4.5 million at
+  the 30th and rounds to nothing only near the 40th. The planner now offers no more
+  than this many of the kind in all, the pack's stack counted (`purchase_cap`,
+  `capped_qty`: it clamps the shop's stock in the model's own `available` column, so
+  a plan replays as it was scored), and never fewer than the kind's own reserve
+  (`town_phase_reserve`, `town_recall_reserve`, `town_prepared_invisible`,
+  `caution_reserve_escape_count`) with the wealth copies added. Two shops selling one kind each leave the same room, so a plan
+  may overshoot by a stack. The urgent first Recall is not capped. Cure Critical
+  Wounds and the poison cures have no such cap.
+- **`town_wealth_<category>_from` and `_percent`** (#1503; compiled 0 = off; per
+  class with `@<class>`), categories in the order of need: healing (restore life
+  levels included), cures (poison, confusion, blindness, fear, cuts, stun, Remove
+  Curse, the prepared confusion and fear rows; not the prepared poison rows), escape (Recall and the teleports included),
+  protection (the resists, the combat buff), speed, stats (the stat potions), upkeep
+  (enchantment, identification, recharging, gain experience, the restore-stat reserve,
+  books, banishment, destruction) and all (every other row); **`_copies`** for healing,
+  cures and escape; and **`town_wealth_gear_from`/`_percent`**. What a large purse
+  wants, not linearly, on one ramp: nothing up to `_from` (the purse after the urgent
+  needs), then the maximum times x*x/(1+x*x), x the gold past `_from` over `_from`
+  (half at twice `_from`, nine tenths at four times). A rich Borg's budget never binds,
+  so a ware is kept out by the pack slot and the weight it costs, and a met requirement
+  stays met; so (1) the weight of every row of the category rises by `_percent` at most
+  (`wealth_category`, `scale_for_wealth`; the staples' knee rows and the policy rows
+  not; the Black Market's wares are valued by their effect, so they are in whichever
+  category their effect is), and (2) `_copies` more Cure Critical Wounds (prepared
+  row), remedies (the confusion and fear rows, not the poison rows) and Phase Door (reserve, and
+  `town_phase_max` with it) are wanted, valued and not a carry floor (`wealth_copies`).
+  Gear (`Need::Power`: armor, weapons, rings) rises by `town_wealth_gear_percent` at
+  most, from the model's `WEALTH_POLICY` row. Shipped (placeholders, not derived from
+  any purse): healing 3000/+100 percent/+4 copies, cures 4000/+100/+2, escape
+  6000/+75/+3, protection 12000/+50, upkeep 16000/+50, speed 20000/+50, stats
+  30000/+50, all 40000/+25, gear 5000/+100. The order of the thresholds is the order
+  of need (`the_shipped_wealth_ramps_keep_the_order_of_need`). The Black Market's
+  budget share (60 percent) and the 500 gold kept back are unchanged.
+- **`town_wealth_curve_power`** (#1503; compiled and shipped 2, range 1 to 4). The
+  steepness k of every `town_wealth_*` ramp (the owner: the curve is more important
+  than the thresholds, which are calibrated later): the share of the maximum is
+  x^k/(1+x^k), x the gold past `_from` over `_from`. Nothing at the threshold and half
+  of the maximum at twice it whatever k; k sets how sharply it turns. The share, for a
+  threshold of 3000:
+
+| x = gold past threshold / threshold | purse (threshold 3000) | k=1 | k=2 (shipped) | k=3 | k=4 |
+|---|---|---|---|---|---|
+| 0.1 | 3300 | 9% | 1% | 0% | 0% |
+| 0.25 | 3750 | 20% | 6% | 1% | 0% |
+| 0.5 | 4500 | 33% | 20% | 11% | 6% |
+| 0.75 | 5250 | 43% | 36% | 30% | 24% |
+| 1 | 6000 | 50% | 50% | 50% | 50% |
+| 1.5 | 7500 | 60% | 69% | 77% | 84% |
+| 2 | 9000 | 67% | 80% | 89% | 94% |
+| 3 | 12000 | 75% | 90% | 96% | 99% |
+| 5 | 18000 | 83% | 96% | 99% | 100% |
+| 10 | 33000 | 91% | 99% | 100% | 100% |
+
+  k = 1 rises at once and saturates slowly; k = 2 starts gently and is nine tenths
+  of the way at four times the threshold; k = 4 is flat until about 1.5 times, then
+  steep, then flat. One value for every category, the copies and the gear.
+- **`town_multicure_percent`** (#1504; compiled 0, **shipped 24**; per class
+  with `@<class>`). Above 0 a Rod or Staff of Curing or of Healing, or a Mushroom of Fast Recovery or Clear Mind (the
+  wares the core uses; not a Staff of Cure Light Wounds or Second Sight, which it never uses), that answers several
+  afflictions (poison, confusion, blindness, fear, cuts, stun: `reduction_cap`)
+  supplies one unit of a row of its own (`MULTI_CURE`, after the policy row so
+  an older record keeps its rows) for each affliction after the first, at most
+  four. The row is a requirement of four units worth the percent of the trip
+  weight each, so it has a ceiling and a second device adds nothing past it, and
+  it is worth nothing until the dear rows are paid
+  (`town_prepared_dear_after_recall`), so Recall, the staples and Cure Critical
+  Wounds come first, except for what is already carried (the pack or the Home),
+  which keeps its full bonus below the gate so a purchase that spends the purse
+  under it is not sold or dropped. A potion is not counted. At the object.txt costs (base,
+  before the shop's markup): Staff of Curing 500 gold (blindness, cuts, poison,
+  stun, confusion: four extra), Rod of Curing 1000 (the same), Mushroom of Fast
+  Recovery 200 (stun, cuts, poison, blindness: three), Clear Mind 200 (confusion,
+  fear: one), Staff of Cure Light Wounds 350 (blindness, cuts, confusion: two).
+  Before it, a Rod of Curing earned its charges on the poison and confusion rows
+  (two copies each at 8 percent, 32 percent in all) and the condition curves:
+  about 0.03 percent of the trip weight a gold piece at 1000 gold, against 0.5 for
+  a Detect Invisible (8 percent for 15 gold), a seventeenth. With the bonus (four
+  extras at 24 percent, 96 more) it is 0.13, about a quarter: still behind the
+  cheap staples, so bought with spare gold. The Black Market rules are unchanged
+  (`borg_black_market_max_percentage` 60, 500 gold kept back). A hypothesis,
+  not measured.
 - **Two settings one character apart:** `town_device_percent` is the device
   rows' weight (shipped 24, this section); `town_devices_percent` (#666) scales
   every device's charges by the class's device skill (100, Warrior 75, Mage
@@ -7805,6 +7892,33 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
+| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2211` |
+| `town_wealth_healing_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1857` |
+| `town_wealth_healing_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2123` |
+| `town_wealth_healing_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:1857` |
+| `town_wealth_cures_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1831` |
+| `town_wealth_cures_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2124` |
+| `town_wealth_cures_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:1831` |
+| `town_wealth_escape_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1761` |
+| `town_wealth_escape_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2125` |
+| `town_wealth_escape_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:1761` |
+| `town_wealth_protection_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2126` |
+| `town_wealth_protection_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2126` |
+| `town_wealth_speed_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2127` |
+| `town_wealth_speed_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2127` |
+| `town_wealth_stats_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2128` |
+| `town_wealth_stats_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2128` |
+| `town_wealth_upkeep_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2129` |
+| `town_wealth_upkeep_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2129` |
+| `town_wealth_all_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2130` |
+| `town_wealth_all_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2130` |
+| `town_wealth_gear_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2157` |
+| `town_wealth_gear_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2157` |
+| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2329` |
+| `town_recall_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2326` |
+| `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2341` |
+| `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2328` |
+| `town_multicure_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2048` |
 | `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1674` |
 | `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:1675` |
 | `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:1675` |
