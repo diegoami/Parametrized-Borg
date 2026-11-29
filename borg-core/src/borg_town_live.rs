@@ -1029,6 +1029,7 @@ fn exploration_restock(st: &BorgState) -> Option<TownAction> {
     if stock.candidates.is_empty() {
         return None;
     }
+    crate::borg_town_capability::cap_stock(st, &mut stock);
     let model = crate::borg_town_capability::resupply_model(st, &stock);
     stock.candidates.iter().filter_map(|c| {
         let (shop, slot) = (usize::from(c.shop), usize::from(c.slot));

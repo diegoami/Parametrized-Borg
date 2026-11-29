@@ -116,6 +116,9 @@ pub struct SpellRating {
 /// Druid learns it once bored; with `magic_fox_form_study_rating` above 0
 /// that rating replaces C's.
 pub(crate) fn study_rating(spell: &BorgMagic) -> i32 {
+    if spell.spell_enum == BAT_FORM && crate::borg_escape::bat_form_on() {
+        return 55;
+    }
     let fox = crate::params::value(crate::params::Param::magic_fox_form_study_rating);
     study_rating_with(spell.spell_enum == FOX_FORM, i32::from(spell.rating), fox)
 }
@@ -236,7 +239,7 @@ static RATINGS_NECROMANCER: [SpellRating; 26] = [
     rating(c"Nether Bolt", 95, NETHER_BOLT),
     rating(c"Sense Invisible", 85, SENSE_INVISIBLE),
     rating(c"Create Darkness", 5, CREATE_DARKNESS),
-    rating(c"Bat Form", 5, BAT_FORM), // !FIX !TODO shapechange
+    rating(c"Bat Form", 5, BAT_FORM),
     rating(c"Read Minds", 85, READ_MINDS),
     rating(c"Tap Unlife", 85, TAP_UNLIFE),
     rating(c"Crush", 95, CRUSH),

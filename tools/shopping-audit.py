@@ -119,6 +119,15 @@ def _rows(*names):
 # borg_town_capability: the rows that take a tail past their requirement, and
 # the policy row that records the percents a plan was scored with (#1474).
 TAIL_POLICY = CAPS.index('tail policy') if 'tail policy' in CAPS else None
+# #1504 (review of 0498d529, P3): the multi-cure bonus is earned on the pack plus the Home
+# (Model::gain), so the audit scores a purchase against both.
+MULTI_CURE = CAPS.index('multi-cure bonus') if 'multi-cure bonus' in CAPS else None
+
+
+def held(curves, cap):
+    """The units a purchase is scored against: the pack, and for the multi-cure
+    bonus the pack plus the Home."""
+    return curves[cap][3] + (curves[cap][4] if cap == MULTI_CURE else 0)
 PREP_CCW = CAPS.index('prepared: Cure Critical Wounds')
 # Detect Invisible takes no tail since #1433 (owner, 2026-11-29), but a plan
 # recorded before took the shared one on it: the policy row says which.
@@ -233,13 +242,17 @@ def leave_steps(path):
             if scope <= 5:
                 supplies[(scope, slot)].append((cap, n))
         price = {(s, w[0]): w[4] for s, ws in r['shops'] for w in ws if s <= 5}
+        # #1511 (review of 0498d529, P3): an offer the cap left none of (the model's
+        # `available` column, recorded with schema 9) is not on offer; the live solver
+        # was not given it either. A record without the column offers everything.
+        capped = {(a[0], a[1]) for a in r.get('available', []) if a[2] <= 0}
         opens = {(w[0], w[1]): w[4] for w in r.get('wares', [])}  # slots_cost: 0 joins a stack
         best = None  # (net, cap, price, cash)
         reason = 'demand met'
         for key, sup in supplies.items():
-            if key not in price:
+            if key not in price or key in capped:
                 continue
-            gain = sum(value(curves, c, curves[c][3] + n, tails) - value(curves, c, curves[c][3], tails) for c, n in sup)
+            gain = sum(value(curves, c, held(curves, c) + n, tails) - value(curves, c, held(curves, c), tails) for c, n in sup)
             net = gain - w_space * opens.get(key, 1) // (max(free, 0) + 1)
             if net <= 0:
                 continue
@@ -249,7 +262,7 @@ def leave_steps(path):
                     reason = 'priced out'
                 continue
             cash = w_gold * cost // (gold - cost + 1)
-            cap = max(sup, key=lambda cn: value(curves, cn[0], curves[cn[0]][3] + cn[1], tails) - value(curves, cn[0], curves[cn[0]][3], tails))[0]
+            cap = max(sup, key=lambda cn: value(curves, cn[0], held(curves, cn[0]) + cn[1], tails) - value(curves, cn[0], held(curves, cn[0]), tails))[0]
             if best is None or net - cash > best[0] - best[3]:
                 best = (net, cap, cost, cash)
             reason = 'gold kept'

@@ -42,7 +42,7 @@ use crate::borg_magic::{
     borg_spell_okay, borg_spell_okay_fail, borg_spell_fail_rate,
 };
 use crate::borg_projection::{
-    borg_distance, borg_inc_motion, borg_los, borg_los_projectable, borg_offset_projectable, borg_projectable_pure,
+    borg_distance, borg_inc_motion, borg_los, borg_los_projectable, borg_offset_projectable,
     borg_target,
 };
 use crate::borg_unseen_belief::BelievedTarget;
@@ -92,6 +92,13 @@ pub struct FightAttackState {
     /// borg-reborn-rs (#889): whether the attack rated now projects a ball
     /// (not a dragon's breath cone), so a ball's slack and `blast_aims` apply.
     pub(crate) ball_shape: bool,
+    /// borg-reborn-rs (#1507, review of #1519): the arc rated now is the
+    /// engine's own `ARC` (the Wand of Dragon's Breath): its centre line runs
+    /// to the target (not the grid before it), its damage by distance is
+    /// `project.c`'s (the source diameter of `effect_handler_ARC`), and a
+    /// confused Borg aims it by direction at an adjacent monster. Off for the
+    /// dragon armour's and the spells' arcs, which keep the C Borg's scoring.
+    pub(crate) arc_engine: bool,
     /// borg-reborn-rs (#889, review of #1128 F3): Light Room cast at a
     /// believed record, by kill index, with the record's `when` at the time
     /// (once per sighting).
@@ -175,6 +182,7 @@ impl Default for FightAttackState {
             unseen_blast_slack: 0,
             blast_aims: Vec::new(),
             ball_shape: false,
+            arc_engine: false,
             unseen_reveals: std::collections::BTreeMap::new(),
             successful_target: 0,
             target_closest: 0,
@@ -1626,15 +1634,6 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
             dam = ((tr(st, BI_CLEVEL) / 12) * ((50 + i32::from(kill.injury)) + 1)) / 2;
         }
 
-        BORG_ATTACK_ELEC_STRIKE => {
-            if rf(r, RF_IM_ELEC) {
-                dam = 0;
-            } else if !borg_projectable_pure(st, st.borg.c.y, st.borg.c.x, kill.pos.y, kill.pos.x) {
-                /* don't let lightning strike pass through unknown squares */
-                dam = 0;
-            }
-        }
-
         _ => {}
     }
 
@@ -2278,6 +2277,148 @@ fn borg_launch_bolt_at_location(
     n
 }
 
+// lib/gamedata/class.txt, Lightning Strike and Volcanic Eruption.
+// src/project.c computes damage by distance and source diameter.
+#[derive(Clone, Copy)]
+enum DruidBlast {
+    Lightning(i32),
+    Volcanic(i32),
+}
+
+impl DruidBlast {
+    fn radius(self) -> i32 {
+        match self {
+            Self::Lightning(_) => 3,
+            Self::Volcanic(_) => 5,
+        }
+    }
+
+    fn for_each_grid(self, cy: i32, cx: i32, mut visit: impl FnMut(i32, i32, i32)) {
+        let radius = self.radius();
+        for y in (cy - radius)..=(cy + radius) {
+            for x in (cx - radius)..=(cx + radius) {
+                let distance = borg_distance(cy, cx, y, x);
+                if distance <= radius {
+                    visit(y, x, distance);
+                }
+            }
+        }
+    }
+
+    // Twice the mean of the base plus one die, retaining half hit points
+    // until the integer attack scorer needs the projected damage.
+    fn volcanic_mean_twice(level: i32) -> i32 {
+        2 * (level * 3 / 2) + level * 3 + 1
+    }
+
+    fn damage(self, distance: i32, immune_elec: bool, resists_sound: bool) -> i32 {
+        match self {
+            Self::Lightning(level) => {
+                let electricity = if distance == 0 && !immune_elec { (level / 4) * 5 / 2 } else { 0 };
+                let sound = (level + 5 + distance) / (distance + 1);
+                electricity + if resists_sound { sound / 3 } else { sound }
+            }
+            Self::Volcanic(level) => {
+                let mean = Self::volcanic_mean_twice(level);
+                mean.min(5 * mean / (distance + 1)) / 2
+            }
+        }
+    }
+}
+
+fn druid_blast_score(
+    st: &mut BorgState, cy: i32, cx: i32, blast: DruidBlast, unseen: &mut Vec<BelievedTarget>,
+) -> i32 {
+    let spread = param(Param::unseen_belief) != 0 && param(Param::unseen_spread) != 0;
+    let mut score = 0;
+    blast.for_each_grid(cy, cx, |y, x, distance| {
+        if !engine::square_in_bounds(x, y) {
+            return;
+        }
+        let ag = grid(st, x, y);
+        if ag.kill == 0 && ag.take == 0 {
+            return;
+        }
+        if !borg_los(st, cy, cx, y, x) {
+            return;
+        }
+        if ag.kill != 0 {
+            let r = st.kills.kills[usize::from(ag.kill)].r_idx;
+            if r != 0 {
+                let (dam, typ) = match blast {
+                    // Apply both resistances before scoring danger and kill credit once.
+                    DruidBlast::Lightning(_) => (blast.damage(distance, rf(r, RF_IM_ELEC),
+                        rsf(r, RSF_BR_SOUN)), BORG_ATTACK_MISSILE),
+                    DruidBlast::Volcanic(_) => (blast.damage(distance, false, false), BORG_ATTACK_FIRE),
+                };
+                if spread {
+                    st.fight_attack.unseen_blast_slack =
+                        crate::borg_unseen_belief::blast_slack(blast.radius(), y - cy, x - cx);
+                }
+                score += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), dam, typ as i32, 0, unseen);
+                st.fight_attack.unseen_blast_slack = 0;
+            }
+        }
+        if ag.take != 0 && st.takes.takes[usize::from(ag.take)].kidx != 0 {
+            let typ = match blast {
+                DruidBlast::Lightning(_) if distance == 0 => BORG_ATTACK_ELEC,
+                DruidBlast::Lightning(_) => BORG_ATTACK_SOUND,
+                DruidBlast::Volcanic(_) => BORG_ATTACK_FIRE,
+            };
+            score -= borg_launch_destroy_stuff(st, &ag, typ as i32);
+        }
+    });
+    score
+}
+
+#[cfg(test)]
+mod druid_blast_tests {
+    use super::{finish_attack_spell, BorgState, DruidBlast};
+
+    #[test]
+    fn only_aimed_spells_append_one_target_key() {
+        for aimed in [false, true] {
+            let mut st = BorgState::default();
+            st.fight_attack.successful_target = 3;
+            let mut keys = b"mab".map(u32::from).to_vec();
+
+            finish_attack_spell(&mut st, aimed, |_, key| keys.push(key));
+
+            let expected: &[u8] = if aimed { b"mab5" } else { b"mab" };
+            assert_eq!(keys, expected.iter().copied().map(u32::from).collect::<Vec<_>>());
+            assert_eq!(st.fight_attack.successful_target, if aimed { -1 } else { 3 });
+        }
+    }
+
+    #[test]
+    fn lightning_resolves_two_elements_at_one_center() {
+        let blast = DruidBlast::Lightning(12);
+        assert_eq!(blast.damage(0, false, false), 7 + 17);
+        let mut hits = Vec::new();
+        blast.for_each_grid(10, 10, |y, x, distance| {
+            if y == 10 && [10, 11, 13, 14].contains(&x) {
+                hits.push((x, blast.damage(distance, true, false)));
+            }
+        });
+        assert_eq!(hits, [(10, 17), (11, 9), (13, 5)]);
+        assert_eq!(blast.damage(0, false, true), 7 + 17 / 3);
+        assert_eq!(blast.damage(3, false, false), 5);
+    }
+
+    #[test]
+    fn volcanic_uses_diameter_five_around_the_caster() {
+        let blast = DruidBlast::Volcanic(40);
+        assert_eq!(DruidBlast::volcanic_mean_twice(40), 241);
+        let mut hits = Vec::new();
+        blast.for_each_grid(20, 30, |y, x, distance| {
+            if y == 20 && [26, 35, 36].contains(&x) {
+                hits.push((x, blast.damage(distance, false, false)));
+            }
+        });
+        assert_eq!(hits, [(26, 120), (35, 100)]);
+    }
+}
+
 /// Simulate/Apply the optimal result of launching a beam/bolt/ball
 /// (`borg_launch_bolt`).
 ///
@@ -2294,6 +2435,15 @@ pub fn borg_launch_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i
 }
 
 fn choose_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_location: i32) -> ProjectedAttack {
+    choose_bolt_with_score(st, rad, dam, typ, max, 1, |st, y, x, unseen| {
+        borg_launch_bolt_at_location(st, y, x, rad, dam, typ, max, ammo_location, unseen)
+    })
+}
+
+fn choose_bolt_with_score(
+    st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, offset_radius: i32,
+    score: impl Fn(&mut BorgState, i32, i32, &mut Vec<BelievedTarget>) -> i32,
+) -> ProjectedAttack {
     let mut unseen = Vec::new();
     let mut best_unseen = Vec::new();
     let mut b_i: i32 = -1;
@@ -2338,13 +2488,16 @@ fn choose_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_
     while i < i32::from(st.flow.temp_n) {
         let (ty, tx) = st.flow.temp_at(i as usize);
 
-        /* Consider each adjacent spot to and on top of the monster */
-        for o_x in -1..=1 {
-            for o_y in -1..=1 {
+        /* Consider centers around and on top of the monster. */
+        for o_x in -offset_radius..=offset_radius {
+            for o_y in -offset_radius..=offset_radius {
                 /* Acquire location */
                 let x = tx + o_x;
                 let y = ty + o_y;
 
+                if borg_distance(ty, tx, y, x) > offset_radius {
+                    continue;
+                }
                 // borg-reborn-rs (#867): confused, only a direction: the
                 // adjacent monster itself, no offset aim.
                 if confused_aim && (o_x != 0 || o_y != 0 || dist_to(st, tx, ty) != 1) {
@@ -2378,7 +2531,7 @@ fn choose_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_
 
                 /* Consider it if its a ball spell or right on top of it */
                 if (rad >= 2 && u32::from(grid(st, x, y).feat) != FEAT_NONE) || (y == ty && x == tx) {
-                    n = borg_launch_bolt_at_location(st, y, x, rad, dam, typ, max, ammo_location, &mut unseen);
+                    n = score(st, y, x, &mut unseen);
                 }
 
                 /* Teleport Other is now considered */
@@ -2447,6 +2600,52 @@ fn choose_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_
     }
 }
 
+/// borg-reborn-rs (#1507, review of #1519): the index into the path of the
+/// arc's centre line. `dist` is where the path loop stopped: the C Borg takes
+/// the grid before it; with `engine_arc` and a path that `reached` the target,
+/// the target itself (an adjacent target is path index 1, and the grid before
+/// it is the Borg's own). A path that ended on a wall or the range keeps the
+/// grid before; one that ran past 20 is capped at 20.
+fn arc_centre_index(dist: i32, reached: bool, engine_arc: bool) -> i32 {
+    if dist >= 21 {
+        20
+    } else if engine_arc && reached {
+        dist
+    } else {
+        dist - 1
+    }
+}
+
+/// borg-reborn-rs (#1507, review of #1519): the damage of an `ARC` of `dam` at
+/// `r` grids from the Borg, as `project()` stores it (`project.c`, "Calculate
+/// and store the actual damage at each distance"): full at the origin; else
+/// the source diameter (`effect_handler_ARC`: 4, scaled by 60 over the degrees
+/// below 60 degrees, at most 25; the arc is at least 20 degrees) times the
+/// damage over `r + 1`, at most the damage. The C Borg's `dam / (r + 1)`
+/// is 40 at 3 grids for a 30-degree 160-damage arc, where the engine gives 160.
+fn engine_arc_damage(dam: i32, degrees: i32, r: i32) -> i32 {
+    if r <= 0 {
+        return dam;
+    }
+    let degrees = degrees.max(20);
+    let diameter = if degrees < 60 { (4 * 60 / degrees).min(25) } else { 4 };
+    (diameter * dam / (r + 1)).min(dam)
+}
+
+/// borg-reborn-rs (#1507, review of #1519): whether the arc's footprint takes a
+/// grid, as `project.c` does: a grid on the projection path always (for the
+/// engine's arc), any other only in line of sight and inside the angle.
+fn arc_footprint_takes(engine_arc: bool, on_path: bool, line: bool, outside_angle: bool) -> bool {
+    (engine_arc && on_path) || (line && !outside_angle)
+}
+
+/// `diff >= (degrees + 6) / 4`: a grid whose angular difference from the arc's
+/// centre line is this much is outside an arc of `degrees` (see
+/// `borg_launch_arc_at_location`).
+fn outside_arc(diff: i32, degrees: i32) -> bool {
+    diff >= (degrees + 6) / 4
+}
+
 /// Determine the "reward" of launching an arc/spray/cone at a location
 /// (`borg_launch_arc_at_location`).
 ///
@@ -2498,6 +2697,7 @@ fn borg_launch_arc_at_location(
 
     /* Simulate the spell/missile path */
     let mut dist = 1;
+    let mut reached = false;
     while dist < max {
         /* Calculate the new location */
         borg_inc_motion(&mut y, &mut x, y1, x1, y2, x2);
@@ -2522,6 +2722,7 @@ fn borg_launch_arc_at_location(
         /* Check for arrival at "final target" */
         /* except beams, which keep going. */
         if x == x2 && y == y2 {
+            reached = true;
             break;
         }
 
@@ -2552,11 +2753,12 @@ fn borg_launch_arc_at_location(
         dist += 1;
     }
 
-    if dist < 21 {
-        dist -= 1;
-    } else {
-        dist = 20;
-    }
+    // borg-reborn-rs (#1507, review of #1519): the C Borg steps back one grid
+    // from where the path ended, which for an adjacent target is its own grid
+    // (no direction at all). The engine's arc runs to the target.
+    dist = arc_centre_index(dist, reached, st.fight_attack.arc_engine);
+    // The grids the path stored, 1 to `dist` (the engine's `on_path`).
+    let path_end = dist.max(0) as usize;
 
     /* Use angle comparison to delineate an arc. */
 
@@ -2584,9 +2786,18 @@ fn borg_launch_arc_at_location(
                 continue;
             }
 
+            // The engine accepts a grid on the projection path whatever its
+            // angle, and whether or not the Borg has a line to it
+            // (project.c:857: `los(...) || on_path`). Known before the line
+            // test, which would otherwise skip a path grid next to a wall
+            // (review of #1519).
+            let on_path = st.fight_attack.arc_engine
+                && path_grids[1..=path_end.min(255)].iter().any(|g| g.x == rx && g.y == ry);
+
             /* project.c:856-863 uses LOS through PROJECT terrain for
              * the arc footprint. Walkable rubble still blocks that ray. */
-            if !borg_los_projectable(st, y1, x1, ry, rx) {
+            let line = borg_los_projectable(st, y1, x1, ry, rx);
+            if !on_path && !line {
                 continue;
             }
 
@@ -2604,13 +2815,15 @@ fn borg_launch_arc_at_location(
 
             /* If difference is greater then that allowed, skip it,
              * unless it's on the target path */
-            if diff >= (degrees + 6) / 4 {
+            // (project.c: "unless it's on the target path")
+            if !arc_footprint_takes(st.fight_attack.arc_engine, on_path, line, outside_arc(diff, degrees)) {
                 continue;
             }
 
             if ag.kill != 0 {
                 /* Collect damage, lowered by distance */
-                n += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), dam / (r + 1), typ, 0, unseen);
+                let at = if st.fight_attack.arc_engine { engine_arc_damage(dam, degrees, r) } else { dam / (r + 1) };
+                n += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), at, typ, 0, unseen);
             }
 
             let ag = grid(st, rx, ry);
@@ -2622,6 +2835,12 @@ fn borg_launch_arc_at_location(
 
     /* Result */
     n
+}
+
+/// borg-reborn-rs (#1507): whether a target `d` grids away may be aimed at: any
+/// while the Borg aims freely, only the adjacent monster when confused.
+fn arc_aim_allowed(confused_aim: bool, d: i32) -> bool {
+    !confused_aim || d == 1
 }
 
 /// Simulate/Apply the optimal result of launching an arc/cone/spray
@@ -2638,6 +2857,11 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
         max = 20;
     }
 
+    // borg-reborn-rs (#1507, review of #1519): the engine's arc, aimed by a
+    // confused Borg (`attack_confused_by_direction`), goes by direction at the
+    // adjacent monster, as `choose_bolt` does: the score assumed it.
+    let confused_aim = st.fight_attack.arc_engine && st.fight_attack.confused_aim && confused_by_direction(st);
+
     /* Examine possible destinations */
     let mut i = 0;
     while i < i32::from(st.flow.temp_n) {
@@ -2649,6 +2873,11 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
 
         /* Skip places that are out of range */
         if d > max {
+            continue;
+        }
+
+        /* Confused: only the adjacent monster, by its direction */
+        if !arc_aim_allowed(confused_aim, d) {
             continue;
         }
 
@@ -2691,10 +2920,52 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
     }
 
     let (y, x) = st.flow.temp_at(b_i as usize);
-    ProjectedAttack { score: b_n, aim: Some(loc { x, y }), confused_aim: false, unseen: best_unseen }.target(st, false);
+    ProjectedAttack { score: b_n, aim: Some(loc { x, y }), confused_aim, unseen: best_unseen }.target(st, false);
 
     /* Result */
     b_n
+}
+
+/// borg-reborn-rs (#1507, review of #1519): whether a monster's grid is hit by
+/// a line-of-sight effect read at the Borg's grid: the Borg sees the grid
+/// (`BORG_VIEW`) and a line runs to it (`borg_los`). A remembered monster round
+/// a corner is neither.
+fn in_reader_los(info: u16, line: bool) -> bool {
+    info & BORG_VIEW != 0 && line
+}
+
+/// borg-reborn-rs (#1507, review of #1519): the score of a line-of-sight effect
+/// (`PROJECT_LOS`: `effect_handler_PROJECT_LOS` hurts every monster the player
+/// can see from where it stands) of `dam` damage of `typ`, from the Borg's own
+/// grid: the monsters among the candidate grids (`st.flow.temp`) in its line of
+/// sight and within `max`, each rated by `borg_launch_bolt_aux_hack` at full
+/// damage. Unlike `borg_launch_bolt` at radius 10 it does not count a monster
+/// that is near a chosen aim grid but not in view. It needs no aim.
+fn borg_launch_los(st: &mut BorgState, dam: i32, typ: i32, max: i32) -> i32 {
+    let (y1, x1) = (st.borg.c.y, st.borg.c.x);
+    let mut unseen = Vec::new();
+    st.fight_attack.dmg_acc = 0;
+    st.fight_attack.kill_acc = 0.0;
+    st.fight_attack.unseen_blast_slack = 0;
+    let mut n = 0;
+    let mut i = 0;
+    while i < i32::from(st.flow.temp_n) {
+        let (y, x) = st.flow.temp_at(i as usize);
+        i += 1;
+        if dist_to(st, x, y) > max {
+            continue;
+        }
+        let ag = grid(st, x, y);
+        if ag.kill == 0 || !in_reader_los(ag.info, borg_los(st, y1, x1, y, x)) {
+            continue;
+        }
+        n += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), dam, typ, 0, &mut unseen);
+    }
+    if n > 0 {
+        st.fight_attack.dmg_best = st.fight_attack.dmg_acc;
+        st.fight_attack.kill_best = st.fight_attack.kill_acc;
+    }
+    n
 }
 
 /// Simulate/Apply the optimal result of launching a missile
@@ -3387,6 +3658,19 @@ pub fn borg_attack_aux_spell_bolt(
     max_range: i32,
     is_arc: bool,
 ) -> i32 {
+    score_attack_spell(st, spell, true, |st| {
+        if is_arc {
+            borg_launch_arc(st, rad, dam, typ, max_range)
+        } else {
+            borg_launch_bolt(st, rad, dam, typ, max_range, 0)
+        }
+    })
+}
+
+fn score_attack_spell(
+    st: &mut BorgState, spell: borg_spells, aimed: bool,
+    score: impl FnOnce(&mut BorgState) -> i32,
+) -> i32 {
     /* No firing while blind, confused, or hallucinating */
     if cant_aim(st) {
         return 0;
@@ -3412,11 +3696,7 @@ pub fn borg_attack_aux_spell_bolt(
     }
 
     /* Choose optimal location */
-    let mut b_n = if is_arc {
-        borg_launch_arc(st, rad, dam, typ, max_range)
-    } else {
-        borg_launch_bolt(st, rad, dam, typ, max_range, 0)
-    };
+    let mut b_n = score(st);
 
     let primary = primary_spell_for_class(st);
 
@@ -3462,18 +3742,28 @@ pub fn borg_attack_aux_spell_bolt(
         return b_n;
     }
 
-    /* Cast the spell */
     let queued = borg_spell(st, spell);
+    if !aimed {
+        st.fight_attack.pending_unseen.clear();
+    }
     st.fight_attack.pending_unseen.command_queued(queued);
-
-    /* Use target */
-    borg_keypress(st, key(b'5'));
-
-    /* Set our shooting flag */
-    st.fight_attack.successful_target = -1;
+    finish_attack_spell(st, aimed, |st, key| {
+        borg_keypress(st, key);
+    });
 
     /* Value */
     b_n
+}
+
+// Target tracking describes aimed shots. A caster-centered spell neither
+// answers a direction prompt nor updates that target's tracking state.
+fn finish_attack_spell(
+    st: &mut BorgState, aimed: bool, queue_key: impl FnOnce(&mut BorgState, u32),
+) {
+    if aimed {
+        queue_key(st, key(b'5'));
+        st.fight_attack.successful_target = -1;
+    }
 }
 
 /// borg-reborn-rs (#878): the mean paralysis of a cast `oops` mana short:
@@ -3922,6 +4212,14 @@ fn select_effect(st: &mut BorgState, selection: i32) {
 /// Simulate/Apply the optimal result of using a "normal" attack wand
 /// (`borg_attack_aux_wand_bolt`).
 fn borg_attack_aux_wand_bolt(st: &mut BorgState, sval: i32, rad: i32, dam: i32, typ: i32, selection: i32) -> i32 {
+    borg_attack_aux_wand_shaped(st, sval, rad, dam, typ, selection, false)
+}
+
+/// `borg_attack_aux_wand_bolt`, or with `arc` the wand of an arc (borg-reborn-rs,
+/// #1507: the Wand of Dragon's Breath): `rad` is then the arc's degrees and the
+/// choice is `borg_launch_arc`'s, scored from the Borg's grid along the cone as
+/// the engine projects it (`effect_handler_ARC`), not as a ball round the aim.
+fn borg_attack_aux_wand_shaped(st: &mut BorgState, sval: i32, rad: i32, dam: i32, typ: i32, selection: i32, arc: bool) -> i32 {
     /* No firing while blind, confused, or hallucinating */
     // borg-reborn-rs (#867): confused, by direction at an adjacent monster.
     if cant_use_item_attack(st) {
@@ -3971,7 +4269,14 @@ fn borg_attack_aux_wand_bolt(st: &mut BorgState, sval: i32, rad: i32, dam: i32, 
     /* Choose optimal location */
     st.fight_attack.town_wand = town;
     mark_confused_aim(st);
-    let mut b_n = borg_launch_bolt(st, rad, dam, typ, max_range(), 0);
+    let mut b_n = if arc {
+        st.fight_attack.arc_engine = true;
+        let n = borg_launch_arc(st, rad, dam, typ, max_range());
+        st.fight_attack.arc_engine = false;
+        n
+    } else {
+        borg_launch_bolt(st, rad, dam, typ, max_range(), 0)
+    };
     st.fight_attack.town_wand = false;
 
     /* Penalize charge usage */
@@ -4017,6 +4322,86 @@ fn borg_attack_aux_wand_bolt(st: &mut BorgState, sval: i32, rad: i32, dam: i32, 
     /* Value */
     b_n
 }
+
+/// borg-reborn-rs (#1507, `attack_dragons_breath_wand`): the Wand of Dragon's
+/// Breath (object.txt: `SELECT` of five `ARC:<element>:0:30`, dice 160 each,
+/// the player choosing at the effect menu) as the attack of one element:
+/// `selection` is the entry's place in the menu (`select_effect`: the menu
+/// letters start at `b`, the entry `a` being "one of the following at
+/// random"). An arc of 30 degrees from the Borg (`borg_launch_arc`), not a
+/// ball. 0, with no keys and no random draw, with the switch off or without
+/// the wand.
+fn borg_attack_aux_dragons_breath(st: &mut BorgState, typ: u32, selection: i32) -> i32 {
+    let sval = st.item_val.sv_wand_dragons_breath;
+    if param(Param::attack_dragons_breath_wand) == 0 || sval < 0 || borg_slot(st, TV_WAND as i32, sval) < 0 {
+        return 0;
+    }
+    borg_attack_aux_wand_shaped(st, sval, DRAGONS_BREATH_DEGREES, DRAGONS_BREATH_DAMAGE, typ as i32, selection, true)
+}
+
+/// borg-reborn-rs (#1507): the arc of each element of the Wand of Dragon's
+/// Breath, in degrees (object.txt `effect:ARC:<element>:0:30`).
+const DRAGONS_BREATH_DEGREES: i32 = 30;
+
+/// borg-reborn-rs (#1507): the damage of each arc of the Wand of Dragon's
+/// Breath (object.txt `dice:160`).
+const DRAGONS_BREATH_DAMAGE: i32 = 160;
+
+/// borg-reborn-rs (#1507, `attack_dispel_undead_scroll`): read a Scroll of
+/// Dispel Undead (object.txt: `PROJECT_LOS:DISP_UNDEAD` dice 60): the damage
+/// to every undead in line of sight, rated as the prayer is (`dispel`); 0 for
+/// any other monster. A scroll is read, so not while confused (no
+/// `attack_confused_by_direction` exception), blind or hallucinating
+/// (`cant_aim`). 0, with no keys and no random draw, with the switch off or
+/// without the scroll.
+fn borg_attack_aux_dispel_undead_scroll(st: &mut BorgState) -> i32 {
+    let sval = st.item_val.sv_scroll_dispel_undead;
+    if param(Param::attack_dispel_undead_scroll) == 0 || sval < 0 || borg_slot(st, crate::headers::list_tvals_h::TV_SCROLL as i32, sval) < 0 {
+        return 0;
+    }
+
+    /* No reading while blind, confused, or hallucinating, in the dark or
+     * amnesiac: `borg_read_scroll` would queue nothing, and the attack would
+     * still count as made (review of #1519) */
+    if !dispel_scroll_readable(cant_aim(st), crate::borg_item_use::can_read_now(st)) {
+        return 0;
+    }
+
+    /* Paranoia */
+    if paranoia(st, param(Param::attack_wand_paranoia_chance)) {
+        return 0;
+    }
+
+    /* Every undead in the reader's line of sight, scored from the Borg's grid
+     * (`effect_handler_PROJECT_LOS`), not those round an aim grid */
+    let b_n = borg_launch_los(st, DISPEL_UNDEAD_SCROLL_DAMAGE, BORG_ATTACK_DISP_UNDEAD as i32, max_range());
+
+    /* One scroll of a stack per read */
+    note_device_cost(st, 0, Some(i32::from(st.items.items[borg_slot(st, crate::headers::list_tvals_h::TV_SCROLL as i32, sval) as usize].iqty)));
+
+    /* Simulation */
+    if simulating(st) {
+        return b_n;
+    }
+
+    /* Read the scroll */
+    let queued = crate::borg_item_use::borg_read_scroll(st, sval);
+    st.fight_attack.pending_unseen.command_queued(queued);
+
+    /* Value */
+    b_n
+}
+
+/// borg-reborn-rs (#1507): whether the Scroll of Dispel Undead can be rated:
+/// the Borg can aim (not blind, confused or hallucinating) and the engine lets
+/// it read (`can_read_now`: light, no amnesia).
+fn dispel_scroll_readable(cant_aim: bool, can_read: bool) -> bool {
+    !cant_aim && can_read
+}
+
+/// borg-reborn-rs (#1507): the damage of a Scroll of Dispel Undead (object.txt
+/// `dice:60`).
+const DISPEL_UNDEAD_SCROLL_DAMAGE: i32 = 60;
 
 /// borg-reborn-rs (#485, #520): the divisor of a shot at an adjacent
 /// non-unique: `attack_arrow_point_blank_divisor`, the class's own value
@@ -4776,6 +5161,25 @@ fn best_of(st: &mut BorgState, types: &[u32], mut f: impl FnMut(&mut BorgState, 
     value[biggest]
 }
 
+/// The attack kinds rated, in order: `0..BF_ACT_STARLIGHT`, or with random
+/// artifacts every kind below `BF_WAND_DRAGONS_BREATH_ACID` (the activations
+/// lumped at the end, so that people without them do not look for them), and
+/// then, borg-reborn-rs (#1507), the kinds the C Borg never knew, only while
+/// one of their switches is on, so that none is rated (or traced) otherwise.
+fn attack_kind_ids(randarts: bool) -> Vec<i32> {
+    let ordinary_end = if randarts { BF_WAND_DRAGONS_BREATH_ACID } else { BF_ACT_STARLIGHT };
+    attack_kind_range(
+        ordinary_end as i32,
+        param(Param::attack_dragons_breath_wand) != 0 || param(Param::attack_dispel_undead_scroll) != 0,
+    )
+}
+
+/// `attack_kind_ids` for the end of the ordinary kinds and the switch.
+fn attack_kind_range(ordinary_end: i32, extras: bool) -> Vec<i32> {
+    let extra_end = if extras { BF_MAX as i32 } else { BF_WAND_DRAGONS_BREATH_ACID as i32 };
+    (0..ordinary_end).chain(BF_WAND_DRAGONS_BREATH_ACID as i32..extra_end).collect()
+}
+
 /// Simulate/Apply the optimal result of using the given "type" of attack
 /// (`borg_calculate_attack_effectiveness`).
 pub fn borg_calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
@@ -4961,15 +5365,25 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
         /* Spell -- thrust away */
         BF_SPELL_THRUST_AWAY => bolt(st, THRUST_AWAY, 0, cl * (8 + 1) / 2, BORG_ATTACK_FORCE, (cl / 10) + 1),
 
-        /* Spell -- Lightning Strike (HACK pretend it is all elec) */
-        BF_SPELL_LIGHTNING_STRIKE => bolt(
-            st,
-            LIGHTNING_STRIKE,
-            0,
-            ((cl / 4) * (4 + 1) / 2) + cl + 5,
-            BORG_ATTACK_ELEC_STRIKE,
-            mr,
-        ),
+        BF_SPELL_LIGHTNING_STRIKE => score_attack_spell(st, LIGHTNING_STRIKE, true, |st| {
+            let blast = DruidBlast::Lightning(cl);
+            let radius = blast.radius();
+            let attack = choose_bolt_with_score(
+                st, radius, cl + 5, BORG_ATTACK_SOUND as i32, mr, radius,
+                |st, y, x, unseen| {
+                    if borg_offset_projectable(st, st.borg.c.y, st.borg.c.x, y, x) {
+                        druid_blast_score(st, y, x, blast, unseen)
+                    } else {
+                        0
+                    }
+                },
+            );
+            let score = attack.score;
+            if !simulating(st) {
+                attack.target(st, false);
+            }
+            score
+        }),
 
         /* Spell -- Earth Rising */
         BF_SPELL_EARTH_RISING => bolt(
@@ -4981,12 +5395,14 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
             (cl / 5) + 4,
         ),
 
-        /* Spell -- Volcanic Eruption */
-        /* just count the damage.  The earthquake defense is a side bennie,
-         * perhaps... */
-        BF_SPELL_VOLCANIC_ERUPTION => {
-            bolt(st, VOLCANIC_ERUPTION, 0, (((cl * 3) / 2) * ((cl * 3) + 1)) / 2, BORG_ATTACK_FIRE, mr)
-        }
+        BF_SPELL_VOLCANIC_ERUPTION => score_attack_spell(st, VOLCANIC_ERUPTION, false, |st| {
+            st.fight_attack.dmg_acc = 0;
+            st.fight_attack.kill_acc = 0.0;
+            let score = druid_blast_score(st, st.borg.c.y, st.borg.c.x, DruidBlast::Volcanic(cl), &mut Vec::new());
+            st.fight_attack.dmg_best = st.fight_attack.dmg_acc;
+            st.fight_attack.kill_best = st.fight_attack.kill_acc;
+            score
+        }),
 
         /* Spell -- River of Lightning */
         BF_SPELL_RIVER_OF_LIGHTNING => borg_attack_aux_spell_bolt(
@@ -5150,6 +5566,14 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
         BF_WAND_DRAGON_FIRE => wand(st, iv.sv_wand_dragon_fire, 3, 200, BORG_ATTACK_FIRE),
 
         /* Wand -- annihilation */
+        /* borg-reborn-rs (#1507): the wand's five elements, one entry each */
+        BF_WAND_DRAGONS_BREATH_ACID => borg_attack_aux_dragons_breath(st, BORG_ATTACK_ACID, 0),
+        BF_WAND_DRAGONS_BREATH_ELEC => borg_attack_aux_dragons_breath(st, BORG_ATTACK_ELEC, 1),
+        BF_WAND_DRAGONS_BREATH_FIRE => borg_attack_aux_dragons_breath(st, BORG_ATTACK_FIRE, 2),
+        BF_WAND_DRAGONS_BREATH_COLD => borg_attack_aux_dragons_breath(st, BORG_ATTACK_COLD, 3),
+        BF_WAND_DRAGONS_BREATH_POIS => borg_attack_aux_dragons_breath(st, BORG_ATTACK_POIS, 4),
+        BF_SCROLL_DISPEL_UNDEAD => borg_attack_aux_dispel_undead_scroll(st),
+
         BF_WAND_ANNIHILATION => wand(st, iv.sv_wand_annihilation, 0, 250, BORG_ATTACK_OLD_DRAIN),
 
         /* Wand -- drain life */
@@ -5625,11 +6049,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     /* some attacks are only possible for random artifacts */
     /* those are lumped at the end so people without random artifacts */
     /* don't look for them. */
-    let max_attacks = if engine::player_opt(OPT_birth_randarts) {
-        BF_MAX as i32
-    } else {
-        BF_ACT_STARLIGHT as i32
-    };
+    let attack_ids = attack_kind_ids(engine::player_opt(OPT_birth_randarts));
 
     let mut attack_trace = crate::core_trace::attack_ranking();
     let mut winning_raw = 0;
@@ -5638,7 +6058,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     let mut no_mana: Vec<(i32, i32)> = Vec::new();
     let mut winning_kills = 0.0;
     /* Analyze the possible attacks */
-    for g in 0..max_attacks {
+    for g in attack_ids {
         /* Simulate */
         st.fight_attack.dmg_best = 0;
         st.fight_attack.cost = None;
@@ -5694,7 +6114,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     // The other attacks are item or spell commands, changed back by the
     // game's prompt; Maim Foe's blow is a Blackguard spell, and only a
     // Druid has Fox Form (class.txt), so a fox never gets there.
-    if b_g == BF_THRUST as i32 && crate::borg_escape::revert_fox_to_fight(st) {
+    if b_g == BF_THRUST as i32 && crate::borg_escape::revert_shape_to_fight(st) {
         st.traits.simulate = false;
         st.traits.attacking = false;
         return true;
@@ -6062,8 +6482,7 @@ fn focused_attack_ranked(
     st.traits.attacking = true;
     let mut best: Option<((i64, i32), FocusedAttack)> = None;
     let mut fallback = 0;
-    let max = if engine::player_opt(OPT_birth_randarts) { BF_MAX } else { BF_ACT_STARLIGHT };
-    for kind in 0..max as i32 {
+    for kind in attack_kind_ids(engine::player_opt(OPT_birth_randarts)) {
         st.fight_attack.focused_kind = kind;
         st.fight_attack.dmg_best = 0;
         st.fight_attack.cost = None;
@@ -6110,7 +6529,7 @@ pub(crate) fn perform_focused_attack(st: &mut BorgState, target: usize, attack: 
     // As in the native planner: a fox changes back before a weapon blow.
     // The revert costs no energy; recompute the plan in normal form on the
     // next think rather than executing the weapon estimate as a fox bite.
-    if attack.kind == BF_THRUST as i32 && crate::borg_escape::revert_fox_to_fight(st) {
+    if attack.kind == BF_THRUST as i32 && crate::borg_escape::revert_shape_to_fight(st) {
         return true;
     }
     let kill = st.kills.kills[target];
@@ -7046,4 +7465,163 @@ pub(crate) fn run_wand_probe_regression(st: &mut BorgState, case: &str) -> ! {
     }
     println!("wand probe passed: {case}");
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod extra_attack_tests {
+    use super::*;
+
+    /// #1507: with both switches off the rated kinds are the C Borg's, with or
+    /// without random artifacts; a switch adds only the new kinds, after them.
+    #[test]
+    fn the_new_kinds_are_rated_only_with_a_switch() {
+        let first = BF_WAND_DRAGONS_BREATH_ACID as i32;
+        let plain = attack_kind_range(BF_ACT_STARLIGHT as i32, false);
+        assert_eq!(plain, (0..BF_ACT_STARLIGHT as i32).collect::<Vec<_>>(), "no switch: today's list");
+        let randarts = attack_kind_range(first, false);
+        assert_eq!(randarts, (0..first).collect::<Vec<_>>(), "randarts, no switch: today's list");
+        let with = attack_kind_range(BF_ACT_STARLIGHT as i32, true);
+        assert_eq!(&with[..plain.len()], &plain[..], "the C Borg's kinds keep their places");
+        assert_eq!(&with[plain.len()..], &(first..BF_MAX as i32).collect::<Vec<_>>()[..], "then the new ones");
+        assert!(attack_kind_range(first, true).ends_with(&[BF_SCROLL_DISPEL_UNDEAD as i32]));
+        assert_eq!(attack_kind_range(first, true).len(), BF_MAX as usize, "randarts and a switch: every kind once");
+    }
+
+    /// #1507, review of #1519: the Wand of Dragon's Breath is scored as the
+    /// arc the engine projects (30 degrees from the Borg, `borg_launch_arc`),
+    /// and the arc's own test keeps a monster just outside it out of the score.
+    #[test]
+    fn the_dragons_breath_is_an_arc_of_the_datas_degrees() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let wand = object.split("name:Dragon's Breath\ntype:wand").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert_eq!(wand.matches("effect:ARC:").count(), 5);
+        assert_eq!(wand.matches(&format!(":0:{DRAGONS_BREATH_DEGREES}\n")).count(), 5, "ARC radius 0, 30 degrees");
+        // 30 degrees admit a grid up to 8 (of the table's half-angle units)
+        // from the centre line: one target inside, one just outside.
+        assert!(!outside_arc(0, DRAGONS_BREATH_DEGREES), "on the centre line");
+        assert!(!outside_arc(8, DRAGONS_BREATH_DEGREES), "just inside");
+        assert!(outside_arc(9, DRAGONS_BREATH_DEGREES), "just outside");
+        // Not a ball round the aim: a monster beside the aimed one that the arc
+        // excludes is not counted, which a radius-3 blast would have done.
+        assert!(outside_arc(9, DRAGONS_BREATH_DEGREES) && !outside_arc(8, 30));
+    }
+
+    /// #1507, review of #1519: the three scoring errors of the arc.
+    #[test]
+    fn the_arc_is_scored_as_the_engine_projects_it() {
+        // Adjacent target (path index 1): the centre line runs to it; the C
+        // Borg's step back is the Borg's own grid.
+        assert_eq!(arc_centre_index(1, true, true), 1, "the target itself");
+        assert_eq!(arc_centre_index(1, true, false), 0, "the C Borg: its own grid");
+        assert_eq!(arc_centre_index(4, true, true), 4);
+        assert_eq!(arc_centre_index(4, false, true), 3, "a path that hit a wall keeps the grid before");
+        assert_eq!(arc_centre_index(25, true, true), 20, "capped at 20");
+        // Damage at range: 30 degrees give a source diameter of 8, so 160 is
+        // full to 7 grids; the C Borg's dam / (r + 1) said 40 at 3 grids.
+        assert_eq!(engine_arc_damage(160, 30, 0), 160);
+        assert_eq!(engine_arc_damage(160, 30, 3), 160, "not 40");
+        assert_eq!(engine_arc_damage(160, 30, 7), 160);
+        assert_eq!(engine_arc_damage(160, 30, 8), 142, "then it falls: 8 * 160 / 9");
+        assert!(engine_arc_damage(160, 30, 3) > 160 / (3 + 1));
+        assert_eq!(engine_arc_damage(160, 90, 3), 4 * 160 / 4, "wide arcs: diameter 4");
+        // A confused Borg aims by direction, at the adjacent monster only.
+        assert!(arc_aim_allowed(false, 5) && arc_aim_allowed(true, 1));
+        assert!(!arc_aim_allowed(true, 2), "confused: not beyond the adjacent grid");
+    }
+
+    /// #1507, review of #1519: the review's layout. The Borg at (0, 0) aims at
+    /// the grid four rows down and one across, with a wall at (2, 1): the path
+    /// runs (1, 0), (2, 0), (3, 1), (4, 1), the wall is off it, and the
+    /// target has no line from the Borg past the wall's corner. The engine
+    /// still takes the target (`los(...) || on_path`), so the scorer must.
+    #[test]
+    fn a_path_grid_beside_a_wall_is_in_the_footprint() {
+        let (mut y, mut x) = (0, 0);
+        let mut path = Vec::new();
+        while (y, x) != (4, 1) {
+            crate::borg_projection::borg_inc_motion(&mut y, &mut x, 0, 0, 4, 1);
+            path.push((y, x));
+        }
+        assert_eq!(path, [(1, 0), (2, 0), (3, 1), (4, 1)], "the engine's path");
+        assert!(!path.contains(&(2, 1)), "the wall is not on the path");
+        // The target: on the path, no line (the wall at (2, 1) blocks it).
+        assert!(arc_footprint_takes(true, true, false, false), "the wand takes it");
+        assert!(!arc_footprint_takes(false, true, false, false), "the C Borg's arcs do not (unchanged)");
+        // A grid off the path still needs line and angle.
+        assert!(arc_footprint_takes(true, false, true, false));
+        assert!(!arc_footprint_takes(true, false, false, false), "no line, off the path");
+        assert!(!arc_footprint_takes(true, false, true, true), "in line, outside the angle");
+        // On the path but outside the angle: still taken (the other exception).
+        assert!(arc_footprint_takes(true, true, true, true));
+    }
+
+    /// #1507, review of #1519: a confused Borg facing an adjacent monster
+    /// sends the direction of the arc, not the target key. The winning
+    /// attack carries `confused_aim` (as `borg_launch_arc` now builds it);
+    /// `target` records `borg_extract_dir` toward the aim and `aim_key` answers
+    /// with `aim_answer` (`target` itself needs the engine to link).
+    #[test]
+    fn a_confused_arc_queues_its_direction_not_the_target_key() {
+        // The adjacent monster is east of the Borg at (10, 10).
+        let dir = borg_extract_dir(10, 10, 10, 11);
+        assert_eq!(dir, 6, "east");
+        assert_eq!(aim_answer(dir, -1), (i2d(6), 0), "the direction key, no target to track");
+        assert_eq!(aim_answer(0, -1), (key(b'5'), -1), "not confused: the target key");
+        for (dy, dx, want) in [(-1, 0, 8), (1, 0, 2), (0, -1, 4), (-1, 1, 9), (-1, -1, 7), (1, 1, 3), (1, -1, 1)] {
+            assert_eq!(borg_extract_dir(10, 10, 10 + dy, 10 + dx), want);
+        }
+    }
+
+    /// #1507, review of #1519: a line-of-sight effect hurts what the reader
+    /// sees. A remembered undead round a corner (no `BORG_VIEW`, or no line)
+    /// is not in it, so a scroll with only that target scores nothing.
+    #[test]
+    fn the_scroll_counts_only_what_the_reader_sees() {
+        assert!(in_reader_los(BORG_VIEW, true), "in view, with a line");
+        assert!(!in_reader_los(0, true), "remembered, not in view: the corner");
+        assert!(!in_reader_los(BORG_VIEW, false), "in view of the map but no line from here");
+        assert!(!in_reader_los(0, false));
+        // The corner case as the scorer takes it: the sum over the candidate
+        // grids that pass the test is zero when none does.
+        let around_the_corner = [(0u16, true), (0, false)];
+        assert_eq!(around_the_corner.iter().filter(|&&(info, line)| in_reader_los(info, line)).count(), 0);
+    }
+
+    /// #1507: the five menu entries of the Wand of Dragon's Breath are the
+    /// engine's `effect:ARC:` order (object.txt), `a` being the random entry.
+    #[test]
+    fn the_dragons_breath_entries_follow_the_menu() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let wand = object.split("name:Dragon's Breath\ntype:wand").nth(1).expect("the wand");
+        let wand = wand.split("\n\n").next().unwrap();
+        let elements: Vec<_> = wand.lines().filter_map(|l| l.strip_prefix("effect:ARC:")).map(|l| l.split(':').next().unwrap()).collect();
+        assert_eq!(elements, ["ACID", "ELEC", "FIRE", "COLD", "POIS"]);
+        assert!(wand.contains("effect:SELECT\ndice:5"), "a choice of five");
+        assert_eq!(wand.matches("dice:160").count(), 5, "160 each");
+        assert_eq!(DRAGONS_BREATH_DAMAGE, 160);
+        let scroll = object.split("name:Dispel Undead\ntype:scroll").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert!(scroll.contains("effect:PROJECT_LOS:DISP_UNDEAD:0:1\ndice:60"));
+        assert_eq!(DISPEL_UNDEAD_SCROLL_DAMAGE, 60);
+    }
+}
+
+#[cfg(test)]
+mod dispel_scroll_gate_tests {
+    use super::dispel_scroll_readable;
+    use crate::borg_item_use::can_read_with;
+
+    /// Review of #1519: in the dark or amnesiac the scroll cannot be read, so
+    /// it is not rated, and another attack wins.
+    #[test]
+    fn the_scroll_is_rated_only_when_it_can_be_read() {
+        let rated = |cant_aim, no_light, blind, confused, forget| {
+            dispel_scroll_readable(cant_aim, can_read_with(no_light, blind, confused, forget))
+        };
+        assert!(rated(false, false, false, false, false), "sighted, lit, clear-headed");
+        assert!(!rated(false, true, false, false, false), "no light");
+        assert!(!rated(false, false, false, false, true), "amnesia (BI_ISFORGET)");
+        assert!(!rated(false, false, true, false, false), "blind");
+        assert!(!rated(false, false, false, true, false), "confused");
+        assert!(!rated(true, false, false, false, false), "hallucinating");
+    }
 }
