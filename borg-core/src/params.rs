@@ -191,6 +191,7 @@ parameters! {
     caution_confused_cure_danger_tenths => (15, "tenths", 0, 100, "borg_caution.rs:340", "Controls confused cure danger tenths."),
     caution_confused_escape_danger_multiplier => (2, "multiplier", 0, 20, "borg_caution.rs:351", "Controls confused escape danger multiplier."),
     caution_blind_cure_chance => (85, "percent", 0, 100, "borg_caution.rs:368", "Controls blind cure chance."),
+    caution_blind_true_seeing => (0, "flag", 0, 1, "borg_caution.rs:424", "1 = a Potion of True Seeing is the last item the blind-cure chain in borg_caution tries (after the mushroom, Cure Light, Serious and Critical, the staffs and Healing). Its engine effect is CURE:BLIND (object.txt), but the Borg used it only as Detect Invisible, so a blind Borg out of the other cures kept it: Warrior 212818316 died blind with three (zoo run 46223496874). 0 retains today's play. Hypothesis: no measurement chose it."),
     caution_blind_escape_danger_tenths => (25, "tenths", 0, 100, "borg_caution.rs:372", "Controls blind escape danger tenths."),
     caution_blind_heal_loss => (300, "hp", 0, 10000, "borg_caution.rs:377", "Controls blind heal loss."),
     caution_blind_warrior_hp_divisor => (4, "divisor", 1, 100, "borg_caution.rs:385", "Controls blind warrior hp divisor."),

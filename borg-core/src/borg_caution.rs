@@ -259,6 +259,12 @@ fn borg_heal_outmatched(st: &mut BorgState, danger: i32) -> bool {
     false
 }
 
+/// Whether `caution_blind_true_seeing` lets the blind-cure chain in
+/// `borg_caution` drink a Potion of True Seeing. 0 keeps today's play.
+fn true_seeing_cures_blind(flag: i32) -> bool {
+    flag != 0
+}
+
 /// Try healing.
 ///
 /// This function tries to heal the borg before trying to flee.
@@ -411,7 +417,12 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
                 || borg_quaff_crit(st, true)
                 || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
                 || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-                || borg_quaff_potion(st, st.item_val.sv_potion_healing))
+                || borg_quaff_potion(st, st.item_val.sv_potion_healing)
+                // borg-reborn-rs: True Seeing cures blindness too (`object.txt`:
+                // `effect:CURE:BLIND`). Last, so it only acts when the cures above
+                // are gone; a Warrior died blind holding three.
+                || (true_seeing_cures_blind(p(Param::caution_blind_true_seeing))
+                    && borg_quaff_potion(st, st.item_val.sv_potion_detect_invis)))
         {
             borg_note(st, "# Fixing Blindness.");
             return true;
@@ -7522,6 +7533,15 @@ mod outmatched_tests {
         assert!(!excessive_danger(18, 14, 5, 2));
         assert!(excessive_danger(19, 14, 5, 2));
         assert!(!excessive_danger(0, 14, 15, 2));
+    }
+
+    #[test]
+    fn true_seeing_blind_cure_is_off_by_default() {
+        let spec = |name| crate::params::SPECS.iter().find(|s| s.name == name).unwrap();
+        let flag = spec("caution_blind_true_seeing");
+        assert_eq!((flag.default, flag.min, flag.max), (0, 0, 1));
+        assert!(!true_seeing_cures_blind(flag.default));
+        assert!(true_seeing_cures_blind(1));
     }
 
     #[test]
