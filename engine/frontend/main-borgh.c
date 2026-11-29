@@ -108,6 +108,7 @@
 #include "player-timed.h"
 #include "player-util.h"
 #include "savefile.h"
+#include "store.h"
 #include "ui-game.h"
 #include "ui-menu.h"
 #include "ui-term.h"
@@ -829,8 +830,44 @@ static void place_start_monsters(const char *spec)
 	}
 }
 
+#ifdef BORGH_TEST_JUNK_CONSUMABLES
+/* borg-reborn-rs (#1473): BORGH_TEST_STORE_WITHOUT=TVAL:SVAL takes that
+ * kind out of every shop's stock at the start (the Home holds nothing yet),
+ * as store.c:store_delete does, so a town fixture can play with a ware out
+ * of stock. Test builds only. */
+static void remove_fixture_store_kind(void)
+{
+	const char *spec = getenv("BORGH_TEST_STORE_WITHOUT");
+	int tval, sval, i, removed = 0;
+	if (!spec) return;
+	if (sscanf(spec, "%d:%d", &tval, &sval) != 2)
+		quit("borgh: BORGH_TEST_STORE_WITHOUT must be TVAL:SVAL");
+	for (i = 0; i < z_info->store_max; i++) {
+		struct store *s = &stores[i];
+		struct object *obj = s->stock;
+		while (obj) {
+			struct object *next = obj->next;
+			if (obj->tval == tval && obj->sval == sval) {
+				struct object *known_obj = obj->known;
+				pile_excise(&s->stock, obj);
+				object_delete(NULL, NULL, &obj);
+				pile_excise(&s->stock_k, known_obj);
+				object_delete(NULL, NULL, &known_obj);
+				s->stock_num--;
+				removed++;
+			}
+			obj = next;
+		}
+	}
+	printf("borgh: fixture removed %d store stacks of %d:%d\n", removed, tval, sval);
+}
+#endif
+
 static void prepare_borg_start(void)
 {
+#ifdef BORGH_TEST_JUNK_CONSUMABLES
+	if (junk_consumables_town_fixture()) remove_fixture_store_kind();
+#endif
 	if (junk_consumables_town_fixture()) {
 		/* A caster's record makes the engine say how many spells it can
 		 * learn; that message must not wait for a key before the Borg

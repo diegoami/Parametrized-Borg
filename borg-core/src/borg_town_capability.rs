@@ -1439,6 +1439,17 @@ impl Model {
     /// Use an independent target for staples that have one, then check the
     /// shared reserves for any other effect the copy would take with it.
     pub(crate) fn discard_surplus(&self, st: &BorgState, slot: usize) -> Option<(i64, i64)> {
+        self.discard_copies(st, slot, 1)
+    }
+
+    /// borg-reborn-rs (#1473, review of #1476): the most copies, up to
+    /// `most`, that `discard_surplus`'s targets and reserves let go together.
+    pub(crate) fn removable_copies(&self, st: &BorgState, slot: usize, most: i64) -> i64 {
+        (1..=most.max(0)).rev().find(|&copies| self.discard_copies(st, slot, copies).is_some()).unwrap_or(0)
+    }
+
+    /// `discard_surplus` for `copies` copies at once.
+    fn discard_copies(&self, st: &BorgState, slot: usize, copies: i64) -> Option<(i64, i64)> {
         let item = &st.items.items[slot];
         if item.iqty == 0 || !item.aware || !item.flavour_aware
             || item.cursed || item.art_idx != 0 || item.ego_idx != 0 || item.weight <= 0 {
@@ -1497,18 +1508,46 @@ impl Model {
             TV_FOOD | TV_MUSHROOM | TV_SCROLL if supply(FOOD) > 0 => coverage(FOOD),
             _ => return None,
         };
-        if target <= 0 || per_copy <= 0 || held - per_copy < target {
+        if target <= 0 || per_copy <= 0 || copies < 1 || held - per_copy * copies < target {
             return None;
         }
         if supplies.iter().any(|&(cap, units)| {
             let row = self.curves[cap];
             // Removal spends throwing bottles first, even when the model
             // attributed a fractional share of fuel to every bottle.
-            !(oil && cap == LIGHT) && row[1] > 0 && row[2] < 0 && row[3] - units < -row[2]
+            !(oil && cap == LIGHT) && row[1] > 0 && row[2] < 0 && row[3] - units * copies < -row[2]
         }) {
             return None;
         }
         Some((held - target, target))
+    }
+
+    /// borg-reborn-rs (#1473): what removing one copy of this pack or
+    /// quiver slot costs on the supply curves (the negative of the gain its
+    /// units add), never below zero. The weight disposal compares it per pound.
+    pub(crate) fn removal_loss(&self, slot: usize) -> i64 {
+        let units: Vec<_> = self.units(PACK, slot as i64, 1).into_iter().map(|(cap, n)| (cap, -n)).collect();
+        if units.is_empty() { return 0; }
+        (-self.gain(&units)).max(0)
+    }
+
+    /// borg-reborn-rs (#1473): a copy the trip relies on and the shops may
+    /// not replace on the same visit: Word of Recall, a teleport or level
+    /// escape, Cure Critical Wounds (an intermittent Alchemist ware). A Phase
+    /// Door supplies only PHASE and its reserve. Cure Critical Wounds is
+    /// known by its kind (review of #1476): its staple row exists only from
+    /// `town_variety_min_depth`.
+    pub(crate) fn protected_supply(&self, st: &BorgState, slot: usize) -> bool {
+        let item = &st.items.items[slot];
+        let ccw = item.iqty > 0 && item.aware && u32::from(item.tval) == TV_POTION
+            && i32::from(item.sval) == st.item_val.sv_potion_cure_critical;
+        ccw || self.protected_units(slot)
+    }
+
+    /// The supply rows that make a copy protected.
+    fn protected_units(&self, slot: usize) -> bool {
+        self.units(PACK, slot as i64, 1).iter()
+            .any(|&(cap, n)| n > 0 && matches!(cap, RECALL | RECALL_RESERVE | TELEPORT | LEVEL | STAPLE_CCW))
     }
 }
 
@@ -2176,6 +2215,31 @@ mod tests {
         KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place, slot, kind: 1, qty: count, weight: 10, need: -1, reduction: 0,
             power: 0, proceeds: 0, sell_shop: 0, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, serves: 0 }
     }
+    /// #1473: a copy's removal loss follows its curves, and Recall, Cure
+    /// Critical Wounds and a teleport escape are protected; Phase Door is not.
+    #[test]
+    fn removal_loss_and_protected_supplies() {
+        let mut m = model();
+        m.supplies = vec![
+            [PACK, 0, RECALL as i64, UNIT], [PACK, 0, RECALL_RESERVE as i64, UNIT],
+            [PACK, 1, PHASE as i64, UNIT], [PACK, 1, PHASE_RESERVE as i64, UNIT],
+            [PACK, 2, STAPLE_CCW as i64, UNIT],
+            [PACK, 3, TELEPORT as i64, UNIT],
+            [HOME, 4, RECALL as i64, UNIT],
+        ];
+        assert_eq!([0, 1, 2, 3, 4, 5].map(|slot| m.protected_units(slot)), [true, false, true, true, false, false]);
+        // Held: 4 Recall on a heavier curve than 4 Phase Door.
+        m.curves[RECALL] = [RECALL as i64, 400 * UNIT, 4 * UNIT, 4 * UNIT, 0];
+        m.curves[PHASE] = [PHASE as i64, 50 * UNIT, 4 * UNIT, 4 * UNIT, 0];
+        let (recall, phase) = (m.removal_loss(0), m.removal_loss(1));
+        assert!(phase > 0 && recall > phase, "recall {recall}, phase {phase}");
+        assert_eq!(m.removal_loss(5), 0, "a slot with no supply costs nothing");
+        // Nothing held: removing a copy cannot go below zero.
+        m.curves[PHASE][3] = 0;
+        m.curves[PHASE_RESERVE][3] = 0;
+        assert_eq!(m.removal_loss(1), 0);
+    }
+
     #[test]
     fn csw_preference_waits_for_staples() {
         let mut m = model();
