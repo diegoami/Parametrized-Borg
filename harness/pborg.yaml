@@ -963,14 +963,6 @@ borg_param_attack_arrow_point_blank_divisor: 5
 
 borg_param_kill_live_min_power: 1
 
-# The floor above also covers a monster at exactly 0 HP (#975, owner
-# 2026-11-22: "the flag should be turned on"). The engine kills a monster only
-# below 0 (mon-util.c:1300), so a 2-HP grey mold hit for 2 lives; at 0 the
-# Borg rated it at 0 HP, scored every attack 0 and walked next to it (Hobbit
-# Ranger 282602274). Needs kill_live_min_power above 0. borg-zoo#670 measures it.
-
-borg_param_kill_live_zero_hp: 1
-
 # #915: grouped monster messages. The engine writes the subject of a message
 # for several monsters of one race as "N <plural>" ("3 cave spiders start
 # moving faster.", mon-msg.c:333-345); the Borg's race guess takes any name
@@ -1013,26 +1005,12 @@ borg_param_trait_speed_timed: 0
 # (no wands: C never aims one in town), and the hunt walks to it below CL20
 # (not a Mage or Necromancer below CL25: C's town hunt stays breeders only).
 # A lower min_damage takes more monsters; a higher bonus picks them sooner
-# over the others. Change together. 0 = C.
+# over the others. Experimental settings are listed in harness/README.md. 0 = C.
 # Impact: not on the file's 6-game measure; on 18 classes-18 games (100,000
 # turns) with the shipped list, 2 of 18 play differently (0 deaths, sum of
 # CL 99 as main); with caution_town_never_scary = 1, 3 deaths, CL 89.
 
 borg_param_attack_town_dangerous_on_sight: 0
-borg_param_attack_town_dangerous_min_damage: 6
-borg_param_attack_town_dangerous_bonus_percent: 300
-
-# Follow-ups to the switch above (#637), each 0 = as #619. caster_walk: a
-# Mage or Necromancer below CL25 walks to them too, with half its mana.
-# wand: a wand (not Wonder) may be aimed at them in town, only at them.
-# bonus_whole: the bonus multiplies the danger term of the attack's value
-# too, so they are the target for certain. Each needs on_sight at 1.
-# Impact: not on the file's 6-game measure; see CALIBRATION (#637).
-
-borg_param_attack_town_dangerous_caster_walk: 0
-borg_param_attack_town_dangerous_wand: 0
-borg_param_attack_town_dangerous_bonus_whole: 0
-
 # An unseen attacker (#697, #831): "Something touches you" makes no monster,
 # so no danger, and the Borg rested through it until it died (Blackguards
 # 2078477958 and 2037495442: impaired regeneration, a clear icky thing).
@@ -1643,17 +1621,6 @@ borg_param_attack_reserve_spell_overexert: 0
 # Borg stops). Shipped 1 (owner, 2026-11-27; a hypothesis for the zoo).
 borg_param_lightless_fallback: 1
 
-# borg-rs v15R fixes (#1353, borg-rs 5e6cd07, from better-borg-c v14/v15).
-# 0 = borg-rs at our pin 8c5d000a. Shipped on (owner, 2026-11-27).
-# - Mind blast priced as the engine casts it (monster_spell.txt:665-670):
-#   8d8 damage, plus confusion danger without resist confusion.
-borg_param_danger_mind_blast_upstream: 1
-# - Retreat gives up a direction whose first step is next to a faster monster.
-borg_param_caution_retreat_adjacent_faster_upstream: 1
-# - Without light, "You have removed the" clears remembered rubble around
-#   the Borg (the grid it dug) instead of reading only the goal grid.
-borg_param_messages_dark_rubble_upstream: 1
-
 # #933 (seed 829474344): no strategic retreat from a lone immobile neighbour
 # that melee kills in this many turns while the danger here from every
 # monster over the fight stays below the percent of the HP. The turns ship 0
@@ -1763,21 +1730,6 @@ borg_param_caution_note_standing_on_stairs: 1
 # Enabled by owner (#1247).
 borg_param_stairs_descent_gates_without_upstair: 1
 
-# #916: no strategic retreat (the step to a happier grid) while an awake
-# adjacent monster record (no freshness or mobility check) has a haste
-# forecast at least the margin above player->state.speed: observed mspeed,
-# +10 for observed FAST, the engine's SLOW adjustment (mon-move.c:1928-1938)
-# not subtracted, so not the engine's net speed. Also, the selected
-# destination's danger at or above HP vetoes the whole retreat (no other
-# candidate tried, first step unchecked). The escapes and the outmatched cure
-# decide. Shipped 0 (today's play): in borg-zoo#652's small and medium runs
-# (360 starts) it rescued none and newly killed 3 (one, the Ranger's Fang
-# death, follows the refusals directly; the Paladin and the Priest died
-# later). Where no escape takes the turn the Borg fights instead. Margin 5,
-# the HP cutoff and margin 15 (where the three new deaths replay the
-# control) are hypotheses.
-borg_param_caution_retreat_from_faster: 0
-borg_param_caution_retreat_faster_margin: 5
 # #751 (owner on 247597266): with a ranged attack and nothing adjacent, the
 # desperate walk does not start toward a dangerous monster within this many
 # grids of its path and nearer the stairs (0 = C).

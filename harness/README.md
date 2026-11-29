@@ -145,11 +145,24 @@ keys in their settings mapping.
   six values above from `6062b84a`. Their additional hold rule requires
   that specimen. [borg-zoo#627](https://github.com/diegoami/borg-zoo/issues/627)
 
-Old profiles that set `escape_teleport_landing_either`,
-`caution_ranged_vs_immobile`, `caution_immobile_no_return`, or
-`caution_confusion_cure_when_stuck` load with a warning. Remove those lines
-for a current run. Use the original pinned specimen to replay the historical
-teleport or immobile-mode comparisons.
+For the dangerous-town-monster experiment, enable
+`borg_param_attack_town_dangerous_on_sight=1`. The optional
+`borg_param_attack_town_dangerous_` parameters are `min_damage` (6),
+`bonus_percent` (300), `caster_walk` (0), `wand` (0), and `bonus_whole` (0).
+Set them with `PBORG_SET` for the experimental run.
+
+The borg-rs core warns and ignores these retired profile keys and their
+environment equivalents.
+
+- `escape_teleport_landing_either`, `caution_ranged_vs_immobile`,
+  `caution_immobile_no_return`, `caution_confusion_cure_when_stuck`
+- `danger_mind_blast_upstream`, `caution_retreat_adjacent_faster_upstream`,
+  `messages_dark_rubble_upstream`
+- `caution_retreat_from_faster`, `caution_retreat_faster_margin`,
+  `kill_live_zero_hp`
+
+Remove these keys from current borg-rs profiles. Use the original pinned
+specimens to replay the historical comparisons.
 
 ## The run contract and the logs
 

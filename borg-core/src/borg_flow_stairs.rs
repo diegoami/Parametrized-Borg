@@ -1685,7 +1685,7 @@ pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
         std::process::exit(0);
     }
 
-    if matches!(case, "rising-hold" | "known-up-handoff") {
+    if matches!(case, "rising-hold" | "known-up-handoff" | "ordinary-up-search-handoff") {
         use crate::borg_caution::desperate_for_stairs;
         use crate::params::{value, Param};
 
@@ -1718,6 +1718,30 @@ pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
         st.stairs.more.num = 1;
         st.stairs.more.x[0] = down.x;
         st.stairs.more.y[0] = down.y;
+
+        if case == "ordinary-up-search-handoff" {
+            st.borg.c = down;
+            st.borg.stair_less = true;
+            borg_flow::borg_flow_clear(st);
+            borg_flow::borg_flow_enqueue_grid(st, up.y, up.x);
+            borg_flow::borg_flow_spread(st, 7, true, true, false, -1, false);
+            assert!(borg_flow::borg_flow_commit(st, c"dark-3", GOAL_DARK));
+            assert!(borg_flow::borg_flow_old(st, GOAL_DARK));
+            observe_move(st, b'4', approach);
+
+            for x in (up.x..=start.x).rev() {
+                assert!(!borg_flow_stair_more(st, GOAL_FLEE, false, true),
+                    "the ordinary fallback must leave a viable up-stair search in control");
+                assert!(st.io.queued_keys().is_empty());
+                assert!(borg_flow::borg_flow_old(st, GOAL_DARK));
+                observe_move(st, b'4', loc { x, y: up.y });
+            }
+            assert!(borg_flow_stair_more(st, GOAL_FLEE, false, true),
+                "a down-stair fallback is available after the search ends");
+            observe_move(st, b'6', loc { x: up.x + 1, y: up.y });
+            println!("emergency stair handoff passed: {case}");
+            std::process::exit(0);
+        }
 
         if case == "known-up-handoff" {
             // The synthetic start is one-way. The native test operates on a
