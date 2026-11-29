@@ -1404,7 +1404,13 @@ borg_param_town_invisible_spell_percent: 2
 # each worth 150 percent of the trip's escape weight (owner, 2026-11-22: "the
 # other ones too": a first 4 left 13-50 percent of the real shopping visits with
 # 5 or fewer, 0-7 percent now).
-borg_param_town_phase_reserve: 6
+# #1503 (owner, 2026-11-29: "a small rebalance of phase door and put its minimum
+# to 3, not 6"; a hypothesis until borg-zoo measures it): the default reserve 6 -> 3.
+# The Priest's 8, the Ranger's and Blackguard's 10 (class overrides below) are
+# unchanged. The copies past the reserve are still valued by the Phase Door curve
+# and its staple knee, so a Borg with gold keeps buying; only the part bought
+# before arrows, oil and potions is smaller.
+borg_param_town_phase_reserve: 3
 borg_param_town_phase_reserve_percent: 150
 
 # First cures before the Phase Door reserve (#987): a 127-gold Ranger bought
