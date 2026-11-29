@@ -54,7 +54,8 @@ git sparse-checkout set --no-cone '/*' '!/engine/angband/'
 git clone --config core.autocrlf=false --no-checkout https://github.com/angband/angband.git engine/angband
 ```
 
-From the repository root, check out the pinned engine before building.
+From the repository root, check out the engine revision recorded in
+`engine/UPSTREAM` before building.
 
 **Bash**
 
@@ -82,8 +83,8 @@ The build applies the [Borg patches](engine/patches/) to a copy of
 ### Build on Linux
 
 On Ubuntu or Debian, install [Rust with rustup](https://rustup.rs/) and
-the build tools below. Run the build from the repository root. It enables
-the X11 window and includes the headless frontend.
+the build tools below. Run the build from the repository root to enable
+the X11 game window.
 
 ```bash
 sudo apt-get install -y git python3 cmake build-essential patch libssl-dev libx11-dev xfonts-base
@@ -92,7 +93,7 @@ mkdir -p build/rust/game/lib/{save,user,archive,panic,scores}
 bash harness/prepare-pborg-config.sh build/rust/game/lib/user
 ```
 
-To open a window on an X11 display, run this from the repository root.
+To open Angband on an X11 display, run this from the repository root.
 
 ```bash
 (cd build/rust/game && LANG=C.UTF-8 ./angband -mx11 \
@@ -124,7 +125,8 @@ $env:CHERE_INVOKING = '1'
 & $bash -lc 'mkdir -p build/rust/game/lib/{save,user,archive,panic,scores} && bash harness/prepare-pborg-config.sh build/rust/game/lib/user'
 ```
 
-To play in the Windows console, run this from the repository root.
+To open the Angband game UI in the Windows console, run this from the
+repository root.
 
 ```powershell
 Push-Location .\build\rust\game
@@ -135,62 +137,15 @@ try {
 }
 ```
 
-### Start PBorg automatically
+## Start PBorg in Angband
 
-Run a headless game from the repository root after building. Each command
-starts a new Human Warrior with seed 101 and gives the run its own directory
-under `build/rust/game/`. PBorg plays without keyboard input until it dies
-or reaches 5,000 game turns. Check `summary.json` in the printed directory
-for the result.
-
-**Linux**
-
-```bash
-(
-    cd build/rust/game || exit
-    run=$(mktemp -d "$PWD/pborg-run.XXXXXXXX")
-    mkdir -p "$run"/{user,save,archive,panic,scores}
-    cp lib/user/{pborg.yaml,scary_monsters.txt} "$run/user/"
-    LANG=C.UTF-8 ./angband -mborgh -n \
-        "-duser=$run/user" "-dsave=$run/save" "-darchive=$run/archive" \
-        "-dpanic=$run/panic" "-dscores=$run/scores" -uBorg -- \
-        -seed 101 -race 0 -class 0 -turns 5000 -exact-turns -menu-letters \
-        -summary "$run/summary.json" && printf '%s\n' "$run/summary.json"
-)
-```
-
-**Windows PowerShell**
-
-```powershell
-Push-Location .\build\rust\game
-try {
-    $run = (New-Item -ItemType Directory -Path "pborg-run-$([Guid]::NewGuid())").FullName
-    foreach ($dir in 'user', 'save', 'archive', 'panic', 'scores') {
-        New-Item -ItemType Directory -Path (Join-Path $run $dir) | Out-Null
-    }
-    Copy-Item .\lib\user\pborg.yaml, .\lib\user\scary_monsters.txt (Join-Path $run 'user')
-    $gameDir = $run.Replace('\', '/')
-    $gameArgs = @(
-        '-mborgh', '-n', "-duser=$gameDir/user", "-dsave=$gameDir/save", "-darchive=$gameDir/archive",
-        "-dpanic=$gameDir/panic", "-dscores=$gameDir/scores", '-uBorg', '--',
-        '-seed', '101', '-race', '0', '-class', '0', '-turns', '5000',
-        '-exact-turns', '-menu-letters', '-summary', "$gameDir/summary.json"
-    )
-    .\angband.exe @gameArgs
-    if ($LASTEXITCODE -eq 0) { Join-Path $run 'summary.json' }
-} finally {
-    Pop-Location
-}
-```
-
-## Let the Borg play
-
-1. Create a character or load a save in the interactive game.
-2. Press **Ctrl-Z**. Dismiss the warnings with Enter, then answer **y** to
-   "Are you sure you want to use the borg commands?".
-3. At the `PBorg command` prompt, press **z**. The Borg plays.
-4. Press any key to stop it and take the controls back. Ctrl-Z, z starts it
-   again.
+1. Open Angband using the launch command for your platform. In the game UI,
+   create a character or load a saved game and enter the world.
+2. Press **Ctrl-Z**. Dismiss the warnings with **Enter**, then press **y**
+   when Angband asks whether to use the Borg commands.
+3. At the `PBorg command` prompt, press **z** to let PBorg take over.
+4. Press any key to take back control. To resume PBorg, press **Ctrl-Z**,
+   then **z**.
 
 At the prompt, **?** lists the Borg's commands and **B** switches between
 two Borgs:
@@ -206,7 +161,7 @@ A game the Borg has played is marked as such, as with Angband's own Borg.
 | watch, change the Borg's settings, record a game, see how it dies and how it is measured | **[the play guide](docs/user/GUIDE.md)** |
 | help: build and test, change how the Borg plays, investigate a game, measure with the zoo | **[the contributor guide](docs/contributing/README.md)** |
 | understand how the Borg works: the original C Borg, the core we ship, the redesign | [docs/architecture/](docs/architecture/README.md) |
-| learn the game itself, as the Borg sees it | [the Angband Strategy Manual](docs/strategy/README.md), and [the official manual for the pinned Angband version](engine/angband/docs/) |
+| learn the game itself, as the Borg sees it | [the Angband Strategy Manual](docs/strategy/README.md), and [the official Angband manual](engine/angband/docs/) |
 | see every document | [docs/README.md](docs/README.md) |
 | work on the repository as a session (the rules, the plan, the handover) | [AGENTS.md](AGENTS.md) |
 
