@@ -10,7 +10,11 @@ check ran on the reborn core. Base: track-p `56e80c33`. Branch:
 `caution_blind_true_seeing` (compiled **0**, range 0 to 1): with 1, a Potion
 of True Seeing is the last item of the blind-cure chain in `borg_caution`
 ("Heal when blind"), after the fast-recovery mushroom, Cure Light, Serious
-and Critical, the staffs and Healing. It only acts when those are gone. At 0
+and Critical, the staffs and Healing. It only acts when those are gone, and not when the danger reaches the
+current HP while the Borg stands on a staircase it can take at once (review
+of #1499: True Seeing restores no HP, and a successful quaff returns before
+the stair logic runs; `blind_stair_ready` mirrors that logic's up and down
+conditions). At 0
 play is unchanged, and `harness/pborg.yaml` sets nothing (owner, 2026-11-29:
 "flag stay"), so `smoke-borg-rs` is not re-recorded. The registry has 2722
 parameters.
@@ -50,6 +54,8 @@ shows the flag fires and that this game survives, not a rate.
   `harness/pborg.yaml` and re-record `smoke-borg-rs` in the same PR
   (`scripts/rerecord-smoke-borg-rs.sh`), or measure it in the zoo first. Not
   run here: no zoo request, and no smoke comparison with the flag on.
+- The stair guard is tested as a pure decision (danger, HP, stair under the
+  Borg); no game state with a staircase and a blind Borg was built.
 - Order inside the chain: True Seeing last keeps today's play whenever any
   other cure is held. Trying it first would spare the healing potions but
   changes play in many more games. Not tried.
