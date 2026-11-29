@@ -37,6 +37,7 @@ use crate::borg_headers::borg_trait_h::{
     BI_ISFIXSTR, BI_ISFIXWIS, BI_ISHEAVYSTUN, BI_ISHUNGRY, BI_ISIMAGE, BI_ISPOISONED, BI_ISSTUN,
     BI_ISWEAK, BI_LIGHT, BI_MAXHP, BI_MAXSP,
 };
+use crate::headers::list_player_flags_h::PF_COMBAT_REGEN;
 use crate::headers::list_tvals_h::{TV_FOOD, TV_MUSHROOM, TV_ROD};
 use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
@@ -580,22 +581,19 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     /*** Just Rest ***/
 
-    // Rest until healed
-    let rest_sp = rest_sp_floor(st);
+    // Rest until healed or a timed condition clears.
+    let timed_recovery = [BI_ISCONFUSED, BI_ISIMAGE, BI_ISAFRAID, BI_ISSTUN, BI_ISHEAVYSTUN]
+        .iter().any(|&condition| st.borg.tr(condition) != 0);
+    let combat_regen = engine::player_has(PF_COMBAT_REGEN);
+    let (y, x) = (st.borg.c.y, st.borg.c.x);
     let bat_walk = crate::borg_escape::bat_form_defers_rest(st);
     let rest_hp = !bat_walk && st.borg.tr(BI_ISBLIND) == 0
         && st.borg.tr(BI_ISPOISONED) == 0
         && st.borg.tr(BI_ISCUT) == 0
         && st.borg.tr(BI_ISWEAK) == 0
         && st.borg.tr(BI_ISHUNGRY) == 0
-        && (st.borg.tr(BI_ISCONFUSED) != 0
-            || st.borg.tr(BI_ISIMAGE) != 0
-            || st.borg.tr(BI_ISAFRAID) != 0
-            || st.borg.tr(BI_ISSTUN) != 0
-            || st.borg.tr(BI_ISHEAVYSTUN) != 0
-            || st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP)
-            || st.borg.tr(BI_CURSP) < rest_sp)
-        && borg_flow_misc::borg_check_rest(st, st.borg.c.y, st.borg.c.x)
+        && complete_rest_due(st, timed_recovery, combat_regen)
+        && borg_flow_misc::borg_rest_safe(st, y, x)
         && !st.borg.mon.scary
         && p <= i32::from(
             st.danger.fear_region[(st.borg.c.y / 11) as usize][(st.borg.c.x / 11) as usize],
@@ -625,7 +623,11 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
             if cure_before_rest(st) {
                 return true;
             }
-            borg_note(st, "# Resting to recover HP/SP...");
+            if timed_recovery && combat_regen && st.borg.tr(BI_CURHP) == st.borg.tr(BI_MAXHP) {
+                borg_note(st, "# Resting to clear a timed condition...");
+            } else {
+                borg_note(st, "# Resting to recover HP/SP...");
+            }
 
             // Rest until done
             rest(st, b'&');
@@ -1337,6 +1339,12 @@ fn hunt_before_rest(hunt: bool, cur_hp: i32, max_hp: i32, hp_percent: i32) -> bo
     hp_percent > 0 && hunt && i64::from(cur_hp) * 100 >= i64::from(max_hp) * i64::from(hp_percent)
 }
 
+fn complete_rest_due(st: &BorgState, timed_recovery: bool, combat_regen: bool) -> bool {
+    timed_recovery
+        || st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP)
+        || (!combat_regen && st.borg.tr(BI_CURSP) < rest_sp_floor(st))
+}
+
 fn rest_sp_floor(st: &BorgState) -> i32 {
     let tenths = if st.borg.tr(BI_CDEPTH) > param(Param::recover_rest_high_depth) {
         param(Param::recover_rest_high_sp_tenths)
@@ -1369,7 +1377,7 @@ fn mana_rest_sp_floor(st: &BorgState) -> Option<i32> {
     // Combat regeneration drains SP on world ticks (game-world.c:648,
     // player-util.c:507). The all-points rest cannot fill that mana pool.
     (sp != 0
-        && !engine::player_has(crate::headers::list_player_flags_h::PF_COMBAT_REGEN)
+        && !engine::player_has(PF_COMBAT_REGEN)
         && (st.borg.tr(BI_CLEVEL) <= param(Param::recover_mana_rest_max_level)
             || st.borg.tr(BI_CDEPTH) >= param(Param::recover_mana_rest_deep_depth)))
     .then(|| sp * param(Param::recover_mana_rest_sp_tenths) / 10)
@@ -1379,6 +1387,27 @@ fn mana_rest_sp_floor(st: &BorgState) -> Option<i32> {
 /// branch start resting solely because of mana.
 pub(crate) fn recovery_sp_floor(st: &BorgState) -> i32 {
     rest_sp_floor(st).max(mana_rest_sp_floor(st).unwrap_or(0))
+}
+
+#[cfg(test)]
+mod complete_rest_tests {
+    use crate::borg_headers::borg_trait_h::BI_MAX;
+    use super::*;
+
+    #[test]
+    fn combat_regenerator_can_clear_conditions_at_full_hp() {
+        let mut st = BorgState::default();
+        st.borg.trait_.resize(BI_MAX as usize, 0);
+        st.borg.trait_[BI_CURHP as usize] = 40;
+        st.borg.trait_[BI_MAXHP as usize] = 40;
+        st.borg.trait_[BI_CURSP as usize] = 1;
+        st.borg.trait_[BI_MAXSP as usize] = 12;
+        assert!(complete_rest_due(&st, true, true));
+        assert!(!complete_rest_due(&st, false, true));
+        assert!(complete_rest_due(&st, false, false));
+        st.borg.trait_[BI_CURHP as usize] -= 1;
+        assert!(complete_rest_due(&st, false, true));
+    }
 }
 
 #[cfg(test)]
