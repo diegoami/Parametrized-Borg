@@ -383,6 +383,14 @@ pub(crate) fn refused_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
 /// the worn gear's, read again at every call, so taking off the gear brings
 /// the cure back. Not `BI_RBLIND`: the trait also counts perfect saves with
 /// light and dark resistance (`borg_trait`), which the engine does not.
+/// Not `BI_RPOIS` either (review of #1565, #1145): a worn item that is not
+/// fully known can carry the engine's exposure marker, a known poison
+/// resistance of 1 written by `equip_learn_element`
+/// (`obj-knowledge.c:2131-2160`) while the rune is unknown, with no real
+/// resistance behind it. So poison counts as covered only by the race's own
+/// resistance (`player->race->el_info`) or a fully known worn item's
+/// (`item.ident`: its `el_info` is the object's, `borg_item_analyze`), and
+/// not while a worn item shows a poison vulnerability.
 /// Temporary protection (`OPP_POIS`, `OPP_CONF`) does not count. An
 /// affliction already on the character keeps its cure.
 /// [poison, confusion, blindness, fear]; all false with `town_covered_cures` 0.
@@ -396,10 +404,28 @@ pub(crate) fn covered_afflictions(st: &BorgState) -> [bool; 4] {
         || st.items.items.get(start..end).is_some_and(|worn| worn.iter()
             .any(|i| i.iqty > 0 && engine::flag_has(&i.flags, flag as i32)));
     let free = |timed: u32| engine::player_timed(timed) <= 0;
-    [st.borg.tr(BI_RPOIS) != 0 && free(TMD_POISONED),
+    let pois = crate::headers::list_elements_h::ELEM_POIS;
+    let worn = st.items.items.get(start..end).unwrap_or(&[]);
+    let resists_poison = verified_poison_resistance(engine::player_race_res_level(pois),
+        worn.iter().filter(|i| i.iqty > 0).map(|i| (i.ident, i.el_info[pois as usize].res_level)));
+    [resists_poison && free(TMD_POISONED),
      durable(OF_PROT_CONF) && free(TMD_CONFUSED),
      durable(OF_PROT_BLIND) && free(TMD_BLIND),
      durable(OF_PROT_FEAR) && free(TMD_AFRAID)]
+}
+
+/// borg-reborn-rs (review of #1565): poison resistance the engine really
+/// grants, from the race's level and each worn item's (fully known, level):
+/// the race's or a fully known item's above 0, and no worn item below 0. An
+/// item that is not fully known adds nothing (its 1 may be the exposure
+/// marker) but its known vulnerability still counts.
+fn verified_poison_resistance(race: i16, worn: impl Iterator<Item = (bool, i16)>) -> bool {
+    let mut resist = race > 0;
+    for (ident, level) in worn {
+        if level < 0 { return false; }
+        if ident && level > 0 { resist = true; }
+    }
+    resist
 }
 
 /// The timed effect `timed` is one `covered_afflictions` names as covered.
@@ -2754,6 +2780,17 @@ mod tests {
                 .map(|l| l.split(':').next().unwrap()).collect();
             assert_eq!(effects, fx.iter().map(|&(e, _)| name(e)).collect::<Vec<_>>(), "{kind}");
         }
+    }
+
+    /// Review of #1565: an exposure marker on unidentified gear is not
+    /// poison resistance.
+    #[test]
+    fn covered_cures_poison_needs_verified_resistance() {
+        assert!(!verified_poison_resistance(0, [(false, 1)].into_iter()), "the exposure marker");
+        assert!(verified_poison_resistance(0, [(true, 1)].into_iter()), "a fully known item");
+        assert!(verified_poison_resistance(1, std::iter::empty()), "the race");
+        assert!(!verified_poison_resistance(1, [(false, -1)].into_iter()), "a known vulnerability cancels it");
+        assert!(!verified_poison_resistance(0, std::iter::empty()));
     }
 
     /// #1557: which kinds are refused under which protection
