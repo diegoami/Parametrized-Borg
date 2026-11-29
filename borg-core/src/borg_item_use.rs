@@ -1570,8 +1570,20 @@ mod tests {
         // Blindness (borg_recover): Fast Recovery, Second Sight, CLW, the CLW
         // staff, CSW, CCW, Staff and Rod of Curing: the staff after CCW.
         assert_eq!(use_order(&[C, C, C, D, C, C, D, D], true), [0, 1, 2, 4, 5, 3, 6, 7]);
-        // Blindness (borg_caution): the Potion of Healing (Other) stays last.
-        assert_eq!(use_order(&[C, C, C, D, C, C, D, D, O], true), [0, 1, 2, 4, 5, 3, 6, 7, 8]);
+        // Blindness (borg_caution, review of #1569): the Potion of Healing is a
+        // consumable too, so both staffs follow it.
+        assert_eq!(use_order(&[C, C, C, D, C, C, D, D, C], true), [0, 1, 2, 4, 5, 8, 3, 6, 7]);
+        // Confusion (borg_caution): the CLW staff after the Potion of Healing.
+        assert_eq!(use_order(&[C, C, C, C, D, C, D, O, D], true), [0, 1, 2, 3, 5, 4, 6, 7, 8]);
+        // Recall (review of #1569): rod, activation, spell, scroll: the scroll
+        // before the rod; the activation and the spell keep their places.
+        assert_eq!(use_order(&[D, O, O, C], true), [1, 2, 3, 0]);
+        // Danger Level 2.1: the Teleportation scroll before the staff; the
+        // staff's later retry at a higher fail stays last.
+        assert_eq!(use_order(&[O, O, O, O, D, O, C, O, O, O, O, D], true),
+            [0, 1, 2, 3, 5, 6, 4, 7, 8, 9, 10, 11]);
+        // Danger Level 3: the scroll before the staff, the phase activation after.
+        assert_eq!(use_order(&[O, O, O, O, O, D, C, O], true), [0, 1, 2, 3, 4, 6, 5, 7]);
         // Heal damage, the second effect: CSW and CCW before the Rod of
         // Healing, the activation after.
         assert_eq!(use_order(&[D, C, C, O], true), [1, 2, 0, 3]);

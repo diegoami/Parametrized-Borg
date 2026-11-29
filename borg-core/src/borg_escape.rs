@@ -27,6 +27,7 @@ use crate::borg_flow_kill::borg_shoot_scoot_safe;
 use crate::borg_io::{borg_keypress, borg_note, ESCAPE};
 use crate::borg_item_use::{
     borg_activate_item, borg_read_scroll, borg_use_staff, borg_use_staff_fail, borg_zap_rod,
+    try_in_order, UseKind::{Consumable, Device, Other},
 };
 use crate::borg_magic::{borg_spell, borg_spell_fail, borg_spell_legal_fail, borg_spell_okay_fail};
 use crate::borg_projection::{borg_distance, borg_los, borg_target};
@@ -112,10 +113,16 @@ pub fn borg_recall(st: &mut BorgState) -> bool {
     // Multiple "recall" fails
     if st.borg.goal.recalling == 0 {
         // Try to "recall"
-        if borg_zap_rod(st, st.item_val.sv_rod_recall)
-            || borg_activate_item(st, st.act.recall)
-            || borg_spell_fail(st, WORD_OF_RECALL, param(Param::escape_recall_fail))
-            || borg_read_scroll(st, st.item_val.sv_scroll_word_of_recall)
+        // borg-reborn-rs (#1558, review of #1569): under
+        // `item_use_consumables_first` the scroll before the rod; a scroll
+        // that cannot be read (blind, confused, no light, amnesia:
+        // `borg_read_scroll`) leaves the rod as the fallback.
+        if try_in_order(st, &[
+            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_recall)),
+            (Other, &|st| borg_activate_item(st, st.act.recall)),
+            (Other, &|st| borg_spell_fail(st, WORD_OF_RECALL, param(Param::escape_recall_fail))),
+            (Consumable, &|st| borg_read_scroll(st, st.item_val.sv_scroll_word_of_recall)),
+        ])
         {
             // do we need to answer "Set recall depth to current depth? [y/n]"
             if st.borg.tr(BI_CDEPTH) < st.borg.tr(BI_MAXDEPTH) && st.borg.tr(BI_CDEPTH) != 0 {
@@ -2178,18 +2185,22 @@ fn try_escape(st: &mut BorgState, b_q: i32) -> Option<EscapeAction> {
         // Try teleportation
         if borg_escape_stair(st)
             || (borg_allow_teleport(st)
-                && (borg_dimension_door(st, allow_fail - param(Param::escape_initial_fail_discount))
-                    || borg_spell_fail(st, TELEPORT_SELF, allow_fail - param(Param::escape_initial_fail_discount))
-                    || borg_spell_fail(st, PORTAL, allow_fail - param(Param::escape_initial_fail_discount))
-                    || borg_shadow_shift(st, allow_fail - param(Param::escape_initial_fail_discount))
-                    || borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)
-                    || borg_activate_item(st, st.act.tele_long)
-                    || borg_read_scroll(st, st.item_val.sv_scroll_teleport)
-                    || borg_dimension_door(st, allow_fail)
-                    || borg_spell_fail(st, TELEPORT_SELF, allow_fail)
-                    || borg_spell_fail(st, PORTAL, allow_fail)
-                    || borg_shadow_shift(st, allow_fail)
-                    || borg_use_staff(st, st.item_val.sv_staff_teleportation)))
+                // borg-reborn-rs (#1558, review of #1569): the Teleportation
+                // scroll before the staff under `item_use_consumables_first`.
+                && try_in_order(st, &[
+                    (Other, &|st| borg_dimension_door(st, allow_fail - param(Param::escape_initial_fail_discount))),
+                    (Other, &|st| borg_spell_fail(st, TELEPORT_SELF, allow_fail - param(Param::escape_initial_fail_discount))),
+                    (Other, &|st| borg_spell_fail(st, PORTAL, allow_fail - param(Param::escape_initial_fail_discount))),
+                    (Other, &|st| borg_shadow_shift(st, allow_fail - param(Param::escape_initial_fail_discount))),
+                    (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)),
+                    (Other, &|st| borg_activate_item(st, st.act.tele_long)),
+                    (Consumable, &|st| borg_read_scroll(st, st.item_val.sv_scroll_teleport)),
+                    (Other, &|st| borg_dimension_door(st, allow_fail)),
+                    (Other, &|st| borg_spell_fail(st, TELEPORT_SELF, allow_fail)),
+                    (Other, &|st| borg_spell_fail(st, PORTAL, allow_fail)),
+                    (Other, &|st| borg_shadow_shift(st, allow_fail)),
+                    (Device, &|st| borg_use_staff(st, st.item_val.sv_staff_teleportation)),
+                ]))
         {
             // Flee!
             borg_note(st, "# Danger Level 2.1");
@@ -2243,14 +2254,17 @@ fn try_escape(st: &mut BorgState, b_q: i32) -> Option<EscapeAction> {
 
         // Teleport via spell
         if borg_allow_teleport(st)
-            && (borg_dimension_door(st, allow_fail)
-                || borg_spell_fail(st, TELEPORT_SELF, allow_fail)
-                || borg_spell_fail(st, PORTAL, allow_fail)
-                || borg_shadow_shift(st, allow_fail)
-                || borg_activate_item(st, st.act.tele_long)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)
-                || borg_read_scroll(st, st.item_val.sv_scroll_teleport)
-                || borg_activate_item(st, st.act.tele_phase))
+            // borg-reborn-rs (#1558, review of #1569): the scroll before the staff.
+            && try_in_order(st, &[
+                (Other, &|st| borg_dimension_door(st, allow_fail)),
+                (Other, &|st| borg_spell_fail(st, TELEPORT_SELF, allow_fail)),
+                (Other, &|st| borg_spell_fail(st, PORTAL, allow_fail)),
+                (Other, &|st| borg_shadow_shift(st, allow_fail)),
+                (Other, &|st| borg_activate_item(st, st.act.tele_long)),
+                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)),
+                (Consumable, &|st| borg_read_scroll(st, st.item_val.sv_scroll_teleport)),
+                (Other, &|st| borg_activate_item(st, st.act.tele_phase)),
+            ])
         {
             // Flee!
             borg_note(st, "# Danger Level 3.2");

@@ -380,17 +380,20 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             return true;
         }
         if danger < st.borg.tr(BI_CURHP) + csw_heal
-            && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)
-                || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-                || borg_quaff_crit(st, false)
-                || (confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
+            // borg-reborn-rs (#1558): the Potion of Healing before the staffs.
+            && try_in_order(st, &[
+                (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+                (Consumable, &|st| borg_quaff_crit(st, false)),
+                (Consumable, &|st| confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
                 // borg-reborn-rs (#1510): the Staff of Cure Light Wounds takes
                 // off the same 20 turns of confusion as the potion.
-                || (confusion_clw_cure() && crate::borg_item_use::borg_use_cure_light_staff(st))
-                || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-                || borg_activate_item(st, st.act.cure_confusion)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_curing))
+                (Device, &|st| confusion_clw_cure() && crate::borg_item_use::borg_use_cure_light_staff(st)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+                (Other, &|st| borg_activate_item(st, st.act.cure_confusion)),
+                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            ])
         {
             borg_note(st, "# Fixing Confusion. Level 2");
             return true;
@@ -452,8 +455,9 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             && st.borg.tr(BI_CURHP)
                 > st.borg.tr(BI_MAXHP) / p(Param::caution_blind_warrior_hp_divisor)
             && st.borg.tr(BI_ESP) != 0;
-        // borg-reborn-rs (#1558): the Potion of Healing is the HP reserve,
-        // not a cure to spend first: it stays behind the staffs (`Other`).
+        // borg-reborn-rs (#1558, review of #1569): the Potion of Healing heals
+        // and cures blindness as the Staff of Healing does, so it is a
+        // consumable like the others and comes before the staffs.
         if !esp_warrior
             && try_in_order(st, &[
                 (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
@@ -466,7 +470,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
                 (Consumable, &|st| borg_quaff_crit(st, true)),
                 (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
                 (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
-                (Other, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
             ])
         {
             borg_note(st, "# Fixing Blindness.");
