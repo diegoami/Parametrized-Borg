@@ -1138,18 +1138,19 @@ pub(crate) fn note_ccw_shortage(st: &mut BorgState) {
     let level = st.borg.time.level;
     if st.think.town_live.ccw_noted_level.replace(level) == Some(level) { return; }
     let band = i64::from(crate::params::value(crate::params::Param::prepared_dl10_min_depth));
-    borg_note(st, &ccw_shortage_message(carried, wanted, journey.depth, band));
+    let start = crate::borg_town_capability::ccw_floor_start();
+    borg_note(st, &ccw_shortage_message(carried, wanted, journey.depth, band, start));
 }
 
 /// #1438's message for a trip at the gate's depth or deeper (the Recall decision
 /// then refuses the destination); #1433 (review of #1478, P3): a shortage on an
 /// earlier trip (bought from DL5) is a stocking target for the DL10 gate, not a
 /// failed readiness check, and says so.
-fn ccw_shortage_message(carried: i32, wanted: i32, depth: i64, band: i64) -> String {
+fn ccw_shortage_message(carried: i32, wanted: i32, depth: i64, band: i64, start: i64) -> String {
     if depth >= band {
         format!("# Town: leaving with {carried} of {wanted} Cure Critical Wounds for DL{depth}; weaker cures do not count (#1438)")
     } else {
-        format!("# Town: leaving with {carried} of {wanted} Cure Critical Wounds; the DL{band} gate wants them, bought from DL{depth} on (#1433)")
+        format!("# Town: leaving with {carried} of {wanted} Cure Critical Wounds; the DL{band} gate wants them, bought from DL{start} on (#1433)")
     }
 }
 
@@ -1159,11 +1160,14 @@ mod ccw_shortage_tests {
 
     #[test]
     fn an_early_shortage_names_the_gate_it_stocks_for() {
-        let at_gate = ccw_shortage_message(1, 3, 10, 10);
+        let at_gate = ccw_shortage_message(1, 3, 10, 10, 5);
         assert!(at_gate.contains("1 of 3 Cure Critical Wounds for DL10"), "{at_gate}");
-        let early = ccw_shortage_message(0, 3, 5, 10);
+        let early = ccw_shortage_message(0, 3, 5, 10, 5);
         assert!(!early.contains("for DL5"), "not a readiness failure at DL5: {early}");
         assert!(early.contains("0 of 3") && early.contains("DL10 gate"), "{early}");
+        // Review of #1478, P3: the start is the configured one, not the trip depth.
+        let later = ccw_shortage_message(0, 3, 7, 10, 5);
+        assert!(later.contains("bought from DL5 on") && !later.contains("DL7"), "{later}");
     }
 }
 

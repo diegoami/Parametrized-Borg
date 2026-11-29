@@ -601,13 +601,16 @@ impl Model {
         if modeled <= 0 { return 0; }
         let per_copy = if id == LIGHT && it.fuel > 0 { it.fuel } else { modeled };
         let other = row[3] - modeled * i64::from(it.qty);
-        let missing = (-row[2] - other).max(0);
-        let copies = ((missing + per_copy - 1) / per_copy).clamp(0, i64::from(it.qty)) as i32;
         // #1433 (review of #1478, P2): an early Cure Critical Wounds target (from
         // DL5, before the gate's DL10) is bought and valued, not a mandatory carry
-        // floor: only the copies the row already protected stay hard.
-        if id == PREP_CCW { return self.ccw_hard_cap().map_or(copies, |cap| copies.min(cap)); }
-        copies
+        // floor: the hard target is the copies the row already protected, counted
+        // across the whole pack (the other stacks subtracted from it), not per stack.
+        let target = match (id == PREP_CCW).then(|| self.ccw_hard_cap()).flatten() {
+            Some(cap) => (-row[2]).min(i64::from(cap) * UNIT),
+            None => -row[2],
+        };
+        let missing = (target - other).max(0);
+        ((missing + per_copy - 1) / per_copy).clamp(0, i64::from(it.qty)) as i32
     }
     /// #1433 (review of #1478, P2): how many Cure Critical Wounds copies stay a
     /// hard floor while the target is the early one, from the policy row's demand
@@ -2642,6 +2645,22 @@ mod tests {
         assert!(m.keep(&stack) > 0, "the copies still carry their value, so the comparison keeps them");
     }
 
+    /// Review of #1478, P2: the hard target counts across the pack. Three
+    /// carried in stacks of two and one (different inscriptions), an early target
+    /// of three and two copies hard: the two together protect two, not three.
+    #[test]
+    fn the_hard_ccw_target_counts_across_stacks() {
+        let mut m = model();
+        m.supplies.push([PACK, 0, PREP_CCW as i64, UNIT]);
+        m.supplies.push([PACK, 1, PREP_CCW as i64, UNIT]);
+        m.curves[PREP_CCW] = [PREP_CCW as i64, 168 * UNIT, -3 * UNIT, 3 * UNIT, 0];
+        m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, 0, UNIT + 1 + 2, 0, 0];
+        let (two, one) = (item(Place::Pack, 0, 2), item(Place::Pack, 1, 1));
+        assert_eq!((m.reserve_keep(&two), m.reserve_keep(&one)), (1, 0), "two copies hard in all, not three");
+        m.curves[TAIL_POLICY][2] = UNIT;
+        assert_eq!((m.reserve_keep(&two), m.reserve_keep(&one)), (2, 1), "no early target: all three, as before");
+    }
+
     /// Review of #1474, P2: the Cure Critical Wounds tail waits for the Recall
     /// gate. With the departure floor funding the row's first three copies, the
     /// fourth adds nothing while the gate holds and something once it clears.
@@ -3628,10 +3647,17 @@ fn ccw_row_on(prepared: bool, copies: i32, floor_flag: i32) -> bool { prepared &
 pub(crate) fn ccw_gate_floor(st: &BorgState, journey: &Journey) -> i32 {
     // #1433 (owner, 2026-11-29): buy toward the gate from `town_ccw_gate_floor_from_depth`
     // (DL5), not only once the trip reaches the gate's own depth (0 = that depth).
-    let from = i64::from(param(Param::town_ccw_gate_floor_from_depth));
-    let start = if from > 0 { from.min(i64::from(param(Param::prepared_dl10_min_depth))) } else { i64::from(param(Param::prepared_dl10_min_depth)) };
-    ccw_floor(param(Param::town_ccw_gate_floor) != 0, journey.depth, start,
+    ccw_floor(param(Param::town_ccw_gate_floor) != 0, journey.depth, ccw_floor_start(),
         st.borg.tr(BI_MAXCLEVEL), param(Param::prepared_dl10_cure_critical_until_clevel), param(Param::prepared_dl10_min_cure_critical))
+}
+
+/// #1433 (review of #1478, P3): the trip depth the Cure Critical Wounds floor
+/// starts at: `town_ccw_gate_floor_from_depth`, held to the gate's own depth, or
+/// the gate's own depth when it is 0.
+pub(crate) fn ccw_floor_start() -> i64 {
+    let band = i64::from(param(Param::prepared_dl10_min_depth));
+    let from = i64::from(param(Param::town_ccw_gate_floor_from_depth));
+    if from > 0 { from.min(band) } else { band }
 }
 
 /// #1433 (review of #1478, P2, P3): whether the Cure Critical Wounds floor is
