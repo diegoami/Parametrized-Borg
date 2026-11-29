@@ -1006,26 +1006,12 @@ borg_param_trait_speed_timed: 0
 # (no wands: C never aims one in town), and the hunt walks to it below CL20
 # (not a Mage or Necromancer below CL25: C's town hunt stays breeders only).
 # A lower min_damage takes more monsters; a higher bonus picks them sooner
-# over the others. Change together. 0 = C.
+# over the others. Experimental settings are listed in harness/README.md. 0 = C.
 # Impact: not on the file's 6-game measure; on 18 classes-18 games (100,000
 # turns) with the shipped list, 2 of 18 play differently (0 deaths, sum of
 # CL 99 as main); with caution_town_never_scary = 1, 3 deaths, CL 89.
 
 borg_param_attack_town_dangerous_on_sight: 0
-borg_param_attack_town_dangerous_min_damage: 6
-borg_param_attack_town_dangerous_bonus_percent: 300
-
-# Follow-ups to the switch above (#637), each 0 = as #619. caster_walk: a
-# Mage or Necromancer below CL25 walks to them too, with half its mana.
-# wand: a wand (not Wonder) may be aimed at them in town, only at them.
-# bonus_whole: the bonus multiplies the danger term of the attack's value
-# too, so they are the target for certain. Each needs on_sight at 1.
-# Impact: not on the file's 6-game measure; see CALIBRATION (#637).
-
-borg_param_attack_town_dangerous_caster_walk: 0
-borg_param_attack_town_dangerous_wand: 0
-borg_param_attack_town_dangerous_bonus_whole: 0
-
 # An unseen attacker (#697, #831): "Something touches you" makes no monster,
 # so no danger, and the Borg rested through it until it died (Blackguards
 # 2078477958 and 2037495442: impaired regeneration, a clear icky thing).
