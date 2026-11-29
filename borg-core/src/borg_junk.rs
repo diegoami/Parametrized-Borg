@@ -1273,7 +1273,8 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
         if item.iqty == 0 || crate::borg_light::keep_fuel_stack(st, i as usize)
             || crate::borg_ranged::keep_stack(st, i as usize)
             || keeps_restore_life(st, i as usize, false, false)
-            || crate::borg_town_home::keep_in_dungeon(st, i as usize) { // borg-reborn-rs (#1241): retain useful Home candidates until town.
+            || crate::borg_town_home::keep_in_dungeon(st, i as usize) // borg-reborn-rs (#1241): retain useful Home candidates until town.
+                && !crate::borg_light::unlight_dead_weight(st, &item) { // (#1540): not a light-only light an Unlight class cannot use.
             continue;
         }
 
@@ -1344,6 +1345,13 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
 
         /* Go Ahead and crush diggers */
         if tval == TV_DIGGING {
+            value = 0;
+        }
+
+        /* borg-reborn-rs (#1540): and a light that is only light, which an
+         * Unlight class (the Necromancer) cannot use: an ego lantern kept
+         * its value above the depth's cutoff for the whole game */
+        if crate::borg_light::unlight_dead_weight(st, &item) {
             value = 0;
         }
 
