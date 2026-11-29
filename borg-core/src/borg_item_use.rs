@@ -538,6 +538,14 @@ pub(crate) fn device_would_fire(st: &mut BorgState, tval: u32, sval: i32) -> boo
     fail <= param(if staff { Param::item_use_staff_use_max_failure } else { Param::item_use_rod_use_max_failure })
 }
 
+/// borg-reborn-rs (#1450): whether the ordinary staff use accepts a staff of
+/// this item level: the failure test of `borg_use_staff_fail` for a sighted,
+/// unconfused Borg (its desperation attempt at a Staff of Teleportation is a
+/// last resort, not a counted escape), without a key.
+pub(crate) fn staff_use_ok(st: &BorgState, level: i32, max_failure: i32) -> bool {
+    device_fail(device_skill(st), level) <= max_failure
+}
+
 /// Attempt to use the given (charged) staff (by sval).
 pub fn borg_use_staff(st: &mut BorgState, sval: i32) -> bool {
     /* borg-reborn-rs (#829): not a teleport under a teleport curse */

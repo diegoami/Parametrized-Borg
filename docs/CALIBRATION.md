@@ -9738,10 +9738,8 @@ The registry holds **2681** parameters with these two.
 One usable long-range teleport now satisfies the DL10 gate and restock
 check (`prepared_dl10_min_teleports`, `restock_dl10_min_teleports`: 1). The
 shops sell no Scroll of Teleportation (`store.txt`, Alchemist); the Magic
-shop's Staff of Teleportation is normal stock, and a staff of a poor device
-user counts 1 rather than its charges (`borg_trait.rs`, activation failure
-of 50% or more), so the counts of 2, 3, 5 and 8 could only come from the
-dungeon. The shipped DL20 restock and DL26 gates want 2, DL36's teleport or
+shop's Staff of Teleportation is normal stock, so the counts of 2, 3, 5 and
+8 could only come from the dungeon. The shipped DL20 restock and DL26 gates want 2, DL36's teleport or
 Teleport Level 2. DL21 wants fire and one other basic resist, DL26 any two of
 cold, lightning and acid from any source (worn, swap gear or a Resistance
 spell, as the single checks count them) through the new combined check, with
@@ -9768,3 +9766,26 @@ copies (was 2) and the Cure Serious staples 2 higher per class.
 | `town_ccw_gate_floor` | 0 | 1 | flag | 0–1 | see `params.rs` |
 
 [Handover](handover/2026-11-28-1438-dl10-teleport.md)
+
+## A staff is used from a stack that has a charge (#1450)
+
+`item_use_staff_charged_stack` (shipped 1, compiled default 0, RULES 28): the
+staff uses, their failure probes and the readiness teleport count pick the
+stack of a staff through `borg_slot_charged`, the smallest pile that still has
+a charge, in place of `borg_slot`, the smallest pile whether or not it is
+empty. An empty singleton beside a charged stack of the same staff no longer
+refuses the use. 0 is the earlier choice.
+
+Readiness counts a Staff of Teleportation's charges only while the ordinary
+staff-use failure limit (`item_use_staff_use_max_failure`) lets the Borg use it.
+A staff has no activation, so the `BI_ATELEPORT + BI_AESCAPE` trait sum credits
+its charges whatever its failure rate (`borg_activate_failure` answers 100 for
+an item without an activation); the readiness count does not. Correction of
+the #1438 text above: that sum was not what held a poor device user's staff
+back.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `item_use_staff_charged_stack` | 0 | 1 | flag | 0–1 | see `params.rs` |
+
+[Handover](handover/2026-11-28-1450-staff-stack.md)

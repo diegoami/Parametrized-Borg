@@ -1289,56 +1289,88 @@ pub(crate) fn check_town_recall(st: &mut BorgState, case: &str) -> ! {
     std::process::exit(0);
 }
 
-/// borg-reborn-rs (#1438): the readiness counts of a real pack. An empty
-/// Staff of Teleportation is one escape in `BI_AESCAPE` and no use; a charged
-/// one is its charges (when the Borg can use it) and not also the staff; a
-/// Teleport Level stack is its scrolls, once.
+/// borg-reborn-rs (#1438, #1450): the readiness counts of a real pack. An
+/// empty Staff of Teleportation is one escape in `BI_AESCAPE` and no use; a
+/// charged one is its charges when the ordinary staff-use failure limit lets
+/// the Borg use it (the cases ending `-lenient` and `-strict` run under
+/// `item_use_staff_use_max_failure` 1000 and 0, so the expected count does not
+/// come from the code under test); a Teleport Level stack is its scrolls, once.
+/// With a split pack (an empty singleton and a charged stack) the use takes the
+/// charged stack, and `-off` (`item_use_staff_charged_stack` 0) the empty one.
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
     use crate::borg_headers::borg_trait_h::{BI_AESCAPE, BI_ATELEPORT, BI_ATELEPORTLVL};
+    use crate::headers::list_tvals_h::TV_STAFF;
 
     assert_eq!(engine::player_depth(), 0);
-    engine::carry_test_escapes(st, case);
+    let fixture = ["-lenient", "-strict", "-off"].iter().find_map(|suffix| case.strip_suffix(suffix)).unwrap_or(case);
+    engine::carry_test_escapes(st, fixture);
     crate::borg_item::borg_find_all_items(st);
     crate::borg_trait::borg_notice(st, true);
     let tr = |st: &BorgState, index| st.borg.tr(index);
-    let uses = (st.prepared.use_teleports, st.prepared.use_teleport_or_level);
+    let value = |p| crate::params::value(p);
+    let uses = (
+        crate::borg_prepared::teleport_uses(st, &value, false),
+        crate::borg_prepared::teleport_uses(st, &value, true),
+    );
+    let sval = st.item_val.sv_staff_teleportation;
+    let slot_of = |st: &BorgState, charged: bool| st.items.items.iter().position(|item| {
+        u32::from(item.tval) == TV_STAFF && i32::from(item.sval) == sval && (item.pval > 0) == charged
+    });
+    // The checked use (`borg_use_staff_fail`): the keys it queues, if any.
+    let checked_use = |st: &mut BorgState| {
+        assert!(st.io.queued_keys().is_empty());
+        let used = crate::borg_item_use::borg_use_staff_fail(st, sval);
+        (used, st.io.queued_keys())
+    };
+    let letter = |slot: usize| engine::all_letters_nohjkl(slot as i32) as i8 as keycode_t;
+    let u = keycode_t::from(b'u');
     match case {
         "empty-staff" => {
             assert_eq!(tr(st, BI_AESCAPE), 1, "the old count credits the empty staff");
             assert_eq!(uses, (0, 0), "an empty staff is no use");
         }
-        "charged-staff" => {
-            // The staff is one in `BI_AESCAPE`, its three charges too when its
-            // failure rate allows; the readiness count is the charges only.
-            let charges = tr(st, BI_AESCAPE) - 1;
-            assert!(charges == 0 || charges == 3, "charges {charges}");
-            assert_eq!(uses, (charges, 0));
+        "charged-staff-lenient" | "charged-staff-strict" => {
+            // A staff has no activation, so the old count credits its charges
+            // whatever the failure limit: 1 for the staff, 3 for the charges.
+            assert_eq!(tr(st, BI_AESCAPE), 4, "the old count");
+            let charged = slot_of(st, true).expect("a charged stack");
+            let (used, keys) = checked_use(st);
+            if case.ends_with("-lenient") {
+                assert_eq!(uses, (3, 0));
+                assert_eq!((used, keys), (true, vec![u, letter(charged)]));
+            } else {
+                assert_eq!(uses, (0, 0), "the staff use declines it, so it is no escape");
+                assert_eq!((used, keys), (false, vec![]));
+            }
         }
-        "split-staffs" => {
-            // An empty singleton and a charged stack of two (#1450). The three
-            // staffs are three in `BI_AESCAPE`, the four charges too when the
-            // failure rate allows; the readiness count is the charges, which the
-            // use now reaches: it picks the charged stack, not the smaller empty one.
-            let charges = tr(st, BI_AESCAPE) - 3;
-            assert!(charges == 0 || charges == 4, "charges {charges}");
-            assert_eq!(uses, (charges, 0));
-            let sval = st.item_val.sv_staff_teleportation;
-            let charged = st.items.items.iter().position(|item| {
-                u32::from(item.tval) == crate::headers::list_tvals_h::TV_STAFF && i32::from(item.sval) == sval && item.pval > 0
-            }).expect("a charged stack");
-            let empty = st.items.items.iter().position(|item| {
-                u32::from(item.tval) == crate::headers::list_tvals_h::TV_STAFF && i32::from(item.sval) == sval && item.pval == 0
-            }).expect("an empty stack");
+        "split-staffs-lenient" | "split-staffs-strict" | "split-staffs-off" => {
+            // An empty singleton and a charged stack of two: three staffs and four
+            // charges in the old count.
+            assert_eq!(tr(st, BI_AESCAPE), 7, "the old count");
+            let (charged, empty) = (slot_of(st, true).expect("a charged stack"), slot_of(st, false).expect("an empty stack"));
             assert_ne!(charged, empty);
-            assert_eq!(crate::borg_inventory::borg_slot(st, crate::headers::list_tvals_h::TV_STAFF as i32, sval), empty as i32,
-                "the plain choice is the smaller, empty pile");
-            assert_eq!(crate::borg_inventory::borg_slot_charged(st, crate::headers::list_tvals_h::TV_STAFF as i32, sval), charged as i32);
-            // The use takes the charged stack: 'u' and its letter.
-            assert!(st.io.queued_keys().is_empty());
-            assert!(crate::borg_item_use::borg_use_staff(st, sval), "a charged stack is used");
-            let letter = engine::all_letters_nohjkl(charged as i32) as i8 as keycode_t;
-            assert_eq!(st.io.queued_keys(), vec![keycode_t::from(b'u'), letter], "the charged stack's letter");
+            let plain = crate::borg_inventory::borg_slot(st, TV_STAFF as i32, sval);
+            assert_eq!(plain, empty as i32, "the plain choice is the smaller, empty pile");
+            let picked = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, sval);
+            let (used, keys) = checked_use(st);
+            match case {
+                "split-staffs-lenient" => {
+                    assert_eq!(picked, charged as i32);
+                    assert_eq!(uses, (4, 0));
+                    assert_eq!((used, keys), (true, vec![u, letter(charged)]), "the charged stack's letter");
+                }
+                "split-staffs-strict" => {
+                    assert_eq!(picked, charged as i32);
+                    assert_eq!(uses, (0, 0), "reachable, but the failure limit declines it");
+                    assert_eq!((used, keys), (false, vec![]));
+                }
+                _ => {
+                    assert_eq!(picked, empty as i32, "the switch off: the earlier choice");
+                    assert_eq!(uses, (0, 0), "the empty singleton is picked and refused");
+                    assert_eq!((used, keys), (false, vec![]));
+                }
+            }
         }
         "cooling-activation" => {
             assert_eq!(tr(st, BI_ATELEPORT), 1, "the old count credits the cloak");
