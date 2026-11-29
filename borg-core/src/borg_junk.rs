@@ -38,7 +38,7 @@ use crate::borg_headers::borg_item_h::borg_item;
 use crate::borg_headers::borg_trait_h::{
     BI_AMISSILES, BI_AMMO_POWER, BI_AMMO_TVAL, BI_ASTFDEST, BI_ATELEPORTLVL, BI_ATPORTOTHER, BI_CARRY, BI_CCON, BI_CDEPTH,
     BI_CDEX, BI_CINT, BI_CLASS, BI_CLEVEL, BI_CSTR, BI_CURHP, BI_CWIS, BI_FOOD, BI_GOLD,
-    BI_GOOD_S_CHG, BI_ISFIXEXP, BI_ISFULL, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXCLEVEL, BI_MAXDEPTH,
+    BI_GOOD_S_CHG, BI_ISCONFUSED, BI_ISFIXEXP, BI_ISFULL, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXCLEVEL, BI_MAXDEPTH,
     BI_MAXHP, BI_MAXSP, BI_QUIVER_SLOTS, BI_SPEED, BI_WEIGHT,
 };
 use crate::headers::list_options_h::OPT_birth_randarts;
@@ -986,6 +986,14 @@ pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
     {
         return None;
     }
+    // Review of #1551 (P3): the step is optional, and a confused walk goes
+    // astray. player-util.c:player_confuse_dir turns 75% of the directions
+    // into a random one (cmd-cave.c:do_cmd_walk), into a square this loop
+    // did not check or a turn spent without moving. Wait for the confusion
+    // to pass; a drop from clear floor, above, is not held up.
+    if st.borg.tr(BI_ISCONFUSED) != 0 {
+        return Some(false);
+    }
     for direction in 0..8 {
         let nx = x + i32::from(engine::ddx_ddd(direction));
         let ny = y + i32::from(engine::ddy_ddd(direction));
@@ -1273,7 +1281,8 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
         if item.iqty == 0 || crate::borg_light::keep_fuel_stack(st, i as usize)
             || crate::borg_ranged::keep_stack(st, i as usize)
             || keeps_restore_life(st, i as usize, false, false)
-            || crate::borg_town_home::keep_in_dungeon(st, i as usize) { // borg-reborn-rs (#1241): retain useful Home candidates until town.
+            || crate::borg_town_home::keep_in_dungeon(st, i as usize) // borg-reborn-rs (#1241): retain useful Home candidates until town.
+                && !crate::borg_light::unlight_dead_weight(st, &item) { // (#1540): not a light-only light an Unlight class cannot use.
             continue;
         }
 
@@ -1347,6 +1356,13 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
             value = 0;
         }
 
+        /* borg-reborn-rs (#1540): and a light that is only light, which an
+         * Unlight class (the Necromancer) cannot use: an ego lantern kept
+         * its value above the depth's cutoff for the whole game */
+        if crate::borg_light::unlight_dead_weight(st, &item) {
+            value = 0;
+        }
+
         /* Crush missiles that aren't mine */
         if (tval == TV_SHOT || tval == TV_ARROW || tval == TV_BOLT)
             && i32::from(item.tval) != st.borg.tr(BI_AMMO_TVAL)
@@ -1405,6 +1421,22 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
 
     /* if we found something junky, junk it */
     if b_i != -1 {
+        /* borg-reborn-rs (#1540, review of #1542): the drop is ignored where
+         * it lands, under the Borg. Off clear floor (stairs, a trap, a glyph,
+         * a pile) the engine scatters it, and `pickup_always` takes it back
+         * on the next step, so step to clear floor first, as `drop_surplus`
+         * does (#1397). Review of #1551 (P2): the what-if scan restored the
+         * item but left the traits (speed, weight) of the last simulated
+         * removal, and the step weighs the danger of the grid it walks to
+         * by them: examine the real pack first. */
+        if fix {
+            crate::borg_trait::borg_notice(st, true);
+            fix = false;
+        }
+        if let Some(stepped) = step_to_drop_floor(st) {
+            return stepped;
+        }
+
         /* Message (C prints the value of the last item scanned) */
         note_desc(st, "# Dropping junk ", b_i, &format!(" (valued at {})", value));
 
