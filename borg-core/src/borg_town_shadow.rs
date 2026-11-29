@@ -771,6 +771,9 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
             }
         }
     }
+    // #1511 (review of 2ebe873d, P1): the purchase caps on the candidates the solver
+    // and the model are both built from, so a replay of the record sees the same stock.
+    crate::borg_town_capability::cap_stock(st, &mut stock);
     let capability = crate::borg_town_capability::observe(st, &stock, &kit,
         crate::borg_town_utility::Journey::of(st), gold_after_urgent);
     // PR #1459 rereview: a Home purchase needs a move left for its deposit.
