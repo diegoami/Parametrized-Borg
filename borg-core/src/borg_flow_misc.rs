@@ -1415,8 +1415,9 @@ pub fn borg_check_rest(st: &mut BorgState, y: i32, x: i32) -> bool {
 }
 
 /// Shared safety checks for ordinary rests and recovery from timed conditions.
-/// Complete rest can clear those conditions even with full HP and combat
-/// regeneration (player-util.c:player_resting_complete_special).
+/// Complete rest permits full-HP combat regenerators to wait for timed effects
+/// (player-util.c:player_resting_complete_special:1495-1510 and
+/// player-timed.c:player_timed_continues_rest:1142-1153).
 pub(crate) fn borg_rest_safe(st: &mut BorgState, y: i32, x: i32) -> bool {
     let mut borg_in_vault = false;
 
