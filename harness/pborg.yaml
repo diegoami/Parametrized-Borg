@@ -282,6 +282,12 @@ borg_param_town_home_stack_limit: 2
 borg_param_town_home_reject_unwanted: 1
 # #1253: discard known harmful consumables on a safe turn in town.
 borg_param_junk_discard_harmful_in_town: 1
+# #1481: ignore a known harmful stack only where Angband then drops it: off
+# a shop entrance (step to clear floor first), and drop a stack already marked
+# ignored instead of unmarking it. A Priest on the Alchemist's entrance
+# toggled Ignore on 5 Potions of Slowness 1,167 times at one game turn.
+# Shipped on as a fix (RULES 28); the effect on play is not measured.
+borg_param_junk_harmful_ignore_off_shop: 1
 # #1241: prioritize useful reserves, spare equipment and devices at Home.
 # Enabled by owner during early alpha (#1247).
 borg_param_town_home_reserve: 1
