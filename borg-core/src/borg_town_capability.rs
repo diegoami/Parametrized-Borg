@@ -1369,7 +1369,7 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
     // afflictions is worth a bonus for each after the first (`MULTI_CURE`). A
     // potion is not counted: Cure Critical Wounds has rows of its own, which
     // this bonus must not outbid.
-    if multicure_on() && matches!(tval, TV_WAND | TV_ROD | TV_STAFF | TV_MUSHROOM) {
+    if multicure_on() && multicure_kind(st, tval, sval) {
         let extra = multicure_extra(&out);
         if extra > 0 { out.push((MULTI_CURE, extra * UNIT)); }
     }
@@ -2063,11 +2063,11 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // rows are paid, so Recall, the staples and Cure Critical Wounds come first.
     // The weight is in the model, so a recorded plan replays as scored.
     if multicure_on() {
-        let weight = if dear_now {
-            scale_percent(cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), param(Param::town_multicure_percent)) * MULTICURE_TARGET
-        } else { 0 };
+        let (weight, demand) = multicure_row(
+            scale_percent(cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), param(Param::town_multicure_percent)),
+            dear_now, model.curves[MULTI_CURE][3] + model.curves[MULTI_CURE][4]);
         model.curves[MULTI_CURE][1] = weight;
-        model.curves[MULTI_CURE][2] = -MULTICURE_TARGET * UNIT;
+        model.curves[MULTI_CURE][2] = demand;
     }
     debug_assert!(model.valid());
     model
@@ -2080,6 +2080,34 @@ fn set_row(model: &mut Model, row: [i64; 5]) {
     let at = row[0] as usize;
     while model.curves.len() < at { model.curves.push([model.curves.len() as i64, 0, UNIT, 0, 0]); }
     if model.curves.len() == at { model.curves.push(row); } else { model.curves[at] = row; }
+}
+
+/// borg-reborn-rs (#1504): the multi-cure row's weight and demand. `unit` is one
+/// extra affliction's value (`town_multicure_percent` of the trip weight). Once the
+/// dear rows are paid the row wants `MULTICURE_TARGET` extras. Before, it wants
+/// none more, but what is carried (the pack or the Home, in units) stays worth
+/// its full value and is a requirement the disposals keep: buying a device spends
+/// the purse below the gate, and a bonus that vanished then would make the Borg
+/// sell or drop what it had just bought. A further device adds nothing there.
+fn multicure_row(unit: i64, dear: bool, carried: i64) -> (i64, i64) {
+    let target = if dear { MULTICURE_TARGET * UNIT } else { carried.clamp(0, MULTICURE_TARGET * UNIT) };
+    if target <= 0 { return (0, -MULTICURE_TARGET * UNIT); }
+    (unit.saturating_mul(target) / UNIT, -target)
+}
+
+/// borg-reborn-rs (#1504): the wares the core uses on an affliction, so a bonus
+/// never pays for one it would not use: a Rod or Staff of Curing and of Healing
+/// (`borg_recover`, `borg_caution`, `borg_poison`), the Mushrooms of Fast Recovery
+/// and Clear Mind (`borg_eat` there). A Staff of Cure Light Wounds and the Mushroom
+/// of Second Sight have no use code, so they are not counted.
+fn multicure_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
+    let v = &st.item_val;
+    match tval {
+        TV_ROD => sval == v.sv_rod_curing || sval == v.sv_rod_healing,
+        TV_STAFF => sval == v.sv_staff_curing || sval == v.sv_staff_healing,
+        TV_MUSHROOM => sval == v.sv_mush_fast_recovery || sval == v.sv_mush_cure_mind,
+        _ => false,
+    }
 }
 
 /// borg-reborn-rs (#1504): whether the multi-cure row exists.
@@ -2841,6 +2869,26 @@ mod tests {
         m.curves.truncate(TAIL_POLICY + 1);
         assert!(m.valid(), "an older record has no bonus row");
         assert_eq!(m.tails(), [0; 4]);
+    }
+
+    /// #1504: what is carried keeps its bonus below the Recall gate, so a purchase
+    /// that spends the purse under it is not sold or dropped; a further device adds
+    /// nothing there; above the gate the row wants all four extras.
+    #[test]
+    fn a_carried_multi_cure_ware_keeps_its_bonus_below_the_gate() {
+        let unit = 100;
+        assert_eq!(multicure_row(unit, false, 0), (0, -MULTICURE_TARGET * UNIT), "nothing carried, gate not paid: worth nothing");
+        assert_eq!(multicure_row(unit, true, 0), (400, -4 * UNIT), "gate paid: four extras");
+        assert_eq!(multicure_row(unit, false, 4 * UNIT), (400, -4 * UNIT), "a Rod of Curing carried: kept at full value");
+        assert_eq!(multicure_row(unit, false, 9 * UNIT), (400, -4 * UNIT), "never past the target");
+        let (w, d) = multicure_row(unit, false, 2 * UNIT);
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        m.curves[MULTI_CURE] = [MULTI_CURE as i64, w, d, 2 * UNIT, 0];
+        assert_eq!(m.gain(&[(MULTI_CURE, -2 * UNIT)]), -200, "what is carried is worth its value");
+        assert_eq!(m.gain(&[(MULTI_CURE, 2 * UNIT)]), 0, "a second ware adds nothing below the gate");
+        let stack = item(Place::Pack, 0, 1);
+        m.supplies.push([PACK, 0, MULTI_CURE as i64, 2 * UNIT]);
+        assert_eq!(m.reserve_keep(&stack), 1, "and the disposals keep it");
     }
 
     /// #1504: `set_row` pads a short model and overwrites the default row of a

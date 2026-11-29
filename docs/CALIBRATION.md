@@ -990,8 +990,8 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_confusion_cure_when_stuck` | 0 | flag | 0–1 | `borg_caution.rs:2352` |
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2103` |
-| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:4156` |
-| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:4149` |
+| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:4253` |
+| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:4246` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:1932` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1935` |
 | `town_csw_reserve_percent` | 0 | percent | 0–1000 | `borg_town_capability.rs:1903` |
@@ -3389,7 +3389,7 @@ digger 500 gold.
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:1616` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1356` |
 | `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1440` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:3736` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:3833` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -7530,7 +7530,7 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1513` |
 | `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:1714` |
 | `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:1715` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:3777` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:3874` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7604,7 +7604,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:3955` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:4052` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1651` |
 
 ## Grouped monster messages (#915)
@@ -7775,7 +7775,8 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
   next to nothing there. The variety is at most one device per situation, four
   devices, not a long list.
 - **`town_multicure_percent`** (#1504; compiled 0, **shipped 24**; per class
-  with `@<class>`). Above 0 a Wand, Rod, Staff or Mushroom that answers several
+  with `@<class>`). Above 0 a Rod or Staff of Curing or of Healing, or a Mushroom of Fast Recovery or Clear Mind (the
+  wares the core uses; not a Staff of Cure Light Wounds or Second Sight, which it never uses), that answers several
   afflictions (poison, confusion, blindness, fear, cuts, stun: `reduction_cap`)
   supplies one unit of a row of its own (`MULTI_CURE`, after the policy row so
   an older record keeps its rows) for each affliction after the first, at most
@@ -7783,7 +7784,9 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
   weight each, so it has a ceiling and a second device adds nothing past it, and
   it is worth nothing until the dear rows are paid
   (`town_prepared_dear_after_recall`), so Recall, the staples and Cure Critical
-  Wounds come first. A potion is not counted. At the object.txt costs (base,
+  Wounds come first, except for what is already carried (the pack or the Home),
+  which keeps its full bonus below the gate so a purchase that spends the purse
+  under it is not sold or dropped. A potion is not counted. At the object.txt costs (base,
   before the shop's markup): Staff of Curing 500 gold (blindness, cuts, poison,
   stun, confusion: four extra), Rod of Curing 1000 (the same), Mushroom of Fast
   Recovery 200 (stun, cuts, poison, blindness: three), Clear Mind 200 (confusion,
@@ -7922,9 +7925,9 @@ These are P9 candidates. The shipped settings are neutral during P8.
 |---|---|---|---|---|
 | `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:326` |
 | `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:327` |
-| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:4150` |
+| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:4247` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1307` |
-| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:3785` |
+| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:3882` |
 | `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1686` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1187` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:260` |

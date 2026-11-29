@@ -411,15 +411,16 @@ borg_param_town_device_escape_min_gold: 3000
 
 # The multi-cure bonus (#1504, owner, 2026-11-29: "increase the value of multi
 # cure devices"; buy the cures a Black Market has "if available and
-# affordable"; a hypothesis until borg-zoo measures it). A Wand, Rod or Staff or
-# a Mushroom that answers several afflictions (poison, confusion, blindness,
-# fear, cuts, stun) is worth this percent of the trip weight for each one after
+# affordable"; a hypothesis until borg-zoo measures it). A Rod or Staff of Curing or
+# of Healing, or a Mushroom of Fast Recovery or Clear Mind (the wares the core uses),
+# that answers several afflictions (poison, confusion, blindness, fear, cuts, stun) is worth this percent of the trip weight for each one after
 # the first, at most four (a Staff or Rod of Curing answers five), on top of the
 # rows it already fills. 24: three copies of a shared prepared row (8) for each
 # extra affliction, so a Rod of Curing is worth about as much as a Cure Critical
 # Wounds row copy, to be bought with spare gold only: it counts once the dear
 # rows are paid (town_prepared_dear_after_recall), after Recall, the staples and
-# Cure Critical Wounds. A potion is not counted. The Black Market's budget
+# Cure Critical Wounds; what is carried keeps its bonus below that gate, so it is
+# not sold or dropped after the purchase. A potion is not counted. The Black Market's budget
 # (borg_black_market_max_percentage, 500 kept back) is unchanged. 0 = off.
 borg_param_town_multicure_percent: 24
 
@@ -486,7 +487,12 @@ borg_param_town_staple_ccw: 4
 # borg-zoo measures it): the knee 12 -> 8 and the curve scale 175 -> 125 below, and
 # each class's by about the same ratio (knee x 2/3, scale x 5/7), much less buying of
 # spares; the reserve of 6 stays, so the first six are still bought first.
-borg_param_town_staple_phase: 8
+# #1503 (owner, 2026-11-29: "the curve should make it buy less phase doors"):
+# the knee 8 -> 6 and the curve scale 125 -> 100 (each class's by the same ratio,
+# 0.75 and 0.8: knee Warrior, Paladin, Rogue, Blackguard 8, Ranger 11; scale
+# Warrior 42, Priest 71, Paladin 57, Rogue 71, Ranger 85, Blackguard 28). The
+# reserve (3, class values unchanged) is what keeps it there.
+borg_param_town_staple_phase: 6
 borg_param_town_staple_oil: 10
 borg_param_town_staple_food: 4
 borg_param_town_staple_light: 4
@@ -600,15 +606,16 @@ borg_param_town_recall_value_percent: 100
 # scroll is valued on a diminishing curve on the trip weight, each worth less
 # than the last and never nothing, with the reserve a requirement on top.
 # Higher values the spares more. 0 = before #859 (the reserve alone).
-# 250 (owner, 2026-11-29: "do not buy so few; buy more when money can be
+# 180 (#1503, owner, 2026-11-29: "the curve for WoR is also too much", after
+# 250; before that "do not buy so few; buy more when money can be
 # spared", then 400 and 300 were each "too much"; a hypothesis until
 # borg-zoo measures it): weight and demand scale together, so at the usual
-# trip weight the third scroll is worth about two and a half times what it
-# was at 110 (400: four times), and spares are bought whenever the purse has
+# trip weight the third scroll is worth about 1.8 times what it
+# was at 110 (250: 2.5 times, 400: four times), and spares are bought whenever the purse has
 # more than buy_recall_from_gold left. town_recall_value_percent is not read
 # while this is above 0 (the curve does not use the walk it saves).
 
-borg_param_town_recall_curve_scale_percent: 250
+borg_param_town_recall_curve_scale_percent: 180
 
 # The first Word of Recall is urgent (#859, owner: "Word of recall should have
 # a high value"): when the next trip reaches prepared_recall_depth and none
@@ -1325,7 +1332,7 @@ borg_param_town_heal_curve_scale_percent: 100
 # Door curve stretches as healing's (weight and demand together); the oil
 # scale weights each flask's thrown damage (flasks kept as lantern fuel are
 # not changed). 100 = before #682. Class exceptions are below.
-borg_param_town_phase_curve_scale_percent: 125
+borg_param_town_phase_curve_scale_percent: 100
 borg_param_town_oil_curve_scale_percent: 100
 
 # #1119: first discretionary radius-one room-lighting cast needs evidence of darkness.
@@ -1389,8 +1396,11 @@ borg_param_town_ranger_arrows_curve_scale_percent: 0
 # weight, never bought). Impact: see CALIBRATION (#831).
 
 borg_param_town_invisible_count: 2
-borg_param_town_invisible_percent: 15
-borg_param_town_invisible_evil_percent: 8
+# #1503 (owner, 2026-11-29: "and detect invisible", then the 15/8/2 -> 10/5/1
+# proposed "too steep"): the read curve 15/8/2 -> 12/6/2 percent (a fifth off the
+# first two; the spell classes' 2 stays). The prepared copies stay at 3.
+borg_param_town_invisible_percent: 12
+borg_param_town_invisible_evil_percent: 6
 borg_param_town_invisible_spell_percent: 2
 
 # Phase Door reserve (#761, owner 2026-11-20: "we need to value phase doors
@@ -2488,7 +2498,7 @@ borg_param_attack_preference_warrior_thrown_permille: 1200
 borg_param_town_heal_curve_scale_percent_warrior: 50
 borg_param_town_heal_reserve_hp_percent_warrior: 100
 borg_param_town_devices_percent__warrior: 75
-borg_param_town_phase_curve_scale_percent__warrior: 53
+borg_param_town_phase_curve_scale_percent__warrior: 42
 borg_param_caution_breeder_hunt_max_count__warrior: 7
 borg_param_prepared_dl2_min_clevel__warrior: 6
 borg_param_prepared_dl34_min_hp__warrior: 0
@@ -2500,7 +2510,7 @@ borg_param_prepared_deep_clevel_offset__warrior: 7
 borg_param_prepared_deep_min_clevel__warrior: 0
 borg_param_prepared_deep_max_clevel__warrior: 40
 borg_param_town_staple_clw__warrior: 7
-borg_param_town_staple_phase__warrior: 10
+borg_param_town_staple_phase__warrior: 8
 borg_param_town_staple_oil__warrior: 15
 borg_param_attack_throw_point_blank_divisor__warrior: 0
 borg_param_stair_scum_slack_steps__warrior: 4
@@ -2555,7 +2565,7 @@ borg_param_attack_preference_priest_spell_permille: 1700
 borg_param_town_heal_curve_scale_percent_priest: 125
 borg_param_town_heal_reserve_hp_percent_priest: 250
 borg_param_town_devices_percent__priest: 125
-borg_param_town_phase_curve_scale_percent__priest: 89
+borg_param_town_phase_curve_scale_percent__priest: 71
 borg_param_town_oil_curve_scale_percent__priest: 150
 borg_param_light_detect_evil_spell_min_level__priest: 10
 borg_param_prepared_dl2_min_clevel__priest: 10
@@ -2602,7 +2612,7 @@ borg_param_attack_preference_paladin_melee_permille: 1800
 borg_param_attack_preference_paladin_spell_permille: 1200
 borg_param_town_heal_curve_scale_percent_paladin: 75
 borg_param_town_heal_reserve_hp_percent_paladin: 150
-borg_param_town_phase_curve_scale_percent__paladin: 71
+borg_param_town_phase_curve_scale_percent__paladin: 57
 borg_param_town_oil_curve_scale_percent__paladin: 125
 borg_param_light_detect_evil_spell_min_level__paladin: 10
 borg_param_caution_breeder_hunt_max_count__paladin: 6
@@ -2615,7 +2625,7 @@ borg_param_prepared_deep_clevel_offset__paladin: 9
 borg_param_prepared_deep_min_clevel__paladin: 0
 borg_param_prepared_deep_max_clevel__paladin: 42
 borg_param_town_staple_clw__paladin: 5
-borg_param_town_staple_phase__paladin: 10
+borg_param_town_staple_phase__paladin: 8
 borg_param_town_staple_oil__paladin: 11
 borg_param_attack_throw_point_blank_divisor__paladin: 0
 borg_param_explore_bfs_max_hp__paladin: 31
@@ -2627,7 +2637,7 @@ borg_param_attack_preference_rogue_projectile_permille: 1300
 borg_param_attack_preference_rogue_thrown_permille: 1600
 borg_param_attack_arrow_point_blank_divisor_rogue: 3
 borg_param_town_devices_percent__rogue: 135
-borg_param_town_phase_curve_scale_percent__rogue: 89
+borg_param_town_phase_curve_scale_percent__rogue: 71
 borg_param_town_oil_curve_scale_percent__rogue: 125
 borg_param_caution_breeder_hunt_max_count__rogue: 6
 borg_param_prepared_dl2_min_clevel__rogue: 7
@@ -2639,7 +2649,7 @@ borg_param_prepared_mid_clevel_offset__rogue: 0
 borg_param_prepared_deep_clevel_offset__rogue: 12
 borg_param_prepared_deep_min_clevel__rogue: 0
 borg_param_prepared_deep_max_clevel__rogue: 45
-borg_param_town_staple_phase__rogue: 10
+borg_param_town_staple_phase__rogue: 8
 borg_param_attack_throw_point_blank_divisor__rogue: 0
 borg_param_explore_bfs_max_hp__rogue: 33
 borg_param_stair_scum_slack_steps__rogue: 3
@@ -2649,7 +2659,7 @@ borg_param_town_quiver_trim_reserve__rogue: 60
 borg_param_attack_preference_ranger_projectile_permille: 2000
 borg_param_attack_arrow_point_blank_divisor_ranger: 2
 borg_param_town_devices_percent__ranger: 115
-borg_param_town_phase_curve_scale_percent__ranger: 106
+borg_param_town_phase_curve_scale_percent__ranger: 85
 borg_param_town_phase_reserve__ranger: 10
 borg_param_town_first_cure__ranger: 2
 borg_param_town_oil_curve_scale_percent__ranger: 50
@@ -2667,7 +2677,7 @@ borg_param_town_oil_apart__ranger: 0
 borg_param_town_ranger_arrows_max__ranger: 50
 borg_param_town_ranger_arrows_curve_scale_percent__ranger: 50
 borg_param_town_staple_clw__ranger: 7
-borg_param_town_staple_phase__ranger: 14
+borg_param_town_staple_phase__ranger: 11
 borg_param_town_staple_oil__ranger: 6
 borg_param_explore_bfs_max_hp__ranger: 41
 borg_param_stair_scum_slack_steps__ranger: 3
@@ -2677,7 +2687,7 @@ borg_param_town_departure_free_weight__ranger: 110
 # blackguard
 borg_param_attack_preference_blackguard_melee_permille: 1600
 borg_param_attack_preference_blackguard_spell_permille: 1400
-borg_param_town_phase_curve_scale_percent__blackguard: 35
+borg_param_town_phase_curve_scale_percent__blackguard: 28
 borg_param_caution_breeder_hunt_max_count__blackguard: 8
 borg_param_prepared_dl2_min_clevel__blackguard: 7
 borg_param_prepared_dl34_min_hp__blackguard: 0
@@ -2689,7 +2699,7 @@ borg_param_prepared_deep_clevel_offset__blackguard: 7
 borg_param_prepared_deep_min_clevel__blackguard: 0
 borg_param_prepared_deep_max_clevel__blackguard: 40
 borg_param_town_staple_clw__blackguard: 7
-borg_param_town_staple_phase__blackguard: 10
+borg_param_town_staple_phase__blackguard: 8
 borg_param_town_staple_oil__blackguard: 14
 borg_param_town_phase_reserve__blackguard: 10
 borg_param_attack_throw_point_blank_divisor__blackguard: 0
