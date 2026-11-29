@@ -35,9 +35,13 @@ prepared row and its tail, the requirement tails, the healing reserve and curve,
 the Home reserves). With the floor off and all of those set to zero the Borg
 still bought five, so no live control isolates the floor. The floor's own value
 is proven in the planner model (`the_ccw_row_covers_the_departure_gate`: the
-third copy is worth something with the floor and nothing without), and its
-shortage note has a live control: with `town_ccw_gate_floor` 0 the same visit
-reports nothing.
+third copy is worth something with the floor and nothing without), which builds
+its own requirement; the live planner's requirement is checked natively
+(`CcwRowTest`: the Critical row of the model `resupply_model` builds has a demand
+of three copies and a positive weight on a first DL10 trip, and is empty with
+`town_ccw_gate_floor` 0 or a trip above the floor's start; it **fails when the
+planner is made to ignore the floor**). The shortage note has a live control too:
+with `town_ccw_gate_floor` 0 the same visit reports nothing.
 
 **3. The CCW rows together** (read, `track-p` at `6fbb7e3d`). #1478 built on the
 floor of #1438 and the two agree: the row's requirement is `max(town_prepared_ccw,
