@@ -208,22 +208,9 @@ class ShadowCheckTest(unittest.TestCase):
                 module.check([root], r45=True)
 
     def test_r5_requires_the_flow_roots_and_checks_their_counter(self):
-        row = valid_receiving_row()
-        row.update(schema='borg-reborn-rs/shadow-stats@10', surface='r5',
-                   ported_points=row['ported_points'] + ['flow'])
+        row = valid_flow_row()
         counts = row['counts']
-        readonly = dict.fromkeys(module.FLOW_READONLY_POINTS, 1)
-        stateful = dict.fromkeys(module.FLOW_STATEFUL_POINTS, 1)
-        counts['stateful_points'].update(readonly)
-        counts['stateful_points'].update(stateful)
-        counts['readonly_points'].update(readonly)
-        counts['root_points'].update(stateful)
-        flow_calls = len(readonly) + len(stateful)
-        counts['flow_calls'] = flow_calls
-        for field in ('policy_markers', 'tape_events', 'comparisons'):
-            counts[field] += flow_calls
-        counts['readonly_comparisons'] += len(readonly)
-        counts['stateful_comparisons'] += len(stateful)
+        flow_calls = counts['flow_calls']
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.write(root, row)
@@ -238,7 +225,7 @@ class ShadowCheckTest(unittest.TestCase):
                 module.check([root], r5=True)
             counts['flow_calls'] -= 1
 
-            for point in readonly:
+            for point in module.FLOW_READONLY_POINTS:
                 with self.subTest(missing_root=point):
                     missing = copy.deepcopy(row)
                     missing_counts = missing['counts']
@@ -251,7 +238,7 @@ class ShadowCheckTest(unittest.TestCase):
                         module.check([root], r5=True, require_all_entries=True)
                     self.assertIn(point, str(error.exception))
 
-            for point in stateful:
+            for point in module.FLOW_STATEFUL_POINTS:
                 with self.subTest(missing_root=point):
                     missing = copy.deepcopy(row)
                     missing_counts = missing['counts']
@@ -460,4 +447,24 @@ def valid_receiving_row():
         counts[name.split('.')[0] + '_calls'] += 1
     counts['policy_markers'] = sum(points.values())
     counts['tape_events'] = counts['policy_markers'] + counts['dependency_requests']
+    return row
+
+
+def valid_flow_row():
+    row = valid_receiving_row()
+    row.update(schema='borg-reborn-rs/shadow-stats@10', surface='r5',
+               ported_points=row['ported_points'] + ['flow'])
+    counts = row['counts']
+    readonly = dict.fromkeys(module.FLOW_READONLY_POINTS, 1)
+    stateful = dict.fromkeys(module.FLOW_STATEFUL_POINTS, 1)
+    counts['stateful_points'].update(readonly)
+    counts['stateful_points'].update(stateful)
+    counts['readonly_points'].update(readonly)
+    counts['root_points'].update(stateful)
+    flow_calls = len(readonly) + len(stateful)
+    counts['flow_calls'] = flow_calls
+    for field in ('policy_markers', 'tape_events', 'comparisons'):
+        counts[field] += flow_calls
+    counts['readonly_comparisons'] += len(readonly)
+    counts['stateful_comparisons'] += len(stateful)
     return row

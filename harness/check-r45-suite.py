@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the three retained R4.5 parity arms in harness/suite.sh layout."""
+"""Check the three retained parity arms in harness/suite.sh layout."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -82,7 +82,7 @@ def arm_receipt(root, mode, suite, names, commit):
     return manifest['binary_sha256'], manifest['build_id_source_sha256'], configs
 
 
-def validate(suite, roots, candidate):
+def validate(suite, roots, candidate, *, r5=False):
     suite_path = HARNESS / 'suites' / suite
     if hashlib.sha256(suite_path.read_bytes()).hexdigest() != SUITES[suite]:
         raise ValueError(f'{suite_path}: frozen suite hash differs')
@@ -98,17 +98,27 @@ def validate(suite, roots, candidate):
             changed = sorted(name for name in names if receipt[2][name] != native[2][name])
             raise ValueError(f'{mode}: effective settings differ from native for {changed}')
     for mode, root in zip(ARMS[1:], roots[1:], strict=True):
-        subprocess.run([str(HARNESS / 'check-shadow.py'), '--r45', '--expect-mode', mode, root],
-                       check=True, stdout=subprocess.DEVNULL)
+        reader = '--r5' if r5 else '--r45'
+        command = [str(HARNESS / 'check-shadow.py'), reader, '--expect-mode', mode]
+        if r5:
+            command.extend(['--report', root / f'shadow-coverage-{mode}.json'])
+        subprocess.run([*command, root], check=True, stdout=None if r5 else subprocess.DEVNULL)
         print(f'{mode}: zero shadow mismatches across {len(names)} cells', flush=True)
         subprocess.run([str(HARNESS / 'diff'), '--suite', suite, '--expect-impl', 'rust',
                         roots[0], root], check=True)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog='The default mode checks historical R4.5 shadow-stats@9 evidence.',
+    )
     parser.add_argument('--suite', choices=SUITES, default='full',
                         help='use smoke only for a local rehearsal')
+    parser.add_argument('--r5', action='store_true',
+                        help='check R5 shadow-stats@10 evidence and write '
+                             'shadow-coverage-{check,switch}.json in the respective arm directories '
+                             '(existing reports are preserved)')
     parser.add_argument('--candidate', required=True, help='exact candidate source commit')
     parser.add_argument('native', type=Path)
     parser.add_argument('check', type=Path)
@@ -117,9 +127,10 @@ def main():
     if not re.fullmatch(r'[0-9a-f]{40}', args.candidate) or args.candidate == NATIVE:
         parser.error('--candidate must be a full Git SHA distinct from the native pin')
     try:
-        validate(args.suite, (args.native, args.check, args.switch), args.candidate)
+        validate(args.suite, (args.native, args.check, args.switch), args.candidate, r5=args.r5)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
-        parser.exit(1, f'R4.5 suite gate failed: {exc}\n')
+        milestone = 'R5' if args.r5 else 'R4.5'
+        parser.exit(1, f'{milestone} suite gate failed: {exc}\n')
 
 
 if __name__ == '__main__':
