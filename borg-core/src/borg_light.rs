@@ -1047,13 +1047,16 @@ pub(crate) fn light_only_light(item: &BorgItem) -> bool {
 /// `borg_notice` already discounts a radius-1 light. A light that offers
 /// nothing but light (`light_only_light`) is dead weight in its pack: 5 lb and
 /// a slot for the length of the game (#1540: a Lantern of Brightness, ~795,000
-/// game ticks). Under `town_refused_kind_policy` with the Unlight kinds of
-/// #1375 (Wooden Torch, Scroll of Light); the junk, town and Home routines
-/// ask it.
+/// game ticks). Under `town_refused_kind_policy`, beside the Unlight kinds of
+/// #1375 (Wooden Torch, Scroll of Light), which keep their own path; the
+/// junk, town and Home routines ask it.
 pub(crate) fn unlight_dead_weight(st: &BorgState, item: &BorgItem) -> bool {
     param(Param::town_refused_kind_policy) != 0
         && st.borg.tr(BI_CLASS) == CLASS_NECROMANCER
         && light_only_light(item)
+        // A Wooden Torch is already the policy's refused kind: the shop buys
+        // it (`# Selling Wooden Torches`), where this rule would drop it.
+        && !crate::borg_town_capability::refused_kind(st, u32::from(item.tval), i32::from(item.sval))
 }
 
 pub(crate) fn surplus_light(st: &BorgState) -> Option<usize> {
