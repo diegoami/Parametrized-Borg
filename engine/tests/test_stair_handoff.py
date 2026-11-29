@@ -1077,5 +1077,77 @@ class DiggerSwapLoopTest(unittest.TestCase):
         self.assertIn("digger-dig-gate passed (#1361): off", result.stdout)
 
 
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class WeightSwapLoopTest(unittest.TestCase):
+    """#1505: the ranked gear plan and the routine wear trial must agree on
+    a swap near a speed threshold of the load.
+
+    The recorded level 11 High-Elf Paladin wielded 976 times, alternating
+    'Narthanc' and a War Hammer <+1 STR> with a hidden rune, at a load of
+    1,329 against a threshold of 1,320 that only 'Narthanc' (carry limit
+    2,200) crosses; the hammer's STR lifts the limit to 2,400. The trial,
+    which weighs the whole kit, wielded the hammer; the plan, which weighed
+    'Narthanc' without the displaced hammer and without its own pack copy,
+    wielded 'Narthanc' back, each turn. The fixture
+    (engine.rs:setup_test_weight_kit, a constructed kit) has the same two
+    weapons at a load half a pound over the threshold. It plays live for 60
+    thinks: one wield, to the hammer, and the Borg must leave its starting
+    square. Without the switch the plan wields 'Narthanc' back.
+
+    A genuine upgrade stays possible: a plain Dagger wielded, 'Narthanc' in
+    the pack and a light load; the plan wields 'Narthanc' once and keeps it.
+    """
+
+    def run_case(self, case, **params):
+        with tempfile.TemporaryDirectory(prefix="weight-swap-loop-") as directory:
+            paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+            for path in paths.values():
+                path.mkdir()
+            write_pborg_config(paths["user"])
+            shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+            env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
+            env.update(BORG_CORE="borg-rs", BORG_CORE_TRACE="off", BORG_TEST_STAIR_HANDOFF=case, **params)
+            return subprocess.run(
+                [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                 "--", "-seed", "101", "-race", "0", "-class", "5", "-menu-letters", "-start-depth", "5", "-keys", "1500"],
+                cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=60,
+            )
+
+    def test_shipped_the_hammer_is_wielded_once_and_kept(self):
+        result = self.run_case("weight-swap-loop")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr[-3000:])
+        self.assertIn("weight-swap-loop passed (#1505)", result.stdout)
+
+    def test_without_the_switch_the_plan_wields_narthanc_back(self):
+        result = self.run_case("weight-swap-loop", BORG_PARAM_WEAR_RANKED_POWER_CHECK="0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("weight-swap-loop: 2 weapon changes", result.stderr)
+
+    def test_the_ranged_guard_keeps_the_only_fire_bolt(self):
+        """Review of #1506: with no launcher, 'Narthanc' is the only ranged
+        attack, and the trial that would wield the hammer must see it lost
+        (the coverage measured with the hammer worn), whatever the switch."""
+        for check in ("1", "0"):
+            with self.subTest(wear_ranked_power_check=check):
+                result = self.run_case("weight-swap-ranged", BORG_PARAM_WEAR_RANKED_POWER_CHECK=check)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr[-3000:])
+                self.assertIn("weight-swap-ranged passed (#1505)", result.stdout)
+
+    def test_a_vetoed_upgrade_leaves_the_slot_to_another_weapon(self):
+        """Review of #1506: after the plan's 'Narthanc' is declined, a third
+        weapon the whole-kit trial scores higher than the hammer worn is
+        still wielded."""
+        result = self.run_case("weight-third-weapon")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr[-3000:])
+        self.assertIn("weight-third-weapon passed (#1505)", result.stdout)
+
+    def test_a_genuine_upgrade_is_still_worn(self):
+        for check in ("1", "0"):
+            with self.subTest(wear_ranked_power_check=check):
+                result = self.run_case("weight-upgrade", BORG_PARAM_WEAR_RANKED_POWER_CHECK=check)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr[-3000:])
+                self.assertIn("weight-upgrade passed (#1505)", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1702,7 +1702,10 @@ fn organize_gear(st: &mut BorgState) -> Option<TownAction> {
     for group in groups {
         let plan = gear_plan(st, group, true);
         match plan.upgrade {
-            Some((GearLocation::Pack(slot), target)) if crate::borg_item_wear::ranked_wear_fits(st, slot, target) => {
+            // Review of #1506: the whole-kit check of `borg_wear_stuff`, so the
+            // organizer does not wear what the ordinary pass declined.
+            Some((GearLocation::Pack(slot), target)) if crate::borg_item_wear::ranked_wear_fits(st, slot, target)
+                && !crate::borg_item_wear::ranked_upgrade_lowers_power(st, slot, target) => {
                 return Some(TownAction { code: WEAR_UPGRADE, at: [-1, slot as i64, 1, target as i64] });
             }
             Some((GearLocation::Home(slot), _)) => {
