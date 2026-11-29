@@ -619,6 +619,14 @@ pub(crate) fn borg_dispose_cursed_spare(st: &mut BorgState) -> Option<CursedSpar
         return Some(CursedSpareAction::Refuel);
     }
 
+    // #1549: the drop is ignored where it lands, under the Borg. `off_floor`
+    // above accepts a trap, a glyph or a pile, which scatter it
+    // (obj-pile.c:drop_find_grid); step to clear floor first (#1397). A queued
+    // step is an action taken; a deferred one (confused, no clear grid) is not.
+    if let Some(stepped) = step_to_drop_floor(st) {
+        return stepped.then_some(CursedSpareAction::Drop);
+    }
+
     let slot = slot as i32;
     note_desc(st, "# Dropping cursed spare ", slot, ".");
     drop_ignored_pack_stack(st, slot);
@@ -2601,6 +2609,10 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
     // whatever the gear cleanup settings are, under the same safe-drop check.
     if let Some(slot) = crate::borg_light::lantern_shell_slot(st) {
         if safe_to_drop(st) {
+            // #1549: as the cursed spare, `off_floor` accepts a trap, glyph or pile.
+            if let Some(stepped) = step_to_drop_floor(st) {
+                return stepped;
+            }
             note_desc(st, "# Dropping empty lantern shell ", slot as i32, ".");
             drop_ignored_pack_stack(st, slot as i32);
             return true;
@@ -2618,6 +2630,9 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
             || !safe_to_drop(st) { return false; }
         let Some(drop) = light.or_else(|| ranked_pack_spare(st, cutoff)) else { return false; };
         if drop.quantity < st.items.items[drop.slot].iqty { return drop_surplus(st, drop); }
+        if let Some(stepped) = step_to_drop_floor(st) {
+            return stepped;
+        }
         note_desc(st, "# Dropping inferior spare ", drop.slot as i32, ".");
         drop_ignored_pack_stack(st, drop.slot as i32);
         return true;
@@ -2643,6 +2658,9 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
         legacy.filter(|_| safe_to_drop(st))
     };
     let Some(slot) = slot else { return false; };
+    if let Some(stepped) = step_to_drop_floor(st) {
+        return stepped;
+    }
     note_desc(st, "# Dropping inferior spare ", slot as i32, ".");
     drop_ignored_pack_stack(st, slot as i32);
     true
