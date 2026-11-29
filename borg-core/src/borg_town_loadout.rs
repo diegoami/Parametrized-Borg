@@ -299,6 +299,8 @@ pub(crate) fn propose(st: &mut BorgState, tried: &[bool; 12], restoring: bool) -
     let swap = st.trait_swap.clone();
     let items = st.items.items.clone();
     let buffer = st.prepared.buffer.clone();
+    // The notice also rebuilds the teleport readiness (#1438, #1450): put the real loadout's back.
+    let readiness = st.prepared.readiness();
     let home = st.home.clone();
     let do_spell = st.think.do_spell;
     // player-calcs.c:weight_limit, calc_bonuses (1741–1750, 2222–2229).
@@ -386,6 +388,7 @@ pub(crate) fn propose(st: &mut BorgState, tried: &[bool; 12], restoring: bool) -
     st.trait_swap = swap;
     st.items.items = items;
     st.prepared.buffer = buffer;
+    st.prepared.set_readiness(readiness);
     st.home = home;
     st.think.do_spell = do_spell;
     best.map(|(_, swap)| swap)

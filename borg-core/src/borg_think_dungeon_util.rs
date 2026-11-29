@@ -1320,7 +1320,7 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
     use crate::headers::list_tvals_h::TV_STAFF;
 
     assert_eq!(engine::player_depth(), 0);
-    let fixture = ["-lenient", "-strict", "-off", "-on"].iter().find_map(|suffix| case.strip_suffix(suffix)).unwrap_or(case);
+    let fixture = ["-lenient", "-strict", "-off", "-on", "-kit"].iter().find_map(|suffix| case.strip_suffix(suffix)).unwrap_or(case);
     engine::carry_test_escapes(st, fixture);
     crate::borg_item::borg_find_all_items(st);
     crate::borg_trait::borg_notice(st, true);
@@ -1473,6 +1473,14 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
                     assert_eq!(crate::borg_recover::rod_charging(st, sval), !on, "rest waits for a rod only when the picked stack is charging");
                 }
             }
+        }
+        "ready-activation-kit" => {
+            // The planner's kit takes the worn Colannon off in a hypothetical
+            // notice (which would read 0 uses); the real readiness comes back.
+            assert_eq!(uses, (1, 1));
+            let before = st.prepared.readiness();
+            crate::borg_town_shadow::kit_for_readiness_test(st);
+            assert_eq!(st.prepared.readiness(), before, "the town kit leaves the readiness alone");
         }
         "cooling-activation" => {
             assert_eq!(tr(st, BI_ATELEPORT), 1, "the old count credits the cloak");

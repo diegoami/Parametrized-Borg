@@ -121,7 +121,7 @@ fn ware_role(st: &BorgState, item: &borg_item) -> (i8, i64) {
 /// **The state is restored by assignment, not recomputed**: every part a
 /// try-on can write - `borg` (traits, `has`, activations, the stat-gain
 /// arrays, `ready_morgoth`), `traits`, `trait_swap`, the items,
-/// `prepared.buffer` and `think.do_spell` - is snapshotted first and put
+/// `prepared.buffer`, the teleport readiness and `think.do_spell` - is snapshotted first and put
 /// back after, so the observation stays observation. Light sources use equipment-only power
 /// for their properties, with endurance supplied by the capability model.
 /// Diggers are evaluated as tools rather than worn as weapons. Without a free pack slot
@@ -163,6 +163,8 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
     let trait_swap = st.trait_swap.clone();
     let items = st.items.items.clone();
     let buffer = st.prepared.buffer.clone();
+    // The notice also rebuilds the teleport readiness (#1438, #1450): put the real loadout's back.
+    let readiness = st.prepared.readiness();
     let do_spell = st.think.do_spell;
 
     let base = i64::from(crate::borg_power::borg_power(st));
@@ -202,6 +204,7 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
     st.trait_swap = trait_swap;
     st.items.items = items;
     st.prepared.buffer = buffer;
+    st.prepared.set_readiness(readiness);
     st.think.do_spell = do_spell;
     (tryon, slots)
 }
@@ -424,6 +427,8 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
     let trait_swap = st.trait_swap.clone();
     let items = st.items.items.clone();
     let buffer = st.prepared.buffer.clone();
+    // The notice also rebuilds the teleport readiness (#1438, #1450): put the real loadout's back.
+    let readiness = st.prepared.readiness();
     let do_spell = st.think.do_spell;
     let hole = usize::try_from(crate::borg_inventory::borg_first_empty_inventory_slot(st)).ok();
     let base = i64::from(crate::borg_power::borg_power(st));
@@ -514,6 +519,7 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
     st.trait_swap = trait_swap;
     st.items.items = items;
     st.prepared.buffer = buffer;
+    st.prepared.set_readiness(readiness);
     st.think.do_spell = do_spell;
     kit
 }
@@ -557,6 +563,13 @@ pub(crate) struct LivePlan {
 #[cfg(feature = "test-town-loadout")]
 pub(crate) fn kit_for_test(st: &mut BorgState) -> Vec<KitItem> {
     kit_of(st, true)
+}
+
+/// #1450: the planner's kit built for the readiness check of the native escape
+/// fixtures (it takes worn items off in a hypothetical notice).
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn kit_for_readiness_test(st: &mut BorgState) {
+    let _ = kit_of(st, true);
 }
 
 pub(crate) fn live_plan(st: &mut BorgState) -> LivePlan {

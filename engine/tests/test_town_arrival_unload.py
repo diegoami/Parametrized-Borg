@@ -191,6 +191,25 @@ class TownArrivalUnloadTest(unittest.TestCase):
         self.assertNotRegex(visit.log, r"leaving with [0-2] of 3 Cure Critical Wounds")
         self.assertGreaterEqual(visit.carried("Cure Critical Wounds"), 3)
 
+    def test_the_third_critical_potion_is_bought_for_the_dl10_gate(self):
+        # #1438: a DL10 trip with one Cure Critical Wounds, weaker cures already
+        # stocked and gold to spare. The gate wants three Critical, and Cure
+        # Light and Serious do not stand in for them.
+        visit = self.first_visit(8, kit={CURE_CRITICAL: 1, CURE_LIGHT: 4, CURE_SERIOUS: 4, PHASE_DOOR: 6},
+                                 settings={"borg_town_target_depth": 10})
+        self.assertRegex(visit.log, r"You bought [^\n]*Cure Critical Wounds")
+        self.assertGreaterEqual(visit.carried("Cure Critical Wounds"), 3)
+        self.assertNotRegex(visit.log, r"leaving with \d of 3 Cure Critical Wounds")
+
+    def test_a_missing_third_critical_potion_is_noted_and_weaker_cures_do_not_cover_it(self):
+        # #1438: the same trip with no Cure Critical Wounds in the Alchemist.
+        visit = self.first_visit(8, store_without=CURE_CRITICAL,
+                                 kit={CURE_CRITICAL: 1, CURE_LIGHT: 4, CURE_SERIOUS: 4, PHASE_DOOR: 6},
+                                 settings={"borg_town_target_depth": 10})
+        self.assertNotRegex(visit.log, r"You bought [^\n]*Cure Critical Wounds")
+        self.assertEqual(visit.carried("Cure Critical Wounds"), 1)
+        self.assertRegex(visit.log, r"# Town: leaving with 1 of 3 Cure Critical Wounds for DL10; weaker cures do not count")
+
     def test_a_refused_home_deposit_does_not_hold_the_borg_in_town(self):
         # Re-review of #1476 (P1): the departure deposit of protected surplus
         # alone (no staff to store, no Home reserve, no planner storing), with
