@@ -2487,6 +2487,13 @@ fn engine_arc_damage(dam: i32, degrees: i32, r: i32) -> i32 {
     (diameter * dam / (r + 1)).min(dam)
 }
 
+/// borg-reborn-rs (#1507, review of #1519): whether the arc's footprint takes a
+/// grid, as `project.c` does: a grid on the projection path always (for the
+/// engine's arc), any other only in line of sight and inside the angle.
+fn arc_footprint_takes(engine_arc: bool, on_path: bool, line: bool, outside_angle: bool) -> bool {
+    (engine_arc && on_path) || (line && !outside_angle)
+}
+
 /// `diff >= (degrees + 6) / 4`: a grid whose angular difference from the arc's
 /// centre line is this much is outside an arc of `degrees` (see
 /// `borg_launch_arc_at_location`).
@@ -2634,9 +2641,18 @@ fn borg_launch_arc_at_location(
                 continue;
             }
 
+            // The engine accepts a grid on the projection path whatever its
+            // angle, and whether or not the Borg has a line to it
+            // (project.c:857: `los(...) || on_path`). Known before the line
+            // test, which would otherwise skip a path grid next to a wall
+            // (review of #1519).
+            let on_path = st.fight_attack.arc_engine
+                && path_grids[1..=path_end.min(255)].iter().any(|g| g.x == rx && g.y == ry);
+
             /* project.c:856-863 uses LOS through PROJECT terrain for
              * the arc footprint. Walkable rubble still blocks that ray. */
-            if !borg_los_projectable(st, y1, x1, ry, rx) {
+            let line = borg_los_projectable(st, y1, x1, ry, rx);
+            if !on_path && !line {
                 continue;
             }
 
@@ -2654,11 +2670,8 @@ fn borg_launch_arc_at_location(
 
             /* If difference is greater then that allowed, skip it,
              * unless it's on the target path */
-            // The engine accepts a grid on the projection path whatever its
-            // angle (project.c: "unless it's on the target path").
-            let on_path = st.fight_attack.arc_engine
-                && path_grids[1..=path_end.min(255)].iter().any(|g| g.x == rx && g.y == ry);
-            if outside_arc(diff, degrees) && !on_path {
+            // (project.c: "unless it's on the target path")
+            if !arc_footprint_takes(st.fight_attack.arc_engine, on_path, line, outside_arc(diff, degrees)) {
                 continue;
             }
 
@@ -7338,6 +7351,32 @@ mod extra_attack_tests {
         // A confused Borg aims by direction, at the adjacent monster only.
         assert!(arc_aim_allowed(false, 5) && arc_aim_allowed(true, 1));
         assert!(!arc_aim_allowed(true, 2), "confused: not beyond the adjacent grid");
+    }
+
+    /// #1507, review of #1519: the review's layout. The Borg at (0, 0) aims at
+    /// the grid four rows down and one across, with a wall at (2, 1): the path
+    /// runs (1, 0), (2, 0), (3, 1), (4, 1), the wall is off it, and the
+    /// target has no line from the Borg past the wall's corner. The engine
+    /// still takes the target (`los(...) || on_path`), so the scorer must.
+    #[test]
+    fn a_path_grid_beside_a_wall_is_in_the_footprint() {
+        let (mut y, mut x) = (0, 0);
+        let mut path = Vec::new();
+        while (y, x) != (4, 1) {
+            crate::borg_projection::borg_inc_motion(&mut y, &mut x, 0, 0, 4, 1);
+            path.push((y, x));
+        }
+        assert_eq!(path, [(1, 0), (2, 0), (3, 1), (4, 1)], "the engine's path");
+        assert!(!path.contains(&(2, 1)), "the wall is not on the path");
+        // The target: on the path, no line (the wall at (2, 1) blocks it).
+        assert!(arc_footprint_takes(true, true, false, false), "the wand takes it");
+        assert!(!arc_footprint_takes(false, true, false, false), "the C Borg's arcs do not (unchanged)");
+        // A grid off the path still needs line and angle.
+        assert!(arc_footprint_takes(true, false, true, false));
+        assert!(!arc_footprint_takes(true, false, false, false), "no line, off the path");
+        assert!(!arc_footprint_takes(true, false, true, true), "in line, outside the angle");
+        // On the path but outside the angle: still taken (the other exception).
+        assert!(arc_footprint_takes(true, true, true, true));
     }
 
     /// #1507, review of #1519: a confused Borg facing an adjacent monster
