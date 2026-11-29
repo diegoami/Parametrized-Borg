@@ -1649,6 +1649,18 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         } else {
             (0..pack_size()).find(|&slot| crate::borg_spare_gear::inferior(st, slot as usize))
         };
+        // Review of #1552: a partly used torch (`surplus_light`) drops on
+        // clear floor only (`step_to_drop_floor`); with no such grid next
+        // to the Borg it stays, and the scan below looks for other room.
+        let partial = crate::borg_light::partial_torch_drop_slot(st).map(|slot| slot as i32);
+        let spare = match spare {
+            Some(slot) if Some(slot) == partial => match step_to_drop_floor(st) {
+                None => Some(slot),
+                Some(true) => return true,
+                Some(false) => None,
+            },
+            other => other,
+        };
         if let Some(slot) = spare {
             note_desc(st, "# Dropping inferior spare to make pack room ", slot, ".");
             drop_ignored_pack_stack(st, slot);
@@ -2557,6 +2569,9 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
     // better light is worn (`borg_light::partial_torch_drop_slot`).
     if let Some(slot) = crate::borg_light::partial_torch_drop_slot(st) {
         if safe_to_drop(st) {
+            // Review of #1552: a drop off clear floor scatters, and
+            // `pickup_always` takes the torch back (`step_to_drop_floor`).
+            if let Some(stepped) = step_to_drop_floor(st) { return stepped; }
             note_desc(st, "# Dropping partly used torch ", slot as i32, ".");
             drop_ignored_pack_stack(st, slot as i32);
             return true;

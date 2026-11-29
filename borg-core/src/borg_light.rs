@@ -1305,7 +1305,7 @@ fn partial_torch(item: &BorgItem, torch: i32, full: i16) -> bool {
 
 /// borg-reborn-rs (#1546): the fuel a new torch has, while
 /// `light_burn_partial_torches` is on.
-fn partial_torch_fuel(st: &BorgState) -> Option<i16> {
+pub(crate) fn partial_torch_fuel(st: &BorgState) -> Option<i16> {
     (param(Param::light_burn_partial_torches) != 0 && st.item_val.fuel_torch > 0).then_some(st.item_val.fuel_torch)
 }
 
@@ -1383,9 +1383,13 @@ fn best_light(
 /// Replace a harmful light in one wield command. The spare must already
 /// have power, and its contribution plus the rest of the worn gear must
 /// leave a positive radius (as in `light_action`).
-pub(crate) fn uncursed_light_replacement(equipped: &BorgItem, pack: &[BorgItem], radius: i32) -> Option<usize> {
+/// `partial_first`: as in `best_light` (review of #1552: a cursed light was
+/// replaced by a full torch ahead of a partial one).
+pub(crate) fn uncursed_light_replacement(
+    equipped: &BorgItem, pack: &[BorgItem], radius: i32, partial_first: Option<i16>,
+) -> Option<usize> {
     let current = if light_powered(equipped) { light_contribution(equipped) } else { 0 };
-    best_light(pack, radius - current, light_powered, None)
+    best_light(pack, radius - current, light_powered, partial_first)
 }
 
 fn has_clean_spare(equipped: &BorgItem, pack: &[BorgItem], radius: i32) -> bool {
@@ -2017,11 +2021,11 @@ mod lightless_tests {
             assert_eq!(light_action(&empty, &pack, 1, 0, None), Some(LightAction::Wear(first)));
 
             equipped.cursed = true;
-            assert_eq!(uncursed_light_replacement(&equipped, &pack, 2), Some(first));
+            assert_eq!(uncursed_light_replacement(&equipped, &pack, 2, None), Some(first));
             pack[first] = empty;
             assert_eq!(light_maintenance(&empty, &pack, TORCH, LANTERN, OIL, None), LightMaintenance::Wear(second));
             assert_eq!(light_action(&empty, &pack, 1, 0, None), Some(LightAction::Wear(second)));
-            assert_eq!(uncursed_light_replacement(&equipped, &pack, 2), Some(second));
+            assert_eq!(uncursed_light_replacement(&equipped, &pack, 2, None), Some(second));
         }
     }
 
@@ -2165,11 +2169,11 @@ mod lightless_tests {
         let dim_spare = light(&[], 30);
 
         // The spare cannot light the Borg on its own. Other gear can.
-        assert_eq!(uncursed_light_replacement(&cursed_torch, &[dim_spare], 2), None);
-        assert_eq!(uncursed_light_replacement(&cursed_torch, &[dim_spare], 3), Some(0));
+        assert_eq!(uncursed_light_replacement(&cursed_torch, &[dim_spare], 2, None), None);
+        assert_eq!(uncursed_light_replacement(&cursed_torch, &[dim_spare], 3, None), Some(0));
 
         let empty_spare = light(&[OF_TAKES_FUEL, OF_LIGHT_2], 0);
-        assert_eq!(uncursed_light_replacement(&cursed_torch, &[empty_spare], 3), None);
+        assert_eq!(uncursed_light_replacement(&cursed_torch, &[empty_spare], 3, None), None);
     }
 
     #[test]
