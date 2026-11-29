@@ -64,7 +64,7 @@ class BorgFileConfigTest(unittest.TestCase):
             with self.subTest(name=name):
                 missing, result = self.launch(name, turns=3000, **options)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                warning = 'pborg.yaml is missing; using the built-in PBorg settings'
+                warning = 'pborg.yaml is missing; using the built-in PBorg profile'
                 self.assertEqual(result.stderr.count(warning), 1, result.stderr)
                 self.assertFalse((missing / 'user/pborg.yaml').exists())
                 for log in ('params-core.json', 'settings-resolved.json',

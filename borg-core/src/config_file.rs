@@ -135,7 +135,7 @@ fn read_settings(path: &std::path::Path) -> Result<(String, bool), String> {
             static WARN: std::sync::Once = std::sync::Once::new();
             let settings = parse(SHIPPED_CONFIG)?;
             WARN.call_once(|| {
-                eprintln!("borg-reborn-rs: {} is missing; using the built-in PBorg settings", path.display());
+                eprintln!("borg-reborn-rs: {} is missing; using the built-in PBorg profile", path.display());
             });
             Ok((settings, true))
         }

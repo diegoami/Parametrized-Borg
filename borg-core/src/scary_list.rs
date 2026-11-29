@@ -408,6 +408,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn embedded_list_matches_the_shipped_profile_and_file() {
+        let profile: serde_yaml_ng::Value =
+            serde_yaml_ng::from_str(include_str!("../../harness/pborg.yaml")).unwrap();
+        assert_eq!(profile["borg_scary_list"].as_str(), Some(SHIPPED_LIST_NAME));
+
+        let shipped_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../harness/scary_monsters.txt");
+        assert_eq!(SHIPPED_LIST, std::fs::read_to_string(shipped_path).unwrap());
+    }
+
+    #[test]
     fn attack_categories_keep_reasons_levels_and_breeder_policy() {
         let resolve = |_: &str| Some(1);
         let list = parse("wild cat | 50 | mage 3 | attack | fast-fragile\nwild cat | 8\n", &resolve).unwrap();

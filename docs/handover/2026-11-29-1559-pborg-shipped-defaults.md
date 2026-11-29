@@ -13,4 +13,11 @@ empty user directory and with only the YAML removed, and checks the
 warning with an explicit borg-rs selector. Linux and macOS repeat this
 comparison before packaging.
 
-The task awaits CI and owner acceptance before integration into Track P.
+CI passed on the re-reviewed implementation, including the recorder.
+The PR branch was then synced with Track P, and the parameter citation
+check found no changes to make. A unit test now checks that the shipped
+profile names the embedded list and that the embedded text matches the
+shipped file.
+
+The remaining owner decision is whether to accept the review and
+integrate the PR into Track P after CI passes on the updated head.
