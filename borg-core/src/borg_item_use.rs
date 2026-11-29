@@ -287,7 +287,7 @@ pub(crate) fn borg_try_planned_hunger_spells(st: &mut BorgState) -> bool {
 }
 
 /// Score known food and readable Remove Hunger scrolls by the nourishment
-/// remaining in their pack slots. Use the same Hungry threshold as the town
+/// eaten before their pack slot frees (all uses but the last), then by uses. Use the same Hungry threshold as the town
 /// planner for INC_TO (object.txt and effect_handler_NOURISH at 574b618c).
 fn neutral_food_slot(
     pack: &[borg_item],
@@ -317,9 +317,12 @@ fn neutral_food_slot(
                     _ => return None,
                 }
             }
-            (nutrition > 0).then_some((slot, nutrition * i64::from(item.iqty), item.iqty))
+            // borg-reborn-rs (#1564, owner: "use the stack that is going to be
+            // consumed first"; re-review of 136956df, P2): the slot frees at the
+            // stack's last use, so only the uses before it delay that.
+            (nutrition > 0).then_some((slot, nutrition * (i64::from(item.iqty) - 1), item.iqty))
         })
-        .min_by_key(|&(_, total, quantity)| (total, quantity))
+        .min_by_key(|&(_, before_last, quantity)| (before_last, quantity))
         .map(|(slot, _, _)| slot)
 }
 
@@ -1602,8 +1605,11 @@ mod tests {
         assert!(st.io.queued_keys().is_empty());
     }
 
+    /// #1369, ranked since #1564 by the nourishment eaten before the slot frees
+    /// (all uses but the last), then by uses: Biscuits 10, a Ration 30, Remove
+    /// Hunger 35 (read Hungry).
     #[test]
-    fn neutral_food_ranks_stacks_by_total_nutrition() {
+    fn neutral_food_ranks_stacks_by_nutrition_before_the_last_use() {
         let food = |kind, iqty| borg_item {
             kind,
             iqty,
@@ -1632,21 +1638,24 @@ mod tests {
         assert_eq!(neutral_food_slot(&pack, Some(7), false, effects), Some(2));
         assert_eq!(neutral_food_slot(&pack, None, false, effects), None);
         pack[1].iqty = 2;
-        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(2));
-        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(0));
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(2), "one scroll: 0 before its last use");
+        // Two Rations and four Biscuits both free after 30; the Rations in two uses.
+        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(1));
         pack[2].iqty = 0;
-        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(0));
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(1), "an empty stack is skipped");
         pack[2].iqty = 1;
         pack[0].iqty = 3;
-        pack[1].iqty = 1;
-        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(1));
+        pack[1].iqty = 3;
+        // Three Biscuits free after 20, three Rations after 60, one scroll at once.
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(2));
+        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(0));
         pack[4].aware = true;
-        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(4));
+        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(4), "a known single Biscuit frees at once");
     }
 
     /// #1564 (owner, 2026-11-29: "do not use remove hunger if we have a food that
-    /// we can eat freeing a slot earlier"): the stack whose slot empties first is
-    /// the one with the least nourishment left, since each use is taken at Hungry.
+    /// we can eat freeing a slot earlier"): each use is taken at Hungry, so the
+    /// slot frees after the nourishment of all its uses but the last.
     /// The watched Blackguard (Borg261129211603) carried five Remove Hunger
     /// scrolls (35 each, 175) beside four Handfuls of Dried Fruits (15 each, 60,
     /// object.txt): the fruit is eaten first, the scrolls after it. A food stack
@@ -1674,6 +1683,16 @@ mod tests {
         pack[1] = item(2, TV_FOOD, 2, 10);
         assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(0), "ten rations outlast five scrolls");
         assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(1), "unreadable: the food");
+        // Re-review of 136956df, P2: four Honey-cakes (INC_TO 60: 45 each read
+        // Hungry, 180 in all) against five scrolls (175). The fourth cake frees
+        // its slot after 135, the fifth scroll after 140: the cakes go first.
+        let effects = |kind| match kind {
+            0 => vec![(nourish, 3, 50)],
+            3 => vec![(nourish, 3, 60)], // Honey-cake
+            k => effects(k),
+        };
+        let pack = [item(0, TV_SCROLL, 7, 5), item(3, TV_FOOD, 3, 4)];
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(1), "the cakes free their slot first");
     }
 }
 
