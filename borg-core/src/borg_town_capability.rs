@@ -494,6 +494,11 @@ fn coverage(row: &[i64; 5], amount: i64) -> i64 {
         if let Some(percent) = prepared_tail_percent(row[0], param(Param::town_prepared_ccw_tail_percent), param(Param::town_prepared_tail_percent)) {
             return reserved + prepared_tail(row[1], target, amount, percent);
         }
+        // borg-reborn-rs (owner, 2026-11-29: "and for these no minimum"): the
+        // other rows with a target are not a ceiling either.
+        if requirement_tail_row(row[0]) {
+            return reserved + prepared_tail(row[1], target, amount, param(Param::town_requirement_tail_percent));
+        }
         return reserved;
     }
     row[1].saturating_mul(amount) / amount.saturating_add(row[2].max(1))
@@ -2565,6 +2570,22 @@ mod tests {
         }
     }
 
+    /// Owner, 2026-11-29: "and for these no minimum": the device charges, the
+    /// first healing potions, the restore-stat potion and the single needs take
+    /// their own tail; the prepared rows, Recall and the reserves with a curve
+    /// on top do not, and the neighbours of a range are outside it.
+    #[test]
+    fn the_single_needs_and_devices_have_a_tail() {
+        for row in [DEV_ATTACK, DEV_ESCAPE, DEV_DETECT, DEV_CONTROL, FIRST_CURE, RESTORE_STAT_RESERVE, IDENTIFY,
+            GAIN_EXPERIENCE, CURSE, RECHARGE, STATS, STATS + 4, BOOKS, BOOKS + 8] {
+            assert!(requirement_tail_row(row as i64), "{} has a tail", NAMES[row]);
+        }
+        for row in [PREP_CCW, PREP_INVISIBLE, RECALL, RECALL_RESERVE, PHASE_RESERVE, HEAL_RESERVE, STATS + 5, BOOKS + 9, STATS - 1, BOOKS - 1] {
+            assert!(!requirement_tail_row(row as i64), "{} has none", NAMES[row]);
+        }
+        assert!(!requirement_tail_row(-1));
+    }
+
     /// #1438: the Cure Critical Wounds the DL10 gate wants are a requirement of
     /// the row, not a luxury: the third copy is worth something at a floor of 3
     /// and nothing at 2 copies; the floor ends with the level limit, and below DL10.
@@ -3534,6 +3555,17 @@ fn prepared_tail_percent(row: i64, ccw: i32, shared: i32) -> Option<i32> {
     if is(PREP_CCW) { Some(if ccw > 0 { ccw } else { shared }) }
     else if [PREP_POISON, PREP_CURSE, PREP_INVISIBLE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE].into_iter().any(is) { Some(shared) }
     else { None }
+}
+
+/// borg-reborn-rs (owner, 2026-11-29: "and for these no minimum"): the rows that
+/// were a minimum and nothing past it, other than the prepared remedies': the
+/// device charges, the first healing potions, the restore-stat potion, and the
+/// single needs (Identify, Gain Experience, curse removal, Recharging, a stat
+/// restore, a spell book). They take `town_requirement_tail_percent`.
+fn requirement_tail_row(row: i64) -> bool {
+    let r = usize::try_from(row).unwrap_or(usize::MAX);
+    (DEV_ATTACK..=DEV_CONTROL).contains(&r) || (STATS..STATS + 5).contains(&r) || (BOOKS..BOOKS + 9).contains(&r)
+        || [FIRST_CURE, RESTORE_STAT_RESERVE, IDENTIFY, GAIN_EXPERIENCE, CURSE, RECHARGE].contains(&r)
 }
 
 fn prepared_row(trip_weight: i64, percent: i32, copies: i32) -> (i64, i64) {

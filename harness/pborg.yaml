@@ -334,6 +334,15 @@ borg_param_town_prepared_ccw_tail_percent: 50
 # this percent of the row's whole requirement. 25: smaller than Cure Critical
 # Wounds', which is the dear one to run short of. 0 = the ceilings of #863.
 borg_param_town_prepared_tail_percent: 25
+# And for the rest of the rows that were a minimum (owner, 2026-11-29: "and for
+# these no minimum"; a hypothesis until borg-zoo measures it): the device
+# charges, the first healing potions, the restore-stat potion, and the single
+# needs (Identify, Gain Experience, curse removal, Recharging, a stat restore,
+# a spell book). A copy past the requirement is worth up to this percent of the
+# row's whole requirement, each less than the last, never nothing; the pack
+# space it takes (borg_town_w_space) still limits it. 0 = a minimum and nothing
+# past it.
+borg_param_town_requirement_tail_percent: 25
 borg_param_town_prepared_dear_after_recall: 1
 # #1438 (owner: buy more Cure Critical Wounds, enough for the departure gate):
 # 1 = the copies the next depth band's gate wants (prepared_dl10_min_cure_critical,
