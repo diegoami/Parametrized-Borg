@@ -987,6 +987,15 @@ fn drop_lands_here(feat: u32, trap: bool, glyph: bool, pile: bool) -> bool {
 /// to an adjacent clear floor grid was queued; plan the drop again from
 /// there. `Some(false)`: no such grid; do not drop now.
 pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
+    let limit = st.borg.tr(BI_CURHP) / 20;
+    step_to_drop_floor_within(st, limit)
+}
+
+/// `step_to_drop_floor` with the most danger the step's destination may
+/// carry. Review of #1570 (P3): `borg_drop_inferior_spare` drops only at zero
+/// danger, so its step must not land on a grid it would then refuse to drop
+/// on (a turn spent walking into danger with the spare still carried).
+pub(crate) fn step_to_drop_floor_within(st: &mut BorgState, max_danger: i32) -> Option<bool> {
     let (x, y) = (st.borg.c.x, st.borg.c.y);
     let here = st.cave.grid(x, y);
     if drop_lands_here(u32::from(here.feat), here.trap, here.glyph,
@@ -1013,7 +1022,7 @@ pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
                 engine::top_floor_object(&st.access, nx, ny).is_some())
             && grid.kill == 0
             && grid.info & crate::borg_cave_view::BORG_VIEW != 0
-            && borg_danger(st, ny, nx, 1, true, false) <= st.borg.tr(BI_CURHP) / 20
+            && borg_danger(st, ny, nx, 1, true, false) <= max_danger
         {
             borg_note(st, "# Stepping to clear floor before dropping");
             borg_keypress(st, digit(i32::from(engine::ddd(direction))));
@@ -2610,7 +2619,7 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
     if let Some(slot) = crate::borg_light::lantern_shell_slot(st) {
         if safe_to_drop(st) {
             // #1549: as the cursed spare, `off_floor` accepts a trap, glyph or pile.
-            if let Some(stepped) = step_to_drop_floor(st) {
+            if let Some(stepped) = step_to_drop_floor_within(st, 0) {
                 return stepped;
             }
             note_desc(st, "# Dropping empty lantern shell ", slot as i32, ".");
@@ -2630,7 +2639,7 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
             || !safe_to_drop(st) { return false; }
         let Some(drop) = light.or_else(|| ranked_pack_spare(st, cutoff)) else { return false; };
         if drop.quantity < st.items.items[drop.slot].iqty { return drop_surplus(st, drop); }
-        if let Some(stepped) = step_to_drop_floor(st) {
+        if let Some(stepped) = step_to_drop_floor_within(st, 0) {
             return stepped;
         }
         note_desc(st, "# Dropping inferior spare ", drop.slot as i32, ".");
@@ -2658,7 +2667,7 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
         legacy.filter(|_| safe_to_drop(st))
     };
     let Some(slot) = slot else { return false; };
-    if let Some(stepped) = step_to_drop_floor(st) {
+    if let Some(stepped) = step_to_drop_floor_within(st, 0) {
         return stepped;
     }
     note_desc(st, "# Dropping inferior spare ", slot as i32, ".");
