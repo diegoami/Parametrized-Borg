@@ -34,6 +34,11 @@ class UnknownConsumablesTest(unittest.TestCase):
                 BORG_PARAM_TOWN_SHOP_OVERLOADED="1",
                 BORG_PARAM_TOWN_GEAR_HOME_BACKUPS="0",
                 BORG_PARAM_TOWN_TORCH_PURCHASE_LIMIT="0",
+                # #1433 and #1503 lowered the Phase Door reserve (6 to 3) and the Warrior's
+                # curve and knee after this replay's purchases: pin the earlier values.
+                BORG_PARAM_TOWN_PHASE_RESERVE="6",
+                BORG_PARAM_TOWN_PHASE_CURVE_SCALE_PERCENT__WARRIOR="53",
+                BORG_PARAM_TOWN_STAPLE_PHASE__WARRIOR="10",
                 BORG_PARAM_ITEM_USE_IDLE="0",
                 BORG_PARAM_EXPLORE_MIX_DEPTH_ADJUSTED_LEVEL="0",
                 BORG_PARAM_PREPARED_DL2_MIN_HP="30",

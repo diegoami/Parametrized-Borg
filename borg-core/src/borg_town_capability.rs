@@ -663,7 +663,9 @@ impl Model {
             .filter(|&&(cap, _)| cap == id).map(|&(_, n)| n).sum();
         if modeled <= 0 { return 0; }
         let per_copy = if id == LIGHT && it.fuel > 0 { it.fuel } else { modeled };
-        let other = row[3] - modeled * i64::from(it.qty);
+        // The multi-cure bonus is earned on the pack plus the Home (`gain`), so a stored
+        // device covers it here too (review of 0498d529, P2).
+        let other = if id == MULTI_CURE { row[3] + row[4] } else { row[3] } - modeled * i64::from(it.qty);
         // #1433 (review of #1478, P2): an early Cure Critical Wounds target (from
         // DL5, before the gate's DL10) is bought and valued, not a mandatory carry
         // floor: the hard target is the copies the row already protected, counted
@@ -729,7 +731,8 @@ impl Model {
             .filter_map(|(id, per_copy)| {
                 let row = self.curves.get(id)?;
                 if row[1] == 0 || row[2] >= 0 { return None; }
-                let other = (row[3] - i64::from(held) * per_copy).max(0);
+                let carried = if id == MULTI_CURE { row[3] + row[4] } else { row[3] };
+                let other = (carried - i64::from(held) * per_copy).max(0);
                 let missing = (self.hard_target(id) - other).max(0);
                 Some(((missing + per_copy - 1) / per_copy).min(i64::from(i32::MAX)) as i32)
             }).max().unwrap_or(0)
@@ -2095,8 +2098,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // Monsters misses invisible races). Scrolls, devices and potions keep
     // their supply value next to the spells.
     let csw_weight = scale_percent(cfg(BORG_TOWN_W_RESTORE) * UNIT, param(Param::town_csw_reserve_percent));
+    let food_floor = scale_percent(READY_FOOD * RATION_NUTRITION * UNIT, food_percent);
+    let required_fuel = if fuel_free { 0 } else { light_goal };
     if csw_weight > 0 && t(BI_ISCONFUSED) == 0 {
-        let food_floor = scale_percent(READY_FOOD * RATION_NUTRITION * UNIT, food_percent);
         // An urgent Recall or a Recall that can be bought within its normal
         // budget comes before this optional purchase.
         let recall_due = crate::borg_town_utility::recall_urgent(st)
@@ -2104,7 +2108,6 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
                 c.qty > 0 && c.price > 0
                     && crate::borg_town_budget::is_recall_scroll(st, c.tval, c.sval)
             });
-        let required_fuel = if fuel_free { 0 } else { light_goal };
         if csw_staples_covered(&model, required_fuel, food_floor, phase_reserve) && !recall_due {
             add_csw_reserve(&mut model, stock, st.item_val.sv_potion_cure_serious, csw_weight);
         }
@@ -2154,9 +2157,15 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         // The bonus is earned on the pack plus the Home (`Model::gain`): a device
         // stored at the Home covers it, so a duplicate earns nothing. The columns
         // stay separate, so a withdrawal is neither a gain nor applied twice.
+        // And only once the staples (light, food, the Phase Door reserve) and the
+        // Cure Critical Wounds target are carried (review of 0498d529, P2): the
+        // Recall gate alone let a Rod of Curing outbid them. What is already owned
+        // keeps its value below the gate (`multicure_row`).
+        let covered = dear_now && csw_staples_covered(&model, required_fuel, food_floor, phase_reserve)
+            && ccw_covered(&model);
         let (weight, demand) = multicure_row(
             scale_percent(cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), param(Param::town_multicure_percent)),
-            dear_now, model.curves[MULTI_CURE][3] + model.curves[MULTI_CURE][4]);
+            covered, model.curves[MULTI_CURE][3] + model.curves[MULTI_CURE][4]);
         model.curves[MULTI_CURE][1] = weight;
         model.curves[MULTI_CURE][2] = demand;
     }
@@ -2360,6 +2369,13 @@ fn cap_candidates(candidates: &mut [crate::borg_town_stock::Candidate], cap_of: 
         c.qty = room_under_cap(Some(cap), c.stack_count + *used, c.qty);
         *used += c.qty;
     }
+}
+
+/// borg-reborn-rs (#1504, review of 0498d529, P2): the Cure Critical Wounds row's own
+/// target (without the purse's extras) is carried, or the row is off.
+fn ccw_covered(model: &Model) -> bool {
+    let target = model.hard_target(PREP_CCW);
+    target == 0 || model.curves[PREP_CCW][3] >= target
 }
 
 /// borg-reborn-rs (#1504): whether the multi-cure row exists.
@@ -3277,6 +3293,41 @@ mod tests {
         assert_eq!(m.hard_target(PHASE_RESERVE), 6 * UNIT, "a default policy demand adds no extra");
         set_row(&mut m, [WEALTH_POLICY as i64, 0, UNIT + 3 * UNIT, 0, 0]);
         assert_eq!(m.hard_target(PHASE_RESERVE), 3 * UNIT, "the escape extras are taken off the Phase Door floor");
+    }
+
+    /// #1504 (review of 0498d529, P2): the bonus also waits for the staples and the
+    /// Cure Critical Wounds target, not only the Recall gate; a row that is off is
+    /// covered.
+    #[test]
+    fn the_multi_cure_bonus_waits_for_the_cure_critical_wounds_target() {
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        assert!(ccw_covered(&m), "the row is off: nothing to wait for");
+        m.curves[PREP_CCW] = [PREP_CCW as i64, 100, -2 * UNIT, UNIT, 0];
+        assert!(!ccw_covered(&m), "one of two carried");
+        m.curves[PREP_CCW][3] = 2 * UNIT;
+        assert!(ccw_covered(&m), "the target is carried");
+        // The purse's extras do not raise it: the base target is what must be carried.
+        m.curves[PREP_CCW] = [PREP_CCW as i64, 100, -4 * UNIT, 2 * UNIT, 0];
+        set_row(&mut m, [WEALTH_POLICY as i64, 0, UNIT, 2 * UNIT, 0]);
+        assert!(ccw_covered(&m), "two carried of a base of two and two extras");
+        // Gated, the bonus is worth nothing and a device not yet owned earns none;
+        // an owned one keeps its value (the carried column).
+        assert_eq!(multicure_row(100, false, 0), (0, -MULTICURE_TARGET * UNIT));
+        assert_eq!(multicure_row(100, false, 4 * UNIT), (400, -4 * UNIT));
+    }
+
+    /// #1504 (review of 0498d529, P2): a Rod of Curing at the Home covers the combined
+    /// target, so a carried Staff of Curing gets no hard carry floor from the bonus
+    /// row, while the only copy does.
+    #[test]
+    fn a_stored_device_leaves_a_carried_one_without_a_bonus_floor() {
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        m.curves[MULTI_CURE] = [MULTI_CURE as i64, 400, -4 * UNIT, 4 * UNIT, 4 * UNIT];
+        m.supplies.push([PACK, 0, MULTI_CURE as i64, 4 * UNIT]);
+        let carried = item(Place::Pack, 0, 1);
+        assert_eq!(m.reserve_keep(&carried), 0, "the Home's rod covers the target");
+        m.curves[MULTI_CURE][4] = 0;
+        assert_eq!(m.reserve_keep(&carried), 1, "the only device is kept");
     }
 
     /// #1504 (reviews of 2ebe873d and f5969fed, P2): a curing device at the Home covers
