@@ -744,6 +744,10 @@ pub struct StepOutput {
     /// Per kit row, explicit quantities for split and short-kit moves.
     /// A zero or absent quantity denotes the whole stack.
     pub copies: Vec<i32>,
+    /// borg-reborn-rs (#1556, re-review of 6870cb44, P1): the make-way exchange
+    /// this plan made (the stack that gives way and its supply), so the live
+    /// adapter keeps both moves or neither. Not recorded: the step recomputes it.
+    pub(crate) made_way: Option<crate::borg_town_utility::WayPair>,
 }
 
 /// A state the usefulness function can read: the traits, the power, and
@@ -907,6 +911,7 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
     };
     // #1556: the gate rows a slot was made or held for count in the purchases.
     let way = std::mem::take(&mut utility.made_way);
+    let pair = utility.way_pair.take();
     if !way.is_empty() {
         if let Some(model) = &mut utility.capability { model.value_gate(); }
     }
@@ -1040,8 +1045,23 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
             }
         }
     }
-    if !way.is_empty() {
-        // The model before the dispositions: a withdrawal already counted in the
+    if let Some(p) = &pair {
+        // Re-review of 6870cb44 (P1): the exchange stands only if this plan acquires
+        // its own supply, and the copies acquired make it worth the stack.
+        use crate::borg_town_utility::WaySource;
+        let acquired: i64 = match p.source {
+            WaySource::Shop(ci) => ranked.iter().flat_map(|&(g, o)| &groups[g].options[o].picks)
+                .filter(|&&(i, _)| i == ci).map(|&(_, n)| i64::from(n)).sum(),
+            WaySource::Home(j) => if dispositions.get(j) == Some(&Disposition::Take) {
+                i64::from(copies.get(j).copied().filter(|&n| n > 0).unwrap_or(input.kit[j].qty))
+            } else { 0 },
+            WaySource::Urgent(_) => 1,
+        };
+        let worth = p.net.get(usize::try_from(acquired).unwrap_or(0).min(p.net.len().saturating_sub(1))).copied().unwrap_or(0);
+        if acquired <= 0 || worth <= 0 { return step_with(input, false); }
+    } else if !way.is_empty() {
+        // A slot held, none made: the plan must fill it with a short supply. The
+        // model before the dispositions: a withdrawal already counted in the
         // plan's own model would show its row as met.
         let acquired = input.capability.or(utility.capability.as_ref()).is_some_and(|model| {
             ranked.iter().flat_map(|&(g, o)| &groups[g].options[o].picks).any(|&(i, copies)| {
@@ -1052,7 +1072,8 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
         });
         if !acquired { return step_with(input, false); }
     }
-    StepOutput { revision: input.revision, ranged_purchase, home_purchase, groups, solution, plan, solve: solve_row, displaced, dispositions, freed, copies }
+    StepOutput { revision: input.revision, ranged_purchase, home_purchase, groups, solution, plan, solve: solve_row, displaced, dispositions, freed, copies,
+        made_way: pair }
 }
 
 /// Reserve purchases use the ordinary purse and Black Market cap. They are

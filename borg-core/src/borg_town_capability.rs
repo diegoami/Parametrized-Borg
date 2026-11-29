@@ -2231,7 +2231,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let mut gate_source = |item: &borg_item, supply: &[(usize, i64)], scope: i64, slot: i64| {
         if !marking { return; }
         for i in gate_counts(st, item, supply, &gate) { gate_rows.push([scope, slot, (GATE + i) as i64, UNIT]); }
-        gate_rows.push([scope, slot, ACTION as i64, action_code(item)]);
+        gate_rows.push([scope, slot, ACTION as i64, action_code(st, item)]);
     };
     for c in &stock.candidates {
         let item = &st.store.shops[usize::from(c.shop)].ware[usize::from(c.slot)];
@@ -2382,15 +2382,16 @@ fn gate_counts(st: &BorgState, item: &borg_item, supply: &[(usize, i64)], gate: 
 }
 
 /// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether a stack can act now
-/// (`ACTION`): a rod not charging (`timeout` 0) is `ROD_READY`, one charging
-/// `IDLE`; a staff or wand with a charge acts now, an empty one is `IDLE`;
-/// anything else (a potion, a scroll, food) acts now.
-fn action_code(item: &borg_item) -> i64 {
-    match u32::from(item.tval) {
-        TV_ROD => if item.timeout == 0 { ROD_READY } else { IDLE },
-        TV_STAFF | TV_WAND => if item.pval > 0 { ACTS_NOW } else { IDLE },
-        _ => ACTS_NOW,
-    }
+/// (`ACTION`). A device is ready by the runtime's own signals
+/// (`borg_item_use::device_ready_now`, re-review of 6870cb44, P2: a rod stack with
+/// one rod ready is ready); a ready rod is `ROD_READY`, a ready staff or wand acts
+/// now, a device that is not ready is `IDLE`; anything else (a potion, a scroll,
+/// food) acts now.
+fn action_code(st: &BorgState, item: &borg_item) -> i64 {
+    let tval = u32::from(item.tval);
+    if !matches!(tval, TV_ROD | TV_STAFF | TV_WAND) { return ACTS_NOW; }
+    if !crate::borg_item_use::device_ready_now(st, item) { return IDLE; }
+    if tval == TV_ROD { ROD_READY } else { ACTS_NOW }
 }
 
 /// borg-reborn-rs (#1503, #1504): the last rows of the model, in the order that matters
@@ -3897,6 +3898,25 @@ mod tests {
         // and keeps what else it supplies.
         let staff = vec![(TELEPORT, 5 * UNIT), (DEV_ESCAPE, 5 * UNIT), (RECHARGE_TARGET, UNIT)];
         assert_eq!(without_escape(staff), vec![(RECHARGE_TARGET, UNIT)]);
+    }
+
+    /// #1556 (re-review of 6870cb44, P2): a rod stack is ready by the inventory
+    /// analysis' charge (`pval`, 1 while one rod of the stack is ready), whatever
+    /// its aggregate timeout; a staff by its charges; a consumable always acts.
+    #[test]
+    fn readiness_follows_the_runtime_signals() {
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.borg.trait_ = vec![0; BI_MAX as usize];
+        st.borg.trait_[BI_DEV as usize] = 60;
+        let rod = borg_item { tval: TV_ROD as u8, sval: 99, iqty: 2, pval: 1, timeout: 40, level: 10, ..crate::borg_item::blank_item() };
+        assert_eq!(action_code(&st, &rod), ROD_READY, "one of two rods ready");
+        assert_eq!(action_code(&st, &borg_item { pval: 0, ..rod }), IDLE, "all charging");
+        let staff = borg_item { tval: TV_STAFF as u8, pval: 3, ..rod };
+        assert_eq!(action_code(&st, &staff), ACTS_NOW);
+        assert_eq!(action_code(&st, &borg_item { pval: 0, ..staff }), IDLE, "empty");
+        assert_eq!(action_code(&st, &borg_item { level: 120, ..staff }), IDLE, "too hard to use");
+        assert_eq!(action_code(&st, &borg_item { tval: TV_POTION as u8, pval: 0, ..rod }), ACTS_NOW);
     }
 
     /// #863 (review F1): every capability id has a mask bit of its own, ids

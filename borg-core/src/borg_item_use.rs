@@ -116,6 +116,27 @@ pub(crate) fn ranged_device_reliable(st: &BorgState, item: &borg_item) -> bool {
     level - skill < 90 && device_fail(skill, level) <= limit
 }
 
+/// borg-reborn-rs (#1556, re-review of 6870cb44, P2): whether the Borg's own use
+/// routines would use this device stack now, by the signals they read: a charge
+/// (`pval`: the inventory analysis sets a rod stack's to 1 while one rod of it is
+/// ready, `borg_item_analyze`), and the failure limit of `borg_zap_rod` (Recall
+/// exempt) or `borg_use_staff_fail` (Teleportation exempt); a wand by the attack
+/// limit of `ranged_device_reliable`. Outside the failure formula's domain, no.
+pub(crate) fn device_ready_now(st: &BorgState, item: &borg_item) -> bool {
+    if item.pval <= 0 { return false; }
+    let skill = device_skill(st);
+    let level = i32::from(item.level);
+    if level - skill >= 90 { return false; }
+    let fail = device_fail(skill, level);
+    let sval = i32::from(item.sval);
+    match u32::from(item.tval) {
+        TV_ROD => sval == st.item_val.sv_rod_recall || fail <= param(Param::item_use_rod_use_max_failure),
+        TV_STAFF => sval == st.item_val.sv_staff_teleportation || fail <= param(Param::item_use_staff_use_max_failure),
+        TV_WAND => fail <= param(Param::attack_unknown_wand_max_failure),
+        _ => true,
+    }
+}
+
 /// Quaff a potion of cure critical wounds. This is a special case
 /// for several reasons.
 ///   1) it is usually the only healing potion we have on us

@@ -934,6 +934,19 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
                 }
             }
         }
+        // borg-reborn-rs (#1556, re-review of 6870cb44, P1): the make-way exchange
+        // is both moves or neither. A barred disposal, or a barred withdrawal of
+        // the Home stack it was for, keeps the other in place too.
+        if let Some(pair) = &out.made_way {
+            use crate::borg_town_utility::WaySource;
+            let disposal_barred = chosen_from.dispositions.get(pair.disposal) == Some(&Disposition::Keep);
+            let source_barred = matches!(pair.source,
+                WaySource::Home(j) if chosen_from.dispositions.get(j) != Some(&Disposition::Take));
+            if disposal_barred || source_barred {
+                chosen_from.dispositions[pair.disposal] = Disposition::Keep;
+                if let WaySource::Home(j) = pair.source { chosen_from.dispositions[j] = Disposition::Keep; }
+            }
+        }
         {
             let facts = crate::borg_town_budget::Facts::of(st);
             // #939 re-review: an urgent ware that cannot be carried must not

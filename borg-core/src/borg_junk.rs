@@ -1695,16 +1695,12 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
     {
         let model = crate::borg_town_capability::carried_supplies(st);
         let occupied: Vec<usize> = (0..pack_size() as usize).filter(|&i| st.items.items[i].iqty > 0).collect();
+        // Re-review of 6870cb44 (P2): every stack the scan below keeps is kept
+        // here too (`hole_keeps`), and the exploration reserves and pending
+        // inspections whatever the junk settings.
         let eligible: Vec<(usize, i64)> = occupied.iter().copied().filter(|&i| {
             let item = &st.items.items[i];
-            item.aware && item.art_idx == 0 && !is_swap(st, i as i32)
-                && !engine::obj_kind_can_browse(item.kind as usize)
-                && !borg_item_note_needs_id(st, item)
-                && !crate::borg_spare_gear::inspection_pending(st, item)
-                && !model.keeps_exploration_supply(i, item.iqty)
-                && !crate::borg_light::keep_fuel_stack(st, i)
-                && !crate::borg_ranged::keep_stack(st, i)
-                && !keeps_restore_life(st, i, true, false)
+            item.aware && !hole_keeps(st, i, Some(&model), true)
         }).map(|i| (i, i64::from(st.items.items[i].iqty))).collect();
         if let Some(slot) = model.redundant_pack_stack(&eligible, &occupied) {
             let loss = model.loss_of(crate::borg_town_capability::PACK, slot as i64, i64::from(st.items.items[slot].iqty));
@@ -1964,6 +1960,35 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
     }
 
     false
+}
+
+/// borg-reborn-rs (#1556, re-review of 6870cb44, P2): the stacks the hole scan of
+/// `borg_drop_hole` never offers when not desperate, by the same checks in the
+/// same order: an exploration reserve (`reserves`) or a pending inspection
+/// (`protect`), the legacy keepers (fuel, ranged, `keep_in_dungeon`, Restore
+/// Life), artifacts, food while short, the swap weapon, spell books, unknown boots,
+/// weapons while digging, unknown runes, cool stuff (`hole_cool_stuff`) and egos
+/// with an unknown random power. The make-way candidate reads it, so it is never
+/// a stack the scan would keep.
+fn hole_keeps(st: &BorgState, slot: usize, reserves: Option<&crate::borg_town_capability::Model>, protect: bool) -> bool {
+    let item = st.items.items[slot];
+    let tval = u32::from(item.tval);
+    reserves.is_some_and(|m| m.keeps_exploration_supply(slot, item.iqty))
+        || protect && crate::borg_spare_gear::inspection_pending(st, &item)
+        || item.iqty == 0
+        || crate::borg_light::keep_fuel_stack(st, slot)
+        || crate::borg_ranged::keep_stack(st, slot)
+        || crate::borg_town_home::keep_in_dungeon(st, slot)
+        || keeps_restore_life(st, slot, true, false)
+        || item.art_idx != 0
+        || tval == TV_FOOD && st.borg.tr(BI_FOOD) < 5
+        || is_swap(st, slot as i32)
+        || engine::obj_kind_can_browse(item.kind as usize)
+        || tval == TV_BOOTS && !item.ident
+        || weapon_while_digging(st, &item)
+        || borg_item_note_needs_id(st, &item)
+        || item.aware && hole_cool_stuff(st, &item)
+        || item.ego_idx != 0 && borg_ego_has_random_power(usize::from(item.ego_idx)) && !item.ident
 }
 
 /// Drop "junk" when slow (in the dungeon) (`borg_drop_slow`).
