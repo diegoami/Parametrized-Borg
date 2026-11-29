@@ -426,8 +426,17 @@ fn adds_protection(kept: &borg_item, kit: &borg_item, item: &borg_item) -> bool 
 /// to store it (`home_room`). #1316: with `protections`, the worn kit, an
 /// extra that adds a protection nothing kept or worn gives does not count
 /// against `extra`.
+#[cfg(test)]
 fn backup_counts(choices: &[GearChoice], worn: &[usize], capacity: usize, extra: usize, home_room: bool,
     protections: Option<&borg_item>) -> Vec<u8> {
+    backup_plan(choices, worn, capacity, extra, home_room, protections).0
+}
+
+/// `backup_counts`, and the choice the lighter-alternative role picked (#1416
+/// rereview: the cap keeps that role).
+fn backup_plan(choices: &[GearChoice], worn: &[usize], capacity: usize, extra: usize, home_room: bool,
+    protections: Option<&borg_item>) -> (Vec<u8>, Option<usize>) {
+    let mut lighter_pick = None;
     let mut keep = vec![0; choices.len()];
     for &index in worn {
         keep[index] += 1;
@@ -464,6 +473,7 @@ fn backup_counts(choices: &[GearChoice], worn: &[usize], capacity: usize, extra:
             && choices[i].item.weight <= light_limit)
         {
             keep[index] = 1;
+            lighter_pick = Some(index);
         }
     }
     let mut extras = 0;
@@ -486,7 +496,7 @@ fn backup_counts(choices: &[GearChoice], worn: &[usize], capacity: usize, extra:
             extras += usize::from(!protection);
         }
     }
-    keep
+    (keep, lighter_pick)
 }
 
 pub(crate) fn planned_slot(item: &borg_item) -> Option<usize> {
@@ -628,6 +638,36 @@ fn uninspected_cleanup_slot(item: &borg_item, can_identify: bool) -> Option<usiz
         .then(|| ranked_slot(item)).flatten()
 }
 
+/// #1416: a spare melee weapon stack for the cap.
+struct CapEntry {
+    copies: u8,
+    /// A swap or staged loadout: counted, never released.
+    pinned: bool,
+    /// The lighter alternative the plan chose (owner: the backup and the
+    /// lighter alternative): it keeps its place after the pinned stacks.
+    reserved: bool,
+    power: i32,
+    weight: i32,
+    source: GearLocation,
+}
+
+/// #1416: how many copies of each stack stay under a cap of `cap` spares.
+/// Pinned stacks stay and use the room first; the others follow by power,
+/// then the lighter weapon, then the earlier location.
+fn cap_spares(entries: &[CapEntry], cap: usize) -> Vec<u8> {
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    order.sort_by_key(|&i| (std::cmp::Reverse(entries[i].pinned), std::cmp::Reverse(entries[i].reserved),
+        std::cmp::Reverse(entries[i].power), entries[i].weight, entries[i].source));
+    let mut room = cap;
+    let mut allowed = vec![0u8; entries.len()];
+    for i in order {
+        let entry = &entries[i];
+        allowed[i] = if entry.pinned { entry.copies } else { entry.copies.min(room.min(255) as u8) };
+        room = room.saturating_sub(usize::from(allowed[i]));
+    }
+    allowed
+}
+
 pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> GearPlan {
     let pack = inven_wield() as usize;
     let ring = slot == pack + 3;
@@ -764,11 +804,14 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
     // exemption.
     // Review of #1325: from the snapshot taken before the trials, which
     // leave the last candidate in the equipment slots.
-    let worn_kit = crate::borg_town_live::home_backup_protections().then(|| {
+    // #1416: the protection exemption never applies to melee weapons while
+    // the cap is on.
+    let melee_cap = if slot == pack { crate::borg_town_live::home_melee_spares() } else { 0 };
+    let worn_kit = (crate::borg_town_live::home_backup_protections() && melee_cap == 0).then(|| {
         let wield = inven_wield() as usize;
         combined_properties(items[wield..quiver_start() as usize].iter().filter(|item| item.iqty > 0))
     });
-    let keep = backup_counts(&choices, &best, capacity, extra, home_room, worn_kit.as_ref());
+    let (keep, lighter_pick) = backup_plan(&choices, &best, capacity, extra, home_room, worn_kit.as_ref());
     let beats_worn: Vec<bool> = (0..choices.len()).map(|i| {
         if i < capacity { return false; }
         if !ring { return choices[i].power > baseline; }
@@ -839,8 +882,65 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
         // to replace. Fill it first if the pair changes both slots.
         .min_by_key(|&(target, _)| choices[target].item.iqty != 0)
         .map(|(target, &i)| (choices[i].source, destinations[target]));
+    let worn_copies = |index: usize| best.iter().filter(|&&i| i == index).count() as u8;
+    // #1416: at most `melee_cap` spare melee weapons in all. An artifact or
+    // a known activation no longer lifts a weapon out of the count.
+    // PR #1459 rereview: an active swap pins the one copy the engine wields, not the
+    // whole stack; a staged Home loadout or an inscribed stack is pinned whole.
+    let is_swap_stack = |entry: &GearChoice| {
+        matches!(entry.source, GearLocation::Pack(i) if crate::borg_junk::is_swap(st, i as i32))
+    };
+    let whole_pinned = |entry: &GearChoice| {
+        matches!(entry.source, GearLocation::Home(i) if crate::borg_town_live::retained_home_gear(st, i))
+            || entry.item.desc.contains(&(b'{' as core::ffi::c_char))
+    };
+    let allowed: Option<Vec<u8>> = (melee_cap > 0).then(|| {
+        // The stack each entry belongs to (the lighter copy is split from its stack).
+        let mut owners: Vec<usize> = Vec::new();
+        let entries: Vec<_> = choices.iter().zip(&keep).enumerate().skip(capacity).flat_map(|(index, (entry, &kept))| {
+            let pinned = whole_pinned(entry) || entry.observed;
+            let swap_copy = is_swap_stack(entry) && !pinned;
+            let present = entry.item.iqty.saturating_sub(worn_copies(index));
+            // Rereview of #1416: every eligible spare counts by the same rule, an
+            // artifact or an activation as any other; the ranking by power decides.
+            let _ = kept;
+            let counted = if pinned || entry.backup || protected_gear(st, &entry.item, entry.source) { present }
+                else { kept.saturating_sub(worn_copies(index)) };
+            let weight = i32::from(entry.item.weight);
+            let make = |copies, reserved| CapEntry { copies, pinned, reserved, power: entry.power, weight, source: entry.source };
+            // PR #1459 rereview: the lighter role is one copy; the rest of a stack
+            // competes by power like any other spare.
+            if swap_copy {
+                // One copy is the swap, pinned; the others compete like any spare.
+                owners.push(index);
+                let mut parts = vec![CapEntry { copies: 1, pinned: true, reserved: false, power: entry.power, weight, source: entry.source }];
+                if counted > 1 {
+                    owners.push(index);
+                    parts.push(make(counted - 1, false));
+                }
+                parts
+            } else if lighter_pick == Some(index) && !pinned && counted > 1 {
+                owners.extend([index, index]);
+                vec![make(1, true), make(counted - 1, false)]
+            } else {
+                owners.push(index);
+                vec![make(counted, lighter_pick == Some(index))]
+            }
+        }).collect();
+        let by_entry = cap_spares(&entries, melee_cap);
+        let mut allowed = vec![0u8; choices.len() - capacity];
+        for (owner, copies) in owners.iter().zip(by_entry) { allowed[owner - capacity] += copies; }
+        allowed
+    });
     let mut stock: Vec<_> = choices.iter().zip(&keep).enumerate().skip(capacity).map(|(index, (entry, &keep))| {
         let item = entry.item;
+        if let Some(allowed) = &allowed {
+            let allowed = allowed[index - capacity];
+            let pinned = whole_pinned(entry) || entry.observed;
+            let stash = if entry.observed { 0 } else { (keep - worn_copies(index)).min(allowed) };
+            let release = if pinned { 0 } else { item.iqty.saturating_sub(worn_copies(index) + allowed) };
+            return GearStock { source: entry.source, stash, release, beats_worn: beats_worn[index] };
+        }
         // #1307: the active weapon or armour swap stays, as in every other
         // cleanup path.
         let protected = protected_gear(st, &item, entry.source)
@@ -848,7 +948,7 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
             || matches!(entry.source, GearLocation::Pack(i) if crate::borg_junk::is_swap(st, i as i32));
         GearStock {
             source: entry.source,
-            stash: if entry.observed { 0 } else { keep - best.iter().filter(|&&i| i == index).count() as u8 },
+            stash: if entry.observed { 0 } else { keep - worn_copies(index) },
             release: if protected || entry.observed { 0 } else { item.iqty - keep },
             beats_worn: beats_worn[index],
         }
@@ -1270,6 +1370,11 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) -> bool {
         println!("#1264 exploration pack passed: {case}");
         std::process::exit(0);
     }
+    if case == "melee-cap" {
+        melee_cap_fixture(st);
+        println!("#1264 exploration pack passed: {case}");
+        std::process::exit(0);
+    }
     if case == "ranked-cleanup" {
         ranked_cleanup_fixture(st);
         println!("#1264 exploration pack passed: {case}");
@@ -1367,6 +1472,94 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) -> bool {
         std::process::exit(0);
     }
     true
+}
+
+/// #1416: at most `town_home_melee_spares` spare melee weapons at Home and in
+/// the pack together, an artifact counting like any other. Runs with
+/// `junk_gear_alternatives` 3, so that spares with distinct brands are kept
+/// as extras and only the cap can release them.
+#[cfg(feature = "test-town-loadout")]
+fn melee_cap_fixture(st: &mut BorgState) {
+    use GearLocation::{Home, Pack};
+    let cap = crate::borg_town_live::home_melee_spares();
+    assert!(crate::borg_town_live::gear_home_backups(), "the fixture runs the ranked policy");
+    let alternatives = crate::borg_junk::gear_alternatives();
+    assert!(matches!(alternatives, 1 | 3), "the fixture runs at the shipped 1 or at 3");
+    let wield = inven_wield() as usize;
+    let home = crate::borg_store::BORG_HOME;
+    let empty = crate::borg_item::blank_item();
+    let reset = |st: &mut BorgState| {
+        st.items.items[..wield].fill(empty);
+        st.store.shops[home].ware.fill(empty);
+        st.trait_swap.weapon_swap = 0;
+        st.trait_swap.armour_swap = 0;
+    };
+    let weapon = borg_item { iqty: 1, aware: true, ident: true, weight: 40, value: 500,
+        tval: TV_SWORD as u8, dd: 6, ds: 12, to_h: 30, to_d: 60, ..empty };
+    let spare = |to_d: i16, brand: usize, artifact: bool| {
+        let mut item = borg_item { to_d, art_idx: u8::from(artifact) * 7, dd: 2, ds: 6, to_h: 10, ..weapon };
+        item.brands[brand] = true;
+        item
+    };
+    let kept = |st: &mut BorgState| -> Vec<(GearLocation, u8)> {
+        gear_plan(st, wield, true).stock.iter().map(|entry| (entry.source, 1 - entry.release)).collect()
+    };
+    let total = |kept: &[(GearLocation, u8)]| kept.iter().map(|(_, n)| u32::from(*n)).sum::<u32>();
+    let release = |kept: &[(GearLocation, u8)], source| kept.iter().find(|(s, _)| *s == source).map(|(_, n)| 1 - n);
+
+    // #1448: at the shipped one alternative per slot an artifact and two
+    // ordinary spares meet the same cap: the two highest-power spares stay.
+    if alternatives == 1 {
+        reset(st);
+        st.items.items[wield] = weapon;
+        st.store.shops[home].ware[0] = spare(18, 1, false);
+        st.items.items[0] = spare(10, 4, true);
+        st.items.items[1] = spare(17, 2, false);
+        assert_eq!(gear_plan(st, wield, true).upgrade, None);
+        let plan = kept(st);
+        if cap == 0 {
+            assert_eq!(release(&plan, Pack(0)), Some(0), "no cap: the artifact is never released");
+        } else {
+            assert_eq!(total(&plan), cap as u32, "{plan:?}");
+            assert_eq!(release(&plan, Pack(0)), Some(1), "the low-power artifact leaves, not a higher-power spare: {plan:?}");
+            assert_eq!(release(&plan, Home(0)), Some(0));
+            assert_eq!(release(&plan, Pack(1)), Some(0));
+        }
+        return;
+    }
+
+    // At Home: three plain spares and the lowest-ranked is an artifact in the pack.
+    reset(st);
+    st.items.items[wield] = weapon;
+    st.store.shops[home].ware[0] = spare(18, 1, false);
+    st.store.shops[home].ware[1] = spare(17, 2, false);
+    st.store.shops[home].ware[2] = spare(16, 3, false);
+    st.items.items[0] = spare(10, 4, true);
+    assert_eq!(gear_plan(st, wield, true).upgrade, None, "the worn weapon stays the best");
+    let plan = kept(st);
+    if cap == 0 {
+        assert_eq!(total(&plan), 4, "no cap: the artifact is never released");
+        assert_eq!(release(&plan, Pack(0)), Some(0));
+    } else {
+        assert_eq!(total(&plan), cap as u32, "the cap counts Home and the pack together");
+        assert_eq!(release(&plan, Home(0)), Some(0), "the best spare stays");
+        assert_eq!(release(&plan, Pack(0)), Some(1), "the lowest-ranked spare, an artifact, leaves");
+    }
+
+    // In the pack alone, on a quiet dungeon turn: three spares, one an artifact.
+    reset(st);
+    st.items.items[wield] = weapon;
+    st.items.items[0] = spare(18, 1, false);
+    st.items.items[1] = spare(17, 2, false);
+    st.items.items[2] = spare(10, 3, true);
+    st.store.shops[home].ware[0] = empty;
+    let drop = crate::borg_junk::ranked_pack_spare(st, crate::borg_junk::gear_alternatives());
+    if cap == 0 {
+        assert!(drop.is_none(), "no cap: three distinct spares stay");
+    } else {
+        let drop = drop.expect("the third spare is dropped");
+        assert_eq!((drop.slot, drop.quantity), (2, 1), "the artifact ranks lowest");
+    }
 }
 
 #[cfg(feature = "test-town-loadout")]
@@ -1855,6 +2048,62 @@ mod tests {
         choices[2].source = GearLocation::Pack(2);
         assert_eq!(backup_counts(&choices, &[0], 1, 0, false, Some(&kit)), [1, 1, 0, 1, 0],
             "a carried extra still needs Home room");
+    }
+
+    /// #1416: a cap of two spares counts artifacts like any other spare.
+    /// Rereview of #1416: the lighter alternative the plan chose keeps a place
+    /// after the active swap, whatever two heavier spares score.
+    #[test]
+    fn the_lighter_alternative_keeps_its_place_under_the_cap() {
+        use GearLocation::{Home, Pack};
+        let entry = |source, power, weight, pinned, reserved| CapEntry { copies: 1, pinned, reserved, power, weight, source };
+        let stacks = [entry(Home(0), 80, 150, false, false), entry(Home(1), 70, 150, false, false),
+            entry(Pack(0), 10, 50, false, true)];
+        assert_eq!(cap_spares(&stacks, 2), [1, 0, 1], "the best spare and the lighter one");
+        let with_swap = [entry(Pack(1), 5, 150, true, false), entry(Home(0), 80, 150, false, false),
+            entry(Pack(0), 10, 50, false, true)];
+        assert_eq!(cap_spares(&with_swap, 2), [1, 0, 1], "the swap and the lighter one; no room for the best");
+        let no_light = [entry(Home(0), 80, 150, false, false), entry(Home(1), 70, 150, false, false),
+            entry(Pack(0), 10, 50, false, false)];
+        assert_eq!(cap_spares(&no_light, 2), [1, 1, 0], "no lighter pick: power decides");
+    }
+
+    /// PR #1459 rereview: a stack of two lighter weapons gives the lighter role one copy,
+    /// and the regular backup keeps the other place.
+    /// PR #1459 rereview: of a stack of active swap weapons one copy is pinned; the others
+    /// compete, so a better spare keeps its place under the cap of two.
+    #[test]
+    fn only_one_copy_of_a_swap_stack_is_pinned() {
+        use GearLocation::{Home, Pack};
+        let part = |copies, pinned, source, power| CapEntry { copies, pinned, reserved: false, power, weight: 100, source };
+        let entries = [part(1, true, Pack(0), 5), part(2, false, Pack(0), 5), part(1, false, Home(0), 80)];
+        assert_eq!(cap_spares(&entries, 2), [1, 0, 1], "the swap copy and the better spare; the duplicates go");
+    }
+
+    #[test]
+    fn a_stack_of_lighter_weapons_does_not_take_both_places() {
+        use GearLocation::{Home, Pack};
+        let stack = |copies, reserved, source, power, weight| CapEntry { copies, pinned: false, reserved, power, weight, source };
+        // The stack split as `gear_plan` does: one reserved copy, the rest by power.
+        let entries = [stack(1, true, Pack(0), 10, 50), stack(1, false, Pack(0), 10, 50), stack(1, false, Home(0), 80, 150)];
+        assert_eq!(cap_spares(&entries, 2), [1, 0, 1], "the lighter copy and the regular backup");
+    }
+
+    #[test]
+    fn the_melee_cap_ranks_by_power_then_weight() {
+        use GearLocation::{Home, Pack};
+        let entry = |source, copies, power, weight, pinned| CapEntry { copies, pinned, reserved: false, power, weight, source };
+        let stacks = [entry(Home(0), 1, 50, 120, false), entry(Home(1), 1, 80, 150, false),
+            entry(Pack(0), 1, 80, 100, false), entry(Pack(1), 1, 10, 50, false)];
+        assert_eq!(cap_spares(&stacks, 2), [0, 1, 1, 0], "power first, the lighter on a tie");
+        assert_eq!(cap_spares(&stacks, 0), [0, 0, 0, 0]);
+        assert_eq!(cap_spares(&stacks, 8), [1, 1, 1, 1]);
+        let stack = [entry(Pack(0), 3, 40, 100, false), entry(Home(0), 1, 90, 100, false)];
+        assert_eq!(cap_spares(&stack, 2), [1, 1], "copies of one stack share the room");
+        let swap = [entry(Pack(0), 1, 10, 100, true), entry(Home(0), 1, 90, 100, false), entry(Home(1), 1, 80, 100, false)];
+        assert_eq!(cap_spares(&swap, 2), [1, 1, 0], "a pinned swap counts and stays");
+        let pinned = [entry(Pack(0), 1, 10, 100, true), entry(Pack(1), 1, 10, 100, true), entry(Home(0), 1, 90, 100, false)];
+        assert_eq!(cap_spares(&pinned, 1), [1, 1, 0], "pinned stacks stay even over the cap");
     }
 
     #[test]

@@ -996,7 +996,7 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_confusion_cure_when_stuck` | 0 | flag | 0–1 | `borg_caution.rs:2352` |
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2166` |
-| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:3671` |
+| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:3681` |
 | `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:3674` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:1557` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1560` |
@@ -2007,7 +2007,7 @@ object with less value at home, untile they are not overcarrying again".
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:313` |
+| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:316` |
 
 ## No detection prayer by panel at low level (#685)
 
@@ -6006,9 +6006,9 @@ still run on their existing paths.
 | `prepared_dl100_min_speed_potions` | 10 | 10 | count | 0–999 | `borg_prepared.rs:800` |
 | `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1125` |
 | `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
-| `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1130` |
-| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1157` |
-| `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1126` |
+| `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1147` |
+| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1123` |
+| `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1143` |
 | `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
 | `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1160` |
 | `restock_dl6_min_cures` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1162` |
@@ -9143,7 +9143,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1168` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1141` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1160` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9157,7 +9157,7 @@ cannot be selected. Zero disables this trim.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_quiver_trim_reserve` | 0 | usable quivered ammunition | 0–999 | `borg_town_live.rs:927` |
+| `town_quiver_trim_reserve` | 0 | usable quivered ammunition | 0–999 | `borg_town_live.rs:1028` |
 
 ## Town-arrival unloading and weight-limited shopping (#1256)
 
@@ -9194,7 +9194,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:692` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:727` |
 
 ### Drops from clear floor (#1397)
 
@@ -9208,7 +9208,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1296` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1346` |
 
 ### Spare lanterns (#1413)
 
@@ -9473,7 +9473,7 @@ identified spares.
 |---|---:|---|---|---|
 | `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2369` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
-| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:250` |
+| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:256` |
 
 The removal establishes the control for the paired pilot of the #1264
 redesign. [Handover](handover/2026-11-25-1265-remove-sandal-flag.md)
@@ -9617,6 +9617,167 @@ backups per slot).
 | `town_home_backup_protections` | 0 | flag | 0–1 | `borg_town_live.rs:246` |
 
 [Handover](handover/2026-11-27-1316-distinct-backups.md)
+
+## At most two spare melee weapons (#1416)
+
+With `town_home_melee_spares` above 0 and the ranked Home backup plan on
+(`town_gear_home_backups`), `borg_spare_gear::gear_plan` keeps at most that
+many spare melee weapons in all, at Home and in the pack together. Spares
+rank by `GearChoice::power`, then by weight (the lighter first), then by
+location. An artifact or a weapon with a known activation counts like any
+other spare, and the #1316 protection exemption does not apply to weapons.
+The active weapon swap and a staged Home loadout stay and count; a spare past
+the cap is sold in town (identification at no cost with `birth_no_selling`)
+or dropped on a quiet dungeon turn. Owner decision 2026-11-28: shipped at 2.
+0 restores the earlier plan. A hypothesis until the zoo measures the Home
+composition at each visit (`BORG_TOWN_DUMP`); the lighter alternative can now
+leave when two stronger spares outrank it.
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `town_home_melee_spares` | 0 | count | 0–8 | `borg_town_live.rs:252` |
+
+## The Home slot budget (#1435)
+
+With `town_home_slot_groups` the Home's 24 slots (`store:inven-max`,
+`lib/gamedata/constants.txt:155`) are two budgets: **16 for gear** (weapons,
+armour, jewellery, artifacts, launchers, lights; unknown wearables count) and
+**8 for supplies** (the potions, scrolls, mushrooms, devices and spare
+dungeon book of the #1417 gate reserve). `town_home_gear_slots` plus
+`town_home_supply_slots` may not exceed 24: the game refuses to start. Each
+group is ranked on its own so Home covers as many capabilities and
+resistances as possible (`borg_town_home_budget.rs`):
+
+- **Supplies**: `town_home_rank_<capability>` x coverage x fill. Coverage is
+  100 percent for the first Home stack of a capability, `town_home_repeat_percent`
+  for the second and 0 for a third, and 0 for a capability a spell the Borg can
+  cast at `town_home_spell_fail` percent or better already renews. Fill is the
+  stack's copies against the target (the `prepared_*` gate counts, else
+  `town_home_reserve_target`), at least `town_home_fill_min_percent`. The 14
+  capabilities and their weights are in the table below.
+- **Gear**: a greedy cover of the properties the worn kit and the pieces
+  already kept do not give, with `borg_home_power.rs`'s `home_<property>_one_weight`
+  for the first piece and two less one for the second, times
+  `town_home_gear_cover_percent`, plus `town_home_gear_power_percent` of the
+  piece's power. Ties go to the lighter piece, then the earlier slot.
+
+A stack outside its group's budget takes the role `Overflow`
+(`borg_town_home::Role`): the planner never stores or buys it, and clears it
+at Home (sold, or dropped when no shop buys it). Stock that is `Renewable`,
+`Common` or `Reject` has no budget and is cleared as before. The soft
+one-third supply goal (`home_supply_balance`) and its gear-for-supply
+replacements are off while the groups are; no stack inside a budget is traded
+for one of the other group. `town_home_borrow_free` lets a group place stacks in
+the other's empty slots. The rules that a borrowed slot is the first given back
+and that nothing is bought into one are not built (a borrowed slot holds a stack
+a group has placed, like any other).
+
+**Loop guards** (#368, #651, #1048): the visit's decisions are made once, from
+the state on arrival, and stand for the visit (`Memory::decided`); an incumbent
+keeps its slot unless a challenger's score is higher by
+`town_home_replace_margin_percent`; an evicted kind (for gear, the variant) is
+not bought, stored or withdrawn again for `town_home_evict_cooldown_visits`
+visits unless its score has risen past the margin; the stacks this visit
+bought, stored or withdrew are never evicted; after `town_home_max_moves`
+Home stores, withdrawals and evictions the visit places nothing new
+(`shopping_max_bounces` stays the backstop); a kind is not both stored and taken in a
+visit (`home_moves`, borg-rs#90).
+
+**Version 2** (off): `town_home_shift_depth_step` above 0 gives the supply group
+one slot from the gear group per that many levels of max depth past
+`town_home_shift_from_depth`, up to `town_home_supply_slots_max`. The issue's
+cross-group exchange (a stack of ten or more taking the weakest gear piece's
+slot) is not built.
+
+Shipped on at the owner's word (2026-11-29); 0 restores the single pool. Every
+value is a hypothesis; nothing here is measured.
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `town_home_slot_groups` | 0 | flag | 0–1 | `borg_town_home_budget.rs:45` |
+| `town_home_gear_slots` | 16 | slots | 0–24 | `borg_town_home_budget.rs:66` |
+| `town_home_supply_slots` | 8 | slots | 0–24 | `borg_town_home_budget.rs:67` |
+| `town_home_borrow_free` | 0 | flag | 0–1 | `borg_town_home_budget.rs:77` |
+| `town_home_repeat_percent` | 25 | percent | 0–100 | `borg_town_home_budget.rs:226` |
+| `town_home_spell_fail` | 25 | percent | 0–100 | `borg_town_home_budget.rs:204` |
+| `town_home_fill_min_percent` | 10 | percent | 0–100 | `borg_town_home_budget.rs:231` |
+| `town_home_reserve_target` | 5 | copies | 1–40 | `borg_town_home_budget.rs:151` |
+| `town_home_gear_power_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:422` |
+| `town_home_gear_cover_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:312` |
+| `town_home_replace_margin_percent` | 25 | percent | 0–1000 | `borg_town_home_budget.rs:78` |
+| `town_home_evict_cooldown_visits` | 3 | visits | 0–100 | `borg_town_home_budget.rs:79` |
+| `town_home_max_moves` | 8 | moves | 0–1000 | `borg_town_home_budget.rs:80` |
+| `town_home_shift_depth_step` | 0 | levels | 0–127 | `borg_town_home_budget.rs:68` |
+| `town_home_shift_from_depth` | 30 | depth | 0–127 | `borg_town_home_budget.rs:70` |
+| `town_home_supply_slots_max` | 12 | slots | 0–24 | `borg_town_home_budget.rs:71` |
+| `town_home_rank_teleport` | 100 | weight | 0–1000 | `borg_town_home_budget.rs:120` |
+| `town_home_rank_heal` | 90 | weight | 0–1000 | `borg_town_home_budget.rs:121` |
+| `town_home_rank_speed` | 85 | weight | 0–1000 | `borg_town_home_budget.rs:122` |
+| `town_home_rank_big_heal` | 80 | weight | 0–1000 | `borg_town_home_budget.rs:123` |
+| `town_home_rank_level_escape` | 70 | weight | 0–1000 | `borg_town_home_budget.rs:124` |
+| `town_home_rank_restore_life` | 60 | weight | 0–1000 | `borg_town_home_budget.rs:125` |
+| `town_home_rank_mana` | 60 | weight | 0–1000 | `borg_town_home_budget.rs:126` |
+| `town_home_rank_book` | 60 | weight | 0–1000 | `borg_town_home_budget.rs:127` |
+| `town_home_rank_teleport_other` | 55 | weight | 0–1000 | `borg_town_home_budget.rs:128` |
+| `town_home_rank_restore_stats` | 50 | weight | 0–1000 | `borg_town_home_budget.rs:129` |
+| `town_home_rank_poison` | 45 | weight | 0–1000 | `borg_town_home_budget.rs:130` |
+| `town_home_rank_destruction` | 40 | weight | 0–1000 | `borg_town_home_budget.rs:131` |
+| `town_home_rank_banishment` | 35 | weight | 0–1000 | `borg_town_home_budget.rs:132` |
+| `town_home_rank_glyph` | 30 | weight | 0–1000 | `borg_town_home_budget.rs:133` |
+
+[Handover](handover/2026-11-28-1435-home-slot-budget.md)
+
+## The Home gate reserve (#1417)
+
+The shops sell few of what the next depth gates ask the pack for (Scrolls of
+Teleportation, Potions of Healing, *Healing*, Life and Speed are in no regular
+shop, `lib/gamedata/store.txt`), so a reserve builds only from what the Borg
+finds or sees in the Black Market. With `town_home_gate_reserve` it banks the
+kinds below at Home once max depth reaches `town_home_gate_min_depth` (5,
+owner), well before the gates (`borg_town_gate_reserve.rs`). Version 1 of the
+reserve fills the supply group of #1435 (`town_home_slot_groups`).
+
+- **Kinds**: Scroll of Teleportation (the charges of a Staff of Teleportation
+  count toward it), Teleport Level, Mass Banishment, Rune of Protection;
+  Potions of Healing, *Healing*, Life, Speed, Restore Life Levels, Restore
+  Mana (casters), Resist Poison; Mushrooms of Vigor and Purging and the stat
+  potions that restore; Staffs of Teleportation, Healing, Speed, the Magi and
+  *Destruction*, Wands and Rods of Teleport Other (one Home stack per kind,
+  charges summed; the engine stacks them whatever the charges,
+  `obj-pile.c:object_similar`). Not Clear Mind, Emergency or Terror (the Borg
+  never eats them for their effect, `borg_junk.rs`), not Cure Serious or
+  Critical Wounds (#1433), not staves or wands as stock for their own sake.
+- **Target** (copies in the pack and at Home together): the count the
+  `town_home_gate_lookahead`-th gate past max depth asks (`prepared_*`:
+  Teleportation `dl10`/`dl26_min_teleports`, Healing `dl46`/`dl56_min_heal`/
+  `dl100_min_healing_potions`, *Healing* and Life `..star_heal`/`dl100_min_star_heal_or_life`,
+  Speed `dl100_min_speed_potions`, Restore Mana `dl100_min_restore_mana`), at least
+  the count of the gate already passed; a kind no gate names uses
+  `town_home_reserve_target`.
+- **Deposit**: a carried stack keeps what the coming gate asks (the descent
+  target, max depth + 1) and every copy beyond what Home still wants, and stores the
+  rest, although it is not overweight and Home already holds the kind (the
+  copies join that stack: no new slot). The planner's floor (`KitItem::gate_reserve`,
+  bits 16-23 of a plan record's kit flags) takes it as one more reserve.
+- **Buy**: a Home purchase of a kind below its target is offered although the
+  kit holds the kind (`home_value`). It goes through the existing reserve
+  purchase: after the trip's needs, within the gold reserve and
+  `borg_black_market_max_percentage`, one copy a visit.
+- **Withdraw**: before Recall, when the descent target reaches a gate,
+  `withdraw` takes from Home what the pack lacks for the gate, one copy a step.
+  The gates (`borg_prepared`) still count the pack only; a Home reserve helps
+  a gate only once withdrawn. A kind stored this visit is not taken out, and one
+  taken out is not stored again (`home_moves`, borg-rs#90).
+
+Shipped on at the owner's word (2026-11-29); 0 restores the single stack per kind. Every number is a hypothesis.
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `town_home_gate_reserve` | 0 | flag | 0–1 | `borg_town_gate_reserve.rs:138` |
+| `town_home_gate_min_depth` | 5 | depth | 0–127 | `borg_town_gate_reserve.rs:137` |
+| `town_home_gate_lookahead` | 1 | gates | 0–10 | `borg_town_gate_reserve.rs:125` |
+
+[Handover](handover/2026-11-28-1417-home-gate-reserve.md)
 
 ## Carried swaps and the Home (#1315)
 
@@ -9796,7 +9957,7 @@ weaker digger, a worn combat weapon).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:969` |
+| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1069` |
 
 [Handover](handover/2026-11-28-1464-one-digger.md)
 
