@@ -1043,6 +1043,10 @@ borg_param_trait_speed_timed: 0
 # CL 99 as main); with caution_town_never_scary = 1, 3 deaths, CL 89.
 
 borg_param_attack_town_dangerous_on_sight: 0
+
+# Leap into Battle (#1517). Minimum predicted damage in HP. 0 disables it.
+borg_param_attack_leap_min_damage: 10
+
 # An unseen attacker (#697, #831): "Something touches you" makes no monster,
 # so no danger, and the Borg rested through it until it died (Blackguards
 # 2078477958 and 2037495442: impaired regeneration, a clear icky thing).

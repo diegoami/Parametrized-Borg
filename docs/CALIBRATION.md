@@ -10418,3 +10418,13 @@ values the nearest living victim, healing and the danger across legal landings.
 Dispel Life scores living monsters in view. Dark Spear scores each monster
 on its beam. Set the switch to 0 to compare with the previous targeting and
 scoring. The native fixture runs both settings.
+
+## Blackguard Leap into Battle (#1517)
+
+`attack_leap_min_damage` is 10 HP in compiled defaults and the shipped
+`harness/pborg.yaml`, per the owner’s direction on 2026-11-29. A value of
+0 disables the spell. The ordinary planner uses its HP estimate and the
+focused planner converts the floor to millihitpoints for its expected
+damage. Both compute landing and blow count from the same route.
+The historical Phase P2 table records the old message-feedback parameter
+at its original snapshot.
