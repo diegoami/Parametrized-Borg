@@ -2278,7 +2278,7 @@ borg_param_unseen_max_shots: 3
 # unseen_spread 1 = erratic movers and a blast's reach spread the belief.
 borg_param_unseen_death_stops_shots: 0
 borg_param_unseen_light_reveal: 0
-borg_param_unseen_spread: 0
+borg_param_unseen_spread: 1
 # #885: 1 = a floor the engine shows dark loses a stale BORG_LIGHT (lit once
 # by a monster's light). #917: 1 = passable rubble stops the Borg's view, as
 # the engine's (terrain.txt: no LOS). Both shipped 1 (owner, 2026-11-23:
