@@ -1681,10 +1681,14 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
     }
     // borg-reborn-rs (#1556): while the kit lacks a fundamental supply (Cure
     // Critical Wounds, the Recall and light reserves, food, a consumable the depth
-    // gate of the trip asks for: `Model::short_fundamentals`), the slot a full pack gives up comes from a stack whose every
-    // capability another carried stack also supplies (a Staff of Curing beside a
-    // Rod of Curing), the one with the least loss, before the power-ranked scan,
-    // so the room is there for that supply. Same safe-drop conditions as above.
+    // gate of the trip asks for: `Model::short_fundamentals`), a stack whose every
+    // capability another carried stack that can act now also supplies (a Staff of
+    // Curing beside a second staff or a potion; a rod covers only a rod) is a
+    // candidate for the slot a full pack gives up. It is chosen below only when the
+    // kit loses less without it than without the power-ranked scan's own choice
+    // (review of 7c8caf28, P2), or when that scan finds nothing. Same safe-drop
+    // conditions as above.
+    let mut way_drop: Option<(usize, i64, crate::borg_town_capability::Model)> = None;
     if crate::borg_town_utility::make_way_enabled() && !desperate && st.borg.goal.recalling == 0
         && !engine::player_is_shapechanged()
         && danger_here(st) <= st.borg.tr(BI_CURHP) / 20
@@ -1703,9 +1707,8 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
                 && !keeps_restore_life(st, i, true, false)
         }).map(|i| (i, i64::from(st.items.items[i].iqty))).collect();
         if let Some(slot) = model.redundant_pack_stack(&eligible, &occupied) {
-            note_desc(st, "# Dropping a stack another carried stack covers, to make room for a missing supply ", slot as i32, ".");
-            drop_ignored_pack_stack(st, slot as i32);
-            return true;
+            let loss = model.loss_of(crate::borg_town_capability::PACK, slot as i64, i64::from(st.items.items[slot].iqty));
+            way_drop = Some((slot, loss, model));
         }
     }
     let reserves = protect_supplies.then(|| crate::borg_town_capability::carried_supplies(st));
@@ -1921,6 +1924,17 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
     /* Examine the inventory */
     if fix {
         crate::borg_trait::borg_notice(st, true);
+    }
+
+    // #1556: the covered stack, when the kit loses less without it.
+    if let Some((slot, loss, model)) = way_drop {
+        let scan_loss = (b_i >= 0).then(|| model.loss_of(crate::borg_town_capability::PACK, i64::from(b_i),
+            i64::from(st.items.items[b_i as usize].iqty)));
+        if scan_loss.is_none_or(|other| loss < other) {
+            note_desc(st, "# Dropping a stack another carried stack covers, to make room for a missing supply ", slot as i32, ".");
+            drop_ignored_pack_stack(st, slot as i32);
+            return true;
+        }
     }
 
     /* Attempt to destroy it */

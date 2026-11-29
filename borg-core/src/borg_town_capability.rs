@@ -142,9 +142,10 @@ const FIRST_CURE: usize = RESTORE_LIFE_RESERVE + 1;
 /// fundamental for the DL you are supposed to visit with your CL"): the rows a
 /// pack slot is freed for, when they are short and a source of them needs a
 /// slot: the prepared Cure Critical Wounds row, the Recall reserve, the light
-/// reserve, food, and the depth gate's consumables (`GATE`). Each is read only
-/// while it has weight and a target.
-const FUNDAMENTAL: [usize; 5] = [PREP_CCW, RECALL_RESERVE, LIGHT, FOOD, GATE];
+/// reserve, food, and the depth gate's consumables (`GATE_ROWS`). Each is read
+/// only while it has weight and a target.
+const FUNDAMENTAL: [usize; 11] = [PREP_CCW, RECALL_RESERVE, LIGHT, FOOD,
+    GATE, GATE + 1, GATE + 2, GATE + 3, GATE + 4, GATE + 5, GATE + 6];
 /// The healing potions' rows.
 const HEAL_KINDS: [usize; 3] = [STAPLE_CLW, STAPLE_CSW, STAPLE_CCW];
 /// borg-reborn-rs (#895, owner: "we are going to need space for other
@@ -477,15 +478,32 @@ pub(crate) const WEALTH_POLICY: usize = MULTI_CURE + 1;
 /// borg-reborn-rs (#1556, owner: "anything that is considered fundamental for the
 /// DL you are supposed to visit with your CL"): the consumables the depth gate of
 /// the planned trip still lacks (`borg_prepared::consumable_shortfalls` at the
-/// journey's depth), frozen in the model so a replay sees what the plan saw. Each
-/// source that counts toward one of them (a ware, a pack or a Home stack) supplies
-/// `UNIT` a copy. weight = what one missing copy is worth to the make-way rule (the
-/// trip weight), demand = minus the most copies a requirement lacks, carried and
-/// Home unused. It is no value to the solver (`Model::gain`), no reserve floor and
-/// no grouping bit: only `town_overlap_make_way` reads it. Absent with the switch
-/// off or nothing lacking.
+/// journey's depth), frozen in the model so a replay sees what the plan saw: one
+/// row per requirement (`GATE_ROWS`, in the order of
+/// `borg_prepared::CONSUMABLE_REQUIREMENTS`; review of 7c8caf28, P2: one shared row
+/// let a food source fill the cures' need). Each source that counts toward a
+/// requirement (a ware, a pack or a Home stack) supplies its row `UNIT` a copy.
+/// weight = what one missing copy is worth (the trip weight), demand = minus the
+/// copies missing, carried = copies added in this plan, Home = 1 while the plan
+/// values the row (`Model::value_gate`: only once a slot is made or held for it),
+/// else 0. Unvalued it is nothing to the solver (`Model::gain`); it is never a
+/// reserve floor or a grouping bit. Absent with `town_overlap_make_way` off;
+/// padded (weight 0) where nothing is missing.
 pub(crate) const GATE: usize = WEALTH_POLICY + 1;
-const _: () = assert!(GATE + 1 == NAMES.len());
+const GATE_COUNT: usize = 7;
+fn gate_row(id: usize) -> bool { (GATE..GATE + GATE_COUNT).contains(&id) }
+/// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether a stack can act now,
+/// a marker on every stack (weight 0, so no capability and no value): `ACTS_NOW`
+/// a consumable or a staff or wand with a charge, `ROD_READY` a rod not charging,
+/// `IDLE` a device that cannot act now. Only a stack that acts now covers another
+/// in the make-way rule's overlap check, and a rod only another rod: the urgent
+/// blindness and confusion routines use a Staff of Curing and have no rod path.
+pub(crate) const ACTION: usize = GATE + GATE_COUNT;
+pub(crate) const ACTS_NOW: i64 = 1;
+pub(crate) const ROD_READY: i64 = 2;
+pub(crate) const IDLE: i64 = 3;
+const _: () = assert!(ACTION + 1 == NAMES.len());
+const _: () = assert!(GATE_COUNT == crate::borg_prepared::CONSUMABLE_REQUIREMENTS.len());
 /// The most extra afflictions the bonus pays for: a Staff or Rod of Curing
 /// (blindness, cuts, poison, stun, confusion) answers five, four after the first.
 const MULTICURE_TARGET: i64 = 4;
@@ -496,7 +514,7 @@ const AFFLICTIONS: [usize; 6] = [POISON, CONFUSION, BLIND, FEAR, CUT, STUN];
 /// (a plan recorded before) scores Detect Invisible with the shared tail, as
 /// then, so a replay does not change an old plan's values.
 pub(crate) const INVISIBLE_UNTAILED: i64 = 1 << 40;
-pub const NAMES: [&str; 90] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
+pub const NAMES: [&str; 97] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
     "ranged damage", "teleport", "level escape", "teleport other", "digging", "trap/door detection",
     "monster detection", "invisible detection", "mapping", "illumination", "speed", "resist fire",
     "resist cold", "resist poison", "resist acid", "resist electricity", "combat buff", "mana",
@@ -506,7 +524,9 @@ pub const NAMES: [&str; 90] = ["light turns", "nutrition", "healing HP", "poison
     "banishment", "destruction", "wound/stun cure", "identify runes", "gain experience", "recharge target", "equipment opportunity", "cut reduction", "stun reduction", "monster control", "Ranger usable shots", "healing reserve", "thrown oil", "extra shots", "phase reserve", "ranged reserve", "recall reserve",
     "prepared: poison cure", "prepared: remove curse", "prepared: detect invisible", "prepared: confusion cure", "prepared: fear cure", "staple: Cure Light Wounds", "staple: Cure Serious Wounds", "staple: Cure Critical Wounds", "staple: Phase Door", "staple: oil", "staple: food", "staple: light", "restore life reserve", "first cure",
     "device: attack charges", "device: escape charges", "device: detection charges", "device: control charges",
-    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus", "wealth policy", "gate shortfall"];
+    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus", "wealth policy",
+    "gate: Recall", "gate: food", "gate: fuel", "gate: teleports", "gate: cures", "gate: Cure Critical Wounds",
+    "gate: Cure Serious or Critical Wounds", "action now"];
 
 /// Curves: [capability, weight in utility thousandths, demand, carried, Home].
 /// Supplies: [scope (shop 0..7, pack 8, Home 9), slot, capability, units/copy].
@@ -621,20 +641,48 @@ impl Model {
             .map(|(id, n)| (self.missing(id) + n - 1) / n).max().unwrap_or(0).min(most.max(0))
     }
     /// borg-reborn-rs (#1556): the units a fundamental row still lacks: its hard
-    /// target less the pack's; for `GATE`, the copies the gate lacks, as frozen.
+    /// target less the pack's; for a gate row, the copies the gate lacks as frozen,
+    /// less those this plan adds.
     fn missing(&self, id: usize) -> i64 {
         let Some(r) = self.curves.get(id) else { return 0 };
         if r[1] <= 0 || r[2] >= 0 { return 0; }
-        if id == GATE { -r[2] } else { (self.hard_target(id) - r[3]).max(0) }
+        if gate_row(id) { (-r[2] - r[3]).max(0) } else { (self.hard_target(id) - r[3]).max(0) }
     }
-    /// borg-reborn-rs (#1556): what the gate's missing copies the source at
-    /// `scope`/`slot` fills are worth to the make-way rule (`GATE`'s weight a copy,
-    /// for at most the copies missing); 0 without the row.
+    /// The worth of `amount` units on a gate row: its weight a copy, up to the
+    /// copies missing.
+    fn gate_worth(r: &[i64; 5], amount: i64) -> i64 {
+        r[1].saturating_mul(amount.clamp(0, (-r[2]).max(0))) / UNIT
+    }
+    /// borg-reborn-rs (#1556): what the gate's missing copies `copies` of the
+    /// source at `scope`/`slot` fill are worth to the make-way rule, whether or not
+    /// the plan values the rows yet; 0 without them.
     pub(crate) fn gate_bonus(&self, scope: i64, slot: i64, copies: i64) -> i64 {
-        let per: i64 = self.units(scope, slot, 1).iter().filter(|&&(id, _)| id == GATE).map(|&(_, n)| n).sum();
-        if per <= 0 { return 0; }
-        let filled = (per * copies.max(0)).min(self.missing(GATE));
-        self.curves[GATE][1].saturating_mul(filled) / UNIT
+        self.units(scope, slot, copies.max(0)).into_iter().filter(|&(id, n)| gate_row(id) && n > 0)
+            .map(|(id, n)| { let r = &self.curves[id]; Self::gate_worth(r, r[3] + n) - Self::gate_worth(r, r[3]) })
+            .sum()
+    }
+    /// borg-reborn-rs (#1556, review of 7c8caf28, P1): from now on the gate rows
+    /// count in `gain`, so the purchases and the Home withdrawals of this plan see
+    /// what a slot made or held for them is for.
+    pub(crate) fn value_gate(&mut self) {
+        for id in GATE..(GATE + GATE_COUNT).min(self.curves.len()) { self.curves[id][4] = 1; }
+    }
+    /// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether the stack at
+    /// `scope`/`slot` can act now (`ACTION`); a stack without the marker (a model
+    /// built before it) acts now.
+    fn action(&self, scope: i64, slot: i64) -> i64 {
+        self.units(scope, slot, 1).into_iter().find(|&(id, _)| id == ACTION).map_or(ACTS_NOW, |(_, n)| n)
+    }
+    /// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether the stack at `by`
+    /// stands in for the one at `of` in the overlap check: it acts now, or both are
+    /// rods and it is ready. A charging rod, an empty staff or wand covers nothing,
+    /// and a rod never covers a staff, a wand or a consumable.
+    pub(crate) fn covers(&self, by: (i64, i64), of: (i64, i64)) -> bool {
+        match self.action(by.0, by.1) {
+            ACTS_NOW => true,
+            ROD_READY => self.action(of.0, of.1) != ACTS_NOW,
+            _ => false,
+        }
     }
     /// borg-reborn-rs (#1556): the capabilities a stack supplies: positive units on
     /// a row with weight. A row worth nothing (the recharge marker of a staff, a
@@ -656,6 +704,7 @@ impl Model {
             let caps = self.capabilities(PACK, slot as i64);
             if caps.is_empty() || caps.iter().any(|id| short.contains(id)) { return None; }
             let covered = caps.iter().all(|cap| occupied.iter().any(|&other| other != slot
+                && self.covers((PACK, other as i64), (PACK, slot as i64))
                 && self.capabilities(PACK, other as i64).contains(cap)));
             covered.then(|| (self.loss_of(PACK, slot as i64, qty), slot))
         }).min().map(|(_, slot)| slot)
@@ -696,8 +745,11 @@ impl Model {
             if id == RECHARGE && self.curves[RECHARGE_TARGET][3] == 0 { return 0; }
             // A healing potion's staple row only counts copies for `heal_loss`.
             if HEAL_KINDS.contains(&id) { return 0; }
-            // #1556: the gate row is the make-way rule's (`gate_bonus`), no value here.
-            if id == GATE { return 0; }
+            // #1556: a gate row counts only while the plan values it (`value_gate`).
+            if gate_row(id) {
+                if r[4] == 0 { return 0; }
+                return Self::gate_worth(r, (r[3] + n).max(0)) - Self::gate_worth(r, r[3]);
+            }
             if id == EXTRA_SHOTS { return extra_gain(self, r, n); }
             if id == HEAL {
                 let (before, after) = ((r[3] - self.heal_loss(None)).max(0), ((r[3] + n).max(0) - self.heal_loss(Some(&sum))).max(0));
@@ -738,7 +790,7 @@ impl Model {
     /// stack, so the floor counts the physical fuel of a copy
     /// (`KitItem::fuel`), when it is known and the stack supplies light.
     fn row_keep(&self, id: usize, it: &KitItem) -> i32 {
-        if id == GATE { return 0; }
+        if gate_row(id) { return 0; }
         let Some(row) = self.curves.get(id) else { return 0; };
         if row[1] <= 0 || row[2] >= 0 { return 0; }
         let modeled: i64 = self.units(Self::scope(it), i64::from(it.slot), 1).iter()
@@ -812,7 +864,7 @@ impl Model {
         self.units(Self::scope(item), i64::from(item.slot), 1).into_iter()
             .filter_map(|(id, per_copy)| {
                 let row = self.curves.get(id)?;
-                if id == GATE || row[1] == 0 || row[2] >= 0 { return None; }
+                if gate_row(id) || row[1] == 0 || row[2] >= 0 { return None; }
                 let carried = if id == MULTI_CURE { row[3] + row[4] } else { row[3] };
                 let other = (carried - i64::from(held) * per_copy).max(0);
                 let missing = (self.hard_target(id) - other).max(0);
@@ -833,7 +885,7 @@ impl Model {
     pub fn reserve(&self, it: &KitItem, sign: i64, discount: i64) -> i64 {
         // Not the multi-cure bonus: moving a device to or from the Home leaves the total
         // it is earned on unchanged (#1504, review of f5969fed, P2).
-        self.units(Self::scope(it), i64::from(it.slot), i64::from(it.qty)).into_iter().filter(|(id, _)| !HEAL_KINDS.contains(id) && *id != MULTI_CURE && *id != GATE).map(|(id, n)| {
+        self.units(Self::scope(it), i64::from(it.slot), i64::from(it.qty)).into_iter().filter(|(id, _)| !HEAL_KINDS.contains(id) && *id != MULTI_CURE && !gate_row(*id)).map(|(id, n)| {
             let r = &self.curves[id];
             let from = r[4];
             let to = (from + sign * n).max(0);
@@ -847,6 +899,8 @@ impl Model {
     }
     pub fn change_home(&mut self, it: &KitItem, sign: i64) {
         for (id, n) in self.units(Self::scope(it), i64::from(it.slot), sign * i64::from(it.qty)) {
+            // #1556: a gate row's Home column is its valued flag.
+            if gate_row(id) { continue; }
             self.curves[id][4] = (self.curves[id][4] + n).max(0);
         }
     }
@@ -857,7 +911,7 @@ impl Model {
     /// solver choose one option for both. Bit 63 stays the packing-room sentinel,
     /// as in #864 (the Recall reserve, id 63, shares it as it did).
     pub fn mask(&self, shop: u8, slot: u8) -> u128 {
-        self.units(i64::from(shop), i64::from(slot), 1).iter().filter(|&&(id, _)| id != GATE).fold(0, |m, &(id, _)| m | (1u128 << id))
+        self.units(i64::from(shop), i64::from(slot), 1).iter().filter(|&&(id, _)| !gate_row(id) && id != ACTION).fold(0, |m, &(id, _)| m | (1u128 << id))
     }
     pub fn valid(&self) -> bool {
         self.available.iter().all(|r| (0..=7).contains(&r[0]) && (0..=255).contains(&r[1]) && (0..=255).contains(&r[2]))
@@ -2172,9 +2226,12 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let gate = if crate::borg_town_utility::make_way_enabled() {
         crate::borg_prepared::consumable_shortfalls(st, i32::try_from(journey.depth).unwrap_or(i32::MAX))
     } else { Vec::new() };
+    let marking = crate::borg_town_utility::make_way_enabled();
     let mut gate_rows: Vec<[i64; 4]> = Vec::new();
     let mut gate_source = |item: &borg_item, supply: &[(usize, i64)], scope: i64, slot: i64| {
-        if gate_counts(st, item, supply, &gate) { gate_rows.push([scope, slot, GATE as i64, UNIT]); }
+        if !marking { return; }
+        for i in gate_counts(st, item, supply, &gate) { gate_rows.push([scope, slot, (GATE + i) as i64, UNIT]); }
+        gate_rows.push([scope, slot, ACTION as i64, action_code(item)]);
     };
     for c in &stock.candidates {
         let item = &st.store.shops[usize::from(c.shop)].ware[usize::from(c.slot)];
@@ -2286,8 +2343,13 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         scale_percent(cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), param(Param::town_multicure_percent)),
         dear_now && csw_staples_covered(&model, required_fuel, food_floor, phase_reserve)));
     finish_policy_rows(&mut model, gear, applied, multicure);
-    if let Some(most) = gate.iter().map(|&(_, n)| i64::from(n)).max() {
-        set_row(&mut model, [GATE as i64, cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), -most * UNIT, 0, 0]);
+    if marking {
+        for (i, name) in crate::borg_prepared::CONSUMABLE_REQUIREMENTS.iter().enumerate() {
+            let missing = gate.iter().filter(|&&(n, _)| n == *name).map(|&(_, m)| i64::from(m)).max().unwrap_or(0);
+            let weight = if missing > 0 { cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT) } else { 0 };
+            set_row(&mut model, [(GATE + i) as i64, weight, if missing > 0 { -missing * UNIT } else { UNIT }, 0, 0]);
+        }
+        set_row(&mut model, [ACTION as i64, 0, UNIT, 0, 0]);
         model.supplies.extend(gate_rows);
     }
     debug_assert!(model.valid());
@@ -2300,21 +2362,35 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
 /// supply), fuel (`BI_AFUEL`: a light supply that is not the worn light), teleports
 /// (`teleport_uses`: a teleport supply), and the cure counts (`BI_ACLW`, `BI_ACSW`,
 /// `BI_ACCW`: the potions themselves).
-fn gate_counts(st: &BorgState, item: &borg_item, supply: &[(usize, i64)], gate: &[(&'static str, i32)]) -> bool {
-    if gate.is_empty() || item.iqty == 0 { return false; }
+fn gate_counts(st: &BorgState, item: &borg_item, supply: &[(usize, i64)], gate: &[(&'static str, i32)]) -> Vec<usize> {
+    if gate.is_empty() || item.iqty == 0 { return Vec::new(); }
     let has = |cap: usize| supply.iter().any(|&(id, n)| id == cap && n > 0);
     let potion = |svals: &[i32]| u32::from(item.tval) == TV_POTION && svals.contains(&i32::from(item.sval));
     let iv = &st.item_val;
-    gate.iter().any(|&(name, _)| match name {
-        "recall" => has(RECALL),
-        "food" => has(FOOD),
-        "fuel" => has(LIGHT),
-        "teleports" => has(TELEPORT),
-        "prepared_cure_min" => potion(&[iv.sv_potion_cure_light, iv.sv_potion_cure_serious, iv.sv_potion_cure_critical]),
-        "cure_serious_or_critical" => potion(&[iv.sv_potion_cure_serious, iv.sv_potion_cure_critical]),
-        "cure_critical" => potion(&[iv.sv_potion_cure_critical]),
-        _ => false,
-    })
+    crate::borg_prepared::CONSUMABLE_REQUIREMENTS.iter().enumerate().filter(|&(_, name)| {
+        gate.iter().any(|&(n, _)| n == *name) && match *name {
+            "recall" => has(RECALL),
+            "food" => has(FOOD),
+            "fuel" => has(LIGHT),
+            "teleports" => has(TELEPORT),
+            "prepared_cure_min" => potion(&[iv.sv_potion_cure_light, iv.sv_potion_cure_serious, iv.sv_potion_cure_critical]),
+            "cure_serious_or_critical" => potion(&[iv.sv_potion_cure_serious, iv.sv_potion_cure_critical]),
+            "cure_critical" => potion(&[iv.sv_potion_cure_critical]),
+            _ => false,
+        }
+    }).map(|(i, _)| i).collect()
+}
+
+/// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether a stack can act now
+/// (`ACTION`): a rod not charging (`timeout` 0) is `ROD_READY`, one charging
+/// `IDLE`; a staff or wand with a charge acts now, an empty one is `IDLE`;
+/// anything else (a potion, a scroll, food) acts now.
+fn action_code(item: &borg_item) -> i64 {
+    match u32::from(item.tval) {
+        TV_ROD => if item.timeout == 0 { ROD_READY } else { IDLE },
+        TV_STAFF | TV_WAND => if item.pval > 0 { ACTS_NOW } else { IDLE },
+        _ => ACTS_NOW,
+    }
 }
 
 /// borg-reborn-rs (#1503, #1504): the last rows of the model, in the order that matters
@@ -3833,7 +3909,7 @@ mod tests {
         let masks: Vec<u128> = (0..COUNT).map(|i| m.mask(5, i as u8)).collect();
         for (i, &mask) in masks.iter().enumerate() {
             // #1556: the gate row groups nothing (it is no value to the solver).
-            let want = if i == GATE { 0 } else { 1u128 << i };
+            let want = if gate_row(i) || i == ACTION { 0 } else { 1u128 << i };
             assert_eq!(mask, want, "capability {i}");
         }
         assert!(masks.iter().enumerate().all(|(i, a)| masks.iter().skip(i + 1).all(|b| a & b == 0)), "no two capabilities share a bit");

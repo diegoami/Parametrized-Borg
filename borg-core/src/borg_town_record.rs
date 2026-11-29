@@ -811,6 +811,16 @@ fn runner_up(groups: &[Group], s: &Solution) -> Option<PlanEntry> {
 
 /// One plan step: the groups, the solve, the ranked plan and the runner-up.
 pub fn step(input: &StepInput) -> StepOutput {
+    step_with(input, true)
+}
+
+/// borg-reborn-rs (#1556, review of 7c8caf28, P1): `step`, with the make-way rule
+/// allowed or not. A slot made or held for a short fundamental supply stands only
+/// when the same plan acquires that supply (a purchase of it, or a withdrawal of
+/// it from the Home); otherwise the step is solved again without the rule, so the
+/// stack stays and no slot is held. Deterministic, so a replay reaches the same
+/// plan.
+fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
     let mut st = state_of(input.traits, input.power, &input.params, input.carried);
     let mut trip = Trip::of(&st);
     trip.cure_spell = input.cure_spell;
@@ -845,7 +855,7 @@ pub fn step(input: &StepInput) -> StepOutput {
         }
     }
     let (mut dispositions, mut freed, copies) = if input.utility {
-        crate::borg_town_utility::dispositions(input, &mut utility, &st)
+        crate::borg_town_utility::dispositions_allowing(input, &mut utility, &st, allow_way)
     } else {
         let (d, f) = dispose(
             input.kit,
@@ -895,6 +905,11 @@ pub fn step(input: &StepInput) -> StepOutput {
         pack_slots: input.limits.pack_slots + freed.pack_slots - room.slots,
         weight: if input.shop_overloaded { i64::MAX } else { input.limits.weight + freed.weight - room.weight },
     };
+    // #1556: the gate rows a slot was made or held for count in the purchases.
+    let way = std::mem::take(&mut utility.made_way);
+    if !way.is_empty() {
+        if let Some(model) = &mut utility.capability { model.value_gate(); }
+    }
     let st = st;
     let facts: BTreeMap<(u8, u8), &WareFact> = input.facts.iter().map(|f| ((f.shop, f.slot), f)).collect();
     let tryon: BTreeMap<(u8, u8), &TryOn> = input.tryon.iter().map(|t| ((t.shop, t.slot), t)).collect();
@@ -1024,6 +1039,18 @@ pub fn step(input: &StepInput) -> StepOutput {
                 }
             }
         }
+    }
+    if !way.is_empty() {
+        // The model before the dispositions: a withdrawal already counted in the
+        // plan's own model would show its row as met.
+        let acquired = input.capability.or(utility.capability.as_ref()).is_some_and(|model| {
+            ranked.iter().flat_map(|&(g, o)| &groups[g].options[o].picks).any(|&(i, copies)| {
+                let c = &input.candidates[i];
+                model.fundamental_copies(i64::from(c.shop), i64::from(c.slot), &way, i64::from(copies)) > 0
+            }) || input.kit.iter().zip(&dispositions).any(|(it, d)| it.place == Place::Home && *d == Disposition::Take
+                && model.fundamental_copies(crate::borg_town_capability::HOME, i64::from(it.slot), &way, i64::from(it.qty)) > 0)
+        });
+        if !acquired { return step_with(input, false); }
     }
     StepOutput { revision: input.revision, ranged_purchase, home_purchase, groups, solution, plan, solve: solve_row, displaced, dispositions, freed, copies }
 }

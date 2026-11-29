@@ -105,6 +105,10 @@ pub struct Utility {
     /// borg-reborn-rs (#557): `town_recall_reserve`, the Word of Recall
     /// valued at the full trip weight each, whatever the depth.
     pub(crate) recall_reserve: i64,
+    /// borg-reborn-rs (#1556): the short fundamental rows the dispositions made
+    /// or held a pack slot for (`make_way`); empty when none. The step keeps the
+    /// plan only if it acquires one of them (review of 7c8caf28, P1).
+    pub(crate) made_way: Vec<usize>,
 }
 impl Utility {
     pub fn of(st: &BorgState, kit: &[KitItem], cure_spell: bool) -> Self {
@@ -153,7 +157,8 @@ impl Utility {
             home_discount: i64::from(st.cfg(BORG_TOWN_HOME_DISCOUNT)).clamp(0, UNIT),
             space_weight: i64::from(st.cfg(BORG_TOWN_W_SPACE)).max(0),
             gold_weight: i64::from(st.cfg(BORG_TOWN_W_GOLD)).max(0) * UNIT,
-            recall_reserve: i64::from(crate::params::value(crate::params::Param::town_recall_reserve)).max(0) }
+            recall_reserve: i64::from(crate::params::value(crate::params::Param::town_recall_reserve)).max(0),
+            made_way: Vec::new() }
     }
 
     pub fn total(&self, need: Need, amount: i64) -> i64 {
@@ -694,10 +699,18 @@ fn keeps_detect_invisible(st: &BorgState, it: &KitItem) -> bool {
 /// Compare carrying, storing and selling on marginal utility, updating
 /// the shared supply after EVERY disposition. The Home is a free option
 /// for later trips even when the pack is not overweight.
+#[cfg_attr(not(test), expect(dead_code))]
 pub fn dispositions(input: &StepInput, u: &mut Utility, st: &BorgState) -> (Vec<Disposition>, Freed, Vec<i32>) {
     // #957: the record's settings when a replay has them; older records and
     // live solves read the process's.
     dispositions_by(input, u, st, input.storing.unwrap_or_else(Storing::settings))
+}
+
+/// borg-reborn-rs (#1556, review of 7c8caf28, P1): `dispositions`, with the
+/// make-way rule only when `allow` (the step's second solve turns it off).
+pub(crate) fn dispositions_allowing(input: &StepInput, u: &mut Utility, st: &BorgState, allow: bool) -> (Vec<Disposition>, Freed, Vec<i32>) {
+    let storing = input.storing.unwrap_or_else(Storing::settings);
+    dispositions_by(input, u, st, Storing { make_way: storing.make_way && allow, ..storing })
 }
 
 /// `dispositions` with `town_store_only_overweight` given (#711).
@@ -995,6 +1008,7 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
     let way = if storing.make_way && !input.departure {
         make_way(input, u, room, limit, ranked_home, (&mut out, &mut freed, &mut home_free), (&mut pack_counts, &mut home_counts))
     } else { Vec::new() };
+    u.made_way = way.clone();
     // Reprice each withdrawal against the kit after previous withdrawals;
     // several Home stacks must not all satisfy the same missing need.
     for (i, it) in input.kit.iter().enumerate().filter(|(_, it)| it.place == Place::Home) {
@@ -1042,9 +1056,16 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
         let wearable_upgrade = it.home_role.gear() && it.power > 0;
         // #1556: the slot held for a short fundamental supply is not refilled
         // from the Home, unless by a stack of that supply.
-        let held = i32::from(!way.is_empty() && u.capability.as_ref()
-            .is_some_and(|m| m.fundamental_copies(crate::borg_town_capability::HOME, i64::from(it.slot), &way, i64::from(it.qty)) == 0));
-        if !input.departure && slots - room.slots - held >= opening && weight <= weight_room && (wearable_upgrade || value - cost > future_loss) {
+        let way_source = !way.is_empty() && u.capability.as_ref()
+            .is_some_and(|m| m.fundamental_copies(crate::borg_town_capability::HOME, i64::from(it.slot), &way, i64::from(it.qty)) > 0);
+        let held = i32::from(!way.is_empty() && !way_source);
+        // Review of 7c8caf28 (P1): the slot made or held for a short supply is that
+        // supply's: a Home stack of it is taken when it adds anything there (its
+        // gate worth included), the slot's burden being already paid.
+        let way_take = way_source && value + u.capability.as_ref().map_or(0, |m|
+            m.gate_bonus(crate::borg_town_capability::HOME, i64::from(it.slot), i64::from(it.qty))) > future_loss;
+        if !input.departure && slots - room.slots - held >= opening && weight <= weight_room
+            && (wearable_upgrade || value - cost > future_loss || way_take) {
             out[i] = Disposition::Take;
             if withdrawal.is_some() {
                 copies.resize(input.kit.len(), 0);
@@ -1141,6 +1162,7 @@ fn make_way(input: &StepInput, u: &mut Utility, room: Room, limit: usize, ranked
         let caps = model.capabilities(PACK, i64::from(b.slot));
         if caps.is_empty() || caps.iter().any(|id| short.contains(id)) { continue; }
         let covered = caps.iter().all(|cap| input.kit.iter().enumerate().any(|(j, k)| j != i && kept(j, k)
+            && model.covers((PACK, i64::from(k.slot)), (PACK, i64::from(b.slot)))
             && model.capabilities(PACK, i64::from(k.slot)).contains(cap)));
         if !covered { continue; }
         let loss = u.keep(b);
@@ -2992,8 +3014,9 @@ mod urgent_recall_depth_tests {
 #[cfg(test)]
 mod make_way_tests {
     use super::*;
-    use crate::borg_town_capability::{Model, BLIND, CONFUSION, GATE, HEAL, HOME, NAMES, PACK, PHASE, PHASE_RESERVE,
-        PREP_CCW, RECALL, RECALL_RESERVE, TELEPORT};
+    use crate::borg_town_capability::{Model, ACTION, ACTS_NOW, BLIND, CONFUSION, GATE, HEAL, HOME, IDLE, NAMES, PACK,
+        PHASE, PHASE_RESERVE, PREP_CCW, RECALL, RECALL_RESERVE, ROD_READY, TELEPORT};
+    use crate::borg_town_record::step;
     use crate::borg_town_record::PARAMS;
     use crate::borg_town_stock::Candidate;
 
@@ -3052,8 +3075,8 @@ mod make_way_tests {
     /// no Cure Critical Wounds, a full pack; the Alchemist sells the potion.
     fn curing(staff: i64, rod: i64) -> Model {
         model(&[(PREP_CCW, 2000, -2 * U), (BLIND, 400, U), (CONFUSION, 400, U), (HEAL, 300, 60 * U), (PHASE, 300, U)],
-            &[[PACK, 0, BLIND as i64, staff], [PACK, 0, CONFUSION as i64, staff],
-              [PACK, 1, BLIND as i64, rod], [PACK, 1, CONFUSION as i64, rod],
+            &[[PACK, 0, BLIND as i64, staff], [PACK, 0, CONFUSION as i64, staff], [PACK, 0, ACTION as i64, ACTS_NOW],
+              [PACK, 1, BLIND as i64, rod], [PACK, 1, CONFUSION as i64, rod], [PACK, 1, ACTION as i64, ROD_READY],
               [PACK, 2, PHASE as i64, 5 * U],
               [5, 0, PREP_CCW as i64, U], [5, 0, BLIND as i64, U], [5, 0, CONFUSION as i64, U], [5, 0, HEAL as i64, 60 * U]])
     }
@@ -3069,10 +3092,99 @@ mod make_way_tests {
         assert_eq!(out, [Disposition::Keep, Disposition::Store, Disposition::Keep],
             "the stack that adds least to the shared need goes to the Home; Phase Door, unique, stays");
         assert_eq!((freed.pack_slots, freed.home_slots), (1, -1));
-        // The other way round: the rod covers more, so the staff goes.
+        // Review of 7c8caf28 (P2): a rod never stands in for the staff the urgent
+        // blindness and confusion routines use, even when it covers more: the rod
+        // is the one that can go.
         let m = curing(U, 6 * U);
         let (out, _) = decide(&input(&kit, vec![ware(5, 0, 9, 200)], &m), &m, true);
-        assert_eq!(out, [Disposition::Store, Disposition::Keep, Disposition::Keep]);
+        assert_eq!(out, [Disposition::Keep, Disposition::Store, Disposition::Keep]);
+    }
+
+    #[test]
+    fn only_a_stack_that_can_act_now_covers_another() {
+        let kit = [stack(0, 1), stack(1, 2), stack(2, 3)];
+        // An empty staff (slot 0) covers nothing, and acts no more than a rod: the
+        // ready rod covers it, so the empty staff is the one that goes.
+        let mut m = curing(6 * U, U);
+        m.supplies.retain(|r| !(r[0] == PACK && r[1] == 0 && r[2] == ACTION as i64));
+        m.supplies.push([PACK, 0, ACTION as i64, IDLE]);
+        assert!(!m.covers((PACK, 0), (PACK, 1)) && m.covers((PACK, 1), (PACK, 0)));
+        assert_eq!(decide(&input(&kit, vec![ware(5, 0, 9, 200)], &m), &m, true).0,
+            [Disposition::Store, Disposition::Keep, Disposition::Keep]);
+        // A charging rod covers nothing either, a ready rod another rod.
+        let rods = |first: i64| {
+            let mut m = curing(6 * U, U);
+            m.supplies.retain(|r| r[2] != ACTION as i64);
+            m.supplies.extend([[PACK, 0, ACTION as i64, first], [PACK, 1, ACTION as i64, ROD_READY]]);
+            m
+        };
+        assert!(rods(ROD_READY).covers((PACK, 0), (PACK, 1)), "a ready rod covers a rod");
+        assert!(!rods(IDLE).covers((PACK, 0), (PACK, 1)), "a charging rod does not");
+        assert!(!rods(ROD_READY).covers((PACK, 1), (PACK, 2)), "a rod does not cover a staff, wand or consumable");
+        assert_eq!(rods(IDLE).redundant_pack_stack(&[(0, 1), (1, 1)], &[0, 1, 2]), Some(0),
+            "the dungeon: the charging rod is covered by the ready one, not the other way round");
+    }
+
+    /// Steps the full plan (purchases included) with the make-way rule on.
+    fn plan(inp: &StepInput, model: &Model) -> crate::borg_town_record::StepOutput {
+        let storing = Storing { only_overweight: true, make_way: true, ..Storing::default() };
+        let inp = StepInput { storing: Some(storing), capability: Some(model), candidates: inp.candidates.clone(), urgent: Vec::new(), ..*inp };
+        step(&inp)
+    }
+
+    #[test]
+    fn a_stack_gives_way_only_when_the_plan_acquires_the_supply() {
+        let kit = [stack(0, 1), stack(1, 2), stack(2, 3)];
+        let m = curing(6 * U, U);
+        let bought = |out: &crate::borg_town_record::StepOutput| out.solution.chosen.iter().enumerate()
+            .any(|(g, &o)| out.groups[g].options[o].picks.iter().any(|&(i, n)| i == 0 && n > 0));
+        let inp = input(&kit, vec![ware(5, 0, 9, 200)], &m);
+        let out = plan(&inp, &m);
+        assert_eq!(out.dispositions, [Disposition::Keep, Disposition::Store, Disposition::Keep]);
+        assert!(bought(&out), "the potion is in the plan");
+        // The potion is too heavy for the allowance: the solver cannot buy it, so
+        // the rod stays (review of 7c8caf28, P1).
+        let mut heavy = input(&kit, vec![Candidate { weight: 5000, ..ware(5, 0, 9, 200) }], &m);
+        heavy.limits.weight = 100;
+        let out = plan(&heavy, &m);
+        assert_eq!(out.dispositions, [Disposition::Keep; 3]);
+        assert!(!bought(&out));
+    }
+
+    #[test]
+    fn a_home_source_is_taken_into_the_slot_made_for_it() {
+        let home = KitItem { place: Place::Home, slot: 4, kind: 9, qty: 2, ..stack(4, 9) };
+        let kit = [stack(0, 1), stack(1, 2), stack(2, 3), home];
+        let mut m = curing(6 * U, U);
+        m.supplies.extend([[HOME, 4, PREP_CCW as i64, U], [HOME, 4, BLIND as i64, U], [HOME, 4, CONFUSION as i64, U]]);
+        let inp = input(&kit, Vec::new(), &m);
+        let mut out = plan(&inp, &m);
+        assert_eq!(out.dispositions, [Disposition::Keep, Disposition::Store, Disposition::Keep, Disposition::Take]);
+        // With the Home stack's withdrawal blocked by weight, nothing moves.
+        let mut heavy_kit = kit;
+        heavy_kit[3].weight = 5000;
+        let mut heavy = input(&heavy_kit, Vec::new(), &m);
+        heavy.limits.weight = 100;
+        out = plan(&heavy, &m);
+        assert_eq!(out.dispositions, [Disposition::Keep; 4]);
+    }
+
+    #[test]
+    fn each_gate_requirement_has_its_own_row() {
+        // Food and the cures are both short. Rations on sale join the carried
+        // stack; the Cure Light Wounds potion needs a slot and still gets one.
+        let food = GATE + 1;
+        let cures = GATE + 4;
+        let m = model(&[(food, 2000, -4 * U), (cures, 2000, -U), (BLIND, 400, U), (CONFUSION, 400, U), (HEAL, 1, 60 * U)],
+            &[[PACK, 0, BLIND as i64, 6 * U], [PACK, 0, CONFUSION as i64, 6 * U],
+              [PACK, 1, BLIND as i64, U], [PACK, 1, CONFUSION as i64, U],
+              [1, 0, food as i64, U], [5, 0, HEAL as i64, 20 * U], [5, 0, cures as i64, U]]);
+        let kit = [stack(0, 1), stack(1, 2)];
+        let ration = Candidate { slots_cost: 0, ..ware(1, 0, 20, 3) };
+        let inp = input(&kit, vec![ration, ware(5, 0, 21, 20)], &m);
+        assert_eq!(decide(&inp, &m, true).0, [Disposition::Keep, Disposition::Store]);
+        // A cure fills only the cures' one missing copy, not the food's four.
+        assert_eq!(m.gate_bonus(5, 0, 4), m.gate_bonus(5, 0, 1));
     }
 
     #[test]
@@ -3210,7 +3322,8 @@ mod make_way_tests {
         let m = curing(6 * U, U);
         let all = [(0, 1), (1, 1), (2, 1)];
         assert_eq!(m.redundant_pack_stack(&all, &[0, 1, 2]), Some(1), "the rod adds least");
-        assert_eq!(m.redundant_pack_stack(&[(0, 1), (2, 1)], &[0, 1, 2]), Some(0), "the rod protected: the staff");
+        assert_eq!(m.redundant_pack_stack(&[(0, 1), (2, 1)], &[0, 1, 2]), None,
+            "the rod protected: the staff stays, a rod does not stand in for it");
         assert_eq!(m.redundant_pack_stack(&[(2, 1)], &[0, 1, 2]), None, "Phase Door is no one else's");
         let mut met = m.clone();
         met.curves[PREP_CCW][3] = 2 * U;
