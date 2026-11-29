@@ -9143,7 +9143,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1168` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1219` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1222` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9194,7 +9194,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:730` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:737` |
 
 ### Drops from clear floor (#1397)
 
@@ -9208,7 +9208,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1514` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1521` |
 
 ### Spare lanterns (#1413)
 
@@ -9473,7 +9473,7 @@ identified spares.
 |---|---:|---|---|---|
 | `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2501` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
-| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:256` |
+| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:264` |
 
 The removal establishes the control for the paired pilot of the #1264
 redesign. [Handover](handover/2026-11-25-1265-remove-sandal-flag.md)
@@ -9614,7 +9614,7 @@ backups per slot).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_home_backup_protections` | 0 | flag | 0–1 | `borg_town_live.rs:246` |
+| `town_home_backup_protections` | 0 | flag | 0–1 | `borg_town_live.rs:254` |
 
 [Handover](handover/2026-11-27-1316-distinct-backups.md)
 
@@ -9635,7 +9635,7 @@ leave when two stronger spares outrank it.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_home_melee_spares` | 0 | count | 0–8 | `borg_town_live.rs:252` |
+| `town_home_melee_spares` | 0 | count | 0–8 | `borg_town_live.rs:260` |
 
 ## The Home slot budget (#1435)
 
@@ -9708,12 +9708,12 @@ value is a hypothesis; nothing here is measured.
 | `town_home_gear_slots` | 16 | slots | 0–24 | `borg_town_home_budget.rs:72` |
 | `town_home_supply_slots` | 8 | slots | 0–24 | `borg_town_home_budget.rs:73` |
 | `town_home_borrow_free` | 0 | flag | 0–1 | `borg_town_home_budget.rs:77` |
-| `town_home_repeat_percent` | 25 | percent | 0–100 | `borg_town_home_budget.rs:251` |
-| `town_home_spell_fail` | 25 | percent | 0–100 | `borg_town_home_budget.rs:229` |
-| `town_home_fill_min_percent` | 10 | percent | 0–100 | `borg_town_home_budget.rs:256` |
+| `town_home_repeat_percent` | 25 | percent | 0–100 | `borg_town_home_budget.rs:267` |
+| `town_home_spell_fail` | 25 | percent | 0–100 | `borg_town_home_budget.rs:245` |
+| `town_home_fill_min_percent` | 10 | percent | 0–100 | `borg_town_home_budget.rs:272` |
 | `town_home_reserve_target` | 5 | copies | 1–40 | `borg_town_home_budget.rs:151` |
-| `town_home_gear_power_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:451` |
-| `town_home_gear_cover_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:356` |
+| `town_home_gear_power_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:467` |
+| `town_home_gear_cover_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:372` |
 | `town_home_replace_margin_percent` | 25 | percent | 0–1000 | `borg_town_home_budget.rs:78` |
 | `town_home_evict_cooldown_visits` | 3 | visits | 0–100 | `borg_town_home_budget.rs:79` |
 | `town_home_max_moves` | 8 | moves | 0–1000 | `borg_town_home_budget.rs:80` |
@@ -10105,7 +10105,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:854` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:807` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:814` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 

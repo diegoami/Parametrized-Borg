@@ -122,3 +122,38 @@ list on CI's test-feature build (22 modules pass; one earlier run failed three
 `test_exploration_pack` cases with `unknown borg_param_town_arrival_planned_disposals`,
 a setting `track-p` added; the module passed three reruns and the full list
 passed again), smoke 4/4 identical to `smoke-borg-rs`.
+
+### Rereview of PR #1479 at 8cbca8de (Codex, GPT-6, comment 7250835113), and the merge
+
+`track-p` (`6fbb7e3d`) was merged into the branch: two conflicts, both parameter
+citation line numbers (`borg_junk.rs`), regenerated with `check-param-citations.py --fix`.
+
+Fixed:
+
+- P2, deposit eligibility: `depositable(k, stash, removable)` now follows the paths
+  that store a carried stack. A purchase for Home waiting to be stored
+  (`borg_town_live::pending_stash`) is credited with its copies, whatever protects
+  the kind; any other recent purchase (`just_bought`) is carried and wins no slot
+  (the planner's `recent_purchase`). `protect_disposal` no longer bans storing
+  (it bars a sale or a drop): a protected stack competes with the copies its
+  targets and reserves let go (`Model::removable_copies`, the protected-surplus
+  deposit's own measure). Unit tests
+  `a_protected_surplus_is_a_candidate_and_a_recent_purchase_is_not` and the
+  extended `a_carried_stack_competes_with_what_it_can_deposit`.
+- P2, the single object of a Home purchase: `BUY_FOR_HOME` buys one object, so
+  `borg_town_shadow` calls `supply_fits(.., 1)` and not with the shop's whole stack
+  (the room, the merge and the charges are those of one object).
+- P3, one quantity for the merge and the score: the entry builder finds the Home
+  merge with the deposit quantity, not the whole stack; a reserved scarce book
+  (`home_role == Scarce`, `keep_last_book`) credits the one copy the planner
+  stores, not `qty - 1`.
+
+Not done:
+
+- The other utility floors (`reserve_keep`, `restore_life_keep`, the copy-limit
+  floor) are still not read by the budget (the capability model exists only inside
+  the plan step); `removable_copies` stands in for them only on a protected stack.
+- No native case for a storable protected surplus or a carry-only recent purchase,
+  and none for a multi-item shop offer in `supply_fits` (it needs a Home purchase
+  with a shop stack of staves; no fixture builds one). Both are unit-tested on the
+  pure function only.

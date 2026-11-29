@@ -210,15 +210,31 @@ pub(crate) fn copies_in(item: &borg_item, qty: i32) -> i32 {
     } else { qty.max(0) }
 }
 
-/// PR #1479 review: the objects of a carried stack the planner may put at Home:
-/// what the #1417 gate reserve keeps carried stays, and of a reserved book one
-/// copy goes at a time (`borg_town_utility`'s floors for these facts). A stack
-/// with none is no candidate for a Home slot.
-fn depositable(k: &KitItem) -> i32 {
+/// PR #1479 review, and its rereview: the objects of a carried stack the live
+/// planner may put at Home, by the paths that store it:
+/// - a purchase for Home that is waiting to be stored (`stash`): its copies,
+///   whatever protects the kind (`borg_town_live`'s stash step);
+/// - any other recent purchase is carried, not stored (the planner's
+///   `recent_purchase`);
+/// - what the #1417 gate reserve keeps stays; of a reserved scarce book one
+///   copy goes at a time, of another class book the copy read stays
+///   (`borg_town_utility`'s floors);
+/// - `protect_disposal` bars a sale or a drop, not a deposit: a protected
+///   stack competes with the copies its targets and reserves let go
+///   (`removable`, `Model::removable_copies`, the protected-surplus deposit's
+///   own measure). The other utility floors (`reserve_keep`, the Restore Life
+///   and capped-kind floors) need the plan's model and are not read here: the
+///   stack is credited with at most what these let go.
+/// A stack with none is no candidate for a Home slot.
+fn depositable(k: &KitItem, stash: Option<i32>, removable: impl FnOnce() -> i32) -> i32 {
+    if let Some(copies) = stash { return copies.clamp(0, k.qty); }
+    if k.just_bought { return 0; }
+    if k.keep_last_book && k.qty <= 1 { return 0; }
     let gate = k.gate_reserve.map_or(0, |keep| keep.min(k.qty));
-    let book = i32::from(k.keep_last_book && k.qty > 1);
-    if k.protect_disposal || k.keep_last_book && k.qty <= 1 { return 0; }
-    (k.qty - gate.max(book)).max(0)
+    let reserved_book = k.home_role == Role::Scarce && k.keep_last_book;
+    let book = if reserved_book { k.qty - 1 } else { i32::from(k.keep_last_book) };
+    let by_floors = (k.qty - gate.max(book)).max(0);
+    if k.protect_disposal && by_floors > 0 { by_floors.min(removable().max(0)) } else { by_floors }
 }
 
 /// A capability the character already renews without stock: a spell legal at
@@ -707,19 +723,23 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
         });
         ranked.push((entries.len() - 1, capability, copies_of(&item)));
     }
+    let mut protected_model: Option<crate::borg_town_capability::Model> = None;
     for &(i, capability) in &supply {
         let k = &kit[i];
         if k.place != Place::Pack { continue; }
         let pack_item = item_of(st, k);
         // PR #1479 review: a carried stack competes with what it can deposit; one
         // the pack must keep whole (a fully protected gate reserve) wins no slot,
-        // so no Home source is evicted for a deposit that never happens.
-        let deposit = depositable(k);
+        // so no Home source is evicted for a deposit that never happens. Rereview:
+        // the same quantity decides the merge and the score.
+        let deposit = depositable(k, crate::borg_town_live::pending_stash(st, pack_item.kind),
+            || i32::try_from(protected_model.get_or_insert_with(|| crate::borg_town_capability::carried_supplies(st))
+                .removable_copies(st, usize::from(k.slot), i64::from(k.qty))).unwrap_or(0));
         let pack_copies = copies_in(&pack_item, deposit);
         let target = (0..entries.len()).find(|&e| {
             let first = &kit[entries[e].members[0]];
             let held = item_of(st, first);
-            if entries[e].incumbent { home_merge(&held, &pack_item, i32::from(k.qty)) }
+            if entries[e].incumbent { home_merge(&held, &pack_item, deposit) }
             else { stackable(&held, &pack_item) }
         });
         match target {
@@ -1268,15 +1288,39 @@ mod tests {
             unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0 }
     }
 
-    /// PR #1479 review (P2): a carried stack competes with what the planner may
-    /// deposit; one the gate reserve keeps whole has nothing to deposit.
+    /// PR #1479 review (P2), and its rereview: a carried stack competes with what
+    /// the planner may deposit, by the paths that store it.
     #[test]
     fn a_carried_stack_competes_with_what_it_can_deposit() {
-        assert_eq!(depositable(&carried(1, Some(1), false)), 0, "a fully protected staff");
-        assert_eq!(depositable(&carried(5, Some(2), false)), 3);
-        assert_eq!(depositable(&carried(5, None, false)), 5);
-        assert_eq!(depositable(&carried(3, None, true)), 2, "a reserved book: the copy read stays");
-        assert_eq!(depositable(&carried(1, None, true)), 0);
+        let none = || -> i32 { panic!("no protection to measure") };
+        assert_eq!(depositable(&carried(1, Some(1), false), None, none), 0, "a fully protected staff");
+        assert_eq!(depositable(&carried(5, Some(2), false), None, none), 3);
+        assert_eq!(depositable(&carried(5, None, false), None, none), 5);
+        assert_eq!(depositable(&carried(3, None, true), None, none), 2, "a class book: the copy read stays");
+        assert_eq!(depositable(&carried(1, None, true), None, none), 0);
+        // The reserved scarce book: the planner stores one copy at a time.
+        let mut book = carried(4, None, true);
+        book.home_role = Role::Scarce;
+        assert_eq!(depositable(&book, None, none), 1, "one copy of the reserved book, not qty - 1");
+    }
+
+    /// Rereview of #1479 (P2): a protected supply is no ban on storing; it
+    /// competes with the copies its targets let go. A recent purchase is carried,
+    /// unless it is the stash a purchase for Home is about to store.
+    #[test]
+    fn a_protected_surplus_is_a_candidate_and_a_recent_purchase_is_not() {
+        let mut potion = carried(6, None, false);
+        potion.protect_disposal = true;
+        assert_eq!(depositable(&potion, None, || 4), 4, "four copies past the target go Home");
+        assert_eq!(depositable(&potion, None, || 0), 0, "nothing past the target");
+        assert_eq!(depositable(&potion, None, || 9), 6, "never more than the stack");
+        let mut bought = carried(3, None, false);
+        bought.just_bought = true;
+        assert_eq!(depositable(&bought, None, || 3), 0, "bought to carry: no slot");
+        assert_eq!(depositable(&bought, Some(1), || 0), 1, "bought for Home: the copy waiting to be stored");
+        bought.protect_disposal = true;
+        assert_eq!(depositable(&bought, Some(2), || 0), 2, "whatever protects the kind");
+        assert_eq!(depositable(&bought, Some(9), || 0), 3, "at most the stack");
     }
 
     /// PR #1479 review (P2): a staff or wand counts the charges the objects carry,
