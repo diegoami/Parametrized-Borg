@@ -1403,9 +1403,9 @@ pub fn borg_light_beam(st: &mut BorgState, simulation: bool) -> bool {
 
     /* Require the ability */
     if borg_spell_okay_fail(st, SPEAR_OF_LIGHT, 20)
-        || (-1 != borg_slot(st, TV_WAND as i32, st.item_val.sv_wand_light) && {
+        || (-1 != crate::borg_inventory::borg_slot_charged(st, TV_WAND as i32, st.item_val.sv_wand_light) && {
             /* C calls borg_slot() again for the index */
-            let w = borg_slot(st, TV_WAND as i32, st.item_val.sv_wand_light);
+            let w = crate::borg_inventory::borg_slot_charged(st, TV_WAND as i32, st.item_val.sv_wand_light);
             st.items.items[w as usize].pval != 0
         })
         || borg_equips_rod(st, st.item_val.sv_rod_light)

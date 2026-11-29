@@ -65,10 +65,24 @@ pub fn borg_slot(st: &BorgState, tval: i32, sval: i32) -> i32 {
 /// the use was refused with charges in the pack. Every staff use, its
 /// failure lookup and the readiness count pick through this one function.
 /// `inventory_staff_charged_stack` 0 is the earlier choice (`borg_slot`).
+/// borg-reborn-rs (#1475): the same for wands and rods (`pval` 0 is an empty
+/// wand, or a rod stack that is all charging: `borg_item_analyze`), behind
+/// `inventory_device_charged_stack`; any other kind is `borg_slot`.
 pub(crate) fn borg_slot_charged(st: &BorgState, tval: i32, sval: i32) -> i32 {
+    use crate::params::{value, Param};
     let pack_size = usize::from(engine::z_info().pack_size);
-    let charged = crate::params::value(crate::params::Param::inventory_staff_charged_stack) != 0;
+    let charged = charged_choice(tval, value(Param::inventory_staff_charged_stack) != 0,
+        value(Param::inventory_device_charged_stack) != 0);
     slot_in_pack(&st.items.items[..pack_size], tval, sval, charged)
+}
+
+/// Whether `tval` is chosen among charged stacks, given the two switches.
+fn charged_choice(tval: i32, staffs: bool, devices: bool) -> bool {
+    match tval as u32 {
+        TV_STAFF => staffs,
+        TV_WAND | TV_ROD => devices,
+        _ => false,
+    }
 }
 
 pub(crate) fn borg_slot_in_pack(items: &[borg_item], tval: i32, sval: i32) -> i32 {
@@ -268,6 +282,15 @@ mod charged_slot_tests {
 
     /// #1450: `borg_slot` takes the smallest pile and `borg_use_staff` then
     /// refuses it when it is empty, though another stack has charges.
+    #[test]
+    fn each_device_family_has_its_own_switch() {
+        let (staff, wand, rod, potion) = (TV_STAFF as i32, TV_WAND as i32, TV_ROD as i32, TV_POTION as i32);
+        assert!(charged_choice(staff, true, false) && !charged_choice(staff, false, true));
+        assert!(charged_choice(wand, false, true) && !charged_choice(wand, true, false));
+        assert!(charged_choice(rod, false, true) && !charged_choice(rod, true, false));
+        assert!(!charged_choice(potion, true, true), "other kinds keep borg_slot");
+    }
+
     #[test]
     fn the_charged_stack_is_chosen_when_the_smallest_pile_is_empty() {
         let tval = TV_STAFF as i32;
