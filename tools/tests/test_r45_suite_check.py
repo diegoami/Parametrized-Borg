@@ -1,13 +1,17 @@
-"""The R4.5 evidence gate requires a successful receipt for every named cell."""
+"""The parity suite gate requires a successful receipt for every named cell."""
 import importlib.util
+import json
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
-from unittest.mock import call, patch
+from tools.tests.test_shadow_check import valid_flow_row, valid_receiving_row
 
 
-path = Path(__file__).resolve().parents[2] / 'harness/check-r45-suite.py'
-spec = importlib.util.spec_from_file_location('r45_suite_check', path)
+SCRIPT = Path(__file__).resolve().parents[2] / 'harness/check-r45-suite.py'
+spec = importlib.util.spec_from_file_location('r45_suite_check', SCRIPT)
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
@@ -81,25 +85,91 @@ class R45SuiteCheckTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'binary_sha256_end differs'):
             self.check()
 
-    def test_suite_checks_shadow_in_each_mode_and_compares_to_native(self):
-        native, check, switch = roots = tuple(self.root / mode for mode in gate.ARMS)
-        shadow = str(gate.HARNESS / 'check-shadow.py')
-        diff = str(gate.HARNESS / 'diff')
-        for r5, reader in ((False, '--r45'), (True, '--r5')):
-            with self.subTest(reader=reader):
-                with (
-                    patch.object(gate, 'arm_receipt', return_value=('binary', 'source', {})),
-                    patch.object(gate.subprocess, 'run') as run,
-                    patch('builtins.print'),
-                ):
-                    gate.validate('smoke', roots, PIN, r5=r5)
-                output = None if r5 else gate.subprocess.DEVNULL
-                self.assertEqual(run.call_args_list, [
-                    call([shadow, reader, '--expect-mode', 'check', check], check=True, stdout=output),
-                    call([diff, '--suite', 'smoke', '--expect-impl', 'rust', native, check], check=True),
-                    call([shadow, reader, '--expect-mode', 'switch', switch], check=True, stdout=output),
-                    call([diff, '--suite', 'smoke', '--expect-impl', 'rust', native, switch], check=True),
-                ])
+    def make_smoke_arm(self, root, mode, make_shadow_row):
+        reference = gate.HARNESS / 'reference' / 'smoke-borg-rs'
+        shutil.copytree(reference, root, ignore=shutil.ignore_patterns('REFERENCE'))
+        manifest = dict(
+            self.manifest, suite='smoke', suite_sha256=gate.SUITES['smoke'],
+            build_id_git_rev=gate.NATIVE if mode == 'off' else PIN,
+            overrides='none', binary_impl='rust', borg_impl_env='rust',
+            impl_check='ok', build_check='ok',
+        )
+        del manifest[f'run_config.{CELL}']
+        config = dict(self.config, flags='menu', borg_shadow=mode)
+        for cell in root.iterdir():
+            manifest[f'run_config.{cell.name}'] = f"menu {config['borg_txt_sha256']}"
+            write_fields(cell / 'config.txt', **config)
+            (cell / 'run_exit').write_text('0\n')
+            if mode != 'off':
+                row = dict(make_shadow_row(), mode=mode)
+                (cell / 'shadow-stats.jsonl').write_text(json.dumps(row) + '\n')
+                (cell / 'shadow.jsonl').touch()
+        write_fields(root / 'manifest', **manifest)
+        (root / 'DONE').touch()
+
+    def test_executable_cli_validates_both_readers(self):
+        modes = [
+            ('R4.5', [], valid_receiving_row),
+            ('R5', ['--r5'], valid_flow_row),
+        ]
+        for milestone, flags, make_shadow_row in modes:
+            with self.subTest(milestone=milestone):
+                roots = [self.root / milestone / mode for mode in gate.ARMS]
+                for root, mode in zip(roots, gate.ARMS, strict=True):
+                    self.make_smoke_arm(root, mode, make_shadow_row)
+                command = [sys.executable, SCRIPT, '--suite', 'smoke', '--candidate',
+                           PIN, *flags, *roots]
+                result = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('check: zero shadow mismatches across 3 cells', result.stdout)
+                self.assertIn('switch: zero shadow mismatches across 3 cells', result.stdout)
+
+                reports = {}
+                for root, mode in zip(roots[1:], gate.ARMS[1:], strict=True):
+                    report = root / f'shadow-coverage-{mode}.json'
+                    if not flags:
+                        self.assertFalse(report.exists())
+                        continue
+                    reports[report] = report.read_bytes()
+                    content = json.loads(reports[report])
+                    self.assertEqual(content['schema'], 'borg-reborn-rs/shadow-gate-report@1')
+                    self.assertEqual(content['surface'], 'r5')
+                    self.assertEqual(content['expected_mode'], mode)
+                    self.assertEqual(content['runs'], 3)
+                    points = make_shadow_row()['counts']['stateful_points']
+                    self.assertEqual(
+                        {name: count for name, count in content['counts']['entry_points'].items()
+                         if name.startswith('flow.')},
+                        {name: 3 * count for name, count in points.items()
+                         if name.startswith('flow.')},
+                    )
+                if reports:
+                    result = subprocess.run(command, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn('File exists', result.stderr)
+                    for report, previous in reports.items():
+                        self.assertEqual(report.read_bytes(), previous)
+                        report.unlink()
+
+                (roots[1] / 'smoke-warrior-1' / 'messages.log').write_text('different message\n')
+                result = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertTrue(result.stderr.startswith(f'{milestone} suite gate failed: '))
+                self.assertIn(str(gate.HARNESS / 'diff'), result.stderr)
+
+                manifest = roots[0] / 'manifest'
+                manifest.unlink()
+                result = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertTrue(result.stderr.startswith(f'{milestone} suite gate failed: '))
+                self.assertIn(str(manifest), result.stderr)
+
+    def test_help_describes_both_readers(self):
+        result = subprocess.run([sys.executable, SCRIPT, '--help'],
+                                check=True, capture_output=True, text=True)
+        self.assertIn('--r5', result.stdout)
+        self.assertIn('R5 shadow-stats@10', result.stdout)
+        self.assertIn('default mode checks historical R4.5 shadow-stats@9', result.stdout)
 
 
 if __name__ == '__main__':
