@@ -107,5 +107,46 @@ class StapleKneeTest(unittest.TestCase):
         self.assertEqual(audit.decayed(9 * unit, 8 * unit, unit, 80), 8 * unit + unit * 80 // 100)
 
 
+class CappedAndStoredTest(unittest.TestCase):
+    """Review of 0498d529, P3: an offer the purchase cap left none of is not priced,
+    and the multi-cure bonus is scored against the pack plus the Home."""
+
+    def record(self, cap, curves_row, available=None):
+        unit = audit.UNIT
+        curves = [[i, 0, unit, 0, 0] for i in range(len(audit.CAPS))]
+        curves[cap] = curves_row
+        params = [0] * 24
+        record = {'paction': 7, 'gold': 5000, 'level': 5, 'params': params, 'limits': [0, 10],
+                  'capability_curves': curves, 'capability_supplies': [[0, 1, cap, 4 * unit]],
+                  'shops': [[0, [[1, 0, 0, 0, 25]]]], 'wares': []}
+        if available is not None:
+            record['available'] = available
+        return record
+
+    def reason(self, record):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'town.jsonl'
+            path.write_text(json.dumps(record) + '\n')
+            return audit.leave_steps(str(path))[0]['reason']
+
+    def test_an_offer_at_the_cap_is_not_gold_kept(self):
+        unit = audit.UNIT
+        phase = audit.CAPS.index('phase reserve')
+        row = [phase, 100 * unit, -3 * unit, 0, 0]
+        self.assertEqual(self.reason(self.record(phase, row)), 'gold kept', 'on offer: worth buying')
+        self.assertEqual(self.reason(self.record(phase, row, available=[[0, 1, 0]])), 'demand met', 'capped out')
+        self.assertEqual(self.reason(self.record(phase, row, available=[[0, 1, 5]])), 'gold kept', 'room left')
+
+    def test_a_device_at_the_home_covers_the_multi_cure_bonus(self):
+        unit = audit.UNIT
+        multi = audit.MULTI_CURE
+        self.assertIsNotNone(multi)
+        free = [multi, 400 * unit, -4 * unit, 0, 0]
+        stored = [multi, 400 * unit, -4 * unit, 0, 4 * unit]
+        self.assertEqual(self.reason(self.record(multi, free)), 'gold kept', 'nothing owned: the bonus is worth buying')
+        self.assertEqual(self.reason(self.record(multi, stored)), 'demand met', 'covered at the Home')
+
+
 if __name__ == '__main__':
     unittest.main()
