@@ -1421,6 +1421,18 @@ borg_param_town_invisible_spell_percent: 2
 # and its staple knee, so a Borg with gold keeps buying; only the part bought
 # before arrows, oil and potions is smaller.
 borg_param_town_phase_reserve: 3
+# The curves stop (#1503, owner, 2026-11-29: "even if they have 100k au they stop
+# stocking up"; a hypothesis until borg-zoo measures it). The Phase Door, Word of
+# Recall and Detect Invisible curves are diminishing but never reach nothing, and
+# gold left unspent is worth nothing (borg_town_w_gold 0), so a rich Borg bought
+# about thirty Phase Doors before the pack or the weight stopped it. The planner
+# now offers no more than this many of each in all (the pack counted), never fewer
+# than the kind's reserve; 0 = no cap. Phase Door 15 (the Ranger 20, below), Word of
+# Recall 5, Detect Invisible 5. A Cure Critical Wounds and the poison cures have no
+# such cap (the owner asked CCW to keep buying).
+borg_param_town_phase_max: 15
+borg_param_town_recall_max: 5
+borg_param_town_invisible_max: 5
 borg_param_town_phase_reserve_percent: 150
 
 # First cures before the Phase Door reserve (#987): a 127-gold Ranger bought
@@ -2661,6 +2673,7 @@ borg_param_attack_arrow_point_blank_divisor_ranger: 2
 borg_param_town_devices_percent__ranger: 115
 borg_param_town_phase_curve_scale_percent__ranger: 85
 borg_param_town_phase_reserve__ranger: 10
+borg_param_town_phase_max__ranger: 20
 borg_param_town_first_cure__ranger: 2
 borg_param_town_oil_curve_scale_percent__ranger: 50
 borg_param_caution_breeder_hunt_max_count__ranger: 6

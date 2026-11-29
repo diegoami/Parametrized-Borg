@@ -1636,7 +1636,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         else if first_cure > 0 || devices { DEV_CONTROL + 1 } else { 0 };
     while curves.len() < full { curves.push([curves.len() as i64, 0, UNIT, 0, 0]); }
     let count = curves.len();
-    let mut model = Model { available: stock.candidates.iter().map(|c| [i64::from(c.shop), i64::from(c.slot), i64::from(c.qty)]).collect(),
+    let mut model = Model { available: stock.candidates.iter().map(|c| [i64::from(c.shop), i64::from(c.slot), i64::from(capped_qty(st, c))]).collect(),
         packing: Some(crate::borg_town_packing::Packing::of(st, stock)), curves, supplies: Vec::new() };
     let mut curve = |id: usize, weight: i64, demand: i64| { model.curves[id][1] = weight; model.curves[id][2] = demand; };
     // borg-reborn-rs (#761, owner): a class's own light weight, in percent of
@@ -2108,6 +2108,41 @@ fn multicure_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
         TV_MUSHROOM => sval == v.sv_mush_fast_recovery || sval == v.sv_mush_cure_mind,
         _ => false,
     }
+}
+
+/// borg-reborn-rs (#1503, owner, 2026-11-29: the Phase Door, Word of Recall and
+/// Detect Invisible curves must stop "even if they have 100k au"): the most copies
+/// of a kind the planner will carry, or None. The curves are diminishing and never
+/// reach nothing, and gold left unspent is worth nothing (`borg_town_w_gold` 0), so a
+/// rich Borg bought until the pack or the weight stopped it. A reserve is never cut:
+/// the cap is at least the kind's own reserve or prepared copies.
+fn purchase_cap(st: &BorgState, tval: u32, sval: i32) -> Option<i32> {
+    if tval != TV_SCROLL { return None; }
+    let v = &st.item_val;
+    let (cap, floor) = if sval == v.sv_scroll_phase_door {
+        (param(Param::town_phase_max), param(Param::town_phase_reserve).max(crate::borg_kit::start_phase_reserve()))
+    } else if sval == v.sv_scroll_word_of_recall {
+        (param(Param::town_recall_max), param(Param::town_recall_reserve))
+    } else if sval == v.sv_scroll_detect_invis {
+        (param(Param::town_invisible_max), param(Param::town_prepared_invisible))
+    } else { return None };
+    cap_with_floor(cap, floor)
+}
+
+/// The cap, at least the reserve under it; None while it is off (0).
+fn cap_with_floor(cap: i32, floor: i32) -> Option<i32> { (cap > 0).then(|| cap.max(floor)) }
+
+/// The copies of a ware a shop may still sell under `cap`, the pack holding `carried`.
+fn room_under_cap(cap: Option<i32>, carried: i32, qty: i32) -> i32 {
+    cap.map_or(qty, |cap| qty.min((cap - carried).max(0)))
+}
+
+/// What a shop may still sell the planner of one ware: its stock, less what the
+/// pack already carries of a capped kind past the cap (`purchase_cap`). Several
+/// shops selling one kind each leave the same room, so a plan may overshoot by the
+/// copies of the second.
+fn capped_qty(st: &BorgState, c: &crate::borg_town_stock::Candidate) -> i32 {
+    room_under_cap(purchase_cap(st, u32::from(c.tval), i32::from(c.sval)), c.stack_count, c.qty)
 }
 
 /// borg-reborn-rs (#1504): whether the multi-cure row exists.
@@ -2869,6 +2904,34 @@ mod tests {
         m.curves.truncate(TAIL_POLICY + 1);
         assert!(m.valid(), "an older record has no bonus row");
         assert_eq!(m.tails(), [0; 4]);
+    }
+
+    /// #1503, owner: the curves stop. Gold left unspent is worth nothing, and the
+    /// curve alone still values a copy past any count a little (that is what let a
+    /// rich Borg stock up); the cap offers no more.
+    #[test]
+    fn the_phase_door_curve_never_ends_so_the_cap_does() {
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        m.curves[PHASE] = [PHASE as i64, 187_500 * UNIT, UNIT, 0, 0];
+        m.curves[STAPLE_PHASE] = [STAPLE_PHASE as i64, knee_row(80, UNIT), -6 * UNIT, 0, 0];
+        let marginal = |m: &Model, n: i64| m.value(PHASE, &m.curves[PHASE], (n + 1) * UNIT) - m.value(PHASE, &m.curves[PHASE], n * UNIT);
+        assert!(marginal(&m, 25) > 0, "the 26th Phase Door is still worth something, so a rich Borg buys it");
+        assert!(marginal(&m, 25) * 100 < marginal(&m, 6), "though under a hundredth of the 7th");
+    }
+
+    /// #1503: the cap offers a shop's stock only up to it, never cuts a reserve,
+    /// and 0 is off.
+    #[test]
+    fn the_cap_offers_no_more_than_its_room_and_never_cuts_a_reserve() {
+        assert_eq!(cap_with_floor(0, 6), None, "off");
+        assert_eq!(cap_with_floor(15, 3), Some(15));
+        assert_eq!(cap_with_floor(2, 3), Some(3), "a reserve of 3 is never cut by a cap of 2");
+        assert_eq!(room_under_cap(None, 99, 40), 40, "no cap: the stock");
+        assert_eq!(room_under_cap(Some(15), 0, 40), 15, "a rich Borg with an empty pack is offered 15");
+        assert_eq!(room_under_cap(Some(15), 12, 40), 3);
+        assert_eq!(room_under_cap(Some(15), 15, 40), 0, "at the cap nothing more");
+        assert_eq!(room_under_cap(Some(15), 20, 40), 0, "past it (found in the dungeon): nothing");
+        assert_eq!(room_under_cap(Some(15), 0, 4), 4, "the shop's own stock still limits");
     }
 
     /// #1504: what is carried keeps its bonus below the Recall gate, so a purchase

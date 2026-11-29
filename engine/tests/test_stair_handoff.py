@@ -64,6 +64,9 @@ PINNED_TOWN_SETTINGS = [
     # #1504 (owner, 2026-11-29): the multi-cure bonus for devices and mushrooms
     # postdates these routes.
     ("town_multicure_percent", 0),
+    # #1503 (owner, 2026-11-29): the caps on Phase Door, Word of Recall and Detect
+    # Invisible postdate these routes.
+    ("town_phase_max", 0), ("town_recall_max", 0), ("town_invisible_max", 0),
     # #1433: the Cure Critical Wounds are bought toward the DL10 gate from DL5.
     ("town_ccw_gate_floor_from_depth", 0),
     # #1433 (owner, 2026-11-29): a little less Phase Door (knee 12 to 10, scale 175
