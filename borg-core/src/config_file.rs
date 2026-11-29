@@ -22,19 +22,15 @@ pub(crate) const CLASSES: [&str; 9] = [
 pub(crate) const PBORG_CONFIG: &[u8] = b"pborg.yaml";
 const SHIPPED_CONFIG: &str = include_str!("../../harness/pborg.yaml");
 
-pub fn warn_missing_pborg_config() {
-    if let Ok(path) = borg_txt_path(engine::path_build_user(1024, PBORG_CONFIG)) {
-        if matches!(path.try_exists(), Ok(false)) {
-            eprintln!("borg-reborn-rs: {} is missing; using the built-in PBorg settings", path.display());
-        }
-    }
+/// A setting of the run's configuration.
+pub fn borg_txt_setting(name: &str) -> Option<String> {
+    borg_txt_setting_with_source(name).0
 }
 
-/// A setting of the run's configuration (the parameter registry, the core
-/// selector and the scary list read it).
-pub fn borg_txt_setting(name: &str) -> Option<String> {
-    let text = borg_txt_contents().unwrap_or_else(|error| config_file_error(error));
-    find_setting(&text, name)
+/// Also report whether the setting came from the embedded profile.
+pub(crate) fn borg_txt_setting_with_source(name: &str) -> (Option<String>, bool) {
+    let (text, embedded) = load_settings().unwrap_or_else(|error| config_file_error(error));
+    (find_setting(&text, name), embedded)
 }
 
 /// Leave reporting to the strict loader when a probe runs before initialization.
@@ -69,7 +65,7 @@ pub(crate) fn config_file_error(error: String) -> ! {
     std::process::exit(2)
 }
 
-fn borg_txt_path(bytes: Vec<u8>) -> Result<std::path::PathBuf, String> {
+pub(crate) fn borg_txt_path(bytes: Vec<u8>) -> Result<std::path::PathBuf, String> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;
@@ -78,15 +74,7 @@ fn borg_txt_path(bytes: Vec<u8>) -> Result<std::path::PathBuf, String> {
     #[cfg(not(unix))]
     {
         String::from_utf8(bytes).map(std::path::PathBuf::from)
-            .map_err(|error| format!("invalid pborg.yaml path: {error}"))
-    }
-}
-
-fn read_borg_txt(path: &std::path::Path) -> Result<String, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(SHIPPED_CONFIG.to_owned()),
-        Err(error) => Err(format!("{}: cannot read configuration: {error}", path.display())),
+            .map_err(|error| format!("invalid PBorg user path: {error}"))
     }
 }
 
@@ -131,12 +119,28 @@ pub(crate) fn yaml_settings(text: &str) -> Result<String, String> {
 }
 
 pub(crate) fn borg_txt_contents() -> Result<String, String> {
+    load_settings().map(|(text, _)| text)
+}
+
+fn load_settings() -> Result<(String, bool), String> {
     let path = borg_txt_path(engine::path_build_user(1024, PBORG_CONFIG))?;
     read_settings(&path)
 }
 
-fn read_settings(path: &std::path::Path) -> Result<String, String> {
-    yaml_settings(&read_borg_txt(path)?).map_err(|error| format!("{}: {error}", path.display()))
+fn read_settings(path: &std::path::Path) -> Result<(String, bool), String> {
+    let parse = |text: &str| yaml_settings(text).map_err(|error| format!("{}: {error}", path.display()));
+    match std::fs::read_to_string(path) {
+        Ok(text) => parse(&text).map(|settings| (settings, false)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            static WARN: std::sync::Once = std::sync::Once::new();
+            let settings = parse(SHIPPED_CONFIG)?;
+            WARN.call_once(|| {
+                eprintln!("borg-reborn-rs: {} is missing; using the built-in PBorg settings", path.display());
+            });
+            Ok((settings, true))
+        }
+        Err(error) => Err(format!("{}: cannot read configuration: {error}", path.display())),
+    }
 }
 
 #[cfg(test)]
@@ -146,7 +150,7 @@ fn borg_txt_setting_at(path: &std::path::Path, name: &str) -> Option<String> {
 
 #[cfg(test)]
 pub(crate) fn borg_txt_value_at(path: &std::path::Path, name: &str) -> Result<Option<String>, String> {
-    Ok(find_setting(&read_settings(path)?, name))
+    Ok(find_setting(&read_settings(path)?.0, name))
 }
 
 fn find_setting(text: &str, name: &str) -> Option<String> {
@@ -185,15 +189,15 @@ mod tests {
     fn missing_config_uses_shipped_settings_but_read_and_utf8_errors_fail() {
         let root = config_test_dir();
         let path = root.join("pborg.yaml");
-        assert_eq!(read_settings(&path).unwrap(), yaml_settings(SHIPPED_CONFIG).unwrap());
+        assert_eq!(read_settings(&path).unwrap(), (yaml_settings(SHIPPED_CONFIG).unwrap(), true));
         std::fs::write(&path, "").unwrap();
-        assert_eq!(read_settings(&path).unwrap(), "");
+        assert_eq!(read_settings(&path).unwrap(), (String::new(), false));
         std::fs::write(&path, "# comment\nborg_reborn_core: 1\n").unwrap();
         assert_eq!(borg_txt_setting_at(&path, "borg_reborn_core"), Some("1".into()));
         std::fs::write(&path, b"borg_reborn_core: 1\n# \xff").unwrap();
-        let error = read_borg_txt(&path).unwrap_err();
+        let error = read_settings(&path).unwrap_err();
         assert!(error.contains("pborg.yaml") && error.contains("UTF-8"));
-        assert!(read_borg_txt(&root).unwrap_err().contains("cannot read configuration"));
+        assert!(read_settings(&root).unwrap_err().contains("cannot read configuration"));
         std::fs::remove_dir_all(root).unwrap();
     }
 

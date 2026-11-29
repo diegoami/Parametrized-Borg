@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -44,7 +45,8 @@ class BorgFileConfigTest(unittest.TestCase):
                  '-msglog', str(out / 'messages.log'),
                  '-statelog', str(out / 'state.log'), '-menu-letters', '-exact-turns']
         env = {k: v for k, v in os.environ.items() if not k.startswith('BORG_')}
-        env.update(TZ='UTC', LANG='C.UTF-8', LC_ALL='C.UTF-8')
+        locale = 'en_US.UTF-8' if sys.platform == 'darwin' else 'C.UTF-8'
+        env.update(TZ='UTC', LANG=locale, LC_ALL=locale)
         env.update(overrides or {})
         result = subprocess.run(argv, cwd=GAME, env=env, text=True,
                                 capture_output=True, timeout=60)
@@ -53,13 +55,21 @@ class BorgFileConfigTest(unittest.TestCase):
     def test_missing_file_plays_like_the_shipped_settings(self):
         shipped, result = self.launch('shipped', shipped=True, turns=3000)
         self.assertEqual(result.returncode, 0, result.stderr)
-        missing, result = self.launch('missing', shipped=True, remove_yaml=True, turns=3000)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('pborg.yaml is missing; using the built-in PBorg settings', result.stderr)
-        self.assertFalse((missing / 'user/pborg.yaml').exists())
-        for name in ('params-core.json', 'settings-resolved.json',
-                     'keys.log', 'messages.log', 'state.log'):
-            self.assertEqual((missing / name).read_bytes(), (shipped / name).read_bytes(), name)
+        cases = {
+            'missing-yaml': {'shipped': True, 'remove_yaml': True},
+            'empty-user': {},
+            'empty-user-forced-core': {'overrides': {'BORG_CORE': 'borg-rs'}},
+        }
+        for name, options in cases.items():
+            with self.subTest(name=name):
+                missing, result = self.launch(name, turns=3000, **options)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                warning = 'pborg.yaml is missing; using the built-in PBorg settings'
+                self.assertEqual(result.stderr.count(warning), 1, result.stderr)
+                self.assertFalse((missing / 'user/pborg.yaml').exists())
+                for log in ('params-core.json', 'settings-resolved.json',
+                            'keys.log', 'messages.log', 'state.log'):
+                    self.assertEqual((missing / log).read_bytes(), (shipped / log).read_bytes(), log)
 
     def test_valid_files_keep_their_core_selection(self):
         for core in [0, 1]:
