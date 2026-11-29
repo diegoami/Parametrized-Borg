@@ -1871,13 +1871,16 @@ borg_param_caution_immobile_step_to_exit: 1
 # Confusion (#837, owner 2026-11-21, from the three deaths of borg-zoo#566:
 # Mage 834355294 and Necromancer 2074919561 at a grey mushroom patch, Mage
 # 470098014 at a kobold shaman, each with Cure Light Wounds in the pack). 0 = C
-# for each; borg-zoo measures them.
+# for each; borg-zoo measures them. Both shipped 1 on the owner's word
+# (2026-11-29: "set it to one ... activate everything and ship all active"),
+# before a measurement; with the Staff of Cure Light Wounds (#1510) on, the
+# staff is a confusion cure under the same switch.
 # - caution_confused_clw_cure: a Potion of Cure Light Wounds is a confusion
 #   cure (20 turns off, object.txt), after Clear Mind, CSW and CCW.
 # - caution_confused_cure_before_walk: a confused Borg carrying a cure does not
 #   start a Desperate for Stairs walk before it. 2: none at all while confused.
-borg_param_caution_confused_clw_cure: 0
-borg_param_caution_confused_cure_before_walk: 0
+borg_param_caution_confused_clw_cure: 1
+borg_param_caution_confused_cure_before_walk: 1
 borg_param_attack_mobile_threat_first: 1
 borg_param_attack_mobile_threat_percent: 50
 
@@ -2856,7 +2859,7 @@ borg_param_caution_blind_true_seeing: 1
 # utility wares the Borg never used, each with its use rule and each off the
 # never-used kinds (#443) while on, so the planner may buy and keep it. Every
 # one is a hypothesis: no zoo measurement yet (RULES 14). The Staff of Cure
-# Light Wounds cures confusion only with caution_confused_clw_cure, as the
+# Light Wounds cures confusion with caution_confused_clw_cure (now 1), as the
 # potion.
 borg_param_item_use_cure_light_staff: 1
 borg_param_item_use_second_sight: 1

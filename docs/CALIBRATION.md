@@ -305,12 +305,12 @@ grids only: a Borg beside an unexplored room counts the room as safe.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `escape_phase_unknown_scary` | 0 | flag | 0–1 | `borg_escape.rs:1488` |
+| `escape_phase_unknown_scary` | 0 | flag | 0–1 | `borg_escape.rs:1493` |
 | `escape_phase_unknown_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1492` |
-| `escape_phase_newcomer_wait` | 0 | flag | 0–1 | `borg_escape.rs:1294` |
+| `escape_phase_newcomer_wait` | 0 | flag | 0–1 | `borg_escape.rs:1299` |
 | `escape_phase_newcomer_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1298` |
 | `escape_phase_unknown_tolerance` | 75 | count | 0–1000 | `borg_escape.rs:930` |
-| `escape_phase_newcomer_turn_percent` | 100 | percent of current HP | 0–1000 | `borg_escape.rs:1295` |
+| `escape_phase_newcomer_turn_percent` | 100 | percent of current HP | 0–1000 | `borg_escape.rs:1331` |
 
 - `escape_phase_unknown_scary` = 1: in the Phase Door landing check (every
   site that asks `caution_phase`), a sampled grid never seen (`FEAT_NONE`)
@@ -1055,7 +1055,7 @@ profile uses 1. Necromancers discard the scrolls at either setting.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_scroll_idle_spend` | 0 | flag | 0–1 | `borg_light.rs:371` |
+| `light_scroll_idle_spend` | 0 | flag | 0–1 | `borg_light.rs:373` |
 
 ## Ranger Phase Door reserve regression (#797)
 
@@ -1188,8 +1188,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:1710` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1712` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2647` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2647` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2651` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2651` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1220` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1748` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1729` |
@@ -1512,10 +1512,10 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2651` |
-| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2652` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2653` |
-| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2654` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2658` |
+| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2659` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2660` |
+| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2661` |
 | `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2655` |
 | `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2656` |
 | `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2657` |
@@ -2038,7 +2038,7 @@ The registry now holds **2200** parameters (2199 after #625; one added).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_detect_evil_spell_min_level` | 0 | level | 0–51 | `borg_light.rs:593` |
+| `light_detect_evil_spell_min_level` | 0 | level | 0–51 | `borg_light.rs:678` |
 
 ## The Phase Door rule's fight counts mana and fail rates (#625)
 
@@ -2068,7 +2068,7 @@ the mana, and that its spells are likely enough to work.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `escape_phase_lost_mana` | 1 | flag | 0–1 | `borg_escape.rs:1009` |
+| `escape_phase_lost_mana` | 1 | flag | 0–1 | `borg_escape.rs:1020` |
 
 
 ## Throws on melee's footing (#568)
@@ -2838,8 +2838,8 @@ boost (Speed included). docs/PHASE-DOOR.md maps the 16 Phase Door sites.
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `escape_phase_adjacent_rule` | 0 | flag | 0–1 | `borg_escape.rs:902` |
-| `escape_phase_lost_test` | 1 | choice | 0–2 | `borg_escape.rs:1009` |
-| `escape_phase_lost_danger_percent` | 100 | percent of HP | 0–1000 | `borg_escape.rs:1010` |
+| `escape_phase_lost_test` | 1 | choice | 0–2 | `borg_escape.rs:1014` |
+| `escape_phase_lost_danger_percent` | 100 | percent of HP | 0–1000 | `borg_escape.rs:1015` |
 
 ## Town less scary (#622)
 
@@ -4315,10 +4315,10 @@ the vendored mechanics model:
 | `escape_landing_trials` | 100 | count | 1–1000 | `borg_escape.rs:393` |
 | `escape_unknown_landing_max_hp` | 30 | hp | 0–10000 | `borg_escape.rs:419` |
 | `escape_unknown_teleport_level_turns` | 2000 | turns | 0–100000 | `borg_escape.rs:1605` |
-| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1834` |
+| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1839` |
 | `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1855` |
 | `escape_dimension_door_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1898` |
-| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1934` |
+| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1939` |
 | `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:1973` |
 | `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:1976` |
 | `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:1977` |
@@ -8444,10 +8444,10 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2680` |
-| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2681` |
-| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2682` |
-| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2683` |
+| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2687` |
+| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2688` |
+| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2689` |
+| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2690` |
 | `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2684` |
 | `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2685` |
 
@@ -9336,7 +9336,7 @@ one at that point. Not measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1012` |
+| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1059` |
 
 ### Recall-first trial
 
