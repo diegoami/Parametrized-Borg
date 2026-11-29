@@ -304,7 +304,11 @@ borg_param_town_home_reserve: 1
 # the zoo.
 
 borg_param_town_prepared_percent: 8
-borg_param_town_prepared_poison: 3
+# #1503 (owner, 2026-11-29: "too many poison potions now ... buy a little less
+# once it is covered"): the shared poison row 3 -> 2 copies. A Neutralize
+# Poison, a Cure Critical Wounds, a Cure Poison mushroom or a device charge is
+# one copy on it, and the Neutralize Poison's own row below counts it again.
+borg_param_town_prepared_poison: 2
 # #1433 (owner, 2026-11-29: Detect Invisible worth less overall, "but it must be
 # there"): 4 -> 3 copies, and its read curve below 20/10/3 -> 15/8/2 percent.
 borg_param_town_prepared_invisible: 3
@@ -333,7 +337,10 @@ borg_param_town_prepared_fear: 2
 # Shipped on by the owner (2026-11-23) before a zoo measurement; 0 0 0 0 0
 # = the play before #1134.
 borg_param_town_prepared_poison_percent: 0
-borg_param_town_prepared_neutralize: 2
+# #1503: 2 -> 1 copy. The first one is kept (it is what #1140 drinks); the
+# spares are the shared row's and the tail's. Worth 40 percent a copy, so the
+# row's pull was 80 percent of the trip weight at two copies.
+borg_param_town_prepared_neutralize: 1
 borg_param_town_prepared_neutralize_percent: 40
 borg_param_town_prepared_ccw: 2
 borg_param_town_prepared_ccw_percent: 112
@@ -347,8 +354,8 @@ borg_param_town_prepared_ccw_percent: 112
 borg_param_town_prepared_ccw_tail_percent: 50
 # The same for every other prepared remedy (owner, 2026-11-29: "we need to have
 # curves for all of these"; a hypothesis until borg-zoo measures it): past its
-# copies (Detect Invisible 3, Remove Curse 2, confusion 2, fear 2, poison 3,
-# Neutralize Poison 2) each is worth less than the last, never nothing, up to
+# copies (Detect Invisible 3, Remove Curse 2, confusion 2, fear 2, poison 2,
+# Neutralize Poison 1) each is worth less than the last, never nothing, up to
 # this percent of the row's whole requirement. 25: smaller than Cure Critical
 # Wounds', which is the dear one to run short of. 0 = the ceilings of #863.
 borg_param_town_prepared_tail_percent: 25

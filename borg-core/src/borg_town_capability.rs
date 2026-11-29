@@ -2758,6 +2758,26 @@ mod tests {
         assert!(third > 0, "the floor's first three copies are funded either way");
     }
 
+    /// #1503 (owner, 2026-11-29: "too many poison potions now ... buy a little
+    /// less once it is covered"): at the shipped rows (shared poison 2 copies at
+    /// 8 percent, Neutralize Poison 1 copy at 40, shared tail 25) a Neutralize
+    /// Poison is one copy on each row, the first is kept, and the second is worth
+    /// well under half the first, but never nothing.
+    #[test]
+    fn a_second_neutralize_poison_is_worth_less_than_half_the_first() {
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        let (w, d) = prepared_row(50 * 1000, 8, 2);
+        m.curves[PREP_POISON] = [PREP_POISON as i64, w, d, 0, 0];
+        let (w, d) = prepared_row(50 * 1000, 40, 1);
+        m.curves[PREP_NEUTRALIZE] = [PREP_NEUTRALIZE as i64, w, d, 0, 0];
+        m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, 0, UNIT + INVISIBLE_UNTAILED, 25, 25];
+        let n = |k: i64| m.gain(&[(PREP_POISON, k * UNIT), (PREP_NEUTRALIZE, k * UNIT)]);
+        let (first, second, third) = (n(1) - n(0), n(2) - n(1), n(3) - n(2));
+        assert!(first > 0, "the first copy is kept");
+        assert!(second > 0 && second * 2 < first, "the second {second} is worth under half the first {first}");
+        assert!(third > 0 && third < second, "the third {third} less than the second {second}, never nothing");
+    }
+
     /// Review of #1474, P1: the tail percents are part of the model's data, so a
     /// replay scores a plan as the live planner did: with no policy row (an
     /// older record) a spare spell book is worth nothing; with the row, it is.
