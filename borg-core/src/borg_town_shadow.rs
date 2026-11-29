@@ -565,11 +565,27 @@ pub(crate) fn kit_for_test(st: &mut BorgState) -> Vec<KitItem> {
     kit_of(st, true)
 }
 
-/// #1450: the planner's kit built for the readiness check of the native escape
-/// fixtures (it takes worn items off in a hypothetical notice).
+/// #1450: the try-on of a plain Cloak from a shop in place of the worn cloak,
+/// for the readiness check of the native escape fixtures.
 #[cfg(feature = "test-stair-handoff")]
-pub(crate) fn kit_for_readiness_test(st: &mut BorgState) {
-    let _ = kit_of(st, true);
+pub(crate) fn try_on_cloak_for_test(st: &mut BorgState) {
+    use crate::headers::list_tvals_h::TV_CLOAK;
+    let mut ware = crate::borg_item::blank_item();
+    ware.tval = TV_CLOAK as u8;
+    ware.sval = u8::try_from(engine::lookup_sval(TV_CLOAK as i32, "Cloak")).expect("the Cloak kind");
+    ware.iqty = 3;
+    ware.aware = true;
+    ware.ident = true;
+    st.store.shops[2].ware[0] = ware;
+    let stock = Stock {
+        candidates: vec![crate::borg_town_stock::Candidate {
+            shop: 2, slot: 0, kind: 0, tval: ware.tval, sval: ware.sval, price: 1, qty: 3, weight: 10,
+            slots_cost: 1, stack_count: 0, class: 0,
+        }],
+        ..Stock::default()
+    };
+    let (tried, _) = try_on(st, &stock);
+    assert_eq!(tried.len(), 1, "the cloak was tried on");
 }
 
 pub(crate) fn live_plan(st: &mut BorgState) -> LivePlan {

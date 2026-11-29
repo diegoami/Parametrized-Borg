@@ -981,7 +981,7 @@ class UsableEscapesTest(unittest.TestCase):
         "scrolls": {},
         "cooling-activation": {},
         "ready-activation": {},
-        "ready-activation-kit": {},
+        "ready-activation-tryon": {},
     }
 
     def test_counts_each_use_once(self):
