@@ -1,13 +1,23 @@
 # docs/
 
-The repository's documents, by audience. Playing the Borg starts at the
-[README](../README.md); working on the repository at [AGENTS.md](../AGENTS.md).
+The repository's documents, by audience. The [README](../README.md) is the
+front door: how to get the game with the Borg, and where to read next.
+Playing the Borg continues in the [play guide](user/GUIDE.md); helping with
+the project in the [contributor guide](contributing/README.md); a session
+working on the repository starts at [AGENTS.md](../AGENTS.md).
 Everything here is **ours**: written in this project, here or in our other
 repositories, and ours to change. Other authors' documents (the game's
 manual, the original C Borg's) stay untouched in `engine/angband/`;
 copies that a live tool still produces are in `reference/`. Which is which:
 [DOCUMENTATION-MAP.md](DOCUMENTATION-MAP.md). Reorganised on 2026-11-21
 (#816).
+
+## The guides (#817)
+
+| Document | What |
+| --- | --- |
+| [user/GUIDE.md](user/GUIDE.md) | **Layer 1, play**: install, watch, the Borg's commands, its settings, headless games, recording, deaths and measurement, the family of projects |
+| [contributing/](contributing/README.md) | **Layer 2, contribute**: how we work, building and testing, changing how the Borg plays, investigating a game, measuring with the zoo, the related repositories |
 
 ## The game and the Borgs
 
@@ -23,8 +33,6 @@ copies that a live tool still produces are in `reference/`. Which is which:
 
 | Document | What |
 | --- | --- |
-| [ERRANDS.md](ERRANDS.md) | Errands: giving the core a goal (`/town`, `/dive N`, `/ladder`, `/stopscared`, ...) in the game, in `borg.txt` or in the environment |
-| [GAME-PLAN-LANGUAGE.md](GAME-PLAN-LANGUAGE.md) | Plans: depth caps by class and character level |
 | [CALIBRATION.md](CALIBRATION.md) | Every named setting (`borg_param_*`) of the shipped core: default, unit, range, the code it reaches, the evidence |
 | [PHASE-DOOR.md](PHASE-DOOR.md) | Where the core decides to use Phase Door, and the settings it reads |
 | [GUIDED-DEBUGGING.md](GUIDED-DEBUGGING.md) | The owner's workflow for a recorded game with a problem |
@@ -37,6 +45,7 @@ copies that a live tool still produces are in `reference/`. Which is which:
 | [architecture/](architecture/README.md) | The original C Borg, the borg-core we ship, the reborn plan (tracks P, R, Q), the layered design that is track R's target |
 | [ENGINE.md](ENGINE.md), [ENGINE-READS.md](ENGINE-READS.md) | The engine integration (upstream byte for byte, our patches, frontend, bindings), and every engine symbol the reborn core reads |
 | [CORE-TRACE.md](CORE-TRACE.md) | The shipped core's decision trace (`trace-core.jsonl`) |
+| [DECISION-FIXTURES.md](DECISION-FIXTURES.md) | The recipe for a decision fixture: driving `borg_think_dungeon` on a fabricated state (the #1173/#1174 traps) |
 | [ATTACK-PREFERENCES.md](ATTACK-PREFERENCES.md), [M13-INVENTORY-PARAMETERS.md](M13-INVENTORY-PARAMETERS.md) (and its [JSON inventory](M13-INVENTORY-PARAMETERS.json)) | Two parameter contracts of track P |
 | [TOWN-PLAN.md](TOWN-PLAN.md) | The town plan's design and its record formats |
 | [QUERY-SURFACE.md](QUERY-SURFACE.md) | Track Q's design (draft) |

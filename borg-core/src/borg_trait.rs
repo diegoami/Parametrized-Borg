@@ -58,6 +58,8 @@ use crate::headers::list_object_modifiers_h::{
     OBJ_MOD_SEARCH, OBJ_MOD_SHOTS, OBJ_MOD_SPEED, OBJ_MOD_STEALTH, OBJ_MOD_TUNNEL,
 };
 use crate::headers::list_options_h::OPT_birth_percent_damage;
+// borg-reborn-rs (#1151): trait_curse_stats
+use crate::params::{value as param, Param};
 use crate::headers::list_player_flags_h::{PF_BLESS_WEAPON, PF_BRAVERY_30, PF_FAST_SHOT};
 use crate::headers::list_player_timed_h::*;
 use crate::headers::list_stats_h::{
@@ -522,6 +524,30 @@ impl IndexMut<u32> for Traits<'_> {
     }
 }
 
+/// borg-reborn-rs (#1151): what the worn stat curses add to STR, INT, WIS,
+/// DEX and CON, given which of dullness, sickliness, weakness and
+/// clumsiness are worn (`BI_CRSDULL`, `BI_CRSSICK`, `BI_CRSWEAK`,
+/// `BI_CRSCLUM`) and the stat runes the player knows. The values are
+/// `engine/angband/lib/gamedata/curse.txt` (dullness `INT[-5] | WIS[-5]`,
+/// sickliness `STR[-5] | DEX[-5] | CON[-5]`, weakness `STR[-10]`,
+/// clumsiness `DEX[-10]`); the engine adds a curse object's modifiers to
+/// `stat_add` times the known rune (`player-calcs.c:calc_bonuses`, lines
+/// 2009-2020 and 1941-1950), once per worn item that carries the curse. The
+/// flags say only that some item carries it, so this counts one.
+fn curse_stat_add(worn: [bool; 4], known: &[i16; 16]) -> [i32; 5] {
+    const CURSES: [[i32; 5]; 4] = [[0, -5, -5, 0, 0], [-5, 0, 0, -5, -5], [-10, 0, 0, 0, 0], [0, 0, 0, -10, 0]];
+    let runes = [OBJ_MOD_STR, OBJ_MOD_INT, OBJ_MOD_WIS, OBJ_MOD_DEX, OBJ_MOD_CON].map(|m| i32::from(known[m as usize]));
+    let mut add = [0; 5];
+    for (curse, values) in worn.iter().zip(CURSES) {
+        if *curse {
+            for s in 0..5 {
+                add[s] += values[s] * runes[s];
+            }
+        }
+    }
+    add
+}
+
 fn tr(st: &mut BorgState) -> Traits<'_> {
     Traits(&mut st.borg.trait_)
 }
@@ -554,6 +580,10 @@ pub fn borg_uses_swaps(st: &BorgState) -> bool {
 ///
 /// copied and adjusted from player-calcs.c
 pub fn borg_calc_blows(st: &BorgState, item: &borg_item) -> i32 {
+    borg_calc_blows_hundredths(st, item) / 100
+}
+
+pub(crate) fn borg_calc_blows_hundredths(st: &BorgState, item: &borg_item) -> i32 {
     let class = engine::player_class_info();
 
     /* The engine weighs one weapon (object_weight_one): blows per
@@ -585,7 +615,6 @@ pub fn borg_calc_blows(st: &BorgState, item: &borg_item) -> i32 {
     let min = if engine::player_opt(OPT_birth_percent_damage) { 200 } else { 100 };
     (blows + 100 * (i32::from(item.modifiers[OBJ_MOD_BLOWS as usize]) + t(st, BI_EXTRA_BLOWS)))
         .max(min)
-        / 100
 }
 
 /*
@@ -856,7 +885,16 @@ fn borg_notice_equipment(st: &mut BorgState) {
         }
 
         /* if hasting */
-        if engine::player_timed(TMD_FAST) != 0 || engine::player_timed(TMD_SPRINT) != 0 {
+        if crate::params::value(crate::params::Param::trait_speed_timed) != 0 {
+            // borg-reborn-rs (#1033): the engine's own timed speed
+            // (player-calcs.c:2176-2187): +10 for FAST or SPRINT, -10 for
+            // SLOW, and +10 for TERROR on top of either.
+            t[BI_SPEED] += timed_speed(
+                engine::player_timed(TMD_FAST) != 0 || engine::player_timed(TMD_SPRINT) != 0,
+                engine::player_timed(TMD_SLOW) != 0,
+                engine::player_timed(TMD_TERROR) != 0,
+            );
+        } else if engine::player_timed(TMD_FAST) != 0 || engine::player_timed(TMD_SPRINT) != 0 {
             t[BI_SPEED] += 10;
         } else if engine::player_timed(TMD_TERROR) != 0 {
             t[BI_SPEED] += 5;
@@ -1310,6 +1348,18 @@ fn borg_notice_equipment(st: &mut BorgState) {
             t[BI_SPEED] -= 10;
             t[BI_STL] -= 10;
             t[BI_CRSAGRV] = 1;
+        }
+
+        /* borg-reborn-rs (#1151): the BI_C* changes above do not last (the
+         * loop below sets BI_CSTR.. from stat_cur), so a worn curse's stats
+         * never reached the stats the Borg plays with. The engine adds a
+         * curse's modifiers to the additive stats like an item's own, each
+         * where its rune is known. */
+        if param(Param::trait_curse_stats) != 0 {
+            let worn = [t[BI_CRSDULL], t[BI_CRSSICK], t[BI_CRSWEAK], t[BI_CRSCLUM]].map(|f| f != 0);
+            for (i, delta) in (0u32..).zip(curse_stat_add(worn, &p.obj_k_modifiers)) {
+                t[BI_ASTR + i] += delta;
+            }
         }
 
         /* The borg needs to update his base stat points */
@@ -1839,7 +1889,7 @@ fn add_i16(v: &mut i16, x: i32) {
 
 /// One pack item of `borg_notice_inventory` (the `switch (item->tval)`).
 /// `remove_hunger` is C's local count of Remove Hunger scrolls.
-fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i32) {
+fn notice_pack_item(st: &mut BorgState, item: &borg_item, slot: i32, remove_hunger: &mut i32) {
     let iqty = i32::from(item.iqty);
     let sval = i32::from(item.sval);
     let pval = i32::from(item.pval);
@@ -1934,6 +1984,9 @@ fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i3
                 t[BI_APHASE] += iqty;
             } else if sval == v.sv_scroll_teleport {
                 t[BI_ATELEPORT] += iqty;
+                /* borg-reborn-rs (#1438): each scroll is one use */
+                st.prepared.use_teleports += iqty;
+                st.prepared.use_teleport_or_level += iqty;
             } else if sval == v.sv_scroll_word_of_recall {
                 t[BI_RECALL] += iqty;
             } else if sval == v.sv_scroll_enchant_armor {
@@ -1953,6 +2006,8 @@ fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i3
             } else if sval == v.sv_scroll_teleport_level {
                 t[BI_ATELEPORTLVL] += iqty;
                 t[BI_ATELEPORT] += 1;
+                /* borg-reborn-rs (#1438): one use each, not also one for the stack */
+                st.prepared.use_teleport_or_level += iqty;
             } else if sval == v.sv_scroll_mass_banishment {
                 t[BI_AMASSBAN] += iqty;
             }
@@ -2046,6 +2101,16 @@ fn notice_pack_item(st: &mut BorgState, item: &borg_item, remove_hunger: &mut i3
                 tr(st)[BI_AESCAPE] += iqty;
                 if borg_activate_failure(st, tval as i32, sval) < 500 {
                     tr(st)[BI_AESCAPE] += pval;
+                }
+                /* borg-reborn-rs (#1438): a staff is its charges (none when
+                 * empty), not also one for the staff itself, and only those of
+                 * the stack the use picks (`borg_slot_charged`: a stack with a
+                 * charge, the smallest pile first); readiness counts them only
+                 * while the ordinary failure limit lets the Borg use the staff
+                 * (`borg_prepared::teleport_uses`, #1450) */
+                if crate::borg_inventory::borg_slot_charged(st, tval as i32, sval) == slot {
+                    st.prepared.staff_charges = pval;
+                    st.prepared.staff_level = i32::from(item.level);
                 }
             } else {
                 let mut t = Traits(&mut st.borg.trait_);
@@ -2241,7 +2306,7 @@ fn borg_notice_inventory(st: &mut BorgState) {
             continue;
         }
 
-        notice_pack_item(st, &item, &mut remove_hunger);
+        notice_pack_item(st, &item, slot, &mut remove_hunger);
     }
 
     /* flasks of oil are ammo at low levels */
@@ -2413,18 +2478,29 @@ fn borg_notice_inventory(st: &mut BorgState) {
     }
 
     /* Handle teleport spell carefully */
-    if borg_spell_legal_fail(st, TELEPORT_SELF, 1)
+    let teleport_spell = borg_spell_legal_fail(st, TELEPORT_SELF, 1)
         || borg_spell_legal_fail(st, PORTAL, 1)
         || borg_spell_legal_fail(st, SHADOW_SHIFT, 1)
-        || borg_spell_legal_fail(st, DIMENSION_DOOR, 1)
-    {
+        || borg_spell_legal_fail(st, DIMENSION_DOOR, 1);
+    if teleport_spell {
         tr(st)[BI_ATELEPORT] += 1000;
     }
-    if equips!(st, tele_long) {
+    let teleport_activation = equips!(st, tele_long);
+    if teleport_activation {
         let mut t = tr(st);
         t[BI_AESCAPE] += 1;
         t[BI_ATELEPORT] += 1;
     }
+    /* borg-reborn-rs (#1438): the spell and the activation, each once; the
+     * activation only when it is ready (the escape routine skips one with a
+     * timeout) */
+    let ready_activation = teleport_activation && {
+        let a = st.act.tele_long;
+        borg_equips_item(st, a, true)
+    };
+    let once = if teleport_spell { 1000 } else { 0 } + i32::from(ready_activation);
+    st.prepared.use_teleports += once;
+    st.prepared.use_teleport_or_level += once;
 
     /* Handle teleport away */
     if borg_spell_legal_fail(st, TELEPORT_OTHER, 40) {
@@ -2561,6 +2637,10 @@ fn with_remove_hunger(food: i32, remove_hunger: i32, capability_mode: bool) -> i
 pub fn borg_notice(st: &mut BorgState, notice_swap: bool) {
     /* Clear out trait arrays (each is allocated with its full C size) */
     st.borg.has.fill(0);
+    st.prepared.use_teleports = 0;
+    st.prepared.use_teleport_or_level = 0;
+    st.prepared.staff_charges = 0;
+    st.prepared.staff_level = 0;
     st.borg.trait_[..BI_MAX as usize].fill(0);
     st.borg.activation.fill(0);
 
@@ -2760,6 +2840,13 @@ pub fn borg_notice_player(st: &mut BorgState) {
     if !b.temp.fast && fast() {
         b.temp.fast = fast();
     }
+    // borg-reborn-rs (#941): the timer clears the flag too. The end of haste
+    // ("You feel yourself slow down.") was taken for monster pain and never
+    // reached the temporary-effect table, so one Potion of Speed left the
+    // Borg "fast" for the rest of the game.
+    if timed_sync(crate::params::value(crate::params::Param::trait_timed_sync)) {
+        b.temp.fast = fast();
+    }
     b.temp.res_acid = timed(TMD_OPP_ACID) != 0;
     b.temp.res_elec = timed(TMD_OPP_ELEC) != 0;
     b.temp.res_fire = timed(TMD_OPP_FIRE) != 0;
@@ -2920,6 +3007,20 @@ pub fn borg_trait_free(st: &mut BorgState) {
 mod tests {
     use super::*;
 
+    /// #1151: the stat curses' modifiers (curse.txt), each counted where its
+    /// stat rune is known, as the engine does.
+    #[test]
+    fn worn_stat_curses_take_their_stats_where_the_rune_is_known() {
+        let all = [1i16; 16];
+        // dullness and sickliness: the Mage's cap
+        assert_eq!(curse_stat_add([true, true, false, false], &all), [-5, -5, -5, -5, -5]);
+        assert_eq!(curse_stat_add([false, false, true, true], &all), [-10, 0, 0, -10, 0]);
+        assert_eq!(curse_stat_add([false; 4], &all), [0; 5]);
+        let mut no_str = all;
+        no_str[OBJ_MOD_STR as usize] = 0;
+        assert_eq!(curse_stat_add([false, true, false, false], &no_str), [0, 0, 0, -5, -5]);
+    }
+
     #[test]
     fn remove_hunger_scrolls_are_food_beside_rations_under_the_plan() {
         // the plan: each scroll counts with the rations, like a ration
@@ -2950,4 +3051,29 @@ mod tests {
         assert_eq!(BORG_ADJ_STR_WGT[15], 20);
         assert_eq!(BORG_BLOWS_TABLE[11][11], 15);
     }
+}
+
+/// borg-reborn-rs (#1033): the speed the engine adds for the timed effects
+/// (player-calcs.c:2176-2187).
+pub(crate) fn timed_speed(hasted: bool, slowed: bool, terrified: bool) -> i32 {
+    10 * i32::from(hasted) - 10 * i32::from(slowed) + 10 * i32::from(terrified)
+}
+
+#[cfg(test)]
+mod timed_speed_tests {
+    #[test]
+    fn as_the_engine_counts_it() {
+        assert_eq!(super::timed_speed(false, false, false), 0);
+        assert_eq!(super::timed_speed(true, false, false), 10);
+        assert_eq!(super::timed_speed(false, true, false), -10);
+        assert_eq!(super::timed_speed(true, true, false), 0);
+        assert_eq!(super::timed_speed(false, false, true), 10);
+        assert_eq!(super::timed_speed(true, false, true), 20);
+    }
+}
+
+/// borg-reborn-rs (#941): `trait_timed_sync` keeps the Borg's speed flag equal
+/// to the engine timer, both ways.
+pub(crate) fn timed_sync(value: i32) -> bool {
+    value != 0
 }
