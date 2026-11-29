@@ -308,6 +308,9 @@ pub struct LiveState {
     room_noted_level: Option<i32>,
     /// #1438: the same for the Cure Critical Wounds shortage note.
     ccw_noted_level: Option<i32>,
+    /// borg-reborn-rs (review of #1476): the level clock of the visit whose
+    /// departure is trimming supply surplus; purchases wait until it leaves.
+    departure_trim_level: Option<i32>,
     // borg-reborn-rs (#1239): departure swaps span several native commands.
     departure: bool,
     departure_swap: Option<Swap>,
@@ -801,6 +804,12 @@ fn planned_disposals_first() -> bool {
     crate::params::value(crate::params::Param::town_arrival_planned_disposals) != 0
 }
 
+/// Review of #1476: the live planner keeps every protected copy
+/// (`Model::protected_supply`) out of its sales and drops.
+pub(crate) fn protects_trip_supplies(st: &BorgState) -> bool {
+    planned_disposals_first() && unload_on_arrival(st)
+}
+
 /// #1473: the live planner's first sale, Home deposit or drop of a pack item,
 /// ahead of its purchases: what the visit would shed anyway (spare books,
 /// devices, unknown potions, the copies past its own keep value per weight),
@@ -821,6 +830,63 @@ fn lighter_kit(st: &mut BorgState) -> Option<TownAction> {
     continue_loadout(st)
 }
 
+/// borg-reborn-rs (review of #1476): this visit's departure is trimming.
+fn departure_trimming(st: &BorgState) -> bool {
+    st.think.town_live.departure_trim_level == Some(st.borg.time.level)
+}
+
+/// borg-reborn-rs (review of #1476, P2): the purchases after the arrival
+/// unload can use up the departure room. When the planner would leave short
+/// of it, trim again as the arrival does (supply surplus cheapest per pound,
+/// a quiver trim and the lighter Home loadout before a protected copy), with
+/// no purchases until the Borg leaves. `None`: nothing to trim, leave.
+fn departure_trim(st: &mut BorgState) -> Option<bool> {
+    if !planned_disposals_first() || !unload_on_arrival(st) { return None; }
+    let allowance = crate::borg_town_budget::Facts::of(st).allowance();
+    if allowance >= crate::borg_town_utility::departure_room().weight { return None; }
+    let mut drop = crate::borg_junk::surplus_drop(st, true);
+    if drop.is_some_and(|drop| crate::borg_junk::protected_supply_drop(st, &drop)) {
+        if enchanted_quiver_trim(st, 0).is_some() {
+            drop = None;
+        } else if allowance < 0 {
+            if let Some(a) = lighter_kit(st) {
+                st.think.town_live.departure_trim_level = Some(st.borg.time.level);
+                return Some(set_action(st, a));
+            }
+        }
+    }
+    let a = match drop {
+        Some(drop) => TownAction { code: DROP_SURPLUS, at: [-1, drop.slot as i64, i64::from(drop.quantity), 0] },
+        None => match enchanted_quiver_trim(st, 0) {
+            Some(trim) => trim,
+            None => protected_deposit(st)?,
+        },
+    };
+    st.think.town_live.departure_trim_level = Some(st.borg.time.level);
+    if st.borg.in_shop && a.code != action::STORE {
+        why(st, "departure trim: a drop waits outside");
+        clear(st);
+        return Some(false);
+    }
+    Some(set_action(st, a))
+}
+
+/// borg-reborn-rs (review of #1476): with no other surplus left and the pack
+/// within the carry allowance, protected surplus (past its target and the
+/// Cure Critical Wounds floor) goes to the Home for the departure room
+/// rather than being dropped, within the Home's move and supply budgets.
+fn protected_deposit(st: &BorgState) -> Option<TownAction> {
+    if crate::borg_town_budget::Facts::of(st).allowance() < 0 { return None; }
+    let drop = crate::borg_junk::protected_room_surplus(st)?;
+    let item = &st.items.items[drop.slot];
+    if !crate::borg_town_home_budget::moves_left(st) || home_at_limit(st, item)
+        || !crate::borg_town_home_budget::deposit_fits(st, item, i32::from(drop.quantity))
+    {
+        return None;
+    }
+    Some(TownAction { code: action::STORE, at: [BORG_HOME as i64, drop.slot as i64, i64::from(drop.quantity), 0] })
+}
+
 /// Cleanup runs once on arrival. A temporary acquisition is allowed while
 /// an observed exchange is in progress, until the old item reaches Home.
 fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
@@ -838,10 +904,14 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
             return Some(set_action(st, disposal));
         }
         drop = crate::borg_junk::surplus_drop(st, true);
-        // #1473: an encumbered pack tries the lighter Home loadout before it
-        // spends a copy the trip relies on.
-        if allowance < 0 && drop.is_some_and(|drop| crate::borg_junk::protected_supply_drop(st, &drop)) {
-            if let Some(a) = lighter_kit(st) { return Some(set_action(st, a)); }
+        // #1473: an encumbered pack tries a quiver trim (review of #1476) and
+        // the lighter Home loadout before it spends a copy the trip relies on.
+        if drop.is_some_and(|drop| crate::borg_junk::protected_supply_drop(st, &drop)) {
+            if enchanted_quiver_trim(st, 0).is_some() {
+                drop = None;
+            } else if allowance < 0 {
+                if let Some(a) = lighter_kit(st) { return Some(set_action(st, a)); }
+            }
         }
     }
     let mut sale = None;
@@ -902,6 +972,7 @@ pub(crate) fn shopping_weight_capacity(st: &BorgState, weight: i16) -> i32 {
     if !unload_on_arrival(st) || loadout_pending(st) {
         return i32::MAX;
     }
+    if departure_trimming(st) { return 0; }
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
     copies_under_weight_limit(allowance, weight)
 }
@@ -1038,6 +1109,10 @@ fn choose_plan(st: &mut BorgState) -> bool {
         if let Some(a) = continue_loadout(st) { return set_action(st, a); }
         if let Some(a) = overflow_action(st).filter(|_| !preparing_loadout(st)) { return set_action(st, a); }
     }
+    // Review of #1476: a lighter loadout the departure trim started.
+    if departure_trimming(st) && !no_sale {
+        if let Some(a) = continue_loadout(st) { return set_action(st, a); }
+    }
     // borg-reborn-rs (#1239): finish the Recall-first transaction before replanning.
     if recall_loadout::pending(st) {
         if no_sale {
@@ -1130,6 +1205,9 @@ fn choose_plan(st: &mut BorgState) -> bool {
                 && crate::borg_town_budget::Facts::of(st).allowance() >= plan.urgent.weight))
         {
             if let Some(swap) = crate::borg_town_home_budget::moves_left(st).then(|| recall_loadout::start(st, plan.urgent, plan.gold)).flatten() { return set_action(st, swap); }
+        }
+        if a.code == action::LEAVE && !no_sale {
+            if let Some(decision) = departure_trim(st) { return decision; }
         }
         if a.code == action::LEAVE { note_departure_room(st); }
         return set_action(st, a);

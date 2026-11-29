@@ -843,14 +843,46 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
     if !lighten {
         return None;
     }
+    supply_surplus(st, false)
+}
+
+/// borg-reborn-rs (review of #1476): a protected copy (`Model::protected_supply`)
+/// past its target and floor that could go to the Home for the departure
+/// room, when no other surplus is left; `None` without `junk_drop_by_value`.
+pub(crate) fn protected_room_surplus(st: &BorgState) -> Option<SurplusDrop> {
+    if st.borg.goal.recalling != 0 || st.borg.tr(BI_CDEPTH) != 0
+        || crate::params::value(crate::params::Param::junk_drop_by_value) == 0
+    {
+        return None;
+    }
+    supply_surplus(st, true)
+}
+
+/// The supply part of `surplus_drop`. `only_protected`: the protected copies
+/// alone, encumbered or not, for the departure room (`protected_room_surplus`).
+fn supply_surplus(st: &BorgState, only_protected: bool) -> Option<SurplusDrop> {
     let supplies = crate::borg_town_capability::carried_supplies(st);
     // borg-reborn-rs (#1473): the cheapest copy per pound first, and the
     // copies a trip relies on only while the pack is encumbered.
     let by_value = crate::params::value(crate::params::Param::junk_drop_by_value) != 0;
-    let encumbered = crate::borg_town_budget::Facts::of(st).allowance() < 0;
-    (0..pack_size() as usize).chain(quiver_start() as usize..quiver_end() as usize)
+    let allowance = crate::borg_town_budget::Facts::of(st).allowance();
+    let encumbered = allowance < 0;
+    // Review of #1476 (P1): the next depth band's Cure Critical Wounds are a
+    // hard floor, whether or not the prepared valuation row is active.
+    let ccw_spare = by_value.then(|| {
+        let floor = crate::borg_town_capability::ccw_gate_floor(st, &crate::borg_town_utility::Journey::of(st));
+        i64::from(st.borg.tr(crate::borg_headers::borg_trait_h::BI_ACCW) - floor)
+    });
+    let is_ccw = |slot: usize| {
+        let item = &st.items.items[slot];
+        u32::from(item.tval) == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_critical
+    };
+    let drop = (0..pack_size() as usize).chain(quiver_start() as usize..quiver_end() as usize)
         .filter_map(|slot| {
             if exploration_first() && supplies.keeps_exploration_supply(slot, 1) {
+                return None;
+            }
+            if ccw_spare.is_some_and(|spare| spare < 1) && is_ccw(slot) {
                 return None;
             }
             let (excess, target) = supplies.discard_surplus(st, slot)?;
@@ -858,9 +890,10 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
                 slot, excess, target,
                 loss: if by_value { supplies.removal_loss(slot) } else { 0 },
                 weight: i64::from(st.items.items[slot].weight),
-                protected: by_value && supplies.protected_supply(slot),
+                protected: by_value && supplies.protected_supply(st, slot),
             };
-            (!copy.protected || encumbered).then_some(copy)
+            let allowed = if only_protected { copy.protected } else { !copy.protected || encumbered };
+            allowed.then_some(copy)
         })
         .reduce(|a, b| {
             // Greater: `b` goes first.
@@ -876,8 +909,24 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
                 }
             }).then_with(|| second.weight.cmp(&first.weight));
             if order.is_gt() { b } else { a }
-        })
-        .map(|copy| SurplusDrop { slot: copy.slot, quantity: 1, sell_first: false })
+        })?;
+    // Review of #1476: in town, drop together the copies of the chosen stack
+    // that the targets let go and the weight still asks for: up to the
+    // departure room, a protected copy only up to the carry allowance.
+    let mut quantity = 1;
+    if by_value && st.borg.tr(BI_CDEPTH) == 0 {
+        let room = if drop.protected && !only_protected { 0 } else { crate::borg_town_utility::departure_room().weight };
+        let weight = drop.weight.max(1);
+        let mut most = ((room - allowance).max(1) + weight - 1) / weight;
+        most = most.min(i64::from(st.items.items[drop.slot].iqty));
+        if is_ccw(drop.slot) { most = most.min(ccw_spare.unwrap_or(1)); }
+        let mut copies = supplies.removable_copies(st, drop.slot, most);
+        while copies > 1 && exploration_first() && supplies.keeps_exploration_supply(drop.slot, copies as u8) {
+            copies -= 1;
+        }
+        quantity = copies.clamp(1, 255) as u8;
+    }
+    Some(SurplusDrop { slot: drop.slot, quantity, sell_first: false })
 }
 
 /// borg-reborn-rs (#1473): one supply copy a weight disposal may take.
@@ -906,7 +955,7 @@ fn cheaper_copy(a: &SupplyCopy, b: &SupplyCopy) -> std::cmp::Ordering {
 /// relies on (`Model::protected_supply`); the lighter Home loadout is tried first.
 pub(crate) fn protected_supply_drop(st: &BorgState, drop: &SurplusDrop) -> bool {
     crate::params::value(crate::params::Param::junk_drop_by_value) != 0
-        && crate::borg_town_capability::carried_supplies(st).protected_supply(drop.slot)
+        && crate::borg_town_capability::carried_supplies(st).protected_supply(st, drop.slot)
 }
 
 /// borg-reborn-rs (#1397, review of #1398): a drop stays on a grid only on

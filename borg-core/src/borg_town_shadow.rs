@@ -881,6 +881,20 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
             };
             if reverses { *d = Disposition::Keep; }
         }
+        // Review of #1476: with the arrival unload's protection, the planner
+        // never sells or drops a copy the trip relies on (Recall, Cure Critical
+        // Wounds, teleport escapes; it values them low, #1433); room it still
+        // needs comes from the departure trim's value rule.
+        if crate::borg_town_live::protects_trip_supplies(st) {
+            let supplies = crate::borg_town_capability::carried_supplies(st);
+            for (k, d) in kit.iter().zip(chosen_from.dispositions.iter_mut()) {
+                if k.place == Place::Pack && matches!(*d, Disposition::Sell | Disposition::Drop)
+                    && supplies.protected_supply(st, usize::from(k.slot))
+                {
+                    *d = Disposition::Keep;
+                }
+            }
+        }
         {
             let facts = crate::borg_town_budget::Facts::of(st);
             // #939 re-review: an urgent ware that cannot be carried must not
@@ -894,8 +908,16 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
             let weight_room = if overloaded_shopping { i64::MAX } else { facts.allowance() };
             if want_disposal {
                 use crate::borg_town_record::action;
+                // Review of #1476: the planner's own shedding while overweight
+                // never takes a copy the trip relies on (Recall, Cure Critical
+                // Wounds, teleport escapes); the arrival's value rule decides those.
+                let supplies = crate::borg_town_capability::carried_supplies(st);
+                let mut shedding = chosen_from.clone();
+                for (k, d) in kit.iter().zip(shedding.dispositions.iter_mut()) {
+                    if k.place == Place::Pack && supplies.protected_supply(st, usize::from(k.slot)) { *d = Disposition::Keep; }
+                }
                 let (code, at, _, _) = crate::borg_town_record::first_executable_action(
-                    &stock.candidates, &[], &chosen_from, &wares, &kit, budget.home_slots, pack_slots, weight_room);
+                    &stock.candidates, &[], &shedding, &wares, &kit, budget.home_slots, pack_slots, weight_room);
                 if matches!(code, action::SELL | action::DROP | action::STORE) { disposal = Some((code, at)); }
             }
             acquire.unwrap_or_else(|| crate::borg_town_record::live_selection(

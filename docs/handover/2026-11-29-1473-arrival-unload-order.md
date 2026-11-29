@@ -73,3 +73,33 @@ potion (14.2 lb) and bought 8 Recall back. Evidence: borg-cemetery
 - The Mage's planner sold an unidentified potion that was Constitution
   (+1 CON, 8,000 gold). Selling unknown potions to learn them is existing
   policy; no issue filed.
+
+## Review of #1476 (Codex, `37508eee`)
+
+- P1, the CCW depth floor: `surplus_drop` keeps the `ccw_gate_floor` copies
+  whatever the prepared row does; `protected_supply` knows CCW by its kind.
+  Native case: DL10 trip (`borg_town_target_depth` 10), CCW out of stock,
+  STR 3, 4 CLW, 4 CSW and 6 Phase Door: 3 CCW leave, no shortage note.
+- P2, the departure weight: `departure_trim` at the planner's LEAVE (mode 2)
+  drops supply surplus by value, then deposits protected surplus at the Home
+  (`protected_deposit`), a quiver trim and the lighter loadout first;
+  `shopping_weight_capacity` is 0 while it runs, so nothing is bought back.
+  The arrival also prefers an enchanted quiver trim to a protected copy.
+- Found while fixing P2: the planner itself sold 6 of 9 CCW after the torch
+  purchases (`You had N` under `birth_no_selling` names the copies sold,
+  `store.c:store_sell`). With the switches on the live planner no longer
+  sells or drops a protected copy (`protects_trip_supplies`), and the arrival
+  pre-pass never takes one.
+- P3, the visit: the test ends a visit at the first think below the town
+  (`trace-core.jsonl` depth) and uses seed 105, where no town monster cuts
+  the first visit (seed 101 fled from a leper); it checks the departure note's
+  room, and the Recall and CCW carried, sold or dropped.
+- Batching: `Model::removable_copies` lets the chosen stack go in one command,
+  as many copies as its targets allow and the weight needs.
+- The no-safe-fit case (STR 3) now drops Recall to the reserve (2) and CCW,
+  last and while encumbered, since the planner no longer sheds CCW for it.
+  The test checks they come after every other kind.
+
+For the owner: the live planner (mode 2, switches on) can no longer sell or
+drop Recall, CCW or a teleport escape at all; only the value rule and the
+Home deposit move them.

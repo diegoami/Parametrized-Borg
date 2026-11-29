@@ -1395,6 +1395,17 @@ impl Model {
     /// Use an independent target for staples that have one, then check the
     /// shared reserves for any other effect the copy would take with it.
     pub(crate) fn discard_surplus(&self, st: &BorgState, slot: usize) -> Option<(i64, i64)> {
+        self.discard_copies(st, slot, 1)
+    }
+
+    /// borg-reborn-rs (#1473, review of #1476): the most copies, up to
+    /// `most`, that `discard_surplus`'s targets and reserves let go together.
+    pub(crate) fn removable_copies(&self, st: &BorgState, slot: usize, most: i64) -> i64 {
+        (1..=most.max(0)).rev().find(|&copies| self.discard_copies(st, slot, copies).is_some()).unwrap_or(0)
+    }
+
+    /// `discard_surplus` for `copies` copies at once.
+    fn discard_copies(&self, st: &BorgState, slot: usize, copies: i64) -> Option<(i64, i64)> {
         let item = &st.items.items[slot];
         if item.iqty == 0 || !item.aware || !item.flavour_aware
             || item.cursed || item.art_idx != 0 || item.ego_idx != 0 || item.weight <= 0 {
@@ -1453,14 +1464,14 @@ impl Model {
             TV_FOOD | TV_MUSHROOM | TV_SCROLL if supply(FOOD) > 0 => coverage(FOOD),
             _ => return None,
         };
-        if target <= 0 || per_copy <= 0 || held - per_copy < target {
+        if target <= 0 || per_copy <= 0 || copies < 1 || held - per_copy * copies < target {
             return None;
         }
         if supplies.iter().any(|&(cap, units)| {
             let row = self.curves[cap];
             // Removal spends throwing bottles first, even when the model
             // attributed a fractional share of fuel to every bottle.
-            !(oil && cap == LIGHT) && row[1] > 0 && row[2] < 0 && row[3] - units < -row[2]
+            !(oil && cap == LIGHT) && row[1] > 0 && row[2] < 0 && row[3] - units * copies < -row[2]
         }) {
             return None;
         }
@@ -1479,8 +1490,18 @@ impl Model {
     /// borg-reborn-rs (#1473): a copy the trip relies on and the shops may
     /// not replace on the same visit: Word of Recall, a teleport or level
     /// escape, Cure Critical Wounds (an intermittent Alchemist ware). A Phase
-    /// Door supplies only PHASE and its reserve.
-    pub(crate) fn protected_supply(&self, slot: usize) -> bool {
+    /// Door supplies only PHASE and its reserve. Cure Critical Wounds is
+    /// known by its kind (review of #1476): its staple row exists only from
+    /// `town_variety_min_depth`.
+    pub(crate) fn protected_supply(&self, st: &BorgState, slot: usize) -> bool {
+        let item = &st.items.items[slot];
+        let ccw = item.iqty > 0 && item.aware && u32::from(item.tval) == TV_POTION
+            && i32::from(item.sval) == st.item_val.sv_potion_cure_critical;
+        ccw || self.protected_units(slot)
+    }
+
+    /// The supply rows that make a copy protected.
+    fn protected_units(&self, slot: usize) -> bool {
         self.units(PACK, slot as i64, 1).iter()
             .any(|&(cap, n)| n > 0 && matches!(cap, RECALL | RECALL_RESERVE | TELEPORT | LEVEL | STAPLE_CCW))
     }
@@ -2140,7 +2161,7 @@ mod tests {
             [PACK, 3, TELEPORT as i64, UNIT],
             [HOME, 4, RECALL as i64, UNIT],
         ];
-        assert_eq!([0, 1, 2, 3, 4, 5].map(|slot| m.protected_supply(slot)), [true, false, true, true, false, false]);
+        assert_eq!([0, 1, 2, 3, 4, 5].map(|slot| m.protected_units(slot)), [true, false, true, true, false, false]);
         // Held: 4 Recall on a heavier curve than 4 Phase Door.
         m.curves[RECALL] = [RECALL as i64, 400 * UNIT, 4 * UNIT, 4 * UNIT, 0];
         m.curves[PHASE] = [PHASE as i64, 50 * UNIT, 4 * UNIT, 4 * UNIT, 0];
