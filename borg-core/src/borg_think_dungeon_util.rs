@@ -1320,7 +1320,7 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
     use crate::headers::list_tvals_h::TV_STAFF;
 
     assert_eq!(engine::player_depth(), 0);
-    let fixture = ["-lenient", "-strict", "-off"].iter().find_map(|suffix| case.strip_suffix(suffix)).unwrap_or(case);
+    let fixture = ["-lenient", "-strict", "-off", "-on"].iter().find_map(|suffix| case.strip_suffix(suffix)).unwrap_or(case);
     engine::carry_test_escapes(st, fixture);
     crate::borg_item::borg_find_all_items(st);
     crate::borg_trait::borg_notice(st, true);
