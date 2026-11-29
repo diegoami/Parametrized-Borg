@@ -62,16 +62,18 @@ class AttackWaresTest(unittest.TestCase):
             return messages.read_text(), frames
 
     def test_the_wand_is_aimed_and_its_menu_answered_with_the_switch_on(self):
-        messages, frames = self.launch(DRAGONS_BREATH, 3, "kobold", 6, {"attack_dragons_breath_wand": 1})
+        messages, frames = self.launch(DRAGONS_BREATH, 3, "kobold", 8, {"attack_dragons_breath_wand": 1})
         self.assertIn("# Aiming Wand of Dragon's Breath", messages)
         # The best element at a kobold is the first (acid, kind 170): aim,
         # the target key, then the menu's `b` (`a` is "one of ... at random").
         self.assertIn("attack 170", messages)
         self.assertTrue(any(ord("a") in f["keys"] and f["keys"][-1] == ord("b") for f in frames), "the menu answer")
-        self.assertIn("The kobold dies.", messages)
+        # The device roll may fail (a Warrior has little skill): either way
+        # the wand was used or tried, which the game reports.
+        self.assertTrue("charges remaining" in messages or "failed to use the wand" in messages, messages[-400:])
 
     def test_the_wand_is_left_alone_with_the_switch_off(self):
-        messages, _ = self.launch(DRAGONS_BREATH, 3, "kobold", 6, {})
+        messages, _ = self.launch(DRAGONS_BREATH, 3, "kobold", 8, {})
         self.assertNotIn("Dragon's Breath", messages)
 
     def test_the_scroll_is_read_at_an_undead_only(self):
