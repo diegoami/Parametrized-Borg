@@ -43,7 +43,7 @@ use crate::borg_headers::borg_trait_h::{
 use crate::borg_inventory::borg_slot;
 use crate::borg_io::{borg_keypress, borg_note, borg_note_bytes, KC_ENTER};
 use crate::borg_item_use::{
-    borg_activate_failure, borg_activate_item, borg_eat, borg_eat_food_any, borg_try_planned_hunger_spells,
+    borg_activate_failure, borg_activate_item, borg_eat, try_in_order, UseKind::{Consumable, Device, Other}, borg_eat_food_any, borg_try_planned_hunger_spells,
     borg_equips_staff_fail, borg_quaff_crit, borg_quaff_potion, borg_read_scroll, borg_use_staff, borg_use_staff_fail, borg_zap_rod,
 };
 use crate::borg_item_val::borg_lookup_kind;
@@ -452,18 +452,22 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             && st.borg.tr(BI_CURHP)
                 > st.borg.tr(BI_MAXHP) / p(Param::caution_blind_warrior_hp_divisor)
             && st.borg.tr(BI_ESP) != 0;
+        // borg-reborn-rs (#1558): the Potion of Healing is the HP reserve,
+        // not a cure to spend first: it stays behind the staffs (`Other`).
         if !esp_warrior
-            && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
+            && try_in_order(st, &[
+                (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
                 // borg-reborn-rs (#1509): CURE:BLIND, then telepathy.
-                || crate::borg_item_use::borg_eat_second_sight(st)
-                || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
+                (Consumable, &|st| crate::borg_item_use::borg_eat_second_sight(st)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
                 // borg-reborn-rs (#1510): CURE:BLIND, as the potion's.
-                || crate::borg_item_use::borg_use_cure_light_staff(st)
-                || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-                || borg_quaff_crit(st, true)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-                || borg_quaff_potion(st, st.item_val.sv_potion_healing))
+                (Device, &|st| crate::borg_item_use::borg_use_cure_light_staff(st)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+                (Consumable, &|st| borg_quaff_crit(st, true)),
+                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+                (Other, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+            ])
         {
             borg_note(st, "# Fixing Blindness.");
             return true;
@@ -820,25 +824,30 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     if st.borg.tr(BI_ISPOISONED) != 0
         && st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP) / p(Param::caution_poison_cure_hp_divisor)
     {
-        if borg_spell_fail(st, CURE_POISON, p(Param::caution_poison_cure_fail))
-            || borg_spell_fail(st, HERBAL_CURING, p(Param::caution_poison_herbal_fail))
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_poison)
-            || borg_activate_item(st, st.act.cure_body)
-            || borg_activate_item(st, st.act.cure_critical)
-            || borg_activate_item(st, st.act.cure_temp)
-            || borg_activate_item(st, st.act.rem_fear_pois)
-            || borg_activate_item(st, st.act.cure_full)
-            || borg_activate_item(st, st.act.cure_full2)
-            || borg_activate_item(st, st.act.cure_nonorlybig)
-            || borg_use_staff(st, st.item_val.sv_staff_curing)
-            || borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
-            || borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_purging)
-            || borg_activate_item(st, st.act.shroom_purging)
+        // borg-reborn-rs (#1558): spells and activations are `Other`: they
+        // keep their places; the Staff of Curing moves behind the mushrooms
+        // and the CCW under `item_use_consumables_first`.
+        if try_in_order(st, &[
+            (Other, &|st| borg_spell_fail(st, CURE_POISON, p(Param::caution_poison_cure_fail))),
+            (Other, &|st| borg_spell_fail(st, HERBAL_CURING, p(Param::caution_poison_herbal_fail))),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_poison)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_body)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_critical)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_temp)),
+            (Other, &|st| borg_activate_item(st, st.act.rem_fear_pois)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
+            (Device, &|st| borg_use_staff(st, st.item_val.sv_staff_curing)),
+            (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
+            (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_purging)),
+            (Other, &|st| borg_activate_item(st, st.act.shroom_purging)),
             // buy time
-            || borg_quaff_crit(st, true)
-            || borg_spell_fail(st, HEALING, p(Param::caution_poison_healing_fail))
-            || borg_spell_fail(st, HOLY_WORD, p(Param::caution_poison_holy_fail))
-            || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
+            (Consumable, &|st| borg_quaff_crit(st, true)),
+            (Other, &|st| borg_spell_fail(st, HEALING, p(Param::caution_poison_healing_fail))),
+            (Other, &|st| borg_spell_fail(st, HOLY_WORD, p(Param::caution_poison_holy_fail))),
+            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+        ])
         {
             borg_note(st, "# Curing.");
             return true;

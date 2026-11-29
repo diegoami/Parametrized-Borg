@@ -582,6 +582,50 @@ pub(crate) fn emergency_mushroom_on() -> bool {
     param(Param::item_use_emergency_mushroom) != 0
 }
 
+/// borg-reborn-rs (#1558, `item_use_consumables_first`): where a potion or
+/// mushroom and a staff or rod both meet the need of one decision (a cure of
+/// the same affliction, the out-of-danger heal of `borg_recover`), the
+/// consumable is tried first and the device stays the fallback (a consumable
+/// that is absent or cannot be used returns false and the chain goes on).
+pub(crate) fn consumables_first() -> bool {
+    param(Param::item_use_consumables_first) != 0
+}
+
+/// borg-reborn-rs (#1558): what one option of a cure chain spends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UseKind {
+    /// A potion or mushroom, used up.
+    Consumable,
+    /// A staff or rod: a charge or a recharge, the item stays.
+    Device,
+    /// Anything else (a spell, an activation, a reserve potion): never moved.
+    Other,
+}
+
+/// borg-reborn-rs (#1558): the order a chain's options are tried in. With
+/// `first` false, as written. With it true, every device written before the
+/// chain's last consumable moves to just after it, the devices keeping their
+/// order; consumables and `Other` options keep their places, and a device
+/// already after every consumable stays where it is.
+pub(crate) fn use_order(kinds: &[UseKind], first: bool) -> Vec<usize> {
+    let all: Vec<usize> = (0..kinds.len()).collect();
+    let Some(last) = kinds.iter().rposition(|&k| k == UseKind::Consumable).filter(|_| first) else { return all };
+    let moved = |i: &usize| *i < last && kinds[*i] == UseKind::Device;
+    let mut order: Vec<usize> = all.iter().copied().filter(|i| !moved(i) && *i <= last).collect();
+    order.extend(all.iter().copied().filter(moved));
+    order.extend(all.iter().copied().filter(|&i| i > last));
+    order
+}
+
+/// borg-reborn-rs (#1558): try a cure chain's options in `use_order` under
+/// `item_use_consumables_first`, stopping at the first that acts (as the `||`
+/// chain it replaces). A consumable that is absent or cannot be used returns
+/// false, so the device after it stays the fallback.
+pub(crate) fn try_in_order(st: &mut BorgState, uses: &[(UseKind, &dyn Fn(&mut BorgState) -> bool)]) -> bool {
+    let kinds: Vec<UseKind> = uses.iter().map(|&(k, _)| k).collect();
+    use_order(&kinds, consumables_first()).into_iter().any(|i| (uses[i].1)(st))
+}
+
 /// borg-reborn-rs (#1509, `item_use_second_sight`): eat a Second Sight
 /// mushroom (CURE:BLIND, then telepathy). False, and no key, with the switch off.
 pub(crate) fn borg_eat_second_sight(st: &mut BorgState) -> bool {
@@ -1514,6 +1558,45 @@ pub(crate) fn borg_use_idle(st: &mut BorgState) -> bool {
 mod tests {
     use super::*;
     use crate::borg_item::blank_item;
+
+    /// #1558: the chains as `borg_recover` and `borg_caution` write them.
+    #[test]
+    fn consumables_first_orders_the_cure_chains() {
+        use UseKind::{Consumable as C, Device as D, Other as O};
+        // Off: as written.
+        assert_eq!(use_order(&[D, D, D, C], false), [0, 1, 2, 3]);
+        // Stun: Cure Critical Wounds before the Staff of Curing and both rods.
+        assert_eq!(use_order(&[D, D, D, C], true), [3, 0, 1, 2]);
+        // Blindness (borg_recover): Fast Recovery, Second Sight, CLW, the CLW
+        // staff, CSW, CCW, Staff and Rod of Curing: the staff after CCW.
+        assert_eq!(use_order(&[C, C, C, D, C, C, D, D], true), [0, 1, 2, 4, 5, 3, 6, 7]);
+        // Blindness (borg_caution): the Potion of Healing (Other) stays last.
+        assert_eq!(use_order(&[C, C, C, D, C, C, D, D, O], true), [0, 1, 2, 4, 5, 3, 6, 7, 8]);
+        // Heal damage, the second effect: CSW and CCW before the Rod of
+        // Healing, the activation after.
+        assert_eq!(use_order(&[D, C, C, O], true), [1, 2, 0, 3]);
+        // Cuts: the activations keep their places; the devices follow CCW.
+        assert_eq!(use_order(&[D, D, D, D, O, O, C], true), [4, 5, 6, 0, 1, 2, 3]);
+        // Poison (borg_caution): spells and activations stay; the Staff of
+        // Curing follows CCW, the Staff of Healing was already last.
+        assert_eq!(use_order(&[O, O, C, O, D, C, C, O, C, O, O, D], true),
+            [0, 1, 2, 3, 5, 6, 7, 8, 4, 9, 10, 11]);
+        // No consumable in the chain: nothing moves.
+        assert_eq!(use_order(&[D, O, D], true), [0, 1, 2]);
+    }
+
+    /// #1558: the device is the fallback when no consumable acts.
+    #[test]
+    fn consumables_first_keeps_the_device_fallback() {
+        use UseKind::{Consumable as C, Device as D};
+        let tried = |acts: [bool; 3]| {
+            let kinds = [D, C, C];
+            use_order(&kinds, true).into_iter().find(|&i| acts[i])
+        };
+        assert_eq!(tried([true, true, false]), Some(1), "a usable consumable is chosen over the staff");
+        assert_eq!(tried([true, false, false]), Some(0), "no usable consumable: the staff");
+        assert_eq!(tried([false, false, false]), None);
+    }
 
     #[test]
     fn idle_use_starts_at_depth_one_and_picks_the_smallest_usable_stack() {
