@@ -160,9 +160,9 @@ alone and 1+2 die (the step is undone by the next flow, which the closure of
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `escape_paralyser_fight_lost` | 0 | flag | 0–1 | `borg_escape.rs:1209` |
-| `caution_paralyser_step_away` | 0 | flag | 0–1 | `borg_caution.rs:2684` |
-| `caution_paralyser_no_reach` | 0 | flag | 0–1 | `borg_caution.rs:2634` |
-| `caution_remember_never_move` | 0 | flag | 0–1 | `borg_caution.rs:2645` |
+| `caution_paralyser_step_away` | 0 | flag | 0–1 | `borg_caution.rs:2686` |
+| `caution_paralyser_no_reach` | 0 | flag | 0–1 | `borg_caution.rs:2636` |
+| `caution_remember_never_move` | 0 | flag | 0–1 | `borg_caution.rs:2647` |
 
 ## Waiting out a bad test potion (#1060)
 
@@ -220,7 +220,7 @@ The zoo measures the switch (borg-zoo#654); its values are hypotheses.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_retreat_immobile_kill_turns` | 0 | turns | 0–100 | `borg_caution.rs:2308` |
+| `caution_retreat_immobile_kill_turns` | 0 | turns | 0–100 | `borg_caution.rs:2310` |
 | `caution_retreat_immobile_danger_percent` | 100 | percent of HP | 1–1000 | `borg_caution.rs:2331` |
 
 ## No retreat after a run of retreats that the next step undoes (#932)
@@ -249,7 +249,7 @@ The zoo measures the switch (borg-zoo#654); its values are hypotheses.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_retreat_oscillation_limit` | 0 | retreats | 0–1000 | `borg_caution.rs:2384` |
+| `caution_retreat_oscillation_limit` | 0 | retreats | 0–1000 | `borg_caution.rs:2386` |
 | `caution_retreat_oscillation_thinks` | 3 | thinks | 1–100 | `borg_caution.rs:2392` |
 | `caution_retreat_oscillation_backaway` | 0 | flag | 0–1 | `borg_caution.rs:4580` |
 
@@ -281,8 +281,8 @@ The zoo measures the switch (borg-zoo#654); its values are hypotheses.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_stairs_immobile_reach` | 0 | flag | 0–1 | `borg_caution.rs:2523` |
-| `caution_stairs_immobile_reach_extra_steps` | 20 | steps | 0–250 | `borg_caution.rs:2529` |
+| `caution_stairs_immobile_reach` | 0 | flag | 0–1 | `borg_caution.rs:2525` |
+| `caution_stairs_immobile_reach_extra_steps` | 20 | steps | 0–250 | `borg_caution.rs:2531` |
 
 ## The unknown-potion test's HP floor, and a known cure (#1063)
 
@@ -554,8 +554,8 @@ Hypotheses: no measurement chose a mode or a step count (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_stairs_flight_unknown` | 0 | mode | 0–2 | `borg_caution.rs:7414` |
-| `caution_stairs_flight_unknown_steps` | 5 | steps | 0–100 | `borg_caution.rs:7414` |
+| `caution_stairs_flight_unknown` | 0 | mode | 0–2 | `borg_caution.rs:7416` |
+| `caution_stairs_flight_unknown_steps` | 5 | steps | 0–100 | `borg_caution.rs:7416` |
 
 ## Testing unknown potions when safe (#983)
 
@@ -1132,7 +1132,7 @@ breeder exit from applying).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_slow_crowd_exit` | 0 | flag | 0–1 | `borg_caution.rs:5541` |
+| `caution_slow_crowd_exit` | 0 | flag | 0–1 | `borg_caution.rs:5543` |
 | `caution_slow_crowd_exit_distance` | 6 | grids | 1–100 | `borg_caution.rs:5572` |
 | `caution_slow_crowd_exit_margin_percent` | 25 | percent | 0–1000 | `borg_caution.rs:5550` |
 
@@ -1176,7 +1176,7 @@ At a positive weight, only unoccupied staircases are eligible targets.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_stairs_flight_threat_weight` | 0 | extra steps at current HP | 0–100 | `borg_caution.rs:7388` |
+| `caution_stairs_flight_threat_weight` | 0 | extra steps at current HP | 0–100 | `borg_caution.rs:7390` |
 
 ## Phase Door first, unseen flavours, food and light (#761)
 
@@ -1468,10 +1468,10 @@ borg-zoo#501, and every switch stays at 0 until it reports.
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `caution_stairs_clean_path` | 0 (shipped 1) | choice | 0–3 | `borg_caution.rs:1036` |
-| `caution_desperate_fast_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:6844` |
+| `caution_desperate_fast_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:6846` |
 | `caution_desperate_ranged_first_reach` | 0 | grids | 0–10 | `borg_caution.rs:1039` |
 | `caution_recall_cure_min_loss_percent` | 0 | percent of max HP | 0–100 | `borg_caution.rs:7299` |
-| `caution_stairs_flight_ignore_danger` | 0 | flag | 0–1 | `borg_caution.rs:6797` |
+| `caution_stairs_flight_ignore_danger` | 0 | flag | 0–1 | `borg_caution.rs:6799` |
 | `caution_rising_hold_min_hp_percent` | 0 | percent of max HP | 0–100 | `borg_caution.rs:6144` |
 
 ## A clean path for every flight to the stairs (#743)
@@ -2368,12 +2368,12 @@ borg-cemetery#73).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_breeder_avoid` | 0 | flag | 0–1 | `borg_caution.rs:5735` |
+| `caution_breeder_avoid` | 0 | flag | 0–1 | `borg_caution.rs:5737` |
 | `caution_breeder_avoid_radius` | 1 | grids | 0–10 | `borg_caution.rs:5756` |
 | `caution_breeder_avoid_turns` | 50 | Borg turns | 1–100000 | `borg_caution.rs:5739` |
-| `caution_breeder_avoid_fight_through` | 1 | flag | 0–1 | `borg_caution.rs:6000` |
+| `caution_breeder_avoid_fight_through` | 1 | flag | 0–1 | `borg_caution.rs:6002` |
 | `caution_breeder_through_turns` | 5 | Borg turns | 0–1000 | `borg_caution.rs:6009` |
-| `caution_breeder_stuck_turns` | 20 | Borg turns | 0–1000 | `borg_caution.rs:5983` |
+| `caution_breeder_stuck_turns` | 20 | Borg turns | 0–1000 | `borg_caution.rs:5985` |
 
 ## Ranged first against immobile attackers (#646)
 
@@ -2517,7 +2517,7 @@ the Borg rested for Recall. Grip came back at 1,791 and bit (13 to 10 HP).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_recall_rest_monster_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:7165` |
+| `caution_recall_rest_monster_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:7167` |
 | `caution_recall_rest_monster_distance` | 20 | grids | 1–100 | `borg_caution.rs:7168` |
 
 ## Kill on sight in town: caster walk, wands, a sure preference (#637)
@@ -3108,8 +3108,8 @@ death is the new `borg.txt`'s, not this change's: it comes from
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_scary_hurt_percent` | 0 | percent of HP | 0–100 | `borg_caution.rs:6275` |
-| `caution_scary_afraid` | 0 | flag | 0–1 | `borg_caution.rs:6275` |
+| `caution_scary_hurt_percent` | 0 | percent of HP | 0–100 | `borg_caution.rs:6277` |
+| `caution_scary_afraid` | 0 | flag | 0–1 | `borg_caution.rs:6277` |
 
 ## Fear cures and the see-invisible clock (#516)
 
@@ -3315,7 +3315,7 @@ up staircase on one level.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_rising_explore_ticks` | 0 (300 until #1357) | Borg ticks (one per think, `borg_think`; restarted on each new level) | 0–100000 | `borg_caution.rs:6754` (0 = off, C's behaviour) |
+| `caution_rising_explore_ticks` | 0 (300 until #1357) | Borg ticks (one per think, `borg_think`; restarted on each new level) | 0–100000 | `borg_caution.rs:6756` (0 = off, C's behaviour) |
 | `caution_rising_descend_danger_tenths` | 10 | tenths | 0–1000 | `borg_caution.rs:6761` (danger here above avoidance x value / 10 lets the descent through) |
 | `caution_rising_skip_held_stairs` | 0 | flag | 0–1 | `borg_caution.rs:6780` (1, shipped: exclude down-stair targets held by #483 and cancel a stale route, #1159) |
 
@@ -3350,9 +3350,9 @@ Bless spell, a Scroll of Holy Chant or a Scroll of Blessing.
 | `caution_cornered` | 0 | flag | 0–1 | `borg_caution.rs:6439` (1 = on) |
 | `caution_cornered_danger_tenths` | 10 | tenths | 0–1000 | `borg_caution.rs:6440` |
 | `caution_cornered_radius` | 2 | grids | 0–100 | `borg_caution.rs:6442` |
-| `caution_cornered_big_level_margin` | 0 | levels | 0–100 | `borg_caution.rs:6523` |
+| `caution_cornered_big_level_margin` | 0 | levels | 0–100 | `borg_caution.rs:6525` |
 | `caution_cornered_spell_fail` | 25 | percent | 0–100 | `borg_caution.rs:6583` (buff spells only at or below this failure rate) |
-| `caution_breeder_boost_danger_tenths` | 0 | tenths | 0–1000 | `borg_caution.rs:6494` (0 = off; owner: the same boosts in a hard breeder fight) |
+| `caution_breeder_boost_danger_tenths` | 0 | tenths | 0–1000 | `borg_caution.rs:6496` (0 = off; owner: the same boosts in a hard breeder fight) |
 
 ## Healing by class; no Shovel while poor (#487)
 
@@ -3435,24 +3435,24 @@ death with the list, 4 without), 1.
 | `caution_breeder_easy_escape_steps` | 5 | grids | 0–100 | `borg_caution.rs:5083` |
 | `caution_breeder_stand_radius` | 5 | grids | 0–100 | `borg_caution.rs:5464` |
 | `caution_breeder_hunt_max_count` | 4 | count | 0–1000 | `borg_caution.rs:5796` |
-| `caution_breeder_exit` | 0 | flag | 0–1 | `borg_caution.rs:5478` (#544 B: 1 = only breeders near and outmatched or surrounded, walk to a known chokepoint (corridor or doorway: its passable neighbours form two or more groups) away from every breeder) |
+| `caution_breeder_exit` | 0 | flag | 0–1 | `borg_caution.rs:5480` (#544 B: 1 = only breeders near and outmatched or surrounded, walk to a known chokepoint (corridor or doorway: its passable neighbours form two or more groups) away from every breeder) |
 | `caution_breeder_exit_distance` | 6 | grids | 1–100 | `borg_caution.rs:5481` (#544 B: the exit's distance from every breeder) |
 | `caution_flee_known_down_stairs` | 0 | flag | 0–1 | `borg_caution.rs:1159` (#544 A, narrowed in #548: 1 = fleeing with no up staircase known, a known down staircase, only cornered and within the cost cap below) |
 | `caution_flee_known_down_cornered` | 1 | flag | 0–1 | `borg_caution.rs:1164` (#548: 1 = only cornered: a moving monster adjacent (distance 1; #504 uses `caution_cornered_radius`), no Phase Door, teleport, Teleport Level or escape item in the pack (spells not counted), danger here >= HP or surrounded; 0 = any flight, #545 as merged) |
 | `caution_flee_known_down_max_cost` | 40 | steps of flow | 0–250 | `borg_caution.rs:1165` (#548: the staircase within this many steps of flow, the walk around walls, not the straight-line distance; 0 = any distance) |
-| `caution_jumpstart_keep_stairs` | 0 | flag | 0–1 | `borg_caution.rs:7431` (#548, #544's K: 1 = the stuck jumpstart in `borg_think_dungeon.rs` keeps the known stairs; usually wanted with `caution_flee_known_down_stairs`) |
-| `caution_twitch_avoid_lava` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:5311` (#597: the twitch never steps into lava without fire immunity) |
-| `caution_stair_parked_fallback` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:5318` (#597: a monster on every known staircase no longer hides them from the stair flows) |
-| `caution_stair_scum_threat` | 0 | flag | 0–1 | `borg_caution.rs:6107` (#549: 1 = after fleeing town, no DL1 stair scum while threatened: scary level, danger here, or hurt; the HP condition is the broad one: any injury stops the scum, and the danger limit only adds grids that are dangerous at full HP. A threat also cancels the scum's own `GOAL_TAKE` flow) |
+| `caution_jumpstart_keep_stairs` | 0 | flag | 0–1 | `borg_caution.rs:7433` (#548, #544's K: 1 = the stuck jumpstart in `borg_think_dungeon.rs` keeps the known stairs; usually wanted with `caution_flee_known_down_stairs`) |
+| `caution_twitch_avoid_lava` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:5313` (#597: the twitch never steps into lava without fire immunity) |
+| `caution_stair_parked_fallback` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:5320` (#597: a monster on every known staircase no longer hides them from the stair flows) |
+| `caution_stair_scum_threat` | 0 | flag | 0–1 | `borg_caution.rs:6109` (#549: 1 = after fleeing town, no DL1 stair scum while threatened: scary level, danger here, or hurt; the HP condition is the broad one: any injury stops the scum, and the danger limit only adds grids that are dangerous at full HP. A threat also cancels the scum's own `GOAL_TAKE` flow) |
 | `caution_stair_scum_danger` | 0 | danger | 0–10000 | `borg_caution.rs:6111` (#549: the danger here above which the stair scum stops) |
-| `caution_rising_hold_flee_descent` | 0 | flag | 0–1 | `borg_caution.rs:6138` (#557: 1 = while rising in the dungeon, no flight down a staircase unless danger here >= HP: `choose_stairs`, `borg_flow_stair_both`, `borg_flow_stair_more(GOAL_FLEE)`; the held staircase is no easy escape in #530's stand) |
+| `caution_rising_hold_flee_descent` | 0 | flag | 0–1 | `borg_caution.rs:6140` (#557: 1 = while rising in the dungeon, no flight down a staircase unless danger here >= HP: `choose_stairs`, `borg_flow_stair_both`, `borg_flow_stair_more(GOAL_FLEE)`; the held staircase is no easy escape in #530's stand) |
 | `caution_flee_recall` | 1 (shipped 1; borg-zoo#255) | flag | 0–1 | `borg_caution.rs:4969` (#557: 0 = a flight reads Word of Recall only on a breeder-swamped level or when chased; Recall then is no easy escape in the stand tests) |
 | `caution_flee_recall_breeders` | 5 | monsters | 0–100 | `borg_caution.rs:5005` |
 | `caution_flee_recall_chasers` | 3 | monsters | 0–100 | `borg_caution.rs:5006` |
-| `caution_flee_recall_chase_distance` | 6 | grids | 1–30 | `borg_caution.rs:4989` |
+| `caution_flee_recall_chase_distance` | 6 | grids | 1–30 | `borg_caution.rs:4991` |
 | `caution_flee_recall_gate_below_depth` | 0 (shipped 1, i.e. off) | dungeon level | 0–127 | `borg_caution.rs:4971` (#557: a ceiling; with `caution_flee_recall` 1, at depths shallower than this a flight's Recall needs the breeder or chaser exception; 2 = DL1 only; 0 or 1 = off) |
-| `caution_flee_recall_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:4980` (#587: where the gate holds a flight's Recall, danger here at this share of HP allows it; 0 = off; inert at the shipped gate) |
-| `caution_scary_named_monsters` | 1 | flag | 0–1 | `borg_caution.rs:6187` (0 = off; read in `borg_flow_kill.rs`, `borg_update.rs`, `borg_messages.rs`) |
+| `caution_flee_recall_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:4982` (#587: where the gate holds a flight's Recall, danger here at this share of HP allows it; 0 = off; inert at the shipped gate) |
+| `caution_scary_named_monsters` | 1 | flag | 0–1 | `borg_caution.rs:6189` (0 = off; read in `borg_flow_kill.rs`, `borg_update.rs`, `borg_messages.rs`) |
 
 ## Flee only while the escape is real (#530)
 
@@ -3488,7 +3488,7 @@ starts on the current build: 1 death against 2, 81 stands.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_scary_stand` | 0 | flag | 0–1 | `borg_caution.rs:5120` (read in `borg_flow_kill.rs`) |
+| `caution_scary_stand` | 0 | flag | 0–1 | `borg_caution.rs:5122` (read in `borg_flow_kill.rs`) |
 
 ### The scary flag stops latching (#515)
 
@@ -3611,7 +3611,7 @@ list help: 1 death against 5); the zoo decides.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_scary_damage_percent` | 0 | percent of max HP | 0–1000 | `borg_caution.rs:6251` (0 = off; read in `borg_flow_kill.rs`) |
+| `caution_scary_damage_percent` | 0 | percent of max HP | 0–1000 | `borg_caution.rs:6253` (0 = off; read in `borg_flow_kill.rs`) |
 
 ## No unknown items (#470)
 
@@ -3911,7 +3911,7 @@ and at each source location. The prefix `caution_` is part of every name.
 | `caution_stair_danger_divisor` | 2 | divisor | 1–100 | `borg_caution.rs:4774` |
 | `caution_breeder_flee_max_level` | 15 | level | 1–51 | `borg_caution.rs:4622` |
 | `caution_desperate_max_level` | 35 | level | 1–51 | `borg_caution.rs:4478` |
-| `caution_retreat_danger_divisor` | 3 | divisor | 1–100 | `borg_caution.rs:7400` |
+| `caution_retreat_danger_divisor` | 3 | divisor | 1–100 | `borg_caution.rs:7402` |
 | `caution_back_danger_tenths` | 4 | tenths | 0–100 | `borg_caution.rs:4674` |
 | `caution_confused_emergency_loss` | 300 | hp | 0–10000 | `borg_caution.rs:4606` |
 | `caution_fear_cure_chance` | 70 | percent | 0–100 | `borg_caution.rs:4691` |
@@ -4922,8 +4922,8 @@ not asserted to be accurate engine models.
 
 | Name | Default | Unit | Bounds | Source |
 | --- | ---: | --- | --- | --- |
-| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1410` |
-| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1108` |
+| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1418` |
+| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1116` |
 | `item_use_star_enlightenment` | 0 | flag | 0–1 | `borg_item_use.rs:1114` |
 
 The owner set the shipped value to 1. The Borg uses one item
@@ -5880,7 +5880,7 @@ retired #693 settings load with a warning and use these checks.
 
 | Parameter | Compiled default | Unit | Range | Source |
 |---|---|---|---|---|
-| `prepared_clevel_depth_margin` | 0 | levels | -50–50 | `borg_prepared.rs:896` |
+| `prepared_clevel_depth_margin` | 0 | levels | -50–50 | `borg_prepared.rs:931` |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` |
 | `prepared_dl2_min_clevel` | 0 | level | 0–50 | `borg_prepared.rs:277` |
 | `prepared_dl2_min_hp` | 30 | hp | 0–10000 | `borg_prepared.rs:269` |
@@ -5945,12 +5945,12 @@ still run on their existing paths.
 
 | Parameter | Compiled default | Shipped value | Unit | Range | Source |
 |---|---|---|---|---|---|
-| `prepared_dl10_min_light_radius` | 2 (Necromancer 0) | 2 (Necromancer 0) | radius | 0–99 | `borg_prepared.rs:385` |
-| `prepared_dl10_min_teleports` | 2 | 1 | count | 0–999 | `borg_prepared.rs:394` |
+| `prepared_dl10_min_light_radius` | 2 (Necromancer 0) | 2 (Necromancer 0) | radius | 0–99 | `borg_prepared.rs:412` |
+| `prepared_dl10_min_teleports` | 2 | 1 | count | 0–999 | `borg_prepared.rs:421` |
 | `prepared_dl10_cure_critical_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:418` |
 | `prepared_dl10_min_cure_critical` | 3 | 3 | count | 0–999 | `borg_prepared.rs:420` |
 | `prepared_dl10_min_see_invisible_detection_or_esp` | 1 | 1 | flag | 0–1 | `borg_prepared.rs:430` |
-| `prepared_dl10_min_depth` | 10 | 10 | depth | 0–127 | `borg_prepared.rs:382` |
+| `prepared_dl10_min_depth` | 10 | 10 | depth | 0–127 | `borg_prepared.rs:397` |
 | `prepared_dl20_min_free_action` | 1 | 1 | flag | 0–1 | `borg_prepared.rs:441` |
 | `prepared_dl20_min_depth` | 20 | 19 | depth | 0–127 | `borg_prepared.rs:438` |
 | `prepared_dl21_min_resist_fire` | 1 | 1 | flag | 0–1 | `borg_prepared.rs:461` |
@@ -6004,20 +6004,20 @@ still run on their existing paths.
 | `prepared_dl100_min_healing_potions` | 5 | 5 | count | 0–999 | `borg_prepared.rs:786` |
 | `prepared_dl100_min_star_heal_or_life` | 15 | 15 | count | 0–999 | `borg_prepared.rs:793` |
 | `prepared_dl100_min_speed_potions` | 10 | 10 | count | 0–999 | `borg_prepared.rs:800` |
-| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1091` |
-| `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1101` |
-| `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1095` |
+| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1125` |
+| `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
+| `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1147` |
 | `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1123` |
-| `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1091` |
+| `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1143` |
 | `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
-| `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1091` |
-| `restock_dl6_min_cures` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1093` |
+| `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1160` |
+| `restock_dl6_min_cures` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1162` |
 | `restock_dl6_min_depth` | 6 | 6 | depth | 0–127 | `borg_prepared.rs:1132` |
-| `restock_dl10_min_light_radius` | 2 (Necromancer 0) | 2 (Necromancer 0) | radius | 0–99 | `borg_prepared.rs:1105` |
-| `restock_dl10_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1113` |
-| `restock_dl10_min_cures` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1115` |
+| `restock_dl10_min_light_radius` | 2 (Necromancer 0) | 2 (Necromancer 0) | radius | 0–99 | `borg_prepared.rs:1179` |
+| `restock_dl10_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1199` |
+| `restock_dl10_min_cures` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1201` |
 | `restock_dl10_min_teleports` | 2 | 1 | count | 0–999 | `borg_prepared.rs:1125` |
-| `restock_dl10_min_depth` | 10 | 10 | depth | 0–127 | `borg_prepared.rs:1102` |
+| `restock_dl10_min_depth` | 10 | 10 | depth | 0–127 | `borg_prepared.rs:1171` |
 | `restock_dl20_cure_serious_or_critical_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1135` |
 | `restock_dl20_min_cure_serious_or_critical` | 4 | 5 | count | 0–999 | `borg_prepared.rs:1137` |
 | `restock_dl20_min_teleports` | 4 | 2 | count | 0–999 | `borg_prepared.rs:1147` |
@@ -6029,13 +6029,13 @@ still run on their existing paths.
 | `restock_dl100_arrival_turns` | 10 | 10 | turns | 0–10000 | `borg_prepared.rs:1180` |
 | `restock_dl100_min_star_heal` | 15 | 17 | count | 0–999 | `borg_prepared.rs:1182` |
 | `restock_dl100_min_depth` | 100 | 100 | depth | 0–127 | `borg_prepared.rs:1177` |
-| `prepared_endgame_stock_min_depth` | 82 | 82 | depth | 0–127 | `borg_prepared.rs:899` |
-| `prepared_endgame_min_home_or_pack_heals` | 10 | 12 | count | 0–999 | `borg_prepared.rs:900` |
-| `prepared_endgame_total_heals_min_max_depth` | 97 | 97 | depth | 0–127 | `borg_prepared.rs:916` |
-| `prepared_endgame_min_total_heals` | 30 | 35 | count | 0–999 | `borg_prepared.rs:918` |
+| `prepared_endgame_stock_min_depth` | 82 | 82 | depth | 0–127 | `borg_prepared.rs:968` |
+| `prepared_endgame_min_home_or_pack_heals` | 10 | 12 | count | 0–999 | `borg_prepared.rs:969` |
+| `prepared_endgame_total_heals_min_max_depth` | 97 | 97 | depth | 0–127 | `borg_prepared.rs:990` |
+| `prepared_endgame_min_total_heals` | 30 | 35 | count | 0–999 | `borg_prepared.rs:1004` |
 | `prepared_endgame_collect_heals_min_max_depth` | 99 | 99 | depth | 0–127 | `borg_prepared.rs:936` |
-| `prepared_early_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:224` |
-| `prepared_early_min_food` | 5 | 5 | count | 0–999 | `borg_prepared.rs:232` |
+| `prepared_early_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:239` |
+| `prepared_early_min_food` | 5 | 5 | count | 0–999 | `borg_prepared.rs:259` |
 | `prepared_early_min_recall` | 1 | 1 | count | 0–999 | `borg_prepared.rs:243` |
 | `prepared_early_min_fuel` | 5 | 5 | count | 0–999 | `borg_prepared.rs:260` |
 
@@ -6519,7 +6519,7 @@ confirmed directional oil kill. No race, HP, AC or monster index is invented.
 
 | Parameter | Default | Range | Unit | Source | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `caution_unseen_bump_turns` | 0 | 0–100000 | game turns | `borg_caution.rs:8875` | #781: a queued step with unseen melee feedback and no movement marks its destination occupied for this many game turns. All flows refuse it. 0 = off. |
+| `caution_unseen_bump_turns` | 0 | 0–100000 | game turns | `borg_caution.rs:8877` | #781: a queued step with unseen melee feedback and no movement marks its destination occupied for this many game turns. All flows refuse it. 0 = off. |
 | `caution_unseen_bump_response` | 0 | 0–1 | flag | `borg_caution.rs:9000` | #781: after ordinary healing, defence, Recall and food, before stair walking, try one carried Detect Invisible scroll under the existing detection danger/darkness gates, bounded directional oil throws with normal fuel reserves, then Phase Door under the emergency landing test. Requires caution_unseen_bump_turns. Counts successful phases toward level escape accounting. 0 = off. |
 | `caution_unseen_bump_heal_hp_percent` | 0 | 0–100 | percent | `borg_caution.rs:8992` | #781: below this HP percentage with a recent adjacent unseen bump, drink CLW, CSW, then CCW after ordinary healing/defence/Recall but before stair walking, even while fleeing. Intentionally ignores danger, including survivable-healing and no-rope-a-doping gates: regional fear does not quantify the unseen blow. Requires caution_unseen_bump_turns; independent of response. 0 = off. |
 | `caution_unseen_bump_throw_tries` | 3 | 0–100 | throws per grid | `borg_caution.rs:9011` | #781: maximum queued oil attempts at one remembered bump grid before trying Phase Door. Cancels also spend an attempt; only one command is queued per response. Expiry or a confirmed kill clears that grid and its budget. 0 = phase after detection; hypothesis, not calibrated. |
@@ -8906,7 +8906,7 @@ radius that are faster by the margin reaches that percent of the HP
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `caution_emergency_speed_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:6570` |
+| `caution_emergency_speed_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:6572` |
 | `caution_emergency_speed_radius` | 2 | grids | 1–20 | `borg_caution.rs:6576` |
 | `caution_emergency_speed_margin` | 5 | speed points | 0–40 | `borg_caution.rs:6577` |
 
@@ -9968,10 +9968,8 @@ The registry holds **2681** parameters with these two.
 One usable long-range teleport now satisfies the DL10 gate and restock
 check (`prepared_dl10_min_teleports`, `restock_dl10_min_teleports`: 1). The
 shops sell no Scroll of Teleportation (`store.txt`, Alchemist); the Magic
-shop's Staff of Teleportation is normal stock, and a staff of a poor device
-user counts 1 rather than its charges (`borg_trait.rs`, activation failure
-of 50% or more), so the counts of 2, 3, 5 and 8 could only come from the
-dungeon. The shipped DL20 restock and DL26 gates want 2, DL36's teleport or
+shop's Staff of Teleportation is normal stock, so the counts of 2, 3, 5 and
+8 could only come from the dungeon. The shipped DL20 restock and DL26 gates want 2, DL36's teleport or
 Teleport Level 2. DL21 wants fire and one other basic resist, DL26 any two of
 cold, lightning and acid from any source (worn, swap gear or a Resistance
 spell, as the single checks count them) through the new combined check, with
@@ -9998,6 +9996,29 @@ copies (was 2) and the Cure Serious staples 2 higher per class.
 | `town_ccw_gate_floor` | 0 | 1 | flag | 0–1 | see `params.rs` |
 
 [Handover](handover/2026-11-28-1438-dl10-teleport.md)
+
+## A staff is used from a stack that has a charge (#1450)
+
+`inventory_staff_charged_stack` (shipped 1, compiled default 0, RULES 28): the
+staff uses, their failure probes and the readiness teleport count pick the
+stack of a staff through `borg_slot_charged`, the smallest pile that still has
+a charge, in place of `borg_slot`, the smallest pile whether or not it is
+empty. An empty singleton beside a charged stack of the same staff no longer
+refuses the use. 0 is the earlier choice.
+
+Readiness counts a Staff of Teleportation's charges only while the ordinary
+staff-use failure limit (`item_use_staff_use_max_failure`) lets the Borg use it.
+A staff has no activation, so the `BI_ATELEPORT + BI_AESCAPE` trait sum credits
+its charges whatever its failure rate (`borg_activate_failure` answers 100 for
+an item without an activation); the readiness count does not. Correction of
+the #1438 text above: that sum was not what held a poor device user's staff
+back.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `inventory_staff_charged_stack` | 0 | 1 | flag | 0–1 | see `params.rs` |
+
+[Handover](handover/2026-11-28-1450-staff-stack.md)
 
 ## Arrival unload: the planner's disposals first, then the cheapest copies (#1473)
 

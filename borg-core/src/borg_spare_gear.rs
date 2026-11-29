@@ -1043,7 +1043,7 @@ fn digging_skills(st: &mut BorgState, slot: usize, diggers: &[borg_item]) -> Vec
     let home = st.home.clone();
     // Review of #1467: the notice also rebuilds the teleport readiness the
     // depth gates read from the real loadout.
-    let readiness = (st.prepared.use_teleports, st.prepared.use_teleport_or_level);
+    let readiness = st.prepared.readiness();
     let do_spell = std::mem::replace(&mut st.think.do_spell, false);
     let skills = diggers.iter().map(|item| {
         st.items.items[slot] = borg_item { iqty: 1, ..*item };
@@ -1054,7 +1054,7 @@ fn digging_skills(st: &mut BorgState, slot: usize, diggers: &[borg_item]) -> Vec
     st.borg = borg;
     st.traits = traits;
     st.home = home;
-    (st.prepared.use_teleports, st.prepared.use_teleport_or_level) = readiness;
+    st.prepared.set_readiness(readiness);
     st.think.do_spell = do_spell;
     skills
 }
@@ -1622,13 +1622,12 @@ fn digger_keep_best_fixture(st: &mut BorgState) {
     assert!(crate::borg_junk::unplanned_pack_excess(st, false).is_none(), "the cleanup keeps the only carried digger");
     // Scoring a digger leaves the real loadout's teleport readiness alone,
     // when the pass releases nothing and when it releases one.
-    st.prepared.use_teleports = 3;
-    st.prepared.use_teleport_or_level = 4;
+    st.prepared.set_readiness([3, 4, 2, 7]);
     assert_eq!(release(st, 1), 0);
     st.items.items[2] = earthquakes;
     assert_eq!(release(st, 1), 1);
     st.items.items[2] = empty;
-    assert_eq!((st.prepared.use_teleports, st.prepared.use_teleport_or_level), (3, 4), "readiness is restored");
+    assert_eq!(st.prepared.readiness(), [3, 4, 2, 7], "readiness is restored, the staff's charges too (#1450)");
     assert_eq!(redundant_copies(st, Home(0), crate::borg_junk::unplanned_gear_cutoff()), 0);
     // A carried better tool releases the weaker one at Home.
     st.items.items[1] = earthquakes;
