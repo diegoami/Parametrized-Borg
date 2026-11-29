@@ -220,10 +220,11 @@ class JunkConsumablesTest(unittest.TestCase):
         # and Wisdom 10, Dexterity and Constitution 16). Its class drinks
         # Nimbleness: one Dexterity table step against one step of a random
         # other stat. It never drinks Contemplation (borg_junk's table).
-        # Second Sight is a kind the core never uses (#443, #1049).
+        # Second Sight is a kind the core never uses (#443, #1049): pinned off,
+        # as #1509 ships its use on.
         kit = [(NIMBLENESS, 1, True, 0), (CONTEMPLATION, 1, True, 0),
                (SECOND_SIGHT, 2, True, 0), (CURE_LIGHT_WOUNDS, 2, True, 0)]
-        messages, frames = self.launch(kit, keys=120, params={"town_stat_trade_policy": 1})
+        messages, frames = self.launch(kit, keys=120, params={"town_stat_trade_policy": 1, "item_use_second_sight": 0})
         self.assertEqual(frames[1]["check"], "borg_use_things")
         self.assertIn("# Quaffing Potion of Nimbleness.", messages)
         self.assertIn("You feel very dextrous!", messages)
@@ -235,7 +236,7 @@ class JunkConsumablesTest(unittest.TestCase):
         self.assertTrue(all(frame["healing_potions"] >= 2 for frame in frames), "the healing reserve stays")
 
         # The earlier play, the control: both potions stay in the pack.
-        messages, _ = self.launch(kit, keys=120, params={"town_stat_trade_policy": 0})
+        messages, _ = self.launch(kit, keys=120, params={"town_stat_trade_policy": 0, "item_use_second_sight": 0})
         self.assertNotIn("Quaffing Potion of Nimbleness", messages)
         self.assertNotIn("Selling Potion of Contemplation", messages)
         self.assertIn("You had 2 Mushrooms of Second Sight", messages)

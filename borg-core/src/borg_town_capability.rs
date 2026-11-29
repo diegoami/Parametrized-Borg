@@ -1089,6 +1089,33 @@ const WORTHLESS: &[(u32, &str)] = &[
     (TV_ROD, "Polymorph"), (TV_ROD, "Disable Traps"),
 ];
 
+/// borg-reborn-rs (#1507-#1510): the kinds of `WORTHLESS` that have a use rule
+/// behind a switch, each worthless only while the switch is 0: the core uses
+/// them, so the planner may buy and keep them and a carried or Home copy is not
+/// sold or dropped as unwanted (#1049). The rest of the audit's kinds (the
+/// Staffs of Starlight and Earthquakes, the Potion of Dragon Breath, the Rods
+/// of Treasure Location and Probing, the Wand of Stone to Mud, the mushrooms
+/// of Terror, Sprinting, Debility and Shadows) have no rule and stay there
+/// (docs/handover/2026-11-29-1507-attack-wares.md).
+const LIFTED: &[(u32, &str, Param)] = &[
+    (TV_STAFF, "Cure Light Wounds", Param::item_use_cure_light_staff),
+    (TV_MUSHROOM, "Second Sight", Param::item_use_second_sight),
+    (TV_MUSHROOM, "Emergency", Param::item_use_emergency_mushroom),
+    (TV_ROD, "Restoration", Param::item_use_restoration_rod),
+    (TV_WAND, "Dragon's Breath", Param::attack_dragons_breath_wand),
+    (TV_SCROLL, "Dispel Undead", Param::attack_dispel_undead_scroll),
+];
+
+/// `LIFTED`'s kind (`tval`, `sval`) has its switch on.
+fn lifted(tval: u32, sval: i32) -> bool {
+    use std::sync::OnceLock;
+    static KINDS: OnceLock<Vec<(u32, i32, Param)>> = OnceLock::new();
+    KINDS.get_or_init(|| LIFTED.iter()
+        .map(|&(t, name, p)| (t, engine::lookup_sval(t as i32, name), p))
+        .filter(|&(_, s, _)| s >= 0).collect())
+        .iter().any(|&(t, s, p)| (t, s) == (tval, sval) && param(p) != 0)
+}
+
 /// borg-reborn-rs (#1374): the kind is a Potion of *Enlightenment* (not the
 /// plain Enlightenment, `item_val.sv_potion_enlightenment`): `object.txt`
 /// restores and gains Intelligence and Wisdom besides mapping the level.
@@ -1135,6 +1162,8 @@ fn worthless(tval: u32, sval: i32) -> bool {
         .map(|&(t, name)| (t, engine::lookup_sval(t as i32, name)))
         .filter(|&(_, s)| s >= 0).collect())
         .contains(&(tval, sval))
+        // borg-reborn-rs (#1507-#1510): a kind the core now uses.
+        && !lifted(tval, sval)
         // borg-reborn-rs (#1374): *Enlightenment* is drunk on purpose
         // (`borg_use_things`) while a stat can gain, so it has the value of
         // its stat gains; when both are capped and undrained it stays
@@ -1159,7 +1188,9 @@ fn worthless(tval: u32, sval: i32) -> bool {
 pub(crate) fn unwanted_home_item(st: &BorgState, item: &borg_item) -> bool {
     param(Param::town_home_reject_unwanted) != 0
         && item.kind != 0 && item.aware && item.flavour_aware
-        && refused_kind(st, u32::from(item.tval), i32::from(item.sval))
+        && (refused_kind(st, u32::from(item.tval), i32::from(item.sval))
+            // borg-reborn-rs (#1540): a known light-only light, ego or not.
+            || crate::borg_light::unlight_dead_weight(st, item))
 }
 
 /// borg-reborn-rs (#761, owner): what a ware supplies, with the flavour-unseen
@@ -4815,4 +4846,22 @@ fn a_fully_cooling_stack_supplies_a_charge_only_after_its_first_ready_tick() {
     assert_eq!(rod_ready_after(2, 80, 40), 20);
     assert_eq!(rod_uses(2, 80, 40, 20), 0);
     assert_eq!(rod_uses(2, 80, 40, 21), 1);
+}
+
+#[cfg(test)]
+mod lifted_kind_tests {
+    use super::{LIFTED, WORTHLESS};
+
+    /// #1507-#1510: a kind a switch lifts is one `WORTHLESS` names, once, and
+    /// each switch lifts one kind.
+    #[test]
+    fn every_lifted_kind_is_a_worthless_one() {
+        for &(tval, name, _) in LIFTED {
+            assert_eq!(WORTHLESS.iter().filter(|&&(t, n)| t == tval && n == name).count(), 1, "{name}");
+        }
+        let mut switches: Vec<_> = LIFTED.iter().map(|&(_, _, p)| p as usize).collect();
+        switches.sort_unstable();
+        switches.dedup();
+        assert_eq!(switches.len(), LIFTED.len());
+    }
 }

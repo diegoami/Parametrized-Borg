@@ -1,7 +1,15 @@
 //! `angband/src/borg/borg-fight-attack.h`
 pub use super::borg_magic_h::borg_spells;
 pub use super::borg_magic_h::MAGIC_MISSILE;
-pub const BF_MAX: C2RustUnnamedH_19 = 170;
+pub const BF_MAX: C2RustUnnamedH_19 = 176;
+// borg-reborn-rs (#1507): the attacks of kinds the C Borg never knew, after
+// the random-artifact activations so that no earlier id moves.
+pub const BF_SCROLL_DISPEL_UNDEAD: C2RustUnnamedH_19 = 175;
+pub const BF_WAND_DRAGONS_BREATH_POIS: C2RustUnnamedH_19 = 174;
+pub const BF_WAND_DRAGONS_BREATH_COLD: C2RustUnnamedH_19 = 173;
+pub const BF_WAND_DRAGONS_BREATH_FIRE: C2RustUnnamedH_19 = 172;
+pub const BF_WAND_DRAGONS_BREATH_ELEC: C2RustUnnamedH_19 = 171;
+pub const BF_WAND_DRAGONS_BREATH_ACID: C2RustUnnamedH_19 = 170;
 pub const BF_THRUST: C2RustUnnamedH_19 = 1;
 pub type C2RustUnnamedH_19 = ::core::ffi::c_uint;
 pub const BF_ACT_DRAGON_POWER: C2RustUnnamedH_19 = 169;

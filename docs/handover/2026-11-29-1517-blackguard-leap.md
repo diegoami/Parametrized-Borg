@@ -23,3 +23,7 @@ engine's `effect_handler_MOVE_ATTACK` in an isolated C fixture.
 The forecast skips a route when the engine’s next step would enter a shop.
 The published branch is `task/blackguard-leap` and omits the issue number
 in the branch-name convention.
+
+The Track P8 borg-zoo exit run will cover Leap at the shipped 10 HP floor
+as part of the combined Track P build. An isolated on/off comparison has
+not been run.
