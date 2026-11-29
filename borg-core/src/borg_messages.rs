@@ -1166,9 +1166,7 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
     }
 
     // A confused Borg's tunnel goes in another direction (#1353)
-    if prefix(msg, b"You are confused.")
-        && crate::params::value(crate::params::Param::messages_dark_rubble_upstream) != 0
-    {
+    if prefix(msg, b"You are confused.") {
         dug_rubble_message(st, msg);
     }
 
@@ -1178,30 +1176,10 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
         // rubble around the Borg in the dark. One dig removes one grid
         // (cmd-cave.c:590-595), so only the grid the Borg dug becomes broken
         // door; the other remembered rubble stays blocked (review of #1355).
-        if crate::params::value(crate::params::Param::messages_dark_rubble_upstream) != 0 {
-            if st.borg.tr(BI_LIGHT) == 0 {
-                dug_rubble_message(st, msg);
-            } else {
-                st.flow_misc.dug_rubble = None;
-            }
-            return;
-        }
-        // remove rubbles from array: the loop runs over 2x2 grids but
-        // only ever looks at the goal grid
-        let c = st.borg.c;
-        for _y in c.y - 1..c.y + 1 {
-            for _x in c.x - 1..c.x + 1 {
-                // replace all rubble with broken doors, the borg ignores
-                // broken doors.  This routine is only needed if the borg
-                // is out of lite and searching in the dark.
-                if st.borg.tr(BI_LIGHT) != 0 {
-                    continue;
-                }
-
-                if ag_feat(st) == FEAT_RUBBLE as i32 {
-                    set_ag_feat(st, FEAT_BROKEN);
-                }
-            }
+        if st.borg.tr(BI_LIGHT) == 0 {
+            dug_rubble_message(st, msg);
+        } else {
+            st.flow_misc.dug_rubble = None;
         }
         return;
     }
