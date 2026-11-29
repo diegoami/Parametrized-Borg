@@ -465,16 +465,7 @@ pub(crate) const MULTI_CURE: usize = TAIL_POLICY + 1;
 /// rules can keep the base: demand = UNIT plus the Phase Door reserve's, carried = Cure Critical
 /// Wounds, Home = the confusion and fear remedy rows (`Model::hard_target`).
 pub(crate) const WEALTH_POLICY: usize = MULTI_CURE + 1;
-/// borg-reborn-rs (#1564): the edible backup. A Remove Hunger scroll is food on
-/// the FOOD row, but it cannot be read in the dark, blind, confused or amnesiac
-/// (`borg_item_use::can_read_with`), so `town_food_edible_reserve` rations of
-/// nourishment must be food that is eaten (`TV_FOOD`). A requirement of that
-/// many rations' nutrition (the FOOD row's unit), worth what the same rations
-/// are worth on the food floor, nothing past it. After the wealth policy row,
-/// so an older record keeps every row where it was; held only while the
-/// reserve is above 0.
-pub(crate) const EDIBLE_FOOD: usize = WEALTH_POLICY + 1;
-const _: () = assert!(EDIBLE_FOOD + 1 == NAMES.len());
+const _: () = assert!(WEALTH_POLICY + 1 == NAMES.len());
 /// The most extra afflictions the bonus pays for: a Staff or Rod of Curing
 /// (blindness, cuts, poison, stun, confusion) answers five, four after the first.
 const MULTICURE_TARGET: i64 = 4;
@@ -485,7 +476,7 @@ const AFFLICTIONS: [usize; 6] = [POISON, CONFUSION, BLIND, FEAR, CUT, STUN];
 /// (a plan recorded before) scores Detect Invisible with the shared tail, as
 /// then, so a replay does not change an old plan's values.
 pub(crate) const INVISIBLE_UNTAILED: i64 = 1 << 40;
-pub const NAMES: [&str; 90] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
+pub const NAMES: [&str; 89] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
     "ranged damage", "teleport", "level escape", "teleport other", "digging", "trap/door detection",
     "monster detection", "invisible detection", "mapping", "illumination", "speed", "resist fire",
     "resist cold", "resist poison", "resist acid", "resist electricity", "combat buff", "mana",
@@ -495,7 +486,7 @@ pub const NAMES: [&str; 90] = ["light turns", "nutrition", "healing HP", "poison
     "banishment", "destruction", "wound/stun cure", "identify runes", "gain experience", "recharge target", "equipment opportunity", "cut reduction", "stun reduction", "monster control", "Ranger usable shots", "healing reserve", "thrown oil", "extra shots", "phase reserve", "ranged reserve", "recall reserve",
     "prepared: poison cure", "prepared: remove curse", "prepared: detect invisible", "prepared: confusion cure", "prepared: fear cure", "staple: Cure Light Wounds", "staple: Cure Serious Wounds", "staple: Cure Critical Wounds", "staple: Phase Door", "staple: oil", "staple: food", "staple: light", "restore life reserve", "first cure",
     "device: attack charges", "device: escape charges", "device: detection charges", "device: control charges",
-    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus", "wealth policy", "edible food reserve"];
+    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus", "wealth policy"];
 
 /// Curves: [capability, weight in utility thousandths, demand, carried, Home].
 /// Supplies: [scope (shop 0..7, pack 8, Home 9), slot, capability, units/copy].
@@ -1462,11 +1453,6 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         if extra > 0 { out.push((MULTI_CURE, extra * UNIT)); }
     }
     out.retain(|&(_, units)| units > 0);
-    // borg-reborn-rs (#1564): food that is eaten also fills the edible backup,
-    // by its nourishment; a Remove Hunger scroll does not.
-    if tval == TV_FOOD && edible_reserve() > 0 {
-        if let Some(&(_, units)) = out.iter().find(|&&(id, _)| id == FOOD) { out.push((EDIBLE_FOOD, units)); }
-    }
     if restore_reserve { out.push((RESTORE_STAT_RESERVE, UNIT)); }
     // borg-reborn-rs (#859): a Recall supply also counts toward the reserve.
     if param(Param::town_recall_curve_scale_percent) > 0 {
@@ -2092,8 +2078,6 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         curve(STATS + stat, if drained || t(BI_CSTR + stat as u32) < 18 + 100 { cfg(BORG_TOWN_W_RESTORE) * UNIT } else { 0 }, -UNIT);
     }
     for cap in BOOKS..BOOKS + 9 { curve(cap, cfg(BORG_TOWN_W_MAGIC) * UNIT, -UNIT); }
-    // borg-reborn-rs (#1564): the edible backup, before the supplies that fill it.
-    if let Some(row) = edible_row(w_food, edible_reserve()) { set_row(&mut model, row); }
     // Per-item physical supply facts are independent of the quantities held.
     // borg-reborn-rs (#895, owner: a Staff of Teleportation only with spare gold;
     // review of #898, F10): below the gold floor a Staff of Teleportation on offer
@@ -3297,7 +3281,7 @@ mod tests {
         assert_eq!(m.gear_percent(), 0, "an older record has no row");
         set_row(&mut m, [WEALTH_POLICY as i64, wealth_ramp(10_000, 5000, 100), UNIT, 0, 0]);
         assert_eq!(m.gear_percent(), 50, "half the percent at twice the threshold");
-        assert!(m.valid() && m.curves.len() == WEALTH_POLICY + 1 && m.curves[MULTI_CURE][1] == 0, "the rows before it are defaults");
+        assert!(m.valid() && m.curves.len() == COUNT && m.curves[MULTI_CURE][1] == 0, "the rows before it are defaults");
     }
 
     /// #1511 (review of 2ebe873d, P1): the cap is on the candidates, so the live
@@ -3890,8 +3874,7 @@ mod tests {
     /// Five scrolls (35 nutrition each when read Hungry) cover the five-ration
     /// floor, so a ration on offer adds nothing; four leave a gap that one ration
     /// closes, and a second adds nothing. With no food at all, a ration is worth
-    /// its share of the floor. The edible backup (`town_food_edible_reserve`)
-    /// asks for food that is eaten beside the scrolls; off, the model has no row.
+    /// its share of the floor.
     #[test]
     fn remove_hunger_scrolls_cover_the_food_floor_before_rations_are_bought() {
         let scroll = effect_supply(&[(EF_NOURISH as u16, 3, 50)], 20, 1000)[0].1;
@@ -3900,30 +3883,13 @@ mod tests {
         let (w_food, demand) = food_curve(3, 2 * UNIT, 100);
         m.curves[FOOD] = [FOOD as i64, w_food, demand, 0, 0];
         let buy = |m: &Model| m.gain(&[(FOOD, ration)]);
-        let first = buy(&m);
-        assert!(first > 0, "no food and no scrolls: a ration is needed");
+        assert!(buy(&m) > 0, "no food and no scrolls: a ration is needed");
         m.curves[FOOD][3] = 5 * scroll;
         assert_eq!(buy(&m), 0, "five scrolls cover the floor: no ration");
         m.curves[FOOD][3] = 4 * scroll;
         assert!(buy(&m) > 0, "four scrolls leave a gap");
         m.curves[FOOD][3] += ration;
         assert_eq!(buy(&m), 0, "one ration closes it");
-        // The edible backup: two rations of food that is eaten.
-        assert_eq!(edible_row(3, 0), None, "off: no row");
-        assert_eq!(NAMES[EDIBLE_FOOD], "edible food reserve");
-        let row = edible_row(3, 2).unwrap();
-        set_row(&mut m, row);
-        assert!(m.curves.len() == COUNT, "the last row");
-        m.curves[FOOD][3] = 5 * scroll;
-        let eat = |m: &Model| m.gain(&[(FOOD, ration), (EDIBLE_FOOD, ration)]);
-        let backup = eat(&m);
-        assert!(backup > 0, "scrolls alone: the backup buys a ration");
-        assert_eq!(backup, first, "worth what a ration is worth on the floor");
-        m.curves[EDIBLE_FOOD][3] = ration;
-        assert!(eat(&m) > 0, "one of two");
-        m.curves[EDIBLE_FOOD][3] = 2 * ration;
-        assert_eq!(eat(&m), 0, "two rations carried: nothing past the backup");
-        assert_eq!(m.gain(&[(FOOD, scroll)]), 0, "a scroll never fills the backup");
     }
     #[test]
     fn replenishment_competes_with_existing_and_substitute_stock() {
@@ -4675,17 +4641,6 @@ fn food_curve(w_food: i64, rations: i64, percent: i32) -> (i64, i64) {
     } else {
         (w_food * rations, RATION_NUTRITION * rations)
     }
-}
-
-/// borg-reborn-rs (#1564): the rations of nourishment that must be food the
-/// Borg eats (`town_food_edible_reserve`, 0 = off).
-fn edible_reserve() -> i64 { i64::from(param(Param::town_food_edible_reserve)).max(0) }
-
-/// The edible backup row for `rations` rations at the food weight `w_food`
-/// (per ration, as `food_curve`'s floor): a requirement of their nutrition.
-/// None when the reserve is off, so the model keeps its rows.
-fn edible_row(w_food: i64, rations: i64) -> Option<[i64; 5]> {
-    (rations > 0).then(|| [EDIBLE_FOOD as i64, w_food * rations * UNIT, -(RATION_NUTRITION * rations * UNIT), 0, 0])
 }
 
 fn scale_percent(value: i64, percent: i32) -> i64 {
