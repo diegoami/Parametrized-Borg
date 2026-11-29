@@ -1433,6 +1433,25 @@ borg_param_town_phase_reserve: 3
 borg_param_town_phase_max: 15
 borg_param_town_recall_max: 5
 borg_param_town_invisible_max: 5
+
+# Needs before surplus (#1503, owner, 2026-11-29: "it annoys seeing borgs sitting on
+# 100k dollars and not covering their needs"; value rising, not linearly, with the
+# money to spend, healing first, then escape, then protection; a hypothesis until
+# borg-zoo measures it). Past the threshold (the purse after the urgent needs) the
+# weights of a category's rows rise by x*x/(1+x*x) of the percent, x the gold past
+# the threshold over the threshold: half the percent at twice it, nine tenths at
+# four times. Healing (the heal curve and reserve, the Cure Critical Wounds row, the
+# first cures) from 3000 gold, up to +100 percent; escape (Phase Door, Word of
+# Recall, teleports, level escapes, escape devices) from 6000, up to +75; protection
+# (the resist rows, the combat buff) from 12000, up to +50. The staples' knee rows
+# are not scaled, and the caps above still end the Phase Door, Recall and Detect
+# Invisible. 0 = off.
+borg_param_town_wealth_healing_from: 3000
+borg_param_town_wealth_healing_percent: 100
+borg_param_town_wealth_escape_from: 6000
+borg_param_town_wealth_escape_percent: 75
+borg_param_town_wealth_protection_from: 12000
+borg_param_town_wealth_protection_percent: 50
 borg_param_town_phase_reserve_percent: 150
 
 # First cures before the Phase Door reserve (#987): a 127-gold Ranger bought

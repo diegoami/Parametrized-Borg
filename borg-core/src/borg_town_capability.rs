@@ -2069,8 +2069,41 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         model.curves[MULTI_CURE][1] = weight;
         model.curves[MULTI_CURE][2] = demand;
     }
+    // borg-reborn-rs (#1503, owner: "it annoys seeing borgs sitting on 100k dollars
+    // and not covering their needs"): the rows of a need category weigh more the
+    // more the Borg has to spend, not linearly, healing first, then escape, then
+    // protection (`wealth_percent`). Only the weights change, in the model, so a
+    // recorded plan replays as scored; the knee rows are left as they are.
+    for (rows, from, percent) in [
+        (&WEALTH_HEALING[..], Param::town_wealth_healing_from, Param::town_wealth_healing_percent),
+        (&WEALTH_ESCAPE[..], Param::town_wealth_escape_from, Param::town_wealth_escape_percent),
+        (&WEALTH_PROTECTION[..], Param::town_wealth_protection_from, Param::town_wealth_protection_percent),
+    ] {
+        let extra = wealth_percent(gold_after_urgent, i64::from(param(from)), i64::from(param(percent)));
+        if extra > 0 {
+            for &row in rows {
+                if let Some(r) = model.curves.get_mut(row) { r[1] = r[1].saturating_mul(100 + extra) / 100; }
+            }
+        }
+    }
     debug_assert!(model.valid());
     model
+}
+
+/// The rows each need category scales with the purse (`wealth_percent`). The knee
+/// rows (`STAPLES`, `HEAL_KINDS`) encode a decay in their weight and are not here.
+const WEALTH_HEALING: [usize; 4] = [HEAL, HEAL_RESERVE, PREP_CCW, FIRST_CURE];
+const WEALTH_ESCAPE: [usize; 8] = [PHASE, PHASE_RESERVE, RECALL, RECALL_RESERVE, TELEPORT, LEVEL, OTHER, DEV_ESCAPE];
+const WEALTH_PROTECTION: [usize; 6] = [FIRE, COLD, RESPOIS, ACID, ELEC, BUFF];
+
+/// borg-reborn-rs (#1503): the percent a category's weights rise with `gold` to
+/// spend: 0 up to `from`, then `percent` times x*x / (1 + x*x), x the gold past
+/// `from` in units of `from`: half of it at twice `from`, nine tenths at four times,
+/// never more than `percent`. 0 when either is 0.
+fn wealth_percent(gold: i64, from: i64, percent: i64) -> i64 {
+    if from <= 0 || percent <= 0 || gold <= from { return 0; }
+    let x = (i128::from(gold) - i128::from(from)) * 1000 / i128::from(from);
+    (i128::from(percent) * x * x / (x * x + 1_000_000)) as i64
 }
 
 /// Put `row` at its own index: pad a model that stops short of it with the
@@ -2917,6 +2950,25 @@ mod tests {
         let marginal = |m: &Model, n: i64| m.value(PHASE, &m.curves[PHASE], (n + 1) * UNIT) - m.value(PHASE, &m.curves[PHASE], n * UNIT);
         assert!(marginal(&m, 25) > 0, "the 26th Phase Door is still worth something, so a rich Borg buys it");
         assert!(marginal(&m, 25) * 100 < marginal(&m, 6), "though under a hundredth of the 7th");
+    }
+
+    /// #1503, owner: what a Borg has to spend raises the weight of healing, escape
+    /// and protection, not linearly: nothing up to the threshold, half the percent
+    /// at twice it, nine tenths at four times, never more than the percent.
+    #[test]
+    fn wealth_raises_the_weights_gently_and_saturates() {
+        assert_eq!(wealth_percent(100_000, 0, 100), 0, "off without a threshold");
+        assert_eq!(wealth_percent(100_000, 3000, 0), 0, "off without a percent");
+        assert_eq!(wealth_percent(3000, 3000, 100), 0, "nothing at the threshold");
+        assert_eq!(wealth_percent(2000, 3000, 100), 0, "nor below it");
+        assert_eq!(wealth_percent(6000, 3000, 100), 50, "half at twice the threshold");
+        assert!(wealth_percent(15_000, 3000, 100) >= 94, "nine tenths and more at five times");
+        assert!(wealth_percent(100_000_000, 3000, 100) <= 100, "never past the percent");
+        let rises: Vec<i64> = [3500, 4000, 5000, 7000, 12_000, 30_000].iter().map(|&g| wealth_percent(g, 3000, 100)).collect();
+        assert!(rises.windows(2).all(|w| w[0] < w[1]), "monotone: {rises:?}");
+        assert!(wealth_percent(3500, 3000, 100) < 3, "slow at first, not linear");
+        let rows: Vec<usize> = WEALTH_HEALING.iter().chain(&WEALTH_ESCAPE).chain(&WEALTH_PROTECTION).copied().collect();
+        assert!(rows.iter().all(|r| !STAPLES.iter().any(|&(_, k)| k == *r) && !HEAL_KINDS.contains(r)), "no knee row is scaled");
     }
 
     /// #1503: the cap offers a shop's stock only up to it, never cuts a reserve,
