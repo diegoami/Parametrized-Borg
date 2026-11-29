@@ -968,6 +968,10 @@ borg_param_caution_rising_skip_held_stairs: 1
 
 ### Combat ###
 
+# Score the four necromancer attacks with their native targeting, mana,
+# healing and landing rules. Set to 0 to replay the earlier scoring.
+borg_param_attack_necromancer_spell_scoring: 1
+
 # Drink a Potion of Speed before a fight the Borg has committed to, when the
 # danger of the monsters that can move is above this many tenths of its
 # avoidance (#469). Lower drinks sooner and uses more potions; 0 = never
@@ -1039,6 +1043,10 @@ borg_param_trait_speed_timed: 0
 # CL 99 as main); with caution_town_never_scary = 1, 3 deaths, CL 89.
 
 borg_param_attack_town_dangerous_on_sight: 0
+
+# Leap into Battle (#1517). Minimum predicted damage in HP. 0 disables it.
+borg_param_attack_leap_min_damage: 10
+
 # An unseen attacker (#697, #831): "Something touches you" makes no monster,
 # so no danger, and the Borg rested through it until it died (Blackguards
 # 2078477958 and 2037495442: impaired regeneration, a clear icky thing).
@@ -1426,6 +1434,12 @@ borg_param_town_invisible_spell_percent: 2
 # unchanged. The copies past the reserve are still valued by the Phase Door curve
 # and its staple knee, so a Borg with gold keeps buying; only the part bought
 # before arrows, oil and potions is smaller.
+# #1550 (owner, 2026-11-29: "reduce those pesky phase door reserves ... Put them
+# to 3, they seem to be always too many"; a hypothesis until borg-zoo measures
+# it): 3 for every class. The Priest's 8 and the Ranger's and Blackguard's 10
+# class overrides are gone, and the purse adds no copies to the reserve
+# (town_wealth_escape_copies 3 -> 0, below). The curve, its knee and
+# town_phase_max still value the scrolls past the reserve.
 borg_param_town_phase_reserve: 3
 # The curves stop (#1503, owner, 2026-11-29: "even if they have 100k au they stop
 # stocking up"; a hypothesis until borg-zoo measures it). The Phase Door, Word of
@@ -1485,7 +1499,8 @@ borg_param_town_wealth_cures_percent: 100
 borg_param_town_wealth_cures_copies: 2
 borg_param_town_wealth_escape_from: 6000
 borg_param_town_wealth_escape_percent: 75
-borg_param_town_wealth_escape_copies: 3
+# #1550 (owner: Phase Door reserves at 3): no extra Phase Door copies with the purse.
+borg_param_town_wealth_escape_copies: 0
 borg_param_town_wealth_protection_from: 12000
 borg_param_town_wealth_protection_percent: 50
 borg_param_town_wealth_speed_from: 20000
@@ -2673,7 +2688,6 @@ borg_param_prepared_deep_max_clevel__priest: 48
 borg_param_town_staple_csw__priest: 5
 borg_param_town_staple_ccw__priest: 3
 borg_param_town_staple_oil__priest: 8
-borg_param_town_phase_reserve__priest: 8
 borg_param_explore_mix_max_clevel__priest: 9
 borg_param_town_quiver_trim_reserve__priest: 45
 borg_param_town_departure_free_weight__priest: 90
@@ -2753,7 +2767,6 @@ borg_param_attack_preference_ranger_projectile_permille: 2000
 borg_param_attack_arrow_point_blank_divisor_ranger: 2
 borg_param_town_devices_percent__ranger: 115
 borg_param_town_phase_curve_scale_percent__ranger: 85
-borg_param_town_phase_reserve__ranger: 10
 borg_param_town_phase_max__ranger: 20
 borg_param_town_first_cure__ranger: 2
 borg_param_town_oil_curve_scale_percent__ranger: 50
@@ -2795,7 +2808,6 @@ borg_param_prepared_deep_max_clevel__blackguard: 40
 borg_param_town_staple_clw__blackguard: 7
 borg_param_town_staple_phase__blackguard: 8
 borg_param_town_staple_oil__blackguard: 14
-borg_param_town_phase_reserve__blackguard: 10
 borg_param_attack_throw_point_blank_divisor__blackguard: 0
 borg_param_explore_bfs_max_hp__blackguard: 27
 borg_param_stair_scum_slack_steps__blackguard: 4

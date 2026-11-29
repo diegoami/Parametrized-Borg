@@ -58,7 +58,8 @@ use crate::headers::list_mon_spells_h::*;
 use crate::headers::list_options_h::OPT_birth_randarts;
 use crate::headers::list_stats_h::{STAT_CON, STAT_DEX, STAT_INT, STAT_STR, STAT_WIS};
 use crate::headers::list_terrain_h::{
-    FEAT_BROKEN, FEAT_FLOOR, FEAT_MAGMA, FEAT_NONE, FEAT_OPEN, FEAT_PASS_RUBBLE, FEAT_PERM,
+    FEAT_BROKEN, FEAT_FLOOR, FEAT_HOME, FEAT_LAVA, FEAT_MAGMA, FEAT_NONE, FEAT_OPEN,
+    FEAT_PASS_RUBBLE, FEAT_PERM, FEAT_STORE_GENERAL,
 };
 use crate::headers::list_tvals_h::{
     TV_BOOTS, TV_FLASK, TV_HAFTED, TV_POLEARM, TV_POTION, TV_RING, TV_ROD, TV_SWORD, TV_WAND,
@@ -605,10 +606,12 @@ pub fn borg_thrust_damage_one(st: &BorgState, i: i32) -> i32 {
 
 fn thrust_damage(st: &BorgState, i: i32, spell_blows: i32) -> i32 {
     let kind = st.fight_attack.focused_target.map(|_| st.fight_attack.focused_kind);
-    thrust_damage_with(st, i, spell_blows, kind)
+    thrust_damage_with(st, i, tr(st, BI_BLOWS), spell_blows, kind)
 }
 
-fn thrust_damage_with(st: &BorgState, i: i32, spell_blows: i32, focused_kind: Option<i32>) -> i32 {
+fn thrust_damage_with(
+    st: &BorgState, i: i32, ordinary_blows: i32, spell_blows: i32, focused_kind: Option<i32>,
+) -> i32 {
     /* Examine current weapon */
     let item = &st.items.items[inven_wield() as usize];
 
@@ -677,8 +680,6 @@ fn thrust_damage_with(st: &BorgState, i: i32, spell_blows: i32, focused_kind: Op
     dam += tr(st, BI_TODAM) * unit;
 
     let focused_blow_damage = dam;
-    /* multiply the damage for the whole round of attacks */
-    dam *= tr(st, BI_BLOWS);
 
     /* Bonuses for combat */
     let mut chance = tr(st, BI_THN) + ((tr(st, BI_TOHIT) + i32::from(item.to_h)) * 3);
@@ -702,6 +703,8 @@ fn thrust_damage_with(st: &BorgState, i: i32, spell_blows: i32, focused_kind: Op
         let rate = if focused_kind == Some(BF_THRUST as i32) { engine::player_attack_rates().0 } else { 100 * spell_blows.max(0) };
         return (per_blow * i64::from(rate.max(0)) / 100) as i32;
     }
+
+    dam *= ordinary_blows;
 
     /* Chance of hitting the monsters AC */
     if chance < (r_ptr.ac * 3 / 4) * param(Param::attack_melee_min_hit_tenths) / 10 {
@@ -846,10 +849,11 @@ fn spell_okay_fail_noted(st: &mut BorgState, spell: borg_spells, allow_fail: i32
     if !borg_spell_okay_fail(st, spell, allow_fail) {
         return false;
     }
-    let power = borg_get_spell_power(st, spell).max(1);
+    let power = borg_get_spell_power(st, spell);
+    let free_tap = spell == TAP_UNLIFE && power == 0 && necromancer_spell_scoring();
     st.fight_attack.cost = Some(AttackCost {
         fail_pct: borg_spell_fail_rate(st, spell).clamp(0, 100),
-        uses: Some(tr(st, BI_CURSP) / power),
+        uses: (!free_tap).then(|| tr(st, BI_CURSP) / power.max(1)),
         spell: true,
     });
     true
@@ -1617,17 +1621,10 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
             }
         }
 
+        // Original Tap Unlife policy, for the comparison profile.
         BORG_ATTACK_TAP_UNLIFE => {
-            /* for now ignore the gain in sp */
-            if !rf(r, RF_UNDEAD) {
-                dam = 0;
-            } else {
-                /* (C subtracts the current SP from itself: always 0) */
-                let sp_drain = tr(st, BI_CURSP) - tr(st, BI_CURSP);
-                if sp_drain < i32::from(kill.power) {
-                    dam = i32::from(kill.power) - sp_drain;
-                }
-            }
+            if !rf(r, RF_UNDEAD) { dam = 0; }
+            else if kill.power > 0 { dam = i32::from(kill.power); }
         }
 
         BORG_ATTACK_CURSE => {
@@ -2038,6 +2035,13 @@ fn not_mapped(st: &BorgState, q_x: i32, q_y: i32) -> bool {
             < avoid(st) / param(Param::attack_unmapped_fear_divisor)
 }
 
+// project.c: PROJECT_THRU preserves the slope beyond the aimed grid.
+// borg_inc_motion traces a finite segment, so give it an endpoint at
+// least a full beam's length away. This endpoint is never indexed.
+fn beam_endpoint(from: loc, aim: loc, range: i32) -> loc {
+    loc { x: from.x + (aim.x - from.x) * range, y: from.y + (aim.y - from.y) * range }
+}
+
 /// Determine the "reward" of launching a beam/bolt/ball at a location
 /// (`borg_launch_bolt_at_location`).
 ///
@@ -2090,14 +2094,13 @@ fn borg_launch_bolt_at_location(
     }
     let r_light = engine::race(usize::from(kill_r)).light;
 
-    /* Simulate the spell/missile path */
+    let aim = loc { x: x2, y: y2 };
+    let dark_spear = rad == -1 && typ as u32 == BORG_ATTACK_DARK && necromancer_spell_scoring();
+    let end = if dark_spear { beam_endpoint(st.borg.c, aim, max) } else { aim };
     let mut dist = 1;
-    // A native throw can hit a monster on its final grid. Apply that
-    // boundary to the new potion policy and preserve existing throw play.
-    let end = max + i32::from(is_potion_throw(st, typ, ammo_location));
-    while dist < end {
-        /* Calculate the new location */
-        borg_inc_motion(&mut y, &mut x, y1, x1, y2, x2);
+    let limit = max + i32::from(dark_spear || is_potion_throw(st, typ, ammo_location));
+    while dist < limit {
+        borg_inc_motion(&mut y, &mut x, y1, x1, end.y, end.x);
 
         /* Bounds Check */
         if !engine::square_in_bounds_fully(x, y) {
@@ -2117,6 +2120,10 @@ fn borg_launch_bolt_at_location(
         /* Collect damage (bolts/beams) */
         if rad <= 0 {
             n += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), dam, typ, ammo_location, unseen);
+        }
+
+        if dark_spear && dist_to(st, x, y) >= max {
+            break;
         }
 
         /* Check for arrival at "final target" */
@@ -3658,7 +3665,7 @@ pub fn borg_attack_aux_spell_bolt(
     max_range: i32,
     is_arc: bool,
 ) -> i32 {
-    score_attack_spell(st, spell, true, |st| {
+    score_attack_spell(st, spell, SpellTargeting::Aimed, |st| {
         if is_arc {
             borg_launch_arc(st, rad, dam, typ, max_range)
         } else {
@@ -3667,8 +3674,15 @@ pub fn borg_attack_aux_spell_bolt(
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpellTargeting {
+    Aimed,
+    Unaimed,
+    UnaimedWithStagedTargets,
+}
+
 fn score_attack_spell(
-    st: &mut BorgState, spell: borg_spells, aimed: bool,
+    st: &mut BorgState, spell: borg_spells, targeting: SpellTargeting,
     score: impl FnOnce(&mut BorgState) -> i32,
 ) -> i32 {
     /* No firing while blind, confused, or hallucinating */
@@ -3742,12 +3756,18 @@ fn score_attack_spell(
         return b_n;
     }
 
+    if spell == DISPEL_LIFE && b_n <= 0 {
+        st.fight_attack.pending_unseen.clear();
+        return 0;
+    }
     let queued = borg_spell(st, spell);
-    if !aimed {
+    // A dispel stages the unseen monsters its cast is expected to hit.
+    if targeting == SpellTargeting::Unaimed {
         st.fight_attack.pending_unseen.clear();
     }
     st.fight_attack.pending_unseen.command_queued(queued);
-    finish_attack_spell(st, aimed, |st, key| {
+    if !queued && spell == DISPEL_LIFE { return 0; }
+    finish_attack_spell(st, targeting == SpellTargeting::Aimed, |st, key| {
         borg_keypress(st, key);
     });
 
@@ -4046,6 +4066,97 @@ mod reserve_tests {
     }
 }
 
+pub(crate) fn necromancer_spell_scoring() -> bool {
+    param(Param::attack_necromancer_spell_scoring) != 0
+}
+
+fn living(r: u16) -> bool {
+    !rf(r, RF_UNDEAD) && !rf(r, RF_NONLIVING)
+}
+
+// target.c scans in reading order and sorts eligible grids by double distance.
+fn nearest_drain_victim(
+    origin: loc, candidates: impl Iterator<Item = (usize, loc)>,
+) -> Option<usize> {
+    candidates.min_by_key(|(_, p)| {
+        let (dx, dy) = ((p.x - origin.x).abs(), (p.y - origin.y).abs());
+        (2 * dx.max(dy) + dx.min(dy), p.y, p.x)
+    }).map(|(i, _)| i)
+}
+
+fn closest_drain_target(st: &BorgState, eligible: impl Fn(u16) -> bool) -> Option<usize> {
+    if tr(st, BI_ISIMAGE) != 0 { return None; }
+    let c = st.borg.c;
+    let candidates = (1..st.kills.nxt as usize).filter_map(|i| {
+        let k = &st.kills.kills[i];
+        // borg_think increments the clock after updating monster observations.
+        (k.r_idx != 0 && borg_timer(st, k.when) <= 1 && eligible(k.r_idx)
+            && dist_to(st, k.pos.x, k.pos.y) <= max_range()
+            && borg_offset_projectable(st, c.y, c.x, k.pos.y, k.pos.x)).then_some((i, k.pos))
+    });
+    let victim = nearest_drain_victim(c, candidates)?;
+    let k = &st.kills.kills[victim];
+    // Policy can veto the actual victim, but cannot redirect the spell.
+    let allowed = (0..st.flow.temp_n as usize).any(|i| st.flow.temp_at(i) == (k.pos.y, k.pos.x));
+    (allowed && !is_ghost(k.r_idx) && !ignored(st, usize::from(k.r_idx))
+        && st.fight_attack.focused_target.is_none_or(|target| target == victim)).then_some(victim)
+}
+
+fn drain_target_hp(st: &BorgState, victim: usize) -> i32 {
+    let k = &st.kills.kills[victim];
+    observed_kill_hp(k).map(|hp| hp - 1).unwrap_or_else(|| i32::from(k.power).max(0))
+}
+
+// class.txt and effect-handler-{attack,general}.c: apply caps, integer
+// division and RESTORE_MANA's zero fallback to each possible roll.
+fn tap_unlife_expectation(level: i32, hp: i32, missing_sp: i32) -> (i32, i32) {
+    let dice = (level / 4 + 2) as usize;
+    let mut ways = vec![0_i64; 6 * dice + 1];
+    ways[0] = 1;
+    for die in 1..=dice {
+        for sum in (0..=6 * die).rev() {
+            ways[sum] = (1..=6.min(sum)).map(|face| ways[sum - face]).sum();
+        }
+    }
+    let total: i64 = ways.iter().sum();
+    let mut damage = 0;
+    let mut mana = 0;
+    for (roll, count) in ways.into_iter().enumerate() {
+        damage += count * i64::from((roll as i32).min(hp + 1));
+        let drain = (roll as i32).min(hp) / 4;
+        mana += count * i64::from(if drain == 0 { missing_sp } else { drain.min(missing_sp) });
+    }
+    ((damage * 1000 / total) as i32, (mana * 1000 / total) as i32)
+}
+
+fn score_tap_unlife(st: &mut BorgState) -> i32 {
+    if !simulating(st) { st.fight_attack.pending_unseen.clear(); }
+    let Some(victim) = closest_drain_target(st, |r| rf(r, RF_UNDEAD)) else { return 0 };
+    let hp = drain_target_hp(st, victim);
+    let (damage, mana) = tap_unlife_expectation(tr(st, BI_CLEVEL), hp, tr(st, BI_MAXSP) - tr(st, BI_CURSP));
+    st.fight_attack.dmg_best = if st.fight_attack.focused_target.is_some() { damage } else { damage / 1000 };
+    st.fight_attack.kill_best = f64::from(damage) / (1000.0 * f64::from(hp + 1));
+    (damage + mana) / 1000
+}
+
+fn score_dispel_life(st: &mut BorgState, dam: i32) -> i32 {
+    let mut unseen = Vec::new();
+    let mut score = 0;
+    st.fight_attack.dmg_acc = 0;
+    st.fight_attack.kill_acc = 0.0;
+    for i in 1..i32::from(st.kills.nxt) {
+        let k = st.kills.kills[i as usize];
+        if k.r_idx != 0 && grid(st, k.pos.x, k.pos.y).info & BORG_VIEW != 0
+            && living(k.r_idx) {
+            score += borg_launch_bolt_aux_hack(st, i, dam, BORG_ATTACK_DRAIN_LIFE as i32, 0, &mut unseen);
+        }
+    }
+    st.fight_attack.dmg_best = st.fight_attack.dmg_acc;
+    st.fight_attack.kill_best = st.fight_attack.kill_acc;
+    if !simulating(st) { st.fight_attack.pending_unseen.stage(unseen); }
+    score
+}
+
 /// Simulate/Apply the optimal result of using a "dispel" attack spell
 /// (`borg_attack_aux_spell_dispel`).
 fn borg_attack_aux_spell_dispel(st: &mut BorgState, spell: borg_spells, dam: i32, typ: i32) -> i32 {
@@ -4069,8 +4180,13 @@ fn borg_attack_aux_spell_dispel(st: &mut BorgState, spell: borg_spells, dam: i32
         return 0;
     }
 
-    /* Choose optimal location--radius defined as 10 */
-    let mut b_n = borg_launch_bolt(st, 10, dam, typ, max_range(), 0);
+    let mut b_n = match spell {
+        TAP_UNLIFE if necromancer_spell_scoring() => score_tap_unlife(st),
+        _ => borg_launch_bolt(st, 10, dam, typ, max_range(), 0),
+    };
+    if spell == TAP_UNLIFE && necromancer_spell_scoring() && b_n <= 0 {
+        return 0;
+    }
 
     let spell_power = borg_get_spell_power(st, spell);
 
@@ -4625,8 +4741,66 @@ fn borg_attack_aux_whirlwind_attack(st: &mut BorgState) -> i32 {
     0
 }
 
+// MOVE_ATTACK tries the direct step, then the clockwise and counterclockwise
+// alternatives (effect-handler-attack.c:1789-1850, cave.c:clockwise_grid).
+// Return the landing grid and blows against the intended target. An uncertain
+// step makes the forecast unavailable rather than changing the route order.
+fn leap_outcome(
+    mut landing: loc, target: loc, level: i32, mut observed_grid: impl FnMut(loc) -> BorgGrid,
+) -> Option<(loc, i32)> {
+    const CLOCKWISE: [(i32, i32); 8] = [
+        (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1),
+    ];
+    let mut moves = 4;
+    while engine::distance(landing, target) > 1 && moves > 0 {
+        let direction = ((target.x - landing.x).signum(), (target.y - landing.y).signum());
+        let index = CLOCKWISE.iter().position(|&step| step == direction)?;
+        let mut next_step = None;
+        for offset in [0, 1, 7] {
+            let (dx, dy) = CLOCKWISE[(index + offset) % CLOCKWISE.len()];
+            let next = loc { x: landing.x + dx, y: landing.y + dy };
+            let ag = observed_grid(next);
+            let feat = u32::from(ag.feat);
+            // The engine steps onto stores (terrain.txt marks them PASSABLE).
+            // Decline that route rather than predicting a detour through a different grid.
+            if feat == FEAT_NONE || (FEAT_STORE_GENERAL..=FEAT_HOME).contains(&feat) {
+                return None;
+            }
+            if !borg_cave_floor_grid(&ag) {
+                continue;
+            }
+            if ag.kill != 0 {
+                // move_player bumps the intervening monster and stops the spell.
+                return Some((landing, 0));
+            }
+            if ag.info & (BORG_OKAY | BORG_VIEW) != (BORG_OKAY | BORG_VIEW)
+                || ag.trap || feat == FEAT_LAVA
+            {
+                return None;
+            }
+            next_step = Some(next);
+            break;
+        }
+        let Some(next) = next_step else { return Some((landing, 0)); };
+        landing = next;
+        moves -= 1;
+    }
+    // class.txt: Leap into Battle sets base blows to (PLAYER_LEVEL + 5) / 15.
+    let base = (level + 5) / 15;
+    Some((landing, (base * moves + 2) / 4))
+}
+
+fn leap_damage_floor(hp: i32, focused: bool) -> Option<i32> {
+    // Focused damage is expressed in thousandths of an HP.
+    (hp > 0).then_some(if focused { hp * 1000 } else { hp })
+}
+
 /// trying the Leap into Battle spell (`borg_attack_aux_leap_into_battle`)
 fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
+    let focused = st.fight_attack.focused_target.is_some();
+    let Some(min_damage) = leap_damage_floor(param(Param::attack_leap_min_damage), focused) else {
+        return 0;
+    };
     let mut b_i: i32 = -1;
     let mut b_d: i32 = -1;
 
@@ -4635,12 +4809,9 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
         return 0;
     }
 
-    /* Too afraid to attack */
-    if tr(st, BI_ISAFRAID) != 0 || tr(st, BI_CRSFEAR) != 0 {
-        return 0;
-    }
-
-    if st.fight_attack.target_closest < param(Param::attack_leap_min_target_score) {
+    // Fear precludes melee. Hallucination prevents reliable monster
+    // targeting (target.c:target_able:110-115).
+    if tr(st, BI_ISAFRAID) != 0 || tr(st, BI_CRSFEAR) != 0 || tr(st, BI_ISIMAGE) != 0 {
         return 0;
     }
 
@@ -4650,9 +4821,11 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
         let (y, x) = st.flow.temp_at(i as usize);
         i += 1;
 
-        /* Require up to distance 4 */
-        let m_dist = dist_to(st, x, y);
-        if m_dist > param(Param::attack_leap_max_distance) {
+        // Free targeting requires an interior grid (target.c:target_okay:139,
+        // target_set_location:180-190).
+        if dist_to(st, x, y) > param(Param::attack_leap_max_distance)
+            || !engine::square_in_bounds_fully(x, y)
+        {
             continue;
         }
 
@@ -4663,23 +4836,26 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
             continue;
         }
 
-        /* Calculate "average" damage */
-        let mut blows = (tr(st, BI_CLEVEL) + 5) / 15;
-        blows = if st.fight_attack.focused_target.is_some() {
-            // Certify only an adjacent leap: no uncertain MOVE_ATTACK route
-            // or distance-scaled blow count (effect-handler-attack.c:1789-1850).
-            if m_dist != 1 { continue; }
-            blows
-        } else { ((blows * m_dist + 2) / 4) + 1 };
-        let d = if st.fight_attack.focused_target.is_some() { thrust_damage(st, k, blows) } else { borg_thrust_damage_one(st, k) * blows };
-
-        /* No damage */
-        if d <= 0 {
+        let target = loc { x, y };
+        let Some((_, blows)) = leap_outcome(st.borg.c, target, tr(st, BI_CLEVEL), |step| {
+            if engine::square_in_bounds_fully(step.x, step.y) {
+                grid(st, step.x, step.y)
+            } else {
+                BorgGrid { feat: FEAT_PERM as u8, ..BorgGrid::default() }
+            }
+        }) else {
+            continue;
+        };
+        if blows == 0 {
             continue;
         }
 
-        /* "player ghosts" */
-        if is_ghost(st.kills.kills[k as usize].r_idx) {
+        let d = if focused {
+            thrust_damage(st, k, blows)
+        } else {
+            thrust_damage_with(st, k, blows, blows, None)
+        };
+        if d < min_damage {
             continue;
         }
 
@@ -4743,8 +4919,11 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
     m.push(b'\'');
     borg_note_bytes(st, &m);
 
-    /* Attack the grid */
-    let _ = borg_target(st, g, true);
+    // Free targeting keeps the intended grid. Interesting mode can snap to
+    // a different, projectable monster (ui-target.c:target_set_interactive:
+    // 1448-1495; target.c:target_able:110-115). MOVE_ATTACK then checks for
+    // an obvious monster on the chosen grid.
+    let _ = borg_target(st, g, false);
     let _ = borg_spell(st, LEAP_INTO_BATTLE);
 
     /* Use target */
@@ -4855,7 +5034,23 @@ fn borg_attack_aux_maim_foe(st: &mut BorgState) -> i32 {
     b_d
 }
 
-/// trying the Vampire Strike spell (`borg_attack_aux_vampire_strike`)
+// JUMP_AND_BITE chooses one of eight starting directions uniformly, then
+// walks ddgrid_ddd cyclically to the first open square.
+fn vampire_landing_danger(danger: [Option<i32>; 8]) -> Option<i32> {
+    let mut next = danger.iter().flatten().next().copied()?;
+    let mut sum = 0;
+    for square in danger.iter().rev() {
+        next = square.unwrap_or(next);
+        sum += next;
+    }
+    Some(sum / 8)
+}
+
+fn vampire_drain(amount: i32, victim_hp: i32, missing_hp: i32) -> (i32, i32) {
+    let drain = amount.min(victim_hp + 1);
+    (drain, drain.min(missing_hp))
+}
+
 fn borg_attack_aux_vampire_strike(st: &mut BorgState) -> i32 {
     let mut b_i: i32 = -1;
     let mut best_dist = max_range();
@@ -4864,6 +5059,8 @@ fn borg_attack_aux_vampire_strike(st: &mut BorgState) -> i32 {
     if !spell_okay_fail_noted(st, VAMPIRE_STRIKE, if st.borg.near.unique != 0 { param(Param::attack_spell_unique_fail) } else { param(Param::attack_spell_fail) }) {
         return 0;
     }
+
+    if necromancer_spell_scoring() { return score_and_cast_vampire_strike(st); }
 
     /* Examine possible destinations */
     let mut i = 0;
@@ -4991,6 +5188,68 @@ fn borg_attack_aux_vampire_strike(st: &mut BorgState) -> i32 {
 
     /* cast the spell */
     let _ = borg_spell(st, VAMPIRE_STRIKE);
+
+    /* Success */
+    d
+}
+
+fn score_and_cast_vampire_strike(st: &mut BorgState) -> i32 {
+    let Some(victim) = closest_drain_target(st, living) else { return 0 };
+    let kill = st.kills.kills[victim];
+    let (x, y) = (kill.pos.x, kill.pos.y);
+    if dist_to(st, x, y) >= param(Param::attack_vampire_max_distance) {
+        return 0;
+    }
+
+    let hp = drain_target_hp(st, victim);
+    let amount = tr(st, BI_CLEVEL) * 2;
+    let (drain, healing) = vampire_drain(amount, hp, tr(st, BI_MAXHP) - tr(st, BI_CURHP));
+    let horizon = param(Param::attack_vampire_danger_horizon);
+    let directions = [(0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1)];
+    // Exclude a slain victim before the total danger is capped.
+    if amount > hp { st.kills.kills[victim].r_idx = 0; }
+    let landings = directions.map(|(dx, dy)| {
+        let (x, y) = (x + dx, y + dy);
+        if !engine::square_in_bounds_fully(x, y) { return None; }
+        let ag = grid(st, x, y);
+        if u32::from(ag.feat) != FEAT_FLOOR || ag.kill != 0 || ag.web || ag.trap
+            || (x == st.borg.c.x && y == st.borg.c.y) { return None; }
+        let mut danger = borg_danger(st, y, x, horizon, true, true);
+        if amount <= hp {
+            // Retain partial-kill credit for the victim at this landing.
+            let threat = borg_danger_one_kill(st, y, x, horizon, victim as i32, true, true);
+            let mut credit = threat * drain / (hp + 1);
+            if tr(st, BI_MAXCLEVEL) > param(Param::attack_vampire_partial_min_level) {
+                credit /= param(Param::attack_vampire_partial_danger_divisor);
+            }
+            danger = (danger - credit).max(0);
+        }
+        Some(danger)
+    });
+    st.kills.kills[victim].r_idx = kill.r_idx;
+    let Some(landing_danger) = vampire_landing_danger(landings) else { return 0 };
+
+    if !kill.awake && amount <= hp {
+        let danger = borg_danger_one_kill(st, y, x, param(Param::attack_vampire_sleep_danger_horizon), victim as i32, true, true);
+        if danger > avoid(st) * param(Param::attack_vampire_sleep_danger_multiplier) { return 0; }
+    }
+    let d = drain + healing + danger_here(st, horizon, true) - landing_danger;
+    if d <= 0 { return 0; }
+    st.fight_attack.dmg_best = if st.fight_attack.focused_target.is_some() { drain * 1000 } else { drain };
+    st.fight_attack.kill_best = kill_fraction(drain, hp + 1);
+
+    /* never vampire strike if we previously missed a vampire strike (or other shot) */
+    if st.fight_attack.target_closest < 0 && d > 0 {
+        st.fight_attack.target_closest = 0;
+        return 0;
+    }
+
+    /* Simulation */
+    if simulating(st) {
+        return d;
+    }
+
+    if !borg_spell(st, VAMPIRE_STRIKE) { return 0; }
 
     /* Success */
     d
@@ -5365,7 +5624,7 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
         /* Spell -- thrust away */
         BF_SPELL_THRUST_AWAY => bolt(st, THRUST_AWAY, 0, cl * (8 + 1) / 2, BORG_ATTACK_FORCE, (cl / 10) + 1),
 
-        BF_SPELL_LIGHTNING_STRIKE => score_attack_spell(st, LIGHTNING_STRIKE, true, |st| {
+        BF_SPELL_LIGHTNING_STRIKE => score_attack_spell(st, LIGHTNING_STRIKE, SpellTargeting::Aimed, |st| {
             let blast = DruidBlast::Lightning(cl);
             let radius = blast.radius();
             let attack = choose_bolt_with_score(
@@ -5395,7 +5654,7 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
             (cl / 5) + 4,
         ),
 
-        BF_SPELL_VOLCANIC_ERUPTION => score_attack_spell(st, VOLCANIC_ERUPTION, false, |st| {
+        BF_SPELL_VOLCANIC_ERUPTION => score_attack_spell(st, VOLCANIC_ERUPTION, SpellTargeting::Unaimed, |st| {
             st.fight_attack.dmg_acc = 0;
             st.fight_attack.kill_acc = 0.0;
             let score = druid_blast_score(st, st.borg.c.y, st.borg.c.x, DruidBlast::Volcanic(cl), &mut Vec::new());
@@ -5442,9 +5701,14 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
         BF_SPELL_VAMPIRE_STRIKE => borg_attack_aux_vampire_strike(st),
 
         /* Spell - Dispel Life */
+        BF_PRAYER_DISPEL_LIFE if necromancer_spell_scoring() => score_attack_spell(st, DISPEL_LIFE, SpellTargeting::UnaimedWithStagedTargets, |st| {
+            score_dispel_life(st, ((cl * 3) + 1) / 2)
+        }),
+
         BF_PRAYER_DISPEL_LIFE => bolt(st, DISPEL_LIFE, 0, ((cl * 3) + 1) / 2, BORG_ATTACK_DRAIN_LIFE, mr),
 
         /* spell -- Dark Spear */
+        BF_SPELL_DARK_SPEAR if necromancer_spell_scoring() => bolt(st, DARK_SPEAR, -1, cl * 2 + 1, BORG_ATTACK_DARK, mr),
         BF_SPELL_DARK_SPEAR => bolt(st, DARK_SPEAR, 0, (((cl * 2) + 1) / 2) * 2, BORG_ATTACK_DARK, mr),
 
         /* spell -- Unleash Chaos */
@@ -6317,7 +6581,7 @@ fn focused_score(a: FocusedAttack) -> (i64, i32) {
 }
 
 pub(crate) fn town_melee_damage(st: &BorgState, target: usize) -> i32 {
-    thrust_damage_with(st, target as i32, 1, Some(BF_THRUST as i32))
+    thrust_damage_with(st, target as i32, tr(st, BI_BLOWS), 1, Some(BF_THRUST as i32))
 }
 
 /// borg-reborn-rs (#933, review of #967): the expected melee damage a turn
@@ -6325,7 +6589,7 @@ pub(crate) fn town_melee_damage(st: &BorgState, target: usize) -> i32 {
 /// `borg_thrust_damage_one` (the unique bonus and the rest): the real hit
 /// chance and blows (`thrust_damage_with`'s focused branch).
 pub(crate) fn melee_milli_per_turn(st: &BorgState, target: usize) -> i32 {
-    thrust_damage_with(st, target as i32, 1, Some(BF_THRUST as i32))
+    thrust_damage_with(st, target as i32, tr(st, BI_BLOWS), 1, Some(BF_THRUST as i32))
 }
 
 pub(crate) fn focused_attack_is_ranged(attack: FocusedAttack) -> bool {
@@ -6350,6 +6614,68 @@ pub(crate) fn town_focused_attack(
 #[cfg(test)]
 mod focused_tests {
     use super::*;
+
+    fn leap_grid(feat: u32) -> BorgGrid {
+        BorgGrid { feat: feat as u8, info: BORG_OKAY | BORG_VIEW, ..BorgGrid::default() }
+    }
+
+    #[test]
+    fn leap_uses_engine_landing_and_blow_counts() {
+        let start = loc { x: 10, y: 10 };
+        for (level, expected) in [(10, [1, 1, 1, 0]), (25, [2, 2, 1, 1]), (40, [3, 2, 2, 1])] {
+            for (index, blows) in expected.into_iter().enumerate() {
+                let target = loc { x: start.x + index as i32 + 1, ..start };
+                let landing = loc { x: target.x - 1, ..start };
+                assert_eq!(leap_outcome(start, target, level, |step| {
+                    leap_grid(if step.y == start.y { FEAT_FLOOR } else { FEAT_PERM })
+                }), Some((landing, blows)));
+            }
+        }
+    }
+
+    #[test]
+    fn leap_follows_engine_fallback_order_and_stops_on_obstructions() {
+        let start = loc { x: 10, y: 10 };
+        let target = loc { x: 13, y: 10 };
+        let blocked = loc { x: 11, y: 10 };
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            leap_grid(if step == blocked { FEAT_PERM } else { FEAT_FLOOR })
+        }), Some((loc { x: 12, y: 10 }, 1)));
+
+        // Both detours reach the target's neighborhood. The engine takes
+        // the clockwise detour first and lands south of the target.
+        let near_target = loc { x: 12, ..target };
+        assert_eq!(leap_outcome(start, near_target, 25, |step| {
+            leap_grid(if step == blocked { FEAT_PERM } else { FEAT_FLOOR })
+        }), Some((loc { x: 11, y: 11 }, 2)));
+
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            leap_grid(if step == blocked || step.y != start.y { FEAT_PERM } else { FEAT_FLOOR })
+        }), Some((start, 0)));
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            BorgGrid { kill: u8::from(step == blocked), ..leap_grid(FEAT_FLOOR) }
+        }), Some((start, 0)));
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            leap_grid(if step == blocked { FEAT_NONE } else { FEAT_FLOOR })
+        }), None);
+    }
+
+    #[test]
+    fn leap_declines_store_entrances() {
+        let start = loc { x: 10, y: 10 };
+        let target = loc { x: 12, ..start };
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            leap_grid(if step == (loc { x: 11, y: 10 }) { FEAT_HOME } else { FEAT_FLOOR })
+        }), None);
+    }
+
+    #[test]
+    fn leap_damage_floor_scales_for_both_planners_and_can_be_disabled() {
+        assert_eq!(leap_damage_floor(0, false), None);
+        assert_eq!(leap_damage_floor(0, true), None);
+        assert_eq!(leap_damage_floor(10, false), Some(10));
+        assert_eq!(leap_damage_floor(10, true), Some(10_000));
+    }
 
     #[test]
     fn fixed_spell_blows_are_counted_without_repeating_the_hp_budget() {
@@ -7464,6 +7790,175 @@ pub(crate) fn run_wand_probe_regression(st: &mut BorgState, case: &str) -> ! {
         assert_eq!(worth, 0, "the empty pile is picked and refused");
     }
     println!("wand probe passed: {case}");
+    std::process::exit(0);
+}
+
+#[cfg(test)]
+mod necromancer_tests {
+    use super::*;
+
+    #[test]
+    fn level_seven_tap_matches_all_216_rolls() {
+        for hp in [0, 2, 4, 8, 100] {
+            for missing in [0, 1, 20] {
+                let mut dealt = 0;
+                let mut recovered = 0;
+                for a in 1..=6 {
+                    for b in 1..=6 {
+                        for c in 1..=6 {
+                            let roll = a + b + c;
+                            dealt += roll.min(hp + 1);
+                            let gain = roll.min(hp) / 4;
+                            recovered += if gain == 0 { missing } else { gain.min(missing) };
+                        }
+                    }
+                }
+                assert_eq!(tap_unlife_expectation(7, hp, missing),
+                    (dealt * 1000 / 216, recovered * 1000 / 216));
+            }
+        }
+        assert_eq!(tap_unlife_expectation(7, 100, 0), (10500, 0));
+        assert_eq!(tap_unlife_expectation(7, 2, 20), (3000, 20000));
+    }
+
+    #[test]
+    fn beam_continues_past_its_aim_once_per_grid() {
+        let origin = loc { x: 20, y: 10 };
+        let aim = loc { x: 22, y: 10 };
+        let end = beam_endpoint(origin, aim, 8);
+        let mut p = origin;
+        let mut victims = Vec::new();
+        for _ in 0..8 {
+            borg_inc_motion(&mut p.y, &mut p.x, origin.y, origin.x, end.y, end.x);
+            if [22, 24].contains(&p.x) { victims.push(p.x); }
+        }
+        assert_eq!(victims, [22, 24]);
+        assert_eq!(p, loc { x: 28, y: 10 });
+    }
+
+    #[test]
+    fn nearest_target_is_selected_within_the_spell_predicate() {
+        let caster = loc { x: 1, y: 1 };
+        let targets = [(1, loc { x: 3, y: 1 }, true), (2, loc { x: 5, y: 1 }, true),
+            (3, loc { x: 4, y: 1 }, false)];
+        let nearest = |undead| nearest_drain_victim(caster, targets.iter()
+            .filter(|(_, _, u)| *u == undead).map(|&(i, pos, _)| (i, pos)));
+        assert_eq!(nearest(true), Some(1));
+        assert_eq!(nearest(false), Some(3));
+    }
+
+    #[test]
+    fn vampire_healing_is_limited_by_drain_and_wounds() {
+        assert_eq!(vampire_drain(40, 3, 30), (4, 4));
+        assert_eq!(vampire_drain(40, 100, 7), (40, 7));
+        assert_eq!(vampire_drain(40, 100, 0), (40, 0));
+    }
+
+    #[test]
+    fn vampire_strike_weights_first_legal_square_from_each_start() {
+        assert_eq!(vampire_landing_danger([None; 8]), None);
+        assert_eq!(vampire_landing_danger([Some(0); 8]), Some(0));
+        // Seven starting directions lead to the exposed landing at index 0.
+        assert_eq!(vampire_landing_danger([Some(80), Some(0), None, None,
+            None, None, None, None]), Some(70));
+    }
+}
+
+// Exercise the dispatcher and the real cast queue with the engine's class
+// and race data, on a deterministic map in the Borg's observation.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
+    crate::borg_cave::borg_init_cave(st);
+    st.borg.c = loc { x: 20, y: 10 };
+    for y in 3..=18 {
+        for x in 5..=40 {
+            let grid = st.cave.grid_mut(x, y);
+            grid.feat = FEAT_FLOOR as u8;
+            grid.info = BORG_OKAY | BORG_VIEW;
+        }
+    }
+    // Two aligned living targets, one to the side and one behind a wall.
+    // Of the two undead to the west, the nearer is adjacent to the caster.
+    st.cave.grid_mut(20, 6).feat = FEAT_PERM as u8;
+    st.cave.grid_mut(20, 5).info &= !BORG_VIEW;
+    let race = |name: &[u8]| (1..engine::r_max() - 1)
+        .find(|&i| engine::race_name(i) == name).unwrap() as u16;
+    let living = race(b"kobold");
+    let undead = race(b"skeleton kobold");
+    let targets = [(22, 10, living), (24, 10, living), (20, 14, living),
+        (20, 5, living), (19, 10, undead), (18, 10, undead)];
+    st.kills.nxt = 7;
+    st.kills.cnt = 6;
+    st.flow.temp_n = 0;
+    for (i, (x, y, r_idx)) in targets.into_iter().enumerate() {
+        st.kills.kills[i + 1] = BorgKill {
+            r_idx, pos: loc { x, y }, power: 100, observed_health: Some((100, 100)),
+            awake: true, seen: true, when: st.borg.time.now - 1, speed: 110, ..BorgKill::BLANK
+        };
+        st.cave.grid_mut(x, y).kill = (i + 1) as u8;
+        st.flow.temp_push(y, x);
+    }
+    for (index, value) in [(BI_CLEVEL, 7), (BI_MAXCLEVEL, 30), (BI_CURHP, 90), (BI_MAXHP, 100),
+        (BI_CURSP, 100), (BI_MAXSP, 100), (BI_CDEPTH, 5), (BI_FAIL1, 100), (BI_FAIL2, 0)] {
+        st.borg.trait_[index as usize] = value;
+    }
+    st.borg.book_idx.fill(0);
+    for spell in &mut st.magic.magics {
+        spell.status = crate::borg_magic::BORG_MAGIC_TEST;
+        spell.sfail = 0;
+    }
+    st.traits.simulate = true;
+    if !necromancer_spell_scoring() {
+        st.borg.trait_[BI_CLEVEL as usize] = 30;
+        assert!(borg_calculate_attack_effectiveness(st, BF_SPELL_DARK_SPEAR as i32) > 0);
+        assert_eq!(st.fight_attack.dmg_best, 60, "comparison profile uses one bolt target");
+        assert_eq!(borg_attack_aux_vampire_strike(st), 0, "the old scorer selects the closer undead");
+        println!("necromancer comparison passed");
+        std::process::exit(0);
+    }
+    assert_eq!(score_tap_unlife(st), 10, "level seven, full mana");
+    st.borg.trait_[BI_CURSP as usize] = 80;
+    assert!(score_tap_unlife(st) > 10);
+    st.kills.kills[5].observed_health = Some((2, 100));
+    assert_eq!(score_tap_unlife(st), 23, "3 damage and 20 restored mana");
+    st.borg.trait_[BI_CLEVEL as usize] = 40;
+    st.borg.trait_[BI_CURSP as usize] = 0;
+    assert!(spell_okay_fail_noted(st, TAP_UNLIFE, 100));
+    assert_eq!(st.fight_attack.cost.unwrap().uses, None, "a zero-SP cast is affordable at zero mana");
+    st.fight_attack.focused_target = Some(6);
+    assert_eq!(score_tap_unlife(st), 0, "the farther undead cannot be selected");
+    st.fight_attack.focused_target = None;
+    st.borg.trait_[BI_CLEVEL as usize] = 30;
+    st.borg.trait_[BI_CURSP as usize] = 100;
+    assert!(borg_calculate_attack_effectiveness(st, BF_SPELL_DARK_SPEAR as i32) > 0);
+    assert_eq!(st.fight_attack.dmg_best, 122, "two targets along the beam");
+    assert!(borg_calculate_attack_effectiveness(st, BF_PRAYER_DISPEL_LIFE as i32) > 0);
+    assert_eq!(st.fight_attack.dmg_best, 135, "three living monsters in view");
+
+    st.kills.kills[1].observed_health = Some((3, 100));
+    for y in 9..=11 {
+        for x in 21..=23 {
+            st.cave.grid_mut(x, y).web = true;
+        }
+    }
+    assert_eq!(borg_attack_aux_vampire_strike(st), 0, "no legal landing");
+    st.cave.grid_mut(23, 10).web = false;
+    let safe = borg_attack_aux_vampire_strike(st);
+    assert!(safe > 0);
+    assert_eq!(st.fight_attack.dmg_best, 4, "drain from the nearest living victim");
+    st.borg.trait_[BI_CURHP as usize] = 100;
+    assert_eq!(borg_attack_aux_vampire_strike(st), safe - 4, "healing capped at actual drain");
+    st.borg.trait_[BI_CURHP as usize] = 90;
+    st.danger.fear_monsters[10][23] = 100;
+    assert!(borg_attack_aux_vampire_strike(st) < safe, "exposed landing");
+
+    st.traits.simulate = false;
+    let before = st.io.queued_keys().len();
+    assert!(borg_calculate_attack_effectiveness(st, BF_PRAYER_DISPEL_LIFE as i32) > 0);
+    let keys = st.io.queued_keys();
+    assert_eq!(keys[before], key(b'm'));
+    assert_eq!(keys.len() - before, 3, "only the cast, book and spell keys");
+    println!("necromancer attacks passed");
     std::process::exit(0);
 }
 
