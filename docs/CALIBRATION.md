@@ -9471,7 +9471,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2459` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2489` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:256` |
 
@@ -10083,3 +10083,31 @@ the first visit; a visit ends at the first think below the town).
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:807` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
+
+## A harmful stack is ignored only where it leaves the pack (#1481)
+
+A Human Priest on Track P `8fb22590` (borg-cemetery
+`incidents/2026-11-29-priest-shop-slowness-39331`) stood on the Alchemy
+shop's entrance with 5 known Potions of Slowness. The arrival unload
+(`unload_arrival_kit`) chose the stack every think (`surplus_drop` puts
+harmful stacks first), and `drop_surplus` sent `k f a`: the ignore menu's
+"This item only", because the Borg could throw the kind later
+(`retain_for_throwing`). On a shop square obj-ignore.c:ignore_drop (684) does
+not drop an ignored carried object, so the stack stayed, and the next `a` was
+"Unignore this item" (ui-object.c:1724/1726). The trace has 1,167 such thinks
+at game turn 39,331. Replayed from the save, the loop ends only at the town
+visit's bounce limit (`antibounce_count > 1350`, 1,349 thinks).
+
+`junk_harmful_ignore_off_shop` (shipped 1, compiled default 0, RULES 28): on
+a shop square `drop_surplus` first steps to adjacent clear floor
+(`step_to_drop_floor`, #1397's check), or acts not at all when no safe grid
+is next to it, so other checks take the turn. Off a shop square a stack
+already marked ignored is dropped with `d` (cmd-pickup.c 77, 419 never pick
+an ignored object up again) instead of going through the menu again. 0 is
+#1256's ignore wherever the Borg stands. The throw policy is unchanged.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_harmful_ignore_off_shop` | 0 | 1 | flag | 0–1 | see `params.rs` |
+
+[Handover](handover/2026-11-29-1481-shop-ignore-loop.md)

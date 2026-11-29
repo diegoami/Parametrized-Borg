@@ -863,6 +863,35 @@ static void remove_fixture_store_kind(void)
 }
 #endif
 
+#ifdef BORGH_TEST_JUNK_CONSUMABLES
+/* borg-reborn-rs (#1481): BORGH_TEST_SHOP_ENTRANCE=N starts the town
+ * fixture on the entrance of store N (store.txt order: 4 is the Alchemy
+ * shop) instead of the staircase, as a Priest stood on the Alchemist's
+ * entrance with a harmful stack. mon-util.c:monster_swap moves the player
+ * without entering the store. Test builds only. */
+static void place_on_fixture_shop_entrance(void)
+{
+	const char *spec = getenv("BORGH_TEST_SHOP_ENTRANCE");
+	int shop, y, x;
+	if (!spec) return;
+	if (sscanf(spec, "%d", &shop) != 1)
+		quit("borgh: BORGH_TEST_SHOP_ENTRANCE must be a store index");
+	for (y = 0; y < cave->height; y++) {
+		for (x = 0; x < cave->width; x++) {
+			struct loc grid = loc(x, y);
+			if (!square_isshop(cave, grid) || square_shopnum(cave, grid) != shop)
+				continue;
+			monster_swap(player->grid, grid);
+			player->upkeep->update |= PU_UPDATE_VIEW | PU_MONSTERS;
+			update_stuff(player);
+			printf("borgh: fixture placed the player on store %d's entrance\n", shop);
+			return;
+		}
+	}
+	quit("borgh: BORGH_TEST_SHOP_ENTRANCE names no store entrance");
+}
+#endif
+
 static void prepare_borg_start(void)
 {
 #ifdef BORGH_TEST_JUNK_CONSUMABLES
@@ -879,6 +908,9 @@ static void prepare_borg_start(void)
 		option_set("auto_more", auto_more);
 		square_set_feat(cave, player->grid, FEAT_MORE);
 		square_memorize(cave, player->grid);
+#ifdef BORGH_TEST_JUNK_CONSUMABLES
+		place_on_fixture_shop_entrance();
+#endif
 	}
 	if (opt_start_depth) {
 		bool auto_more = OPT(player, auto_more);

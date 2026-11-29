@@ -1007,15 +1007,44 @@ pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
     Some(false)
 }
 
+/// borg-reborn-rs (#1481): where ignoring a harmful stack would not take it
+/// out of the pack. obj-ignore.c:ignore_drop (684) drops an ignored carried
+/// object only off a shop square, and the first entry of
+/// ui-object.c:textui_cmd_ignore_menu (1724/1726) is "This item only" or,
+/// for a stack already marked, "Unignore this item". A Priest on the
+/// Alchemist's entrance toggled the mark 1,167 times at one game turn.
+///
+/// On a shop square, step to clear floor first (`Some(true)`), or leave the
+/// turn to other actions when no safe grid is next to it (`Some(false)`).
+/// Off it, a stack still marked ignored (it was marked on a shop square) is
+/// dropped plainly; cmd-pickup.c (77, 419) never picks an ignored object up
+/// again. `None`: the ignore menu takes the stack out of the pack.
+fn harmful_ignore_blocked(st: &mut BorgState, slot: usize) -> Option<bool> {
+    if engine::feat_is_shop(i32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat)) {
+        return Some(step_to_drop_floor(st).unwrap_or(false));
+    }
+    if engine::inven_object(&st.access, slot).is_some_and(|item| item.marked_ignored()) {
+        note_desc(st, "# Dropping ignored harmful stack ", slot as i32, ".");
+        drop_ignored_pack_stack(st, slot as i32);
+        return Some(true);
+    }
+    None
+}
+
 pub(crate) fn drop_surplus(st: &mut BorgState, drop: SurplusDrop) -> bool {
     let item = &st.items.items[drop.slot];
     if harmful_item(item, engine::kind_effects)
         && engine::kind(item.kind as usize).ignore == 0
     {
+        if crate::params::value(crate::params::Param::junk_harmful_ignore_off_shop) != 0 {
+            if let Some(acted) = harmful_ignore_blocked(st, drop.slot) {
+                return acted;
+            }
+        }
         // ui-object.c:textui_cmd_ignore_menu offers the individual
         // stack first and the known kind second. Leave the kind available
         // when the Borg could throw a fresh copy on a later trip.
-        let selection = if retain_for_throwing(st, item) { b'a' } else { b'b' };
+        let selection = if retain_for_throwing(st, &st.items.items[drop.slot]) { b'a' } else { b'b' };
         let slot = drop.slot as i32;
         note_desc(st, "# Discarding known harmful stack ", slot, ".");
         borg_keypress(st, key(b'k'));
