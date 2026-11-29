@@ -61,6 +61,10 @@ PINNED_TOWN_SETTINGS = [
     ("town_prepared_ccw_tail_percent", 0), ("town_prepared_tail_percent", 0), ("town_requirement_tail_percent", 0),
     # #1433: the Cure Critical Wounds are bought toward the DL10 gate from DL5.
     ("town_ccw_gate_floor_from_depth", 0),
+    # #1433 (owner, 2026-11-29): a little less Phase Door (knee 12 to 10, scale 175
+    # to 155, by class) postdates these routes; these two classes' old values.
+    ("town_staple_phase", 12), ("town_phase_curve_scale_percent", 175),
+    ("town_staple_phase__warrior", 16), ("town_phase_curve_scale_percent__warrior", 75),
     ("caution_recall_blow_model", 0),
     # #901: the confused attack by direction and the point-blank oil, shipped
     # after the incident.
