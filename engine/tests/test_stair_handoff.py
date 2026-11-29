@@ -932,6 +932,29 @@ class CcwShortageNoteTest(unittest.TestCase):
 
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class CcwRowTest(unittest.TestCase):
+    """#1486: the Cure Critical Wounds requirement of the live planner's model."""
+
+    def test_the_floor_is_the_rows_requirement_only_when_it_applies(self):
+        for case, extra in (("on", {}), ("off", {"BORG_PARAM_TOWN_CCW_GATE_FLOOR": "0"}), ("shallow", {})):
+            with self.subTest(case=case), tempfile.TemporaryDirectory(prefix="ccw-row-") as directory:
+                paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+                for path in paths.values():
+                    path.mkdir()
+                write_pborg_config(paths["user"])
+                shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+                env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
+                env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF=f"ccw-row-{case}", **extra)
+                result = subprocess.run(
+                    [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                     "--", "-seed", "101", "-race", "1", "-class", "5", "-menu-letters", "-keys", "250"],
+                    cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"ccw row passed: row-{case}", result.stdout)
+
+
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class UsableEscapesTest(unittest.TestCase):
     """#1438: the readiness teleport count is per use, from a real pack."""
 
@@ -964,6 +987,7 @@ class UsableEscapesTest(unittest.TestCase):
         "scrolls": {},
         "cooling-activation": {},
         "ready-activation": {},
+        "ready-activation-tryon": {},
     }
 
     def test_counts_each_use_once(self):

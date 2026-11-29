@@ -22,6 +22,7 @@ test_store_loop.py
 test_stair_handoff.py EmergencyStairHandoffTest
 test_stair_handoff.py TownRecallReadinessTest
 test_stair_handoff.py CcwShortageNoteTest
+test_stair_handoff.py CcwRowTest
 test_stair_handoff.py UsableEscapesTest
 test_stair_handoff.py WandAttackProbeTest
 test_stair_handoff.py HealingRestockTest
