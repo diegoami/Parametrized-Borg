@@ -16,9 +16,13 @@ no ESP Warrior) and used no cure, it sets `blind_cures_dry` to the think's
 `time.now` (a new `borg.rs` field). `borg_caution` then asks
 `borg_true_seeing_cure` **after the stair logic**, only in that think. A failed
 roll, a carried cure or `caution_blind_cure_chance` 0 therefore never reach
-True Seeing. At 0 play is unchanged, and `harness/pborg.yaml` sets nothing
-(owner, 2026-11-29: "flag stay"), so `smoke-borg-rs` is not re-recorded. The
-registry has 2722 parameters.
+True Seeing. Compiled 0 it changes nothing; **`harness/pborg.yaml` ships it at 1** (owner,
+2026-11-29: "it must be set to one"; an earlier word, "flag stay", was the
+flag staying behind a switch). `scripts/rerecord-smoke-borg-rs.sh` played the
+smoke suite with it: 4 of 4 games identical to `smoke-borg-rs`, so the
+reference is not re-recorded. Those games are 20,000 turns at DL1 to DL2 and
+never blind with a True Seeing, so this shows no regression, not that the flag
+fires. The registry has 2722 parameters.
 
 Review of #1499: a first version drank it inside the blind chain, ahead of the
 stair logic, so a blind Borg on a staircase could spend its turn on a potion
@@ -60,10 +64,9 @@ fires and that this game survived, not a rate.
 
 ### What is left and owner decisions
 
-- Whether to ship it: set `borg_param_caution_blind_true_seeing: 1` in
-  `harness/pborg.yaml` and re-record `smoke-borg-rs` in the same PR
-  (`scripts/rerecord-smoke-borg-rs.sh`), or measure it in the zoo first. Not
-  run here: no zoo request, and no smoke comparison with the flag on.
+- It ships at 1 without a zoo measurement (the owner's decision), so it is a
+  hypothesis. No zoo request was filed here; blind deaths with a True Seeing in
+  the pack, and True Seeing quaffs, are what to read first.
 - The placement is tested by source order (the cure is asked after both stair
   takes, is not in the heal chain, and needs the chain's dry marker); no game state with a staircase and a
   blind Borg was built.
