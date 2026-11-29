@@ -546,6 +546,11 @@ pub fn borg_spell_okay(st: &BorgState, spell: borg_spells) -> bool {
 
     // Do not cut into reserve mana (for final teleport)
     if st.borg.tr(BI_CURSP) - i32::from(as_.power) < reserve_mana {
+        // Tap Unlife costs no mana and can replenish the escape reserve.
+        if spell == TAP_UNLIFE && as_.power == 0 && crate::borg_fight_attack::necromancer_spell_scoring() {
+            return true;
+        }
+
         // nourishing spells okay
         if borg_spell_has_effect(spell_num, EF_NOURISH as u16) {
             return true;
