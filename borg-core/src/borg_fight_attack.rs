@@ -2321,6 +2321,7 @@ impl DruidBlast {
 fn druid_blast_score(
     st: &mut BorgState, cy: i32, cx: i32, blast: DruidBlast, unseen: &mut Vec<BelievedTarget>,
 ) -> i32 {
+    let spread = param(Param::unseen_belief) != 0 && param(Param::unseen_spread) != 0;
     let mut score = 0;
     blast.for_each_grid(cy, cx, |y, x, distance| {
         if !engine::square_in_bounds(x, y) {
@@ -2342,7 +2343,12 @@ fn druid_blast_score(
                         rsf(r, RSF_BR_SOUN)), BORG_ATTACK_MISSILE),
                     DruidBlast::Volcanic(_) => (blast.damage(distance, false, false), BORG_ATTACK_FIRE),
                 };
+                if spread {
+                    st.fight_attack.unseen_blast_slack =
+                        crate::borg_unseen_belief::blast_slack(blast.radius(), y - cy, x - cx);
+                }
                 score += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), dam, typ as i32, 0, unseen);
+                st.fight_attack.unseen_blast_slack = 0;
             }
         }
         if ag.take != 0 && st.takes.takes[usize::from(ag.take)].kidx != 0 {
