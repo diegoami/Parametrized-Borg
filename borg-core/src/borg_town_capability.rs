@@ -2061,6 +2061,21 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             add_csw_reserve(&mut model, stock, st.item_val.sv_potion_cure_serious, csw_weight);
         }
     }
+    // borg-reborn-rs (#1503, owner: "make it so that ALL objects increase in value,
+    // also the ones you buy at the black market, and maybe weapons and armors too,
+    // so that he might decide to buy something that is expensive"): every row's
+    // weight rises with the purse (`scale_for_wealth`), so a ware of any kind, from
+    // any shop, clears the pack slot and the weight it costs. Before the policy rows,
+    // which hold percents, not weights.
+    let ramp = |from: Param, percent: Param| wealth_ramp(gold_after_urgent, i64::from(param(from)), i64::from(param(percent)));
+    scale_for_wealth(&mut model, [
+        ramp(Param::town_wealth_healing_from, Param::town_wealth_healing_percent),
+        ramp(Param::town_wealth_escape_from, Param::town_wealth_escape_percent),
+        ramp(Param::town_wealth_protection_from, Param::town_wealth_protection_percent),
+        ramp(Param::town_wealth_speed_from, Param::town_wealth_speed_percent),
+        ramp(Param::town_wealth_stats_from, Param::town_wealth_stats_percent),
+        ramp(Param::town_wealth_all_from, Param::town_wealth_all_percent),
+    ]);
     // borg-reborn-rs (review of #1474, P1, P2): the tail percents this plan is
     // scored with, in a policy row appended last, after everything that reads
     // the row count (`count`) and the Cure Serious Wounds reserve (which is
@@ -2124,6 +2139,42 @@ fn wealth_ramp(gold: i64, from: i64, max: i64) -> i64 {
     let x = (i128::from(gold) - i128::from(from)) * 1000 / i128::from(from);
     let ramp = x * x * 1000 / (x * x + 1_000_000);
     ((i128::from(max) * ramp + 500) / 1000) as i64
+}
+
+/// The need categories whose weights rise with the purse, each on its own ramp
+/// (`scale_for_wealth`); the last takes every other row.
+const WEALTH_CATEGORIES: usize = 6;
+
+/// borg-reborn-rs (#1503): a capability row's wealth category: 0 healing, 1 escape
+/// (Recall and the teleports included), 2 protection (the resists, the combat buff
+/// and the remedies), 3 speed, 4 the stat potions, 5 every other row (the Black
+/// Market's wares are in whichever their effect puts them). None for a knee row
+/// (`STAPLES`, `HEAL_KINDS`: their weight encodes a decay) and the policy rows.
+fn wealth_category(id: usize) -> Option<usize> {
+    if id >= TAIL_POLICY || STAPLES.iter().any(|&(_, row)| row == id) || HEAL_KINDS.contains(&id) { return None; }
+    Some(match id {
+        HEAL | HEAL_RESERVE | WOUNDS | PREP_CCW | FIRST_CURE | CSW_RESERVE => 0,
+        PHASE | PHASE_RESERVE | RECALL | RECALL_RESERVE | TELEPORT | LEVEL | OTHER | DEV_ESCAPE => 1,
+        FIRE | COLD | RESPOIS | ACID | ELEC | BUFF | POISON | CONFUSION | BLIND | FEAR | CUT | STUN
+            | PREP_POISON | PREP_CONFUSION | PREP_FEAR | PREP_NEUTRALIZE => 2,
+        SPEED => 3,
+        i if (STATS..STATS + 5).contains(&i) => 4,
+        _ => 5,
+    })
+}
+
+/// borg-reborn-rs (#1503): raise the weight of every capability row by its
+/// category's percent (`wealth_category`). A rich Borg's budget never binds, so a
+/// higher weight matters against the pack slot and the weight a ware costs, which
+/// is what keeps an expensive ware out.
+fn scale_for_wealth(model: &mut Model, percents: [i64; WEALTH_CATEGORIES]) {
+    for id in 0..model.curves.len().min(TAIL_POLICY) {
+        let Some(category) = wealth_category(id) else { continue };
+        let percent = percents[category];
+        if percent > 0 && model.curves[id][1] > 0 {
+            model.curves[id][1] = model.curves[id][1].saturating_mul(100 + percent) / 100;
+        }
+    }
 }
 
 /// Put `row` at its own index: pad a model that stops short of it with the
@@ -2990,6 +3041,32 @@ mod tests {
         assert_eq!(wealth_copies(100_000_000, 3000, 4), 4, "never more");
         let rises: Vec<i32> = [3500, 4500, 5500, 7000, 9000, 15_000].iter().map(|&g| wealth_copies(g, 3000, 8)).collect();
         assert!(rises.windows(2).all(|w| w[0] <= w[1]) && rises[0] == 0 && rises[5] == 8, "monotone: {rises:?}");
+    }
+
+    /// #1503, owner: every object rises in value with the purse, each category on its
+    /// own ramp, the staples (knee rows) and the policy rows not at all. Recall, the
+    /// teleports, the resists, speed and the stat potions are in.
+    #[test]
+    fn every_row_weighs_more_with_a_large_purse_by_category_except_knees_and_policies() {
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 1000, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        let before = m.curves.clone();
+        scale_for_wealth(&mut m, [0; WEALTH_CATEGORIES]);
+        assert_eq!(m.curves, before, "0 = off");
+        scale_for_wealth(&mut m, [10, 20, 30, 40, 50, 60]);
+        for id in 0..COUNT {
+            let want = match wealth_category(id) { Some(c) => 1000 + 100 * (c as i64 + 1), None => 1000 };
+            assert_eq!(m.curves[id][1], want, "{} ({id})", NAMES[id]);
+        }
+        for (id, c) in [(HEAL, 0), (PREP_CCW, 0), (PHASE, 1), (RECALL, 1), (TELEPORT, 1), (LEVEL, 1), (FIRE, 2), (BUFF, 2),
+            (POISON, 2), (SPEED, 3), (STATS, 4), (STATS + 4, 4), (LIGHT, 5), (ATTACK, 5), (BOOKS, 5), (MONSTERS, 5)] {
+            assert_eq!(wealth_category(id), Some(c), "{}", NAMES[id]);
+        }
+        for id in [STAPLE_CLW, STAPLE_CSW, STAPLE_CCW, STAPLE_PHASE, STAPLE_OIL, STAPLE_FOOD, STAPLE_LIGHT, TAIL_POLICY, MULTI_CURE, WEALTH_POLICY] {
+            assert_eq!(wealth_category(id), None, "{} is not scaled", NAMES[id]);
+        }
+        m.curves[PHASE][1] = 0;
+        scale_for_wealth(&mut m, [10, 20, 30, 40, 50, 60]);
+        assert_eq!(m.curves[PHASE][1], 0, "a row with no weight stays without");
     }
 
     /// #1503: the gear weight's rise travels in the model's own row, after the

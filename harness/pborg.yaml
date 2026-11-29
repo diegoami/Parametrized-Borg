@@ -1436,31 +1436,42 @@ borg_param_town_recall_max: 5
 borg_param_town_invisible_max: 5
 
 # What a large purse wants (#1503, owner, 2026-11-29: borgs "sitting on" a big
-# purse "and not covering their needs"; wanted count rising, not linearly, with the
-# money to spend, healing first, then escape, then protection, and gear, armor too;
-# "100k" was an example, not a target; a hypothesis until borg-zoo measures it). A
-# rich Borg's budget never binds, so what it lacks is more copies wanted, not a
-# higher weight. Past a threshold (the purse after the urgent needs) the wanted
-# extra copies rise by x*x/(1+x*x) of the maximum, x the gold past the threshold over
-# the threshold: half at twice it, nine tenths at four times. The thresholds and
-# sizes are placeholders, not measured. Extra copies are valued, not a carry floor.
-# - healing: Cure Critical Wounds on the prepared row (town_prepared_ccw), from 3000
-#   gold, up to +4;
-# - escape: Phase Door on the reserve (town_phase_reserve; town_phase_max rises with
-#   it), from 6000, up to +3;
-# - protection: each of the poison, confusion and fear remedy rows, from 12000, up
-#   to +2;
-# - gear, armor too: the weight of gear (borg_town_w_power) rises by up to +100
-#   percent from 5000: it matters against the pack slot and the weight a piece costs
-#   (a heavy armor). The model carries the percent (a policy row), so a plan replays
-#   as scored.
-# 0 = off.
+# purse "and not covering their needs"; value rising, not linearly, with the money to
+# spend, healing first, then escape, then protection; ALL objects, the Black Market's
+# and weapons and armor too, so that a rich Borg decides to buy something expensive;
+# "100k" was an example, not a target). A hypothesis until borg-zoo measures it, and
+# every threshold and size below is a placeholder, not derived from any purse.
+# A rich Borg's budget never binds, so an expensive ware is kept out by the pack slot
+# and the weight it costs against its value, and a requirement it has met stays met.
+# So two things rise on the same ramp, nothing up to the threshold (the purse after
+# the urgent needs), then x*x/(1+x*x) of the maximum, x the gold past the threshold
+# over the threshold: half the maximum at twice the threshold, nine tenths at four times:
+# - the weight of every row of a category (_percent): healing (the heal curve and
+#   reserve, wounds, Cure Critical Wounds, the first cures); escape (Phase Door,
+#   Word of Recall, teleports, level escapes, escape devices); protection (the
+#   resists, the combat buff, the remedies for poison, confusion, blindness, fear,
+#   cuts, stun); speed; the stat potions; and all (every other kind of ware, the Black
+#   Market's by their effect). The staples' knee rows are not scaled;
+# - the copies wanted (_copies) of the first three: Cure Critical Wounds on the
+#   prepared row, Phase Door on the reserve (town_phase_max rises with it), and each
+#   poison, confusion and fear remedy row. Valued, not a carry floor.
+# Gear (armor, weapons, rings: borg_town_w_power) has its own ramp, carried in the
+# model as a policy row. 0 = off.
 borg_param_town_wealth_healing_from: 3000
+borg_param_town_wealth_healing_percent: 100
 borg_param_town_wealth_healing_copies: 4
 borg_param_town_wealth_escape_from: 6000
+borg_param_town_wealth_escape_percent: 75
 borg_param_town_wealth_escape_copies: 3
 borg_param_town_wealth_protection_from: 12000
+borg_param_town_wealth_protection_percent: 50
 borg_param_town_wealth_protection_copies: 2
+borg_param_town_wealth_speed_from: 20000
+borg_param_town_wealth_speed_percent: 50
+borg_param_town_wealth_stats_from: 30000
+borg_param_town_wealth_stats_percent: 50
+borg_param_town_wealth_all_from: 4000
+borg_param_town_wealth_all_percent: 50
 borg_param_town_wealth_gear_from: 5000
 borg_param_town_wealth_gear_percent: 100
 borg_param_town_phase_reserve_percent: 150
