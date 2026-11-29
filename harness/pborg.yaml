@@ -258,6 +258,16 @@ borg_param_town_departure_free_slots: 2
 borg_param_town_quiver_trim_reserve: 40
 # #1256: unload on arrival, try a lighter loadout, then shop within the allowance.
 borg_param_town_shop_overloaded: 2
+# #1473: on arrival, first sell, store or drop what the town planner itself
+# would shed (spare books, devices, its own surplus), and try the lighter Home
+# loadout before spending Recall, Cure Critical Wounds or a teleport escape.
+# Supply surplus then goes cheapest per pound first, and those copies only
+# while the pack is encumbered. A CL13 Mage dropped 8 Recall and 5 CCW on
+# arrival, then sold 14 lb of books, a staff and a potion and bought 8 Recall
+# back. Shipped on as a fix (RULES 28); the effect on play is not measured.
+# 0 and 0 = #1256's order.
+borg_param_town_arrival_planned_disposals: 1
+borg_param_junk_drop_by_value: 1
 
 # What goes home first (#859, owner: "prefer objects that they have an
 # abundance of, typically healing potions and phase doors, ideally we want

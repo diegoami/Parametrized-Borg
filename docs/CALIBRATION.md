@@ -996,8 +996,8 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_confusion_cure_when_stuck` | 0 | flag | 0–1 | `borg_caution.rs:2352` |
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2166` |
-| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:3939` |
-| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:3932` |
+| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:4003` |
+| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:3996` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:1557` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1560` |
 | `town_csw_reserve_percent` | 0 | percent | 0–1000 | `borg_town_capability.rs:1903` |
@@ -1197,8 +1197,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 | `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2647` |
 | `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2647` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1104` |
-| `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1548` |
-| `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1529` |
+| `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1631` |
+| `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1597` |
 
 - **Phase Door in town:** a capability row, "phase" (`PHASE`), on its own curve
   (weight `borg_town_w_escape` times exposure, scaled by
@@ -1336,7 +1336,7 @@ The registry now holds **2280** parameters (2276 before; four added).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_ranged_reserve` | 0 | count | 0–100 | `borg_town_capability.rs:1528` |
+| `town_ranged_reserve` | 0 | count | 0–100 | `borg_town_capability.rs:1567` |
 | `town_hunt` | 0 | flag | 0–1 | `borg_town_hunt.rs:22` |
 | `town_hunt_ranged_bonus_percent` | 0 | percent | 0–1000 | `borg_town_hunt.rs:198` |
 | `town_hunt_min_hp_percent` | 0 | percent of max HP | 0–100 | `borg_town_hunt.rs:140` |
@@ -3395,7 +3395,7 @@ digger 500 gold.
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:1616` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1167` |
 | `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1405` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:3523` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:3587` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -6672,7 +6672,7 @@ The shipped `harness/borg.txt` sets `town_light_reserve_turns = 20000`.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_light_reserve_turns` | 0 | turns | 0–60000 | `borg_town_capability.rs:1523` |
+| `town_light_reserve_turns` | 0 | turns | 0–60000 | `borg_town_capability.rs:1562` |
 | `town_lantern_upgrade_power` | 0 | power | 0–100000 | `borg_town_shadow.rs:185` |
 
 The reserve target is the larger of the configured amount and planned
@@ -7523,11 +7523,11 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_prepared_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1633` |
-| `town_prepared_poison` | 3 | copies | 1–20 | `borg_town_capability.rs:1530` |
-| `town_prepared_invisible` | 4 | copies | 1–20 | `borg_town_capability.rs:1532` |
-| `town_prepared_curse` | 2 | copies | 1–20 | `borg_town_capability.rs:1531` |
-| `town_prepared_confusion` | 2 | copies | 1–20 | `borg_town_capability.rs:1532` |
-| `town_prepared_fear` | 2 | copies | 1–20 | `borg_town_capability.rs:1533` |
+| `town_prepared_poison` | 3 | copies | 1–20 | `borg_town_capability.rs:1719` |
+| `town_prepared_invisible` | 4 | copies | 1–20 | `borg_town_capability.rs:1721` |
+| `town_prepared_curse` | 2 | copies | 1–20 | `borg_town_capability.rs:1720` |
+| `town_prepared_confusion` | 2 | copies | 1–20 | `borg_town_capability.rs:1721` |
+| `town_prepared_fear` | 2 | copies | 1–20 | `borg_town_capability.rs:1722` |
 | `town_staple_decay_percent` | 80 | percent | 0–100 | `borg_town_capability.rs:1579` |
 | `town_staple_clw` | 0 | copies | 0–99 | `borg_town_capability.rs:1583` |
 | `town_staple_csw` | 0 | copies | 0–99 | `borg_town_capability.rs:1584` |
@@ -7536,7 +7536,7 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1467` |
 | `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:1714` |
 | `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:1715` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:3564` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:3628` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7623,7 +7623,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:3738` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:3802` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1651` |
 
 ## Grouped monster messages (#915)
@@ -7918,9 +7918,9 @@ These are P9 candidates. The shipped settings are neutral during P8.
 |---|---|---|---|---|
 | `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:326` |
 | `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:327` |
-| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:3933` |
+| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:3997` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1307` |
-| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:3572` |
+| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:3636` |
 | `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1686` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1187` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:260` |
@@ -9143,7 +9143,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1168` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1160` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1219` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9157,7 +9157,7 @@ cannot be selected. Zero disables this trim.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_quiver_trim_reserve` | 0 | usable quivered ammunition | 0–999 | `borg_town_live.rs:1028` |
+| `town_quiver_trim_reserve` | 0 | usable quivered ammunition | 0–999 | `borg_town_live.rs:1199` |
 
 ## Town-arrival unloading and weight-limited shopping (#1256)
 
@@ -9194,7 +9194,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:727` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:730` |
 
 ### Drops from clear floor (#1397)
 
@@ -9208,7 +9208,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1375` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1514` |
 
 ### Spare lanterns (#1413)
 
@@ -9471,7 +9471,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2369` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2459` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:256` |
 
@@ -10034,3 +10034,67 @@ smallest pile whether or not it is empty. Staffs keep their own switch,
 | `inventory_device_charged_stack` | 0 | 1 | flag | 0–1 | see `params.rs` |
 
 [Handover](handover/2026-11-29-1475-wand-rod-stack.md)
+
+## Arrival unload: the planner's disposals first, then the cheapest copies (#1473)
+
+A CL13 Mage on Track P `f5db1d16` (borg-cemetery
+`incidents/2026-11-29-mage-town-recall-churn`) arrived at 97.8 lb. The
+arrival unload (`unload_arrival_kit`, `town_shop_overloaded = 2`) dropped 37
+supply copies, among them 8 Word of Recall and 5 Cure Critical Wounds,
+because `surplus_drop` ranked copies only by their fractional surplus over a
+fixed target (Recall: 8 over `town_recall_reserve` 2, the first). The town
+planner then sold three spare Books of Magic Spells, an unknown Potion of
+Constitution and a Staff of Detect Evil (14.2 lb, its own dispositions, which
+the unload never consulted) and bought 8 Recall back.
+
+- `town_arrival_planned_disposals`: before the unload drops any supply
+  surplus, it carries out the planner's first pack disposal (a sale, a drop
+  or a Home deposit, `borg_town_shadow::live_disposal`, in the planner's own
+  room-freeing order and ahead of its purchases). While the pack is
+  encumbered (allowance below 0) it tries the lighter Home loadout before a
+  protected copy goes.
+- `junk_drop_by_value`: the supply copy that goes next is the one whose
+  removal costs the carried-supply curves least per pound
+  (`Model::removal_loss` over the copy's weight). Word of Recall, Cure
+  Critical Wounds and the teleport and level escapes
+  (`Model::protected_supply`) go only after every other copy, and only while
+  the pack is encumbered, never for the departure room alone. The fractional
+  surplus breaks ties. The same rule serves the slowed dungeon drop
+  (`borg_drop_slow` with `town_shop_overloaded = 2`).
+
+After the review of #1476 (Codex, `37508eee`):
+
+- the Cure Critical Wounds the next depth band's gate wants
+  (`ccw_gate_floor`) are a hard floor for every drop, active prepared row or
+  not; `Model::protected_supply` knows Cure Critical Wounds by its kind (its
+  staple row exists only from `town_variety_min_depth`);
+- with both switches on, the live planner never sells or drops a protected
+  copy (it values Cure Critical Wounds low, #1433, and sold 6 of 9 to make
+  room after the torch purchases); Home deposits stay its own;
+- the purchases after the arrival can use up the departure room: when the
+  planner would leave short of it, the departure trim drops supply surplus by
+  the same rule, then deposits protected surplus at the Home (within
+  `deposit_fits` and the visit's Home moves), with no purchases until the
+  Borg leaves; a quiver trim and the lighter Home loadout come before any
+  protected copy;
+- in town, the copies of the chosen stack that its targets let go and the
+  weight still needs are dropped in one command
+  (`Model::removable_copies`).
+- after the re-review (`3b0fed2e`): a Home deposit the Home refused this
+  visit or would not take now is not chosen again, by the departure deposit
+  or the arrival pre-pass; and a departure trim in progress counts as a
+  loadout in preparation, so the lighter swap it starts may acquire its
+  piece. A refused sale or deposit is kept out of the shared dispositions
+  every live selector reads (second re-review, `a2c5f8bd`).
+
+Both ship 1 as a fix (RULES 28). The effect on play is not measured. The
+native regression is `engine/tests/test_town_arrival_unload.py` with the
+fixture `arrival-supply-surplus.build` (seed 105: no town monster interrupts
+the first visit; a visit ends at the first think below the town).
+
+| Parameter | Default | Unit | Range | Read at |
+| --- | --- | --- | --- | --- |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:854` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:807` |
+
+[Handover](handover/2026-11-29-1473-arrival-unload-order.md)
