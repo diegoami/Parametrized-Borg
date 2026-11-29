@@ -21,7 +21,7 @@ for a window of time:
     python3 scripts/ci-contention.py [--days 7 | --since 2026-11-26 [--until 2026-11-27]]
                                      [--slots N] [--json]
 
-The window is [--since 00:00 UTC, end of --until), or the last --days days.
+The window is [--since 00:00 UTC, the midnight after --until), end exclusive, or the last --days days.
 The runs listing returns at most 1,000 runs per query, so the window is split
 into smaller time ranges until each fits, and the number of runs collected
 must equal the number GitHub reports for the whole window, or the script
@@ -99,9 +99,11 @@ def list_runs(repo, workflow, lo, hi, fetch=gh, cap=SAFE):
 
 
 def jobs_of(repo, run_id, fetch=gh):
+    """Every job of a run, of every attempt (`filter=all`: the endpoint's default is the latest attempt,
+    and an earlier attempt's jobs held runners too)."""
     out, page = [], 1
     while True:
-        batch = fetch(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100&page={page}').get('jobs', [])
+        batch = fetch(f'repos/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page=100&page={page}').get('jobs', [])
         out += batch
         if len(batch) < 100:
             return out
@@ -126,7 +128,8 @@ def collect(repo, workflow, lo, hi, fetch=gh):
             if job.get('conclusion') == 'skipped' or not created or not started or not job.get('runner_name'):
                 continue  # never took a runner
             jobs.append({'created': created, 'started': started, 'completed': parse_time(job.get('completed_at')),
-                         'name': job['name'], 'run': run['id'], 'branch': run.get('head_branch')})
+                         'name': job['name'], 'run': run['id'], 'attempt': job.get('run_attempt', 1),
+                         'branch': run.get('head_branch')})
     return jobs, {'runs': len(runs), 'expected': expected}
 
 
@@ -181,17 +184,25 @@ def describe(waits):
 
 
 def running_when_delayed(reborn, zoo, zoo_samples, threshold=THRESHOLD):
-    """For the zoo jobs of the window that waited over `threshold` s: how many jobs (both sides, and the
-    zoo's alone) held runners when each was created. `reborn` and `zoo` are every job, carry-in included."""
-    both, alone = [], []
+    """For the zoo jobs of the window that waited over `threshold` s, at the moment each was created: the
+    jobs running on both sides, the zoo's alone, ours, and **our share** of those running (ours / both),
+    summarised over the delayed jobs. The share is computed for each job and then summarised: the median
+    of a difference is not the difference of medians. `reborn` and `zoo` are every job, carry-in included."""
+    both, alone, ours, share = [], [], [], []
     for job in zoo_samples:
         if wait(job) > threshold:
-            mine = running_at(job['created'], zoo)
+            mine, ours_now = running_at(job['created'], zoo), running_at(job['created'], reborn)
             alone.append(mine)
-            both.append(mine + running_at(job['created'], reborn))
+            ours.append(ours_now)
+            both.append(mine + ours_now)
+            share.append(ours_now / (mine + ours_now) if mine + ours_now else 0.0)
     return {'jobs': len(both),
             'both_median': percentile(both, 0.5), 'both_p90': percentile(both, 0.9),
-            'zoo_median': percentile(alone, 0.5), 'zoo_p90': percentile(alone, 0.9)}
+            'zoo_median': percentile(alone, 0.5), 'zoo_p90': percentile(alone, 0.9),
+            'reborn_median': percentile(ours, 0.5), 'reborn_p90': percentile(ours, 0.9),
+            'reborn_share_median': None if not share else round(percentile(share, 0.5), 3),
+            'reborn_share_p90': None if not share else round(percentile(share, 0.9), 3),
+            'reborn_share_mean': None if not share else round(statistics.mean(share), 3)}
 
 
 def attribute_delays(reborn, zoo, zoo_samples, slots, threshold=THRESHOLD):
@@ -240,7 +251,10 @@ def render(result, coverage=None):
                  'a lower bound of the slot count, counting these two workflows only')
     d = result['running_when_zoo_delayed']
     lines.append(f'jobs running when a delayed (over {THRESHOLD:.0f} s) zoo job was created: both sides median {d["both_median"]}, '
-                 f'p90 {d["both_p90"]}; the zoo alone median {d["zoo_median"]}, p90 {d["zoo_p90"]} ({d["jobs"]} jobs)')
+                 f'p90 {d["both_p90"]}; the zoo alone median {d["zoo_median"]}, p90 {d["zoo_p90"]}; ours median {d["reborn_median"]}, '
+                 f'p90 {d["reborn_p90"]} ({d["jobs"]} jobs)')
+    lines.append(f'our share of the running jobs at those moments (per delayed job, then summarised): median {d["reborn_share_median"]}, '
+                 f'mean {d["reborn_share_mean"]}, p90 {d["reborn_share_p90"]}')
     if 'assumed_cap_scenario' in result:
         s = result['assumed_cap_scenario']
         lines += ['', f'ASSUMED-CAP SCENARIO, not a finding: if there were {s["slots"]} slots, the delayed zoo jobs waited because',
@@ -252,7 +266,7 @@ def window_of(args, now=None):
     now = now or datetime.datetime.now(datetime.timezone.utc)
     day = lambda text: datetime.datetime.fromisoformat(text).replace(tzinfo=datetime.timezone.utc)  # noqa: E731
     if args.since:
-        return day(args.since), day(args.until or args.since) + datetime.timedelta(days=1) - datetime.timedelta(seconds=1)
+        return day(args.since), day(args.until or args.since) + datetime.timedelta(days=1)   # the next midnight, exclusive
     return now - datetime.timedelta(days=args.days), now
 
 
