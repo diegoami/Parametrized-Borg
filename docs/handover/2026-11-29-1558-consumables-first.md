@@ -17,7 +17,7 @@ order is exactly as written, so play is unchanged.
 | `borg_recover` costly cuts | CLW staff, Staff of Curing, rods, heal activations, CCW | activations, CCW, then the staffs and rods |
 | `borg_recover` costly blindness | ... CLW potion, **CLW staff**, CSW, CCW, Staff/Rod of Curing | the CLW staff after CCW |
 | `borg_recover` heal damage (the second effect) | Rod of Healing, CSW, CCW, activation | CSW, CCW, the rod, the activation |
-| `borg_caution` blindness | ... CLW potion, **CLW staff**, CSW, CCW, Staffs of Healing and Curing, !Healing | the CLW staff after CCW; !Healing stays last |
+| `borg_caution` blindness | ... CLW potion, **CLW staff**, CSW, CCW, Staffs of Healing and Curing, !Healing | the CLW staff after CCW, both staffs after !Healing (review) |
 | `borg_caution` poison | spells, !Neutralize, activations, **Staff of Curing**, the mushrooms, CCW, spells, Staff of Healing | the Staff of Curing after CCW |
 
 The device stays the fallback. A consumable that is absent, unusable, or held
@@ -28,8 +28,8 @@ scrolls, and an unreadable scroll leaves the device as the fallback.
 Left out on purpose: the combat and emergency heals (`borg_heal`, the Recall
 wait, the questor heal). There a Rod of Healing and a wound potion do not meet
 the same need, because the chains pick by heal size under danger. The cheap
-cure chains (activations and spells only, no staff or rod) and the confusion
-chains were left alone too, since they already try their consumables first.
+cure chains (activations and spells only, no staff or rod) are left alone.
+The confusion chain is converted in the review fixes below.
 
 ### How it was checked
 
@@ -45,7 +45,7 @@ chains were left alone too, since they already try their consumables first.
 both a consumable and a device. A synthetic build cannot start hurt
 (`synthetic-build.c` sets `chp = mhp`, the `observed` HP is only validated),
 and none starts blind, stunned or poisoned. The chains are unit-tested only
-through their tag lists. Nothing measures that the change pays (RULES 14): it
+through their tag lists (the review added a played Recall decision). Nothing measures that the change pays (RULES 14): it
 is a hypothesis.
 
 ### Review of #1569
@@ -72,7 +72,7 @@ The review (relayed on the PR) found:
 - The branch now has `track-p` (`619fdae`) merged in, and the citations were
   refreshed. Smoke is still 4/4 identical to `smoke-borg-rs`.
 
-
+### For the owner
 
 - Whether the heal activations (`Other`) should also count as devices. The
   issue names staffs and rods, so they keep their places here.
