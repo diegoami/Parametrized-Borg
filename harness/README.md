@@ -107,11 +107,49 @@ With no `BORG_CORE` a run plays the core `harness/pborg.yaml` names, borg-rs
 | `supervise.py` | Runs the game as a supervised child (wall and stall timeouts); `process.json` records its outcome |
 | `play.sh` | A town session (#191): `play.sh OUTDIR [CHARACTERS]`. The X11 build (`watch-borg.sh --build-only`), `BORG_TOWN_PLAYER=1` (the player has the controls in town, the Borg in the dungeon), the state records (`state.jsonl`), the object log (`objects.log`), the trace, then `feedback.sh`. Not a measured run. Needs a display, X11 bitmap fonts (`xfonts-base`) and a UTF-8 locale |
 | `feedback.sh` | The end-of-session feedback: `feedback.md` and `corrections.jsonl` (`{"line": N, "text": ...}`, N an object log line). Copied from borg-rs |
-| `pborg.yaml` | The shipped PBorg settings, including class overrides. The harness and Zoo apply run overrides directly to this YAML and record the SHA-256 of the effective `user/pborg.yaml`. Use `PBORG_SET="name=value;..."` to override an existing key for a harness run. |
+| `pborg.yaml` | The shipped PBorg settings, including class overrides. The harness and Zoo apply run overrides directly to this YAML and record the SHA-256 of the effective `user/pborg.yaml`. Use `PBORG_SET="name=value;..."` to set a core parameter or override an existing key for a harness run. |
 | `scary_monsters.txt` | The scary list selected by `borg_scary_list` (the errands plans that sat beside it in `plans/` were retired, #1339). |
 | `profiles/` | The reborn core's profiles (`reborn-default.txt`; `BORG_CORE=reborn` only), [docs/architecture/reborn-layers.md](../docs/architecture/reborn-layers.md) *Cross-cutting*, *Parameters* |
 | `suites/` | `smoke`, `full` (9 classes × 5 seeds × 100,000 turns, race = (class + k) % 11), and their `-exact` variants |
 | `reference/` | `smoke-borg-rs`: the default (borg-rs) core's smoke outputs (#606). `smoke-rust`, `full-rust`, `smoke-exact-rust`: the reborn core's (`BORG_CORE=reborn`) outputs at the commit their `REFERENCE` names; regression references, not oracles. CI compares `smoke-borg-rs`, `smoke-rust` and `smoke-exact-rust`, and `full-rust` with the test-features build when its scope asks for full |
+
+### Optional borg-rs profiles
+
+Use these overrides with the shipped template. Zoo arms can use the same
+keys in their settings mapping.
+
+- Recall-first shopping uses
+  `PBORG_SET="borg_param_town_shop_overloaded=0;borg_param_town_loadout_power_loss=1"`.
+  Vary the allowance to change how much equipment power the exchange may spend.
+- To repeat the reserve-spell overexertion experiment with the previous
+  damage-only and faint settings, use
+  `PBORG_SET="borg_param_attack_reserve_spell_overexert=1;borg_param_attack_reserve_spell_damage_only=1;borg_param_attack_reserve_faint_percent=25"`.
+  The pinned Zoo pilot used a separate arm with a faint threshold of 100. [borg-zoo#675](https://github.com/diegoami/borg-zoo/issues/675)
+- For a custom breeder policy that starts with the shipped policy 3's
+  six switch values, use this mapping and adjust the switches for each arm.
+
+  ```yaml
+  borg_param_caution_breeder_policy: -1
+  borg_param_caution_breeder_fight: 1
+  borg_param_danger_hunt_breeder_no_acid_fear: 1
+  borg_param_recover_rest_breeders: 1
+  borg_param_caution_breeder_stoppable: 1
+  borg_param_caution_breeder_avoid: 0
+  borg_param_caution_breeder_exit: 0
+  ```
+
+  These values cover the switches only. Policy 3 also enables the lost-level
+  Recall behavior. When porting a historical custom Zoo arm to a newer
+  specimen, carry its six effective switch values explicitly. The pinned
+  breeder-hold pilot, normal pilot, small and medium arms inherited the
+  six values above from `6062b84a`. Their additional hold rule requires
+  that specimen. [borg-zoo#627](https://github.com/diegoami/borg-zoo/issues/627)
+
+Old profiles that set `escape_teleport_landing_either`,
+`caution_ranged_vs_immobile`, `caution_immobile_no_return`, or
+`caution_confusion_cure_when_stuck` load with a warning. Remove those lines
+for a current run. Use the original pinned specimen to replay the historical
+teleport or immobile-mode comparisons.
 
 ## The run contract and the logs
 

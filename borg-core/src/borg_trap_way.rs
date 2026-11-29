@@ -524,7 +524,7 @@ fn stair_cost(st: &mut BorgState, stairs: &[loc], through_traps: bool) -> u8 {
         }
     }
     let was = std::mem::replace(&mut st.flow.through_traps, through_traps);
-    borg_flow::borg_flow_spread_stairs(st, 250, false, true, false, -1, false);
+    borg_flow::borg_flow_spread(st, 250, false, true, false, -1, false);
     st.flow.through_traps = was;
     st.flow.cost_at(st.borg.c.y, st.borg.c.x)
 }

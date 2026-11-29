@@ -249,23 +249,15 @@ borg_param_town_store_only_overweight: 1
 # room free. Before, storing stopped at the bare allowance, and a Borg with
 # 20,000 gold could not take a 0.5 lb Recall. 0 = off. Hypotheses, to be
 # measured in the zoo.
-# The class files set the weight buffer for each class in tenths of a pound.
+# The weight buffer is in tenths of a pound. Class exceptions are below.
 
-borg_param_town_departure_free_weight: 50
+borg_param_town_departure_free_weight: 100
 borg_param_town_departure_free_slots: 2
 # #1168, #1199: plain shots to keep when trimming the quiver in town.
-# The class files set the reserve for each playable class. The fallback
-# is 0, which disables trimming when there is no class override.
+# A reserve of 0 disables trimming. Class exceptions are below.
+borg_param_town_quiver_trim_reserve: 40
 # #1256: unload on arrival, try a lighter loadout, then shop within the allowance.
 borg_param_town_shop_overloaded: 2
-borg_param_town_quiver_trim_reserve: 0
-# Recall-first trial when town_shop_overloaded is 0. A positive value allows
-# a safe lighter exchange with up to this much equipment power loss.
-borg_param_town_loadout_power_loss: 1
-# #1397: a town drop planned on a shop entrance, stairs or a pile first
-# steps to clear floor, so the drop is ignored where it lies and is not
-# picked up again. 0 drops wherever the Borg stands.
-borg_param_town_drop_clear_floor: 1
 
 # What goes home first (#859, owner: "prefer objects that they have an
 # abundance of, typically healing potions and phase doors, ideally we want
@@ -409,15 +401,14 @@ borg_param_item_use_star_enlightenment: 1
 # dependent"): after this many copies of a staple carried or bought, each
 # further copy is worth staple_decay_percent of the copy before, so 40 Cure
 # Light Wounds do not outbid a first Remove Curse. 0 = no decay for that
-# kind. The class files (below) set Cure Light and Serious Wounds, Phase Door
-# and oil per class; food, light and Cure Critical Wounds are common.
+# kind. Class exceptions for CLW, CSW, Phase Door and oil are below.
 
 borg_param_town_staple_decay_percent: 80
 borg_param_town_staple_clw: 6
 borg_param_town_staple_csw: 6
 borg_param_town_staple_ccw: 4
-borg_param_town_staple_phase: 6
-borg_param_town_staple_oil: 6
+borg_param_town_staple_phase: 12
+borg_param_town_staple_oil: 10
 borg_param_town_staple_food: 4
 borg_param_town_staple_light: 4
 
@@ -469,8 +460,7 @@ borg_param_town_fear_cure_count: 0
 # finding is another concern), and an entry is kept at range only while one of
 # its blows is something the character is not protected from (Free Action for
 # paralysis; resist confusion, poison, blindness, fear; drains, theft and
-# disenchantment have none). 0 = the entries are not read. borg-zoo measures it
-# against shipped and against caution_ranged_vs_immobile 2.
+# disenchantment have none). 0 = the entries are not read.
 borg_param_caution_ranged_only: 0
 
 # Confusion cures to keep while not confused (#837, owner 2026-11-21: "carry
@@ -569,17 +559,16 @@ borg_param_prepared_recall_depth: 5
 # fraction. The checked depth is rounded down.
 borg_param_town_recall_prepared_depth_percent: 100
 
-# #1217: the folded class files set DL2 one CL above the mixed exploration
-# cap and set separate minimum levels for DL3–4 and DL5–9. The common DL2
-# CL minimum is 0, which disables it for classes without an override.
-# Changing the gate for a class requires editing that class's line.
+# #1217: DL2 has a minimum character level with class exceptions below.
+# A zero minimum character level disables the gate. DL3–4 and DL5–9
+# have separate minimums.
 # A zero HP minimum disables that gate.
 # #768: a positive margin allows a deeper level before CL50. The mid-depth
 # limit applies to classes other than Mage and Necromancer. Those two use
 # the mid character-level limit and the deep ramp.
 borg_param_prepared_clevel_depth_margin: 0
 borg_param_prepared_dl2_min_hp: 0
-borg_param_prepared_dl2_min_clevel: 0
+borg_param_prepared_dl2_min_clevel: 9
 borg_param_prepared_cure_min: 2
 borg_param_prepared_cure_until_clevel: 30
 borg_param_prepared_mid_max_depth: 19
@@ -1122,11 +1111,11 @@ borg_param_flow_leash_take_max_level: 20
 # class-specific maximum HP threshold. Off for P8 (#1201, owner 2026-11-24,
 # borg-zoo#754). Mixed can apply as soon as its own conditions are met.
 borg_param_explore_breadth_first: 0
-borg_param_explore_bfs_max_hp: 25
+borg_param_explore_bfs_max_hp: 28
 borg_param_explore_bfs_slack: 0
 # The threshold by level (per class with __<class>): max HP below
 # explore_bfs_max_hp + explore_bfs_hp_per_level x CL.
-borg_param_explore_bfs_hp_per_level: 0
+borg_param_explore_bfs_hp_per_level: 2
 # #1110 (owner, 2026-11-23: "plan a little more food and light if we do
 # that"): while breadth-first exploration applies, the town planner's food
 # target (the five-ration floor included) and light goal (the light reserve
@@ -1171,8 +1160,8 @@ borg_param_explore_mix_max_radius: 6
 borg_param_explore_mix_radius_dp: 300
 borg_param_explore_mix_step_dp: 100
 borg_param_explore_mix_max_radius_dp: 1000
-# Level cap for the mixed walk (per class in the class files; 50 = no cap).
-borg_param_explore_mix_max_clevel: 50
+# Level cap for the mixed walk, with class exceptions below. 50 = no cap.
+borg_param_explore_mix_max_clevel: 8
 # #1220: 1 uses max(1, CL - DL + 1) for the class cap and all three radius
 # growth values. 0 uses CL. The leash gate and contact damage use real depth.
 borg_param_explore_mix_depth_adjusted_level: 1
@@ -1248,12 +1237,10 @@ borg_param_caution_poisoned_no_cure_retreat_hp_percent: 0
 borg_param_caution_heal_outmatched_min_loss: 50
 
 # Healing potions to keep, in percent of max HP (#491, #487): bought first,
-# never sold below. Every class sets its own value in the class files (300
-# for Mages, 100 for Warriors), so this common line is not used now.
-# Change together: borg_param_town_heal_curve_scale_percent.
-# Impact: set to 200, 0 of 6 test games play differently.
+# never sold below. Class exceptions include 300 for Mages and 100 for
+# Warriors. Change together with borg_param_town_heal_curve_scale_percent.
 
-borg_param_town_heal_reserve_hp_percent: 100
+borg_param_town_heal_reserve_hp_percent: 200
 
 # Count the real HP a potion restores towards the reserve (#487); 0 = count
 # speed-weighted HP.
@@ -1267,13 +1254,13 @@ borg_param_town_heal_reserve_real_hp: 1
 # line is not used now.
 # Impact: set to 250, 0 of 6 test games play differently.
 
-borg_param_town_heal_curve_scale_percent: 125
+borg_param_town_heal_curve_scale_percent: 100
 
 # Phase Door and flasks of oil by class (#682, owner 2026-11-19). The Phase
 # Door curve stretches as healing's (weight and demand together); the oil
 # scale weights each flask's thrown damage (flasks kept as lantern fuel are
-# not changed). 100 = before #682. Each class sets its own in its class file.
-borg_param_town_phase_curve_scale_percent: 100
+# not changed). 100 = before #682. Class exceptions are below.
+borg_param_town_phase_curve_scale_percent: 175
 borg_param_town_oil_curve_scale_percent: 100
 
 # #1119: first discretionary radius-one room-lighting cast needs evidence of darkness.
@@ -1518,12 +1505,10 @@ borg_param_escape_phase_lost_mana: 1
 
 # The lone-slow bundle (#878, shipped by the owner 2026-11-22, #1046: "I would
 # turn on lone_wolf"). From the Mage 461220874 that retreated from one white
-# worm mass instead of killing it with Magic Missile. Six settings, shipped
-# together as measured: a caster kills a lone slow monster at range before
-# retreat and Phase Door (lone_slow_attack; radius 3, 2 casts, 25% of HP, the
-# compiled defaults); the Phase rule and the reserve spell judge danger
-# without fear (poison and breeder fear terms off); no reserve-spell cast when
-# the expected damage during the faint reaches 25% of HP; the unseen-bump
+# worm mass instead of killing it with Magic Missile. A caster kills a lone
+# slow monster at range before retreat and Phase Door (lone_slow_attack; radius 3, 2 casts, 25% of HP, the
+# compiled defaults); the Phase rule judges danger
+# without fear (poison and breeder fear terms off), and the unseen-bump
 # Phase Door only for a bump at most 20 game turns old and danger at least 5.
 # borg-zoo reborn-lone-slow (900 starts, lone-slow-296adfbf): 13 deaths
 # against 25, 20 rescued, 8 newly killed, p = 0.04. Its parts alone (lone,
@@ -1534,8 +1519,6 @@ borg_param_lone_slow_attack: 1
 borg_param_escape_phase_lost_damage_only: 1
 # #1083: count the running poison in Phase, outmatched healing and fleeing.
 borg_param_escape_phase_lost_poison_pending: 0
-borg_param_attack_reserve_spell_damage_only: 1
-borg_param_attack_reserve_faint_percent: 25
 borg_param_caution_unseen_bump_phase_turns: 20
 borg_param_caution_unseen_bump_phase_min_danger: 5
 
@@ -1562,17 +1545,11 @@ borg_param_escape_phase_newcomer_wait: 1
 # attack_reserve_spell_overexert to 0"). At 1 (C) it is cast beyond the
 # current SP and the engine always faints the Borg (player-spell.c:540-553):
 # Mages 592754909 and 1378676237 died paralysed. With 0 no reserve cast can
-# faint, so attack_reserve_faint_percent above no longer acts. Not measured
-# yet: borg-zoo#675.
+# faint. The overexertion experiment is borg-zoo#675.
 
+# Casts within current mana can still use the reserve spell's danger check.
+borg_param_attack_reserve_spell_damage_only: 1
 borg_param_attack_reserve_spell_overexert: 0
-
-# Teleport landing with either kind of teleport (#724, upstream Angband
-# 95387b06): 1 = the landing check (borg_caution_teleport) runs with a
-# teleport scroll or spell or a teleport staff or activation; 0 = C (both
-# needed, so with one only the Destruction and Teleport Level defences never
-# saw a safe landing).
-borg_param_escape_teleport_landing_either: 0
 
 # Lightless recovery (#811, #1359). 1 = a monster next to the Borg is the
 # ordinary think's (caution, attack), and when recovery gives up (its action
@@ -1592,28 +1569,6 @@ borg_param_caution_retreat_adjacent_faster_upstream: 1
 #   the Borg (the grid it dug) instead of reading only the goal grid.
 borg_param_messages_dark_rubble_upstream: 1
 
-# Immobile creatures (#646, #713). Owner: "always choose ranged against
-# immobile but annoying monsters"; "step away from immobile creature with
-# annoying effects and only attack them from a distance, if you have to".
-# 1 (#646) = next to a monster that never moves and attacks, step out of its
-# reach when confused (up to three times) or carrying something to throw or
-# shoot (once), and do not cure confusion next to it.
-# 2 (#713) = also keep one whose blows do more than plain damage (poison,
-# confusion, paralysis, fear, drain: 23 of 25, from DL1 to DL80) at range: never
-# melee it, no hunt walk to it, flows keep out of its reach (a flow to stairs
-# may pass, never onto its grid), always step away from it (while fleeing
-# too, up to three times); throws and shots kill it from afar.
-# 3 = as 2 for every immobile attacker. 0 = C (borg-cemetery#75, #79).
-# #852 (owner): in 1-3, an immobile attacker whose special blows the character
-# is all protected from (Free Action, resist confusion, poison, blindness,
-# fear) is not handled at all: a Free Action Borg fights a floating eye.
-# Change together: works with what the Borg carries to throw (#649, #652).
-# Off (owner, 2026-11-20): "stepaway flag is not a solution, I do not like
-# it". In borg-zoo#461 modes 2 and 3 lost games (22 -> 24 / 27 deaths; Druids
-# 5 -> 9 / 10): the step-away loops against a flight that passes the monster,
-# and steps instead of reading Phase Door. Mode 3 crashed (#726). Replaced by
-# #736: kill on sight at range, else do not get closer (a path cost).
-borg_param_caution_ranged_vs_immobile: 0
 # #933 (seed 829474344): no strategic retreat from a lone immobile neighbour
 # that melee kills in this many turns while the danger here from every
 # monster over the fight stays below the percent of the HP. The turns ship 0
@@ -1634,7 +1589,7 @@ borg_param_caution_retreat_immobile_danger_percent: 100
 #   included) blocks it; 3 = on it, or next to it and nearer the staircase
 #   than the Borg (one the walk has to pass); 1 = on or next to it (#736).
 # - caution_immobile_step_to_exit: the step away from an immobile attacker
-#   goes toward the nearest staircase (only with caution_ranged_vs_immobile).
+#   goes toward the nearest staircase for the paralyser and poison-fight policies.
 # - attack_mobile_threat_first: while a mobile target is a threat
 #   (attack_mobile_threat_percent of the HP), immobile monsters are not targets.
 borg_param_caution_stairs_clean_path: 3
@@ -1776,22 +1731,8 @@ borg_param_caution_immobile_step_to_exit: 1
 #   cure (20 turns off, object.txt), after Clear Mind, CSW and CCW.
 # - caution_confused_cure_before_walk: a confused Borg carrying a cure does not
 #   start a Desperate for Stairs walk before it. 2: none at all while confused.
-# - caution_confusion_cure_when_stuck: next to an immobile confuser the cure is
-#   held (#646) only while a step out of its reach can still be taken. This
-#   and caution_immobile_step_mobile_first act only with
-#   caution_ranged_vs_immobile >= 1, which ships 0.
-# - caution_immobile_step_mobile_first: the step away from an immobile
-#   attacker prefers the grid with the least danger from monsters that move,
-#   then the stairs.
 borg_param_caution_confused_clw_cure: 0
 borg_param_caution_confused_cure_before_walk: 0
-borg_param_caution_confusion_cure_when_stuck: 0
-borg_param_caution_immobile_step_mobile_first: 0
-# - caution_immobile_no_return (borg-zoo#576: the step away from a grey mold was
-#   undone by the next flow, in two deaths): after a step away from an immobile
-#   attacker the flows do not enter its reach again while it is known there.
-#   1: only while below full HP; 2: for the level.
-borg_param_caution_immobile_no_return: 0
 borg_param_attack_mobile_threat_first: 1
 borg_param_attack_mobile_threat_percent: 50
 
@@ -1972,10 +1913,9 @@ borg_param_caution_cornered_throw_first: 1
 # breeder within stand_radius grids and nothing else near, it neither
 # retreats nor backs away. 0 = C (flee breeders). Turns on the hunt below.
 # Impact (games of 6 that play differently with the value changed to):
-# caution_breeder_fight 0: 3; caution_breeder_easy_escape_steps 10: 1;
+# caution_breeder_easy_escape_steps 10: 1;
 # caution_breeder_stand_radius 10: 0.
 
-borg_param_caution_breeder_fight: 1
 borg_param_caution_breeder_easy_escape_steps: 5
 borg_param_caution_breeder_stand_radius: 5
 
@@ -1995,19 +1935,9 @@ borg_param_caution_breeder_hunt_max_count: 4
 # the hunt never walks to an acid breeder, and the rest switch does nothing
 # for them. Change together: the two.
 # Impact (games of 6 that play differently with the value changed to):
-# recover_breeder_hunt_hp_percent 100: 0; danger_hunt_breeder_no_acid_fear
-# 0: 2.
+# recover_breeder_hunt_hp_percent 100: 0.
 
 borg_param_recover_breeder_hunt_hp_percent: 50
-borg_param_danger_hunt_breeder_no_acid_fear: 1
-
-# No rest while breeders are known on the level (#644, owner: "clear the
-# breeders or leave the level asap"). 1 = in the dungeon no rod, HP/SP or mana
-# rest while any breeder is known: hunt them when the hunt above applies,
-# otherwise leave the level. Kept when confused, blind, hallucinating or
-# stunned. 0 = rest as C.
-# Impact (18 classes-18 starts, 100,000 turns): 1: 13 of 18 play differently.
-borg_param_recover_rest_breeders: 1
 
 # Fighting breeders with no easy escape and danger at or above this many
 # tenths of the HP (5 = half), use the cornered buffs (#504). Lower buffs
@@ -2020,9 +1950,8 @@ borg_param_caution_breeder_boost_danger_tenths: 5
 # or above the HP (or surrounded), walk to the nearest known corridor or
 # doorway at least this distance from every breeder. 0 = off.
 # Impact (games of 6 that play differently with the value changed to):
-# caution_breeder_exit 1: 3; caution_breeder_exit_distance 12: 0.
+# caution_breeder_exit_distance 12: 0.
 
-borg_param_caution_breeder_exit: 0
 borg_param_caution_breeder_exit_distance: 6
 
 # Slower crowd exit (#690, generalising the breeder exit): surrounded, the
@@ -2042,7 +1971,6 @@ borg_param_caution_slow_crowd_exit_margin_percent: 25
 # caution_breeder_avoid_radius of one (the Borg's first step excepted), and a
 # Phase Door landing there counts as scary. 0 = off.
 
-borg_param_caution_breeder_avoid: 0
 borg_param_caution_breeder_avoid_radius: 1
 borg_param_caution_breeder_avoid_turns: 50
 
@@ -2061,7 +1989,8 @@ borg_param_caution_breeder_through_turns: 5
 borg_param_caution_breeder_stuck_turns: 20
 
 # The breeder policy (#722, owner): one setting for the breeder switches.
-# -1 = the switches below as set. 0 = C. 1 = stand when there is no easy
+# -1 = use explicitly configured switches (see harness/README.md).
+# 0 = C. 1 = stand when there is no easy
 # escape, and hunt few breeders below CL10 (#503, #558). 2 = and never rest
 # while breeders are known: hunt them or leave (#644). 3 = and kill them first
 # while the kills outpace the breeding, at any count and level (#556); the
@@ -2087,7 +2016,6 @@ borg_param_caution_breeder_lost_recall_turns: 500
 # to them and the breeder flees act (with caution_breeder_avoid the flight
 # avoids the colony). 0 = #503's stand and #558's hunt.
 
-borg_param_caution_breeder_stoppable: 1
 borg_param_caution_breeder_stoppable_births_percent: 200
 borg_param_caution_breeder_stoppable_confirm: 5
 
@@ -2281,7 +2209,7 @@ borg_param_stair_scum_speed_ratio: 2
 borg_param_stair_scum_contact_damage: 4
 # The dial to loosen it (owner, 2026-11-23): steps beyond the strict safe
 # walk (0 = strict: a torch at 12 HP, 1 step; 2 = "two or three steps").
-borg_param_stair_scum_slack_steps: 0
+borg_param_stair_scum_slack_steps: 2
 # ... and a rate (owner, 2026-11-23): tenths of a step of slack per max HP
 # point, per class (__<class>) and race (__<race>); 1 = a step per 10 HP.
 borg_param_stair_scum_slack_per_hp_tenths: 0
@@ -2480,7 +2408,7 @@ borg_enchant_limit: 12
 # on is refused at start-up (docs/TRIP-POLICY.md, "Migration").
 
 
-# Class-specific overrides (#520).
+# Class-specific overrides (#520). Other classes inherit the common values above.
 # warrior
 borg_param_attack_preference_warrior_melee_permille: 1800
 borg_param_attack_preference_warrior_projectile_permille: 1200
@@ -2489,7 +2417,6 @@ borg_param_town_heal_curve_scale_percent_warrior: 50
 borg_param_town_heal_reserve_hp_percent_warrior: 100
 borg_param_town_devices_percent__warrior: 75
 borg_param_town_phase_curve_scale_percent__warrior: 75
-borg_param_town_oil_curve_scale_percent__warrior: 100
 borg_param_caution_breeder_hunt_max_count__warrior: 7
 borg_param_prepared_dl2_min_clevel__warrior: 6
 borg_param_prepared_dl34_min_hp__warrior: 0
@@ -2501,12 +2428,9 @@ borg_param_prepared_deep_clevel_offset__warrior: 7
 borg_param_prepared_deep_min_clevel__warrior: 0
 borg_param_prepared_deep_max_clevel__warrior: 40
 borg_param_town_staple_clw__warrior: 7
-borg_param_town_staple_csw__warrior: 6
 borg_param_town_staple_phase__warrior: 16
 borg_param_town_staple_oil__warrior: 15
 borg_param_attack_throw_point_blank_divisor__warrior: 0
-borg_param_explore_bfs_max_hp__warrior: 28
-borg_param_explore_bfs_hp_per_level__warrior: 2
 borg_param_stair_scum_slack_steps__warrior: 4
 borg_param_explore_mix_max_clevel__warrior: 5
 borg_param_town_quiver_trim_reserve__warrior: 55
@@ -2517,10 +2441,7 @@ borg_param_attack_preference_mage_device_permille: 1200
 borg_param_town_heal_curve_scale_percent_mage: 150
 borg_param_town_heal_reserve_hp_percent_mage: 300
 borg_param_town_devices_percent__mage: 150
-borg_param_town_phase_curve_scale_percent__mage: 175
-borg_param_town_oil_curve_scale_percent__mage: 100
 borg_param_light_detect_evil_spell_min_level__mage: 10
-borg_param_prepared_dl2_min_clevel__mage: 9
 borg_param_prepared_dl34_min_hp__mage: 0
 borg_param_prepared_dl34_min_clevel__mage: 11
 borg_param_prepared_dl59_min_hp__mage: 0
@@ -2529,22 +2450,15 @@ borg_param_prepared_mid_clevel_offset__mage: 5
 borg_param_prepared_deep_clevel_offset__mage: 10
 borg_param_prepared_deep_min_clevel__mage: 0
 borg_param_prepared_deep_max_clevel__mage: 40
-borg_param_town_staple_clw__mage: 6
 borg_param_town_staple_csw__mage: 5
-borg_param_town_staple_phase__mage: 12
-borg_param_town_staple_oil__mage: 10
 borg_param_explore_bfs_max_hp__mage: 32
 borg_param_explore_bfs_hp_per_level__mage: 1
-borg_param_stair_scum_slack_steps__mage: 2
-borg_param_explore_mix_max_clevel__mage: 8
 borg_param_town_quiver_trim_reserve__mage: 30
 borg_param_town_departure_free_weight__mage: 60
 # druid
 borg_param_attack_preference_druid_spell_permille: 1700
 borg_param_town_heal_curve_scale_percent_druid: 125
 borg_param_town_heal_reserve_hp_percent_druid: 250
-borg_param_town_devices_percent__druid: 100
-borg_param_town_phase_curve_scale_percent__druid: 175
 borg_param_town_oil_curve_scale_percent__druid: 150
 borg_param_light_detect_evil_spell_min_level__druid: 10
 borg_param_prepared_dl2_min_clevel__druid: 8
@@ -2558,13 +2472,9 @@ borg_param_prepared_deep_min_clevel__druid: 0
 borg_param_prepared_deep_max_clevel__druid: 48
 borg_param_town_staple_clw__druid: 5
 borg_param_town_staple_csw__druid: 5
-borg_param_town_staple_phase__druid: 12
 borg_param_town_staple_oil__druid: 9
 borg_param_explore_bfs_max_hp__druid: 33
-borg_param_explore_bfs_hp_per_level__druid: 2
-borg_param_stair_scum_slack_steps__druid: 2
 borg_param_explore_mix_max_clevel__druid: 7
-borg_param_town_quiver_trim_reserve__druid: 40
 borg_param_town_departure_free_weight__druid: 80
 # priest
 borg_param_attack_preference_priest_spell_permille: 1700
@@ -2583,14 +2493,9 @@ borg_param_prepared_mid_clevel_offset__priest: 0
 borg_param_prepared_deep_clevel_offset__priest: 15
 borg_param_prepared_deep_min_clevel__priest: 0
 borg_param_prepared_deep_max_clevel__priest: 48
-borg_param_town_staple_clw__priest: 6
 borg_param_town_staple_csw__priest: 5
-borg_param_town_staple_phase__priest: 12
 borg_param_town_staple_oil__priest: 8
 borg_param_town_phase_reserve__priest: 8
-borg_param_explore_bfs_max_hp__priest: 28
-borg_param_explore_bfs_hp_per_level__priest: 2
-borg_param_stair_scum_slack_steps__priest: 2
 borg_param_explore_mix_max_clevel__priest: 9
 borg_param_town_quiver_trim_reserve__priest: 45
 borg_param_town_departure_free_weight__priest: 90
@@ -2600,8 +2505,6 @@ borg_param_attack_preference_necromancer_device_permille: 1200
 borg_param_town_heal_curve_scale_percent_necromancer: 150
 borg_param_town_heal_reserve_hp_percent_necromancer: 300
 borg_param_town_devices_percent__necromancer: 150
-borg_param_town_phase_curve_scale_percent__necromancer: 175
-borg_param_town_oil_curve_scale_percent__necromancer: 100
 borg_param_light_detect_evil_spell_min_level__necromancer: 10
 borg_param_prepared_dl2_min_clevel__necromancer: 10
 borg_param_prepared_dl34_min_hp__necromancer: 0
@@ -2614,11 +2517,7 @@ borg_param_prepared_deep_min_clevel__necromancer: 0
 borg_param_prepared_deep_max_clevel__necromancer: 40
 borg_param_town_staple_clw__necromancer: 5
 borg_param_town_staple_csw__necromancer: 5
-borg_param_town_staple_phase__necromancer: 12
 borg_param_town_staple_oil__necromancer: 14
-borg_param_explore_bfs_max_hp__necromancer: 28
-borg_param_explore_bfs_hp_per_level__necromancer: 2
-borg_param_stair_scum_slack_steps__necromancer: 2
 borg_param_explore_mix_max_clevel__necromancer: 9
 borg_param_town_quiver_trim_reserve__necromancer: 35
 borg_param_town_departure_free_weight__necromancer: 70
@@ -2627,12 +2526,10 @@ borg_param_attack_preference_paladin_melee_permille: 1800
 borg_param_attack_preference_paladin_spell_permille: 1200
 borg_param_town_heal_curve_scale_percent_paladin: 75
 borg_param_town_heal_reserve_hp_percent_paladin: 150
-borg_param_town_devices_percent__paladin: 100
 borg_param_town_phase_curve_scale_percent__paladin: 100
 borg_param_town_oil_curve_scale_percent__paladin: 125
 borg_param_light_detect_evil_spell_min_level__paladin: 10
 borg_param_caution_breeder_hunt_max_count__paladin: 6
-borg_param_prepared_dl2_min_clevel__paladin: 9
 borg_param_prepared_dl34_min_hp__paladin: 0
 borg_param_prepared_dl34_min_clevel__paladin: 10
 borg_param_prepared_dl59_min_hp__paladin: 0
@@ -2642,22 +2539,17 @@ borg_param_prepared_deep_clevel_offset__paladin: 9
 borg_param_prepared_deep_min_clevel__paladin: 0
 borg_param_prepared_deep_max_clevel__paladin: 42
 borg_param_town_staple_clw__paladin: 5
-borg_param_town_staple_csw__paladin: 6
 borg_param_town_staple_phase__paladin: 14
 borg_param_town_staple_oil__paladin: 11
 borg_param_attack_throw_point_blank_divisor__paladin: 0
 borg_param_explore_bfs_max_hp__paladin: 31
-borg_param_explore_bfs_hp_per_level__paladin: 2
 borg_param_stair_scum_slack_steps__paladin: 4
-borg_param_explore_mix_max_clevel__paladin: 8
 borg_param_town_quiver_trim_reserve__paladin: 50
 borg_param_town_departure_free_weight__paladin: 120
 # rogue
 borg_param_attack_preference_rogue_projectile_permille: 1300
 borg_param_attack_preference_rogue_thrown_permille: 1600
 borg_param_attack_arrow_point_blank_divisor_rogue: 3
-borg_param_town_heal_curve_scale_percent_rogue: 100
-borg_param_town_heal_reserve_hp_percent_rogue: 200
 borg_param_town_devices_percent__rogue: 135
 borg_param_town_phase_curve_scale_percent__rogue: 125
 borg_param_town_oil_curve_scale_percent__rogue: 125
@@ -2671,22 +2563,15 @@ borg_param_prepared_mid_clevel_offset__rogue: 0
 borg_param_prepared_deep_clevel_offset__rogue: 12
 borg_param_prepared_deep_min_clevel__rogue: 0
 borg_param_prepared_deep_max_clevel__rogue: 45
-borg_param_town_staple_clw__rogue: 6
-borg_param_town_staple_csw__rogue: 6
 borg_param_town_staple_phase__rogue: 16
-borg_param_town_staple_oil__rogue: 10
 borg_param_attack_throw_point_blank_divisor__rogue: 0
 borg_param_explore_bfs_max_hp__rogue: 33
-borg_param_explore_bfs_hp_per_level__rogue: 2
 borg_param_stair_scum_slack_steps__rogue: 3
 borg_param_explore_mix_max_clevel__rogue: 6
 borg_param_town_quiver_trim_reserve__rogue: 60
-borg_param_town_departure_free_weight__rogue: 100
 # ranger
 borg_param_attack_preference_ranger_projectile_permille: 2000
 borg_param_attack_arrow_point_blank_divisor_ranger: 2
-borg_param_town_heal_curve_scale_percent_ranger: 100
-borg_param_town_heal_reserve_hp_percent_ranger: 200
 borg_param_town_devices_percent__ranger: 115
 borg_param_town_phase_curve_scale_percent__ranger: 150
 borg_param_town_phase_reserve__ranger: 10
@@ -2706,11 +2591,9 @@ borg_param_town_oil_apart__ranger: 0
 borg_param_town_ranger_arrows_max__ranger: 50
 borg_param_town_ranger_arrows_curve_scale_percent__ranger: 50
 borg_param_town_staple_clw__ranger: 7
-borg_param_town_staple_csw__ranger: 6
 borg_param_town_staple_phase__ranger: 20
 borg_param_town_staple_oil__ranger: 6
 borg_param_explore_bfs_max_hp__ranger: 41
-borg_param_explore_bfs_hp_per_level__ranger: 2
 borg_param_stair_scum_slack_steps__ranger: 3
 borg_param_explore_mix_max_clevel__ranger: 7
 borg_param_town_quiver_trim_reserve__ranger: 70
@@ -2718,11 +2601,7 @@ borg_param_town_departure_free_weight__ranger: 110
 # blackguard
 borg_param_attack_preference_blackguard_melee_permille: 1600
 borg_param_attack_preference_blackguard_spell_permille: 1400
-borg_param_town_heal_curve_scale_percent_blackguard: 100
-borg_param_town_heal_reserve_hp_percent_blackguard: 200
-borg_param_town_devices_percent__blackguard: 100
 borg_param_town_phase_curve_scale_percent__blackguard: 50
-borg_param_town_oil_curve_scale_percent__blackguard: 100
 borg_param_caution_breeder_hunt_max_count__blackguard: 8
 borg_param_prepared_dl2_min_clevel__blackguard: 7
 borg_param_prepared_dl34_min_hp__blackguard: 0
@@ -2734,16 +2613,13 @@ borg_param_prepared_deep_clevel_offset__blackguard: 7
 borg_param_prepared_deep_min_clevel__blackguard: 0
 borg_param_prepared_deep_max_clevel__blackguard: 40
 borg_param_town_staple_clw__blackguard: 7
-borg_param_town_staple_csw__blackguard: 6
 borg_param_town_staple_phase__blackguard: 16
 borg_param_town_staple_oil__blackguard: 14
 borg_param_town_phase_reserve__blackguard: 10
 borg_param_attack_throw_point_blank_divisor__blackguard: 0
 borg_param_explore_bfs_max_hp__blackguard: 27
-borg_param_explore_bfs_hp_per_level__blackguard: 2
 borg_param_stair_scum_slack_steps__blackguard: 4
 borg_param_explore_mix_max_clevel__blackguard: 6
-borg_param_town_quiver_trim_reserve__blackguard: 40
 borg_param_town_departure_free_weight__blackguard: 135
 
 # #802: ship the unseen blocker profile exercised in #781's review trials.

@@ -330,7 +330,7 @@ fn spread_unweighted_stairs(st: &mut BorgState, which: Which, depth: i32, sneak:
 
     /* Spread the flow */
     let (optimize, avoid) = unweighted_spread_mode(which, st.borg.tr(BI_CLEVEL), st.borg.tr(BI_LIGHT), st.borg.status.desperate);
-    borg_flow::borg_flow_spread_stairs(st, depth, optimize, avoid, false, -1, sneak);
+    borg_flow::borg_flow_spread(st, depth, optimize, avoid, false, -1, sneak);
 }
 
 /// `(optimize, avoid)` of the unweighted stair spread.
@@ -659,7 +659,7 @@ pub fn borg_flow_cost_stair(st: &mut BorgState, y: i32, x: i32, b_stair: i32) ->
     borg_flow::borg_flow_enqueue_grid(st, sy, sx);
 
     /* Spread, but do NOT optimize */
-    borg_flow::borg_flow_spread_stairs(st, 250, false, false, false, b_stair, false);
+    borg_flow::borg_flow_spread(st, 250, false, false, false, b_stair, false);
 
     /* Distance from the grid to the stair */
     let cost = i32::from(st.flow.cost_at(y, x));
@@ -734,7 +734,7 @@ fn stair_kinds(st: &mut BorgState, why: i32, sneak: bool, only: Option<Which>) -
     enqueue_parked_if_alone(st, enqueued, parked);
 
     /* Spread the flow */
-    borg_flow::borg_flow_spread_stairs(st, 250, false, false, false, -1, sneak);
+    borg_flow::borg_flow_spread(st, 250, false, false, false, -1, sneak);
 
     commit_and_step(st, c"stairs", why)
 }
@@ -746,7 +746,7 @@ fn stair_kinds(st: &mut BorgState, why: i32, sneak: bool, only: Option<Which>) -
 fn with_stair_spread<R>(st: &mut BorgState, up: Option<bool>, f: impl FnOnce(&mut BorgState) -> R) -> R {
     let fl = &st.flow;
     let saved = (fl.head, fl.tail, fl.flow_x.clone(), fl.flow_y.clone(), fl.data_cost.clone(),
-                 fl.data_know.clone(), fl.data_icky.clone(), fl.hunting, fl.to_stairs);
+                 fl.data_know.clone(), fl.data_icky.clone(), fl.hunting);
     // As `desperate_flow` spreads it: desperate (dangerous grids are
     // crossed), no avoidance.
     let was = std::mem::replace(&mut st.borg.status.desperate, true);
@@ -758,11 +758,11 @@ fn with_stair_spread<R>(st: &mut BorgState, up: Option<bool>, f: impl FnOnce(&mu
         enqueue_stairs(st, Which::More);
     }
     let optimize = st.borg.tr(BI_CLEVEL) > 35 || st.borg.tr(BI_LIGHT) == 0;
-    borg_flow::borg_flow_spread_stairs(st, 250, optimize, false, false, -1, false);
+    borg_flow::borg_flow_spread(st, 250, optimize, false, false, -1, false);
     let r = f(st);
     st.borg.status.desperate = was;
     let fl = &mut st.flow;
-    (fl.head, fl.tail, fl.flow_x, fl.flow_y, fl.data_cost, fl.data_know, fl.data_icky, fl.hunting, fl.to_stairs) = saved;
+    (fl.head, fl.tail, fl.flow_x, fl.flow_y, fl.data_cost, fl.data_know, fl.data_icky, fl.hunting) = saved;
     r
 }
 

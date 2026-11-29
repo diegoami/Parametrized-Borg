@@ -39,10 +39,12 @@
 #            pborg_yaml_sha256); config.txt records borg_scary_list and
 #            borg_scary_list_sha256. borg_scary_list = none without
 #            BORG_SCARY_LIST keeps the compiled C list: no file, no hash.
-#     PBORG_SET="name=value;..." rewrites existing keys of the run's
+#     PBORG_SET="name=value;..." overrides keys in the run's
 #            pborg.yaml (part of pborg_yaml_sha256): harness/pborg.yaml's copy, or
 #            borg-core/pborg.yaml's with BORG_CORE_OVERRIDES=off, which has no
-#            borg_param_* or borg_reborn_* keys. Names and values are limited
+#            borg_param_* or borg_reborn_* keys. With the shipped borg-rs
+#            template, core parameters may also be added and validated by
+#            the core. Names and values are limited
 #            to [A-Za-z0-9_.-]; anything else fails the run.
 #     BORG_PROFILE=FILE the reborn Borg's profile (rust arm only; default
 #            harness/profiles/reborn-default.txt). Its SHA-256 goes into
@@ -245,6 +247,7 @@ OVERRIDES="${PBORG_SET-${BORG_TXT_SET:-}}"
 if [ -n "$OVERRIDES" ]; then
     IFS=';' read -ra SETS <<< "$OVERRIDES"
     CHANGES=()
+    CORE_CHANGES=()
     for kv in "${SETS[@]}"; do
         [[ "$kv" =~ ^[A-Za-z0-9_@]+=[A-Za-z0-9_.-]+$ ]] || {
             echo "run.sh: PBORG_SET: invalid entry '$kv'" >&2; exit 2; }
@@ -259,9 +262,24 @@ if [ -n "$OVERRIDES" ]; then
                 fi
                 echo "run.sh: PBORG_SET: $kv: the errands, stopscared and plans were retired (#1339)" >&2; exit 2 ;;
         esac
-        CHANGES+=(--set "$kv")
+        if [[ "${kv%%=*}" == borg_param_* ]]; then
+            CORE_CHANGES+=(--set "$kv")
+        else
+            CHANGES+=(--set "$kv")
+        fi
     done
     if [ ${#CHANGES[@]} -gt 0 ]; then update_settings --existing "${CHANGES[@]}"; fi
+    if [ ${#CORE_CHANGES[@]} -gt 0 ]; then
+        # The original core validates added parameters at startup. For
+        # other selections, preserve the existing-key requirement.
+        CORE_EDIT=(--existing)
+        if [ "$PBORG_TEMPLATE" = "$ROOT/harness/pborg.yaml" ]; then
+            case "${BORG_CORE-$(get_setting borg_reborn_core)}" in
+                borg-rs|1) CORE_EDIT=() ;;
+            esac
+        fi
+        update_settings "${CORE_EDIT[@]}" "${CORE_CHANGES[@]}"
+    fi
 fi
 SELECTED_PLAN="$(get_setting borg_plan)"
 if ! retired_inert borg_plan "$SELECTED_PLAN"; then
