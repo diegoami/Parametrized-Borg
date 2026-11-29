@@ -59,7 +59,10 @@ related #1504, #1511). Two findings in the town planner's multi-cure bonus
   `scripts/check-param-citations.py`, and `scripts/tests`. Locally,
   `tools/tests` fails to import: the sibling borg-cemetery checkout is not at
   `death-tools-pin.txt`. That is an environment problem; CI runs these tests.
-- Smoke suite on the shipped core: running when this note was written; the PR reports the result.
+- Smoke suite on the shipped core (borg-rs, the default): 4/4 runs identical
+  to `harness/reference/smoke-borg-rs`, so no re-record. The suite's
+  death-tools check needed `BORG_CEMETERY_DIR` set to a borg-cemetery checkout
+  at `death-tools-pin.txt`, because the sibling checkout here had moved past it.
 
 Not checked: a native game or a replay that reaches a Black Market curing
 device, or a rich Borg at the multi-cure gate. The smoke games reach neither.
