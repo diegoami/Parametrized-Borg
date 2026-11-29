@@ -1413,6 +1413,19 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
 
     /* if we found something junky, junk it */
     if b_i != -1 {
+        /* borg-reborn-rs (#1540, review of #1542): the drop is ignored where
+         * it lands, under the Borg. Off clear floor (stairs, a trap, a glyph,
+         * a pile) the engine scatters it, and `pickup_always` takes it back
+         * on the next step, so step to clear floor first, as `drop_surplus`
+         * does (#1397). The what-if scan left the traits of the pack
+         * without the item: examine the inventory again before leaving. */
+        if let Some(stepped) = step_to_drop_floor(st) {
+            if fix {
+                crate::borg_trait::borg_notice(st, true);
+            }
+            return stepped;
+        }
+
         /* Message (C prints the value of the last item scanned) */
         note_desc(st, "# Dropping junk ", b_i, &format!(" (valued at {})", value));
 
