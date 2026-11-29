@@ -42,14 +42,37 @@ published yet, so for now use option 2.
 
 ### Clone the sources
 
-Run these commands in Bash or PowerShell. The sparse checkout leaves
-`engine/angband/` available for a clone from the original Angband repository.
+Track P carries a byte-for-byte copy of Angband at the commit recorded in
+[engine/UPSTREAM](engine/UPSTREAM). To get that source directly from upstream,
+run these commands in Bash or PowerShell. The sparse checkout makes room
+under `engine/angband/` for the upstream clone.
 
 ```sh
 git clone --config core.autocrlf=false --sparse --branch track-p https://github.com/diegoami/borg-reborn-rs.git
 cd borg-reborn-rs
 git sparse-checkout set --no-cone '/*' '!/engine/angband/'
-git clone --config core.autocrlf=false https://github.com/angband/angband.git engine/angband
+git clone --config core.autocrlf=false --no-checkout https://github.com/angband/angband.git engine/angband
+```
+
+From the repository root, check out the pinned engine before building.
+
+**Bash**
+
+```bash
+git -C engine/angband checkout --detach "$(sed -n 's/^commit=//p' engine/UPSTREAM)"
+```
+
+**PowerShell**
+
+```powershell
+$engineCommit = ((Get-Content engine/UPSTREAM) -match '^commit=') -replace '^commit='
+git -C engine/angband checkout --detach $engineCommit
+```
+
+Return to a full checkout so future Track P updates keep the engine files.
+
+```sh
+git sparse-checkout disable
 ```
 
 The build applies the [Borg patches](engine/patches/) to a copy of
@@ -74,6 +97,13 @@ To open a window on an X11 display, run this from the repository root.
 ```bash
 (cd build/rust/game && LANG=C.UTF-8 ./angband -mx11 \
     -duser=lib/user -dsave=lib/save -darchive=lib/archive -dpanic=lib/panic -dscores=lib/scores)
+```
+
+Use the X11 launcher to watch a named game and reopen the same save later.
+It stores settings and saves in `.angband-reborn/`.
+
+```bash
+LANG=C.UTF-8 ./watch-borg.sh --name MyBorg
 ```
 
 ### Build on Windows from PowerShell
@@ -176,7 +206,7 @@ A game the Borg has played is marked as such, as with Angband's own Borg.
 | watch, change the Borg's settings, record a game, see how it dies and how it is measured | **[the play guide](docs/user/GUIDE.md)** |
 | help: build and test, change how the Borg plays, investigate a game, measure with the zoo | **[the contributor guide](docs/contributing/README.md)** |
 | understand how the Borg works: the original C Borg, the core we ship, the redesign | [docs/architecture/](docs/architecture/README.md) |
-| learn the game itself, as the Borg sees it | [the Angband Strategy Manual](docs/strategy/README.md), and [the official Angband manual](https://angband.readthedocs.io/) |
+| learn the game itself, as the Borg sees it | [the Angband Strategy Manual](docs/strategy/README.md), and [the official manual for the pinned Angband version](engine/angband/docs/) |
 | see every document | [docs/README.md](docs/README.md) |
 | work on the repository as a session (the rules, the plan, the handover) | [AGENTS.md](AGENTS.md) |
 

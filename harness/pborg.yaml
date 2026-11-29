@@ -521,8 +521,14 @@ borg_param_town_recall_value_percent: 100
 # scroll is valued on a diminishing curve on the trip weight, each worth less
 # than the last and never nothing, with the reserve a requirement on top.
 # Higher values the spares more. 0 = before #859 (the reserve alone).
+# 400 (owner, 2026-11-29: "do not buy so few; buy more when money can be
+# spared"; a hypothesis until borg-zoo measures it): weight and demand scale
+# together, so at the usual trip weight the third scroll is worth about
+# four times what it was at 110, and spares are bought whenever the purse
+# has more than buy_recall_from_gold left. town_recall_value_percent is not
+# read while this is above 0 (the curve does not use the walk it saves).
 
-borg_param_town_recall_curve_scale_percent: 110
+borg_param_town_recall_curve_scale_percent: 400
 
 # The first Word of Recall is urgent (#859, owner: "Word of recall should have
 # a high value"): when the next trip reaches prepared_recall_depth and none
