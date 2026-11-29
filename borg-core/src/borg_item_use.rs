@@ -1643,6 +1643,38 @@ mod tests {
         pack[4].aware = true;
         assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(4));
     }
+
+    /// #1564 (owner, 2026-11-29: "do not use remove hunger if we have a food that
+    /// we can eat freeing a slot earlier"): the stack whose slot empties first is
+    /// the one with the least nourishment left, since each use is taken at Hungry.
+    /// The watched Blackguard (Borg261129211603) carried five Remove Hunger
+    /// scrolls (35 each, 175) beside four Handfuls of Dried Fruits (15 each, 60,
+    /// object.txt): the fruit is eaten first, the scrolls after it. A food stack
+    /// with more nourishment than the scrolls (ten Rations, 300) keeps its slot
+    /// longer, so the scrolls go first; unreadable, the food is eaten.
+    #[test]
+    fn remove_hunger_waits_for_food_that_frees_its_slot_earlier() {
+        let item = |kind, tval: u32, sval, iqty| borg_item {
+            kind,
+            iqty,
+            tval: tval as u8,
+            sval,
+            aware: true,
+            ..crate::borg_item::blank_item()
+        };
+        let nourish = EF_NOURISH as u16;
+        let effects = |kind| match kind {
+            0 => vec![(nourish, 3, 50)], // Remove Hunger
+            1 => vec![(nourish, 0, 15)], // Handful of Dried Fruits
+            2 => vec![(nourish, 0, 30)], // Ration of Food
+            _ => unreachable!(),
+        };
+        let mut pack = [item(0, TV_SCROLL, 7, 5), item(1, TV_FOOD, 1, 4)];
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(1), "the fruit frees its slot first");
+        pack[1] = item(2, TV_FOOD, 2, 10);
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(0), "ten rations outlast five scrolls");
+        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(1), "unreadable: the food");
+    }
 }
 
 #[cfg(test)]
