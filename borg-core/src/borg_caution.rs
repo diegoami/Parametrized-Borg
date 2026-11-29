@@ -140,6 +140,19 @@ fn start_fleeing(st: &mut BorgState, why: &str) {
     }
 }
 
+/// borg-reborn-rs (#1509): the HP an Emergency mushroom heals (object.txt:
+/// `HEAL_HP` dice 200).
+const EMERGENCY_HEAL: i32 = 200;
+
+/// borg-reborn-rs (#1509, `item_use_emergency_mushroom`): whether the
+/// Emergency mushroom is eaten as step one of `borg_heal`: the switch is on,
+/// the Borg is not already hallucinating (the mushroom adds `TIMED_INC:IMAGE`
+/// for 25+5d5 turns) and the danger is below the HP it has plus the 200 it
+/// heals (as the step's own `danger < curhp + heal`).
+fn emergency_mushroom_wanted(on: bool, hallucinating: bool, danger: i32, curhp: i32) -> bool {
+    on && !hallucinating && danger < curhp + EMERGENCY_HEAL
+}
+
 /// `*_heal = (hp_down * pct / 100)`, at least `min`.
 fn heal_amount(hp_down: i32, pct: i32, min: i32) -> i32 {
     let v = hp_down * pct / 100;
@@ -370,6 +383,9 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
                 || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
                 || borg_quaff_crit(st, false)
                 || (confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
+                // borg-reborn-rs (#1510): the Staff of Cure Light Wounds takes
+                // off the same 20 turns of confusion as the potion.
+                || (confusion_clw_cure() && crate::borg_item_use::borg_use_cure_light_staff(st))
                 || borg_quaff_potion(st, st.item_val.sv_potion_healing)
                 || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
                 || borg_activate_item(st, st.act.cure_confusion)
@@ -437,7 +453,11 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             && st.borg.tr(BI_ESP) != 0;
         if !esp_warrior
             && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
+                // borg-reborn-rs (#1509): CURE:BLIND, then telepathy.
+                || crate::borg_item_use::borg_eat_second_sight(st)
                 || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
+                // borg-reborn-rs (#1510): CURE:BLIND, as the potion's.
+                || crate::borg_item_use::borg_use_cure_light_staff(st)
                 || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
                 || borg_quaff_crit(st, true)
                 || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
@@ -688,7 +708,15 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             || borg_activate_item(st, st.act.heal2)
             || borg_activate_item(st, st.act.heal3)
             || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || borg_spell_fail(st, HEALING, allow_fail))
+            || borg_spell_fail(st, HEALING, allow_fail)
+            // borg-reborn-rs (#1509): a 200-HP mushroom, after the rest.
+            || (emergency_mushroom_wanted(
+                    crate::borg_item_use::emergency_mushroom_on(),
+                    st.borg.tr(BI_ISIMAGE) != 0,
+                    danger,
+                    st.borg.tr(BI_CURHP),
+                )
+                && borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_emergency)))
     {
         borg_note(st, "# Healing Level 6.");
         return true;
@@ -2034,7 +2062,8 @@ fn confusion_clw_cure() -> bool {
 /// Serious Wounds, Cure Critical Wounds (only above `item_use_ccw_min_stock`,
 /// as `borg_quaff_crit` keeps the last ones), Cure Light Wounds with
 /// `caution_confused_clw_cure`, a Healing, *Healing* or Life potion, a Staff
-/// of Healing with a charge (`borg_use_staff_fail`). Keep it the same as that
+/// of Healing with a charge (`borg_use_staff_fail`), a Staff of Cure Light
+/// Wounds with a charge under the same switch (#1510). Keep it the same as that
 /// chain. A Staff of Curing is not in it (it is in `borg_heal`'s level 2,
 /// behind its danger gate), and an equipped activation is not carried in the
 /// pack.
@@ -2058,8 +2087,16 @@ pub(crate) fn confusion_cure_carried(st: &mut BorgState) -> bool {
     // A staff the chain can use has a charge left (`borg_use_staff_fail`),
     // in the stack it picks (#1450: `borg_slot_charged`, which is `borg_slot`,
     // possibly an empty pile, with `inventory_staff_charged_stack` 0).
-    let staff = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, st.item_val.sv_staff_healing);
-    staff != -1 && st.items.items[staff as usize].pval != 0
+    // borg-reborn-rs (#1510): the Staff of Cure Light Wounds is in the chain
+    // under the same `caution_confused_clw_cure` switch as the potion.
+    let mut staves = vec![st.item_val.sv_staff_healing];
+    if confusion_clw_cure() && p(Param::item_use_cure_light_staff) != 0 {
+        staves.push(st.item_val.sv_staff_cure_light);
+    }
+    staves.into_iter().any(|sval| {
+        let staff = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, sval);
+        staff != -1 && st.items.items[staff as usize].pval != 0
+    })
 }
 
 /// borg-reborn-rs (#867, owner: "I threw flasks at the patch immediately"):
@@ -9513,5 +9550,28 @@ mod walk_away_tests {
         let walk = src.find(concat!("walk_away_", "step(st)")).expect("walk-away call");
         let para = src.find(concat!("paralyser_", "step_away(st)")).expect("paralyser call");
         assert!(walk < para);
+    }
+}
+
+#[cfg(test)]
+mod emergency_mushroom_tests {
+    use super::*;
+
+    /// #1509: object.txt: Emergency is `HEAL_HP` 200 with `TIMED_INC:IMAGE`.
+    #[test]
+    fn the_emergency_mushroom_heals_what_the_data_says() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let m = object.split("name:Emergency\ntype:mushroom").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert!(m.contains("effect:HEAL_HP\ndice:200"));
+        assert!(m.contains("effect:TIMED_INC:IMAGE"));
+        assert_eq!(EMERGENCY_HEAL, 200);
+    }
+
+    #[test]
+    fn it_is_eaten_only_on_the_switch_unhallucinated_and_within_its_heal() {
+        assert!(emergency_mushroom_wanted(true, false, 250, 60), "250 < 60 + 200");
+        assert!(!emergency_mushroom_wanted(true, false, 260, 60), "the heal does not outlive the danger");
+        assert!(!emergency_mushroom_wanted(false, false, 10, 60), "switch off");
+        assert!(!emergency_mushroom_wanted(true, true, 10, 60), "already hallucinating");
     }
 }

@@ -139,6 +139,12 @@ attacks! {
     BF_WAND_WONDER => Device,
     BF_WAND_DRAGON_COLD => Device,
     BF_WAND_DRAGON_FIRE => Device,
+    BF_WAND_DRAGONS_BREATH_ACID => Device,
+    BF_WAND_DRAGONS_BREATH_ELEC => Device,
+    BF_WAND_DRAGONS_BREATH_FIRE => Device,
+    BF_WAND_DRAGONS_BREATH_COLD => Device,
+    BF_WAND_DRAGONS_BREATH_POIS => Device,
+    BF_SCROLL_DISPEL_UNDEAD => Device,
     BF_RING_ACID => Activation,
     BF_RING_FIRE => Activation,
     BF_RING_ICE => Activation,
@@ -325,7 +331,7 @@ mod tests {
         let counts: Vec<_> = [Family::Melee, Family::Projectile, Family::Thrown,
             Family::Spell, Family::Device, Family::Activation, Family::Wait].iter()
             .map(|family| INVENTORY.iter().filter(|(id, _)| classify(*id as i32).unwrap().family == *family).count()).collect();
-        assert_eq!(counts, vec![1, 1, 1, 50, 39, 77, 1]);
+        assert_eq!(counts, vec![1, 1, 1, 50, 45, 77, 1]);
     }
 
     #[test]

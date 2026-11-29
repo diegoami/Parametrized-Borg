@@ -4018,6 +4018,71 @@ fn borg_attack_aux_wand_bolt(st: &mut BorgState, sval: i32, rad: i32, dam: i32, 
     b_n
 }
 
+/// borg-reborn-rs (#1507, `attack_dragons_breath_wand`): the Wand of Dragon's
+/// Breath (object.txt: `SELECT` of five `ARC:<element>:0:30`, dice 160 each,
+/// the player choosing at the effect menu) as the attack of one element:
+/// `selection` is the entry's place in the menu (`select_effect`: the menu
+/// letters start at `b`, the entry `a` being "one of the following at
+/// random"). Radius 3 as for the Wands of Dragon's Flame and Frost. 0, with
+/// no keys and no random draw, with the switch off or without the wand.
+fn borg_attack_aux_dragons_breath(st: &mut BorgState, typ: u32, selection: i32) -> i32 {
+    let sval = st.item_val.sv_wand_dragons_breath;
+    if param(Param::attack_dragons_breath_wand) == 0 || sval < 0 || borg_slot(st, TV_WAND as i32, sval) < 0 {
+        return 0;
+    }
+    borg_attack_aux_wand_bolt(st, sval, 3, DRAGONS_BREATH_DAMAGE, typ as i32, selection)
+}
+
+/// borg-reborn-rs (#1507): the damage of each arc of the Wand of Dragon's
+/// Breath (object.txt `dice:160`).
+const DRAGONS_BREATH_DAMAGE: i32 = 160;
+
+/// borg-reborn-rs (#1507, `attack_dispel_undead_scroll`): read a Scroll of
+/// Dispel Undead (object.txt: `PROJECT_LOS:DISP_UNDEAD` dice 60): the damage
+/// to every undead in line of sight, rated as the prayer is (`dispel`); 0 for
+/// any other monster. A scroll is read, so not while confused (no
+/// `attack_confused_by_direction` exception), blind or hallucinating
+/// (`cant_aim`). 0, with no keys and no random draw, with the switch off or
+/// without the scroll.
+fn borg_attack_aux_dispel_undead_scroll(st: &mut BorgState) -> i32 {
+    let sval = st.item_val.sv_scroll_dispel_undead;
+    if param(Param::attack_dispel_undead_scroll) == 0 || sval < 0 || borg_slot(st, crate::headers::list_tvals_h::TV_SCROLL as i32, sval) < 0 {
+        return 0;
+    }
+
+    /* No reading while blind, confused, or hallucinating */
+    if cant_aim(st) {
+        return 0;
+    }
+
+    /* Paranoia */
+    if paranoia(st, param(Param::attack_wand_paranoia_chance)) {
+        return 0;
+    }
+
+    /* Choose optimal location: a line-of-sight effect, radius 10 as the staffs */
+    let b_n = borg_launch_bolt(st, 10, DISPEL_UNDEAD_SCROLL_DAMAGE, BORG_ATTACK_DISP_UNDEAD as i32, max_range(), 0);
+
+    /* One scroll of a stack per read */
+    note_device_cost(st, 0, Some(i32::from(st.items.items[borg_slot(st, crate::headers::list_tvals_h::TV_SCROLL as i32, sval) as usize].iqty)));
+
+    /* Simulation */
+    if simulating(st) {
+        return b_n;
+    }
+
+    /* Read the scroll */
+    let queued = crate::borg_item_use::borg_read_scroll(st, sval);
+    st.fight_attack.pending_unseen.command_queued(queued);
+
+    /* Value */
+    b_n
+}
+
+/// borg-reborn-rs (#1507): the damage of a Scroll of Dispel Undead (object.txt
+/// `dice:60`).
+const DISPEL_UNDEAD_SCROLL_DAMAGE: i32 = 60;
+
 /// borg-reborn-rs (#485, #520): the divisor of a shot at an adjacent
 /// non-unique: `attack_arrow_point_blank_divisor`, the class's own value
 /// when it has one.
@@ -4776,6 +4841,25 @@ fn best_of(st: &mut BorgState, types: &[u32], mut f: impl FnMut(&mut BorgState, 
     value[biggest]
 }
 
+/// The attack kinds rated, in order: `0..BF_ACT_STARLIGHT`, or with random
+/// artifacts every kind below `BF_WAND_DRAGONS_BREATH_ACID` (the activations
+/// lumped at the end, so that people without them do not look for them), and
+/// then, borg-reborn-rs (#1507), the kinds the C Borg never knew, only while
+/// one of their switches is on, so that none is rated (or traced) otherwise.
+fn attack_kind_ids(randarts: bool) -> Vec<i32> {
+    let ordinary_end = if randarts { BF_WAND_DRAGONS_BREATH_ACID } else { BF_ACT_STARLIGHT };
+    attack_kind_range(
+        ordinary_end as i32,
+        param(Param::attack_dragons_breath_wand) != 0 || param(Param::attack_dispel_undead_scroll) != 0,
+    )
+}
+
+/// `attack_kind_ids` for the end of the ordinary kinds and the switch.
+fn attack_kind_range(ordinary_end: i32, extras: bool) -> Vec<i32> {
+    let extra_end = if extras { BF_MAX as i32 } else { BF_WAND_DRAGONS_BREATH_ACID as i32 };
+    (0..ordinary_end).chain(BF_WAND_DRAGONS_BREATH_ACID as i32..extra_end).collect()
+}
+
 /// Simulate/Apply the optimal result of using the given "type" of attack
 /// (`borg_calculate_attack_effectiveness`).
 pub fn borg_calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
@@ -5150,6 +5234,14 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
         BF_WAND_DRAGON_FIRE => wand(st, iv.sv_wand_dragon_fire, 3, 200, BORG_ATTACK_FIRE),
 
         /* Wand -- annihilation */
+        /* borg-reborn-rs (#1507): the wand's five elements, one entry each */
+        BF_WAND_DRAGONS_BREATH_ACID => borg_attack_aux_dragons_breath(st, BORG_ATTACK_ACID, 0),
+        BF_WAND_DRAGONS_BREATH_ELEC => borg_attack_aux_dragons_breath(st, BORG_ATTACK_ELEC, 1),
+        BF_WAND_DRAGONS_BREATH_FIRE => borg_attack_aux_dragons_breath(st, BORG_ATTACK_FIRE, 2),
+        BF_WAND_DRAGONS_BREATH_COLD => borg_attack_aux_dragons_breath(st, BORG_ATTACK_COLD, 3),
+        BF_WAND_DRAGONS_BREATH_POIS => borg_attack_aux_dragons_breath(st, BORG_ATTACK_POIS, 4),
+        BF_SCROLL_DISPEL_UNDEAD => borg_attack_aux_dispel_undead_scroll(st),
+
         BF_WAND_ANNIHILATION => wand(st, iv.sv_wand_annihilation, 0, 250, BORG_ATTACK_OLD_DRAIN),
 
         /* Wand -- drain life */
@@ -5625,11 +5717,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     /* some attacks are only possible for random artifacts */
     /* those are lumped at the end so people without random artifacts */
     /* don't look for them. */
-    let max_attacks = if engine::player_opt(OPT_birth_randarts) {
-        BF_MAX as i32
-    } else {
-        BF_ACT_STARLIGHT as i32
-    };
+    let attack_ids = attack_kind_ids(engine::player_opt(OPT_birth_randarts));
 
     let mut attack_trace = crate::core_trace::attack_ranking();
     let mut winning_raw = 0;
@@ -5638,7 +5726,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     let mut no_mana: Vec<(i32, i32)> = Vec::new();
     let mut winning_kills = 0.0;
     /* Analyze the possible attacks */
-    for g in 0..max_attacks {
+    for g in attack_ids {
         /* Simulate */
         st.fight_attack.dmg_best = 0;
         st.fight_attack.cost = None;
@@ -6062,8 +6150,7 @@ fn focused_attack_ranked(
     st.traits.attacking = true;
     let mut best: Option<((i64, i32), FocusedAttack)> = None;
     let mut fallback = 0;
-    let max = if engine::player_opt(OPT_birth_randarts) { BF_MAX } else { BF_ACT_STARLIGHT };
-    for kind in 0..max as i32 {
+    for kind in attack_kind_ids(engine::player_opt(OPT_birth_randarts)) {
         st.fight_attack.focused_kind = kind;
         st.fight_attack.dmg_best = 0;
         st.fight_attack.cost = None;
@@ -7046,4 +7133,42 @@ pub(crate) fn run_wand_probe_regression(st: &mut BorgState, case: &str) -> ! {
     }
     println!("wand probe passed: {case}");
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod extra_attack_tests {
+    use super::*;
+
+    /// #1507: with both switches off the rated kinds are the C Borg's, with or
+    /// without random artifacts; a switch adds only the new kinds, after them.
+    #[test]
+    fn the_new_kinds_are_rated_only_with_a_switch() {
+        let first = BF_WAND_DRAGONS_BREATH_ACID as i32;
+        let plain = attack_kind_range(BF_ACT_STARLIGHT as i32, false);
+        assert_eq!(plain, (0..BF_ACT_STARLIGHT as i32).collect::<Vec<_>>(), "no switch: today's list");
+        let randarts = attack_kind_range(first, false);
+        assert_eq!(randarts, (0..first).collect::<Vec<_>>(), "randarts, no switch: today's list");
+        let with = attack_kind_range(BF_ACT_STARLIGHT as i32, true);
+        assert_eq!(&with[..plain.len()], &plain[..], "the C Borg's kinds keep their places");
+        assert_eq!(&with[plain.len()..], &(first..BF_MAX as i32).collect::<Vec<_>>()[..], "then the new ones");
+        assert!(attack_kind_range(first, true).ends_with(&[BF_SCROLL_DISPEL_UNDEAD as i32]));
+        assert_eq!(attack_kind_range(first, true).len(), BF_MAX as usize, "randarts and a switch: every kind once");
+    }
+
+    /// #1507: the five menu entries of the Wand of Dragon's Breath are the
+    /// engine's `effect:ARC:` order (object.txt), `a` being the random entry.
+    #[test]
+    fn the_dragons_breath_entries_follow_the_menu() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let wand = object.split("name:Dragon's Breath\ntype:wand").nth(1).expect("the wand");
+        let wand = wand.split("\n\n").next().unwrap();
+        let elements: Vec<_> = wand.lines().filter_map(|l| l.strip_prefix("effect:ARC:")).map(|l| l.split(':').next().unwrap()).collect();
+        assert_eq!(elements, ["ACID", "ELEC", "FIRE", "COLD", "POIS"]);
+        assert!(wand.contains("effect:SELECT\ndice:5"), "a choice of five");
+        assert_eq!(wand.matches("dice:160").count(), 5, "160 each");
+        assert_eq!(DRAGONS_BREATH_DAMAGE, 160);
+        let scroll = object.split("name:Dispel Undead\ntype:scroll").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert!(scroll.contains("effect:PROJECT_LOS:DISP_UNDEAD:0:1\ndice:60"));
+        assert_eq!(DISPEL_UNDEAD_SCROLL_DAMAGE, 60);
+    }
 }

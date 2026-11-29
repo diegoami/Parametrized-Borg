@@ -546,6 +546,41 @@ pub(crate) fn staff_use_ok(st: &BorgState, level: i32, max_failure: i32) -> bool
     device_fail(device_skill(st), level) <= max_failure
 }
 
+/// borg-reborn-rs (#1510, `item_use_cure_light_staff`): use a Staff of Cure
+/// Light Wounds (HEAL_HP 20, CURE:BLIND, TIMED_DEC:CUT 20, TIMED_DEC:CONFUSED
+/// 20) with the failure check. False, and no key, with the switch off.
+pub(crate) fn borg_use_cure_light_staff(st: &mut BorgState) -> bool {
+    param(Param::item_use_cure_light_staff) != 0
+        && borg_use_staff_fail(st, st.item_val.sv_staff_cure_light)
+}
+
+/// borg-reborn-rs (#1508, `item_use_restoration_rod`): zap a Rod of
+/// Restoration (RESTORE_STAT for the five stats, RESTORE_EXP). False, and no
+/// key, with the switch off.
+pub(crate) fn borg_zap_restoration_rod(st: &mut BorgState) -> bool {
+    param(Param::item_use_restoration_rod) != 0 && borg_zap_rod(st, st.item_val.sv_rod_restoration)
+}
+
+/// borg-reborn-rs (#1510, `item_use_cure_light_cut_max`): whether a cut of this
+/// many game turns is small enough for the Staff of Cure Light Wounds
+/// (`TIMED_DEC:CUT` 20, object.txt): a nasty or worse cut is left to the full
+/// cures, as a staff charge per 20 turns would not keep up.
+pub(crate) fn cure_light_cut_ok(cut: i32) -> bool {
+    cut <= param(Param::item_use_cure_light_cut_max)
+}
+
+/// borg-reborn-rs (#1509, `item_use_emergency_mushroom`): the switch.
+pub(crate) fn emergency_mushroom_on() -> bool {
+    param(Param::item_use_emergency_mushroom) != 0
+}
+
+/// borg-reborn-rs (#1509, `item_use_second_sight`): eat a Second Sight
+/// mushroom (CURE:BLIND, then telepathy). False, and no key, with the switch off.
+pub(crate) fn borg_eat_second_sight(st: &mut BorgState) -> bool {
+    param(Param::item_use_second_sight) != 0
+        && borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_second_sight)
+}
+
 /// Attempt to use the given (charged) staff (by sval).
 pub fn borg_use_staff(st: &mut BorgState, sval: i32) -> bool {
     /* borg-reborn-rs (#829): not a teleport under a teleport curse */
