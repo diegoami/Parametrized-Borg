@@ -9354,7 +9354,10 @@ slot, in `borg_wear_stuff` and in the best-equipment plan alike
 (`borg_light::torch_waits`). When a torch is the light to wear, the shortest
 partly burnt clean torch (below `fuel_torch`, `obj-make.c:860`) is lit before
 a full torch of any brightness (`best_light`); a Wooden Torch of Brightness
-waits until the partial torches are burnt, at radius 2 meanwhile. A cursed
+waits until the partial torches are burnt, at radius 2 meanwhile. A torch
+with unknown runes (`{??}`, `needs_ident`) is still tried on, over a burning
+torch or ahead of the partial ones (owner: "try the unknown torch"): wielding
+it teaches its runes, and the torch it displaced is then a partial one. A cursed
 worn torch, or one with a curse rune, can still be replaced, and a brighter
 lantern or a permanent light is worn as before. No torch is dropped. Not
 measured by the zoo.

@@ -1314,7 +1314,10 @@ fn partial_torch_fuel(st: &BorgState) -> Option<i16> {
 /// burning in the light slot (a brighter one left the displaced torch, with
 /// 4,028 turns, in the pack for good), and a full torch, brighter or not,
 /// waits while a partly burnt clean torch is carried. The light maintenance
-/// then lights the shortest partial torch first (`best_light`).
+/// then lights the shortest partial torch first (`best_light`). A torch with
+/// unknown runes ({??}, `needs_ident`) is still tried on (owner, #1546: "try
+/// the unknown torch"): wielding it teaches its runes, and the torch it
+/// displaced is then a partial one like any other.
 pub(crate) fn torch_waits(st: &BorgState, candidate: &BorgItem) -> bool {
     partial_torch_fuel(st).is_some_and(|full| torch_waits_for(
         candidate,
@@ -1326,7 +1329,7 @@ pub(crate) fn torch_waits(st: &BorgState, candidate: &BorgItem) -> bool {
 }
 
 fn torch_waits_for(candidate: &BorgItem, worn: &BorgItem, pack: &[BorgItem], torch: i32, full: i16) -> bool {
-    if u32::from(candidate.tval) != TV_LIGHT || i32::from(candidate.sval) != torch {
+    if u32::from(candidate.tval) != TV_LIGHT || i32::from(candidate.sval) != torch || candidate.needs_ident {
         return false;
     }
     clean_torch(worn, torch)
@@ -2249,6 +2252,20 @@ mod partial_torch_tests {
         assert!(torch_waits_for(&torch(3116), &brightness(4000), &pack, TORCH, FULL));
         // Only torches wait: a lantern is the wear routines' choice as before.
         assert!(!torch_waits_for(&lantern(7500), &worn, &pack, TORCH, FULL));
+    }
+
+    #[test]
+    fn a_torch_with_unknown_runes_is_still_tried_on() {
+        // The smoke Warrior: a picked-up {??} torch (a Torch of Brightness)
+        // is worn to learn its runes, over a burning torch or ahead of the
+        // partial ones.
+        let unknown = BorgItem { needs_ident: true, ..brightness(FULL) };
+        let pack = recorded_pack();
+        assert!(!torch_waits_for(&unknown, &torch(4791), &pack, TORCH, FULL));
+        assert!(!torch_waits_for(&unknown, &blank_item(), &pack, TORCH, FULL));
+        // Once its runes are known it waits like any other torch.
+        let known = BorgItem { needs_ident: false, ..unknown };
+        assert!(torch_waits_for(&known, &torch(4791), &pack, TORCH, FULL));
     }
 
     #[test]
