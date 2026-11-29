@@ -53,12 +53,16 @@ settings, was parked until the zoo measures these.
 - borg-zoo#839: the pilot `classes-18-300k` (18 starts, 300,000 turns) on five
   arms. The harness cannot start a character at a level in town (the start-build
   option is a one-way dungeon with recall off), so the deep suites are the way.
-- Per departure, what the Borg carried and why it stopped buying:
+- Per departure, what the Borg carried and an estimate of why it stopped buying:
   `tools/shopping-audit.py` reads the plan records and reports `demand met`,
-  `gold kept` or `priced out`, with the capability that bound. Use it on every
-  run's departures, per class, to see which objects are over-carried (Phase Door,
-  Cure Light Wounds, Detect Invisible, oil) against which are short (light, Recall,
-  Cure Critical Wounds).
+  `gold kept` or `priced out`, with the capability that bound. It reprices one
+  more copy of each ware from the record's curves; it does not replay the solver.
+  `gold kept` means only that some affordable ware still had positive net value
+  after the slot burden: read `cash` (what spending its price would lose) with it,
+  and a `gold kept` with `cash` 0 is not gold retention (the knapsack's choice
+  or the 35-copy cap stopped it). Use it on every run's departures, per class, to
+  see which objects are over-carried (Phase Door, Cure Light Wounds, Detect
+  Invisible, oil) against which are short (light, Recall, Cure Critical Wounds).
 
 ### Things that bit this session
 

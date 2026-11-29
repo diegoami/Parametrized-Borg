@@ -210,7 +210,8 @@ def leave_steps(path):
     """At each departure from town (plan action LEAVE), price one more copy
     of every affordable shop ware (shops 0-5) with the record's own curves:
     its marginal gain, the pack-slot burden, and the gold-retention loss
-    (borg_town_solve::Cash). The binding reason is:
+    (borg_town_solve::Cash). An estimate, not a replay of the solver; the
+    reason is the closest label, and `cash` says how much gold retention cost:
     'demand met' - no ware adds more than its slot costs;
     'gold kept'  - some ware adds value, but less than spending its price loses;
     'priced out' - the wares that add value cost more than the purse."""
