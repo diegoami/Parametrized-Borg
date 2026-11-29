@@ -1788,6 +1788,29 @@ mod tests {
         }
     }
 
+    /// Review of #1474, P1: a town record carries the tail percents the plan was
+    /// scored with, in its capability curves, whatever the process's settings.
+    #[test]
+    fn a_record_carries_the_tail_policy() {
+        use crate::borg_town_capability::{NAMES, TAIL_POLICY};
+        let stock = stock();
+        let (_, mut record) = produce(&stock, 300, &traits(), &[], &[]);
+        record.schema = PLAN_SCHEMA;
+        record.storing = Some(crate::borg_town_utility::Storing::default().to_array());
+        let mut curves: Vec<[i64; 5]> = (0..NAMES.len()).map(|id| [id as i64, 0, 0, 0, 0]).collect();
+        curves[TAIL_POLICY] = [TAIL_POLICY as i64, 50, 1000, 25, 25];
+        record.capability = Some(crate::borg_town_capability::Model {
+            available: Vec::new(),
+            packing: Some(crate::borg_town_packing::Packing { block: 40, used: 0, classes: Vec::new() }),
+            curves, supplies: Vec::new(),
+        });
+        let mut line = v2_prefix(&stock, &traits(), 300).replacen("\"v\":4", &format!("\"v\":{PLAN_SCHEMA}"), 1);
+        record.push_fields(&mut line);
+        line.push('}');
+        let (parsed, _) = replay_parts(&line).unwrap();
+        assert_eq!(parsed.capability.as_ref().map(|m| m.tails()), Some([50, 25, 25]), "the same percents back");
+    }
+
     #[test]
     fn reserve_offer_respects_the_purse_home_and_temporary_pack_room() {
         let stock = stock();

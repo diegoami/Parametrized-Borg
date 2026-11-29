@@ -329,6 +329,30 @@ borg_param_town_prepared_neutralize: 2
 borg_param_town_prepared_neutralize_percent: 40
 borg_param_town_prepared_ccw: 2
 borg_param_town_prepared_ccw_percent: 112
+# No ceiling on Cure Critical Wounds (owner, 2026-11-29: it should "work as
+# Word of Recall"; a hypothesis until borg-zoo measures it): past the row's
+# copies each potion is worth less than the last, never nothing, up to this
+# percent of the row's whole requirement (50: the first potion past it is worth
+# about a third of one inside it, and a Borg with gold to spare keeps buying,
+# after the copies of the row, the staples and Recall). Only where the row is
+# paid (town_prepared_dear_after_recall). 0 = the ceiling of #1134.
+borg_param_town_prepared_ccw_tail_percent: 50
+# The same for every other prepared remedy (owner, 2026-11-29: "we need to have
+# curves for all of these"; a hypothesis until borg-zoo measures it): past its
+# copies (Detect Invisible 4, Remove Curse 2, confusion 2, fear 2, poison 3,
+# Neutralize Poison 2) each is worth less than the last, never nothing, up to
+# this percent of the row's whole requirement. 25: smaller than Cure Critical
+# Wounds', which is the dear one to run short of. 0 = the ceilings of #863.
+borg_param_town_prepared_tail_percent: 25
+# And for the rest of the rows that were a minimum (owner, 2026-11-29: "and for
+# these no minimum"; a hypothesis until borg-zoo measures it): the device
+# charges, the first healing potions, the restore-stat potion, and the single
+# needs (Identify, Gain Experience, curse removal, Recharging, a stat restore,
+# a spell book). A copy past the requirement is worth up to this percent of the
+# row's whole requirement, each less than the last, never nothing; the pack
+# space it takes (borg_town_w_space) still limits it. 0 = a minimum and nothing
+# past it.
+borg_param_town_requirement_tail_percent: 25
 borg_param_town_prepared_dear_after_recall: 1
 # #1438 (owner: buy more Cure Critical Wounds, enough for the departure gate):
 # 1 = the copies the next depth band's gate wants (prepared_dl10_min_cure_critical,
