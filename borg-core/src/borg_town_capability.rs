@@ -362,11 +362,41 @@ fn stat_trade_refused(st: &BorgState, tval: u32, sval: i32) -> bool {
 /// Unlight class (the Necromancer, the only `PF_UNLIGHT` class in class.txt),
 /// a Wooden Torch or a Scroll of Light (#1273). It does not read the stack's
 /// knowledge: a caller asks it of a known kind.
+/// borg-reborn-rs (#1572): under `town_weapon_enchant_targets`, also a plain
+/// Enchant Weapon To-Hit or To-Dam scroll while nothing in the kit is a
+/// target the enchanter would read it on (`weapon_enchant_target`).
 pub(crate) fn refused_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
     worthless(tval, sval)
         || stat_trade_refused(st, tval, sval)
         || (param(Param::town_refused_kind_policy) != 0
             && unlight_refused(st.borg.tr(BI_CLASS), &st.item_val, tval, sval))
+        || untargeted_weapon_enchant(st, tval, sval)
+}
+
+/// borg-reborn-rs (#1572): a plain weapon-enchant scroll (object.txt:
+/// Enchant Weapon To-Hit, `ENCHANT:TOHIT`; To-Dam, `ENCHANT:TODAM`) with no
+/// target in the current weapon, launcher, swap weapon or ammo: the town
+/// neither buys nor keeps one for a possible later upgrade, and a copy in the
+/// pack or Home is sold or dropped. Only the target is read, not the gates
+/// that delay a read (blindness, confusion, the level timer, light), so a
+/// scroll with a target is kept until it can be read. *Enchant Weapon* is
+/// left out: it raises the target to `borg_enchant_limit` and is read first.
+fn untargeted_weapon_enchant(st: &BorgState, tval: u32, sval: i32) -> bool {
+    param(Param::town_weapon_enchant_targets) != 0
+        && weapon_enchant_without_target(&st.item_val, tval, sval,
+            |to_hit| crate::borg_item_enchant::weapon_enchant_target(st, to_hit))
+}
+
+/// borg-reborn-rs (#1572): `untargeted_weapon_enchant` with the target test
+/// given: To-Hit asks `target(true)`, To-Dam `target(false)`, any other kind
+/// is not refused here.
+fn weapon_enchant_without_target(
+    iv: &crate::borg_item_val::ItemValState, tval: u32, sval: i32, target: impl Fn(bool) -> bool,
+) -> bool {
+    if tval != TV_SCROLL || sval < 0 { return false; }
+    if sval == iv.sv_scroll_enchant_weapon_to_hit { return !target(true); }
+    if sval == iv.sv_scroll_enchant_weapon_to_dam { return !target(false); }
+    false
 }
 
 /// borg-reborn-rs (#1375): an Unlight class (class.txt: `PF_UNLIGHT`, the
@@ -4813,6 +4843,31 @@ mod recall_value_tests {
         assert!(!refused(necromancer, &iv, TV_SCROLL, 5), "any other scroll");
         assert!(!refused(necromancer, &iv, TV_POTION, 17), "a potion of the same sval");
         assert!(!refused(mage, &iv, TV_SCROLL, 17) && !refused(mage, &iv, TV_LIGHT, 2), "a class that sees by light");
+    }
+
+    /// #1572: a plain weapon-enchant scroll is refused only while its own
+    /// bonus has no target; the other bonus, *Enchant Weapon* and Enchant
+    /// Armour do not count.
+    #[test]
+    fn a_weapon_enchant_scroll_is_refused_only_without_a_target_for_its_bonus() {
+        use super::weapon_enchant_without_target as refused;
+        use crate::headers::list_tvals_h::{TV_POTION, TV_SCROLL};
+        let mut iv = kinds();
+        (iv.sv_scroll_enchant_weapon_to_hit, iv.sv_scroll_enchant_weapon_to_dam) = (20, 21);
+        (iv.sv_scroll_star_enchant_weapon, iv.sv_scroll_enchant_armor) = (22, 23);
+        let none = |_| false;
+        let to_hit_only = |to_hit: bool| to_hit;
+        let to_dam_only = |to_hit: bool| !to_hit;
+        assert!(refused(&iv, TV_SCROLL, 20, none) && refused(&iv, TV_SCROLL, 21, none), "no target: both go");
+        assert!(!refused(&iv, TV_SCROLL, 20, to_hit_only) && refused(&iv, TV_SCROLL, 21, to_hit_only),
+            "a to-hit target keeps To-Hit only");
+        assert!(refused(&iv, TV_SCROLL, 20, to_dam_only) && !refused(&iv, TV_SCROLL, 21, to_dam_only),
+            "a to-dam target keeps To-Dam only");
+        assert!(!refused(&iv, TV_SCROLL, 22, none) && !refused(&iv, TV_SCROLL, 23, none),
+            "*Enchant Weapon* and Enchant Armour are not judged here");
+        assert!(!refused(&iv, TV_POTION, 20, none), "a potion of the same sval");
+        let unknown = crate::borg_item_val::ItemValState { sv_scroll_enchant_weapon_to_hit: -1, ..kinds() };
+        assert!(!refused(&unknown, TV_SCROLL, -1, none), "an unresolved kind is never matched");
     }
 
     /// #1374 (review): *Enlightenment* is worth a drink in town only while
