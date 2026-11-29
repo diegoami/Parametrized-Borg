@@ -458,7 +458,11 @@ borg_param_town_staple_decay_percent: 80
 borg_param_town_staple_clw: 6
 borg_param_town_staple_csw: 6
 borg_param_town_staple_ccw: 4
-borg_param_town_staple_phase: 12
+# #1433 (owner, 2026-11-29: "too many phase doors compared to other objects"; a
+# hypothesis until borg-zoo measures it): the knee 12 -> 10 and the curve scale
+# 175 -> 155 below, and each class's by the same ratio (knee x 10/12, scale
+# x 155/175), a little less buying of spares; the reserve of 6 stays.
+borg_param_town_staple_phase: 10
 borg_param_town_staple_oil: 10
 borg_param_town_staple_food: 4
 borg_param_town_staple_light: 4
@@ -1319,7 +1323,7 @@ borg_param_town_heal_curve_scale_percent: 100
 # Door curve stretches as healing's (weight and demand together); the oil
 # scale weights each flask's thrown damage (flasks kept as lantern fuel are
 # not changed). 100 = before #682. Class exceptions are below.
-borg_param_town_phase_curve_scale_percent: 175
+borg_param_town_phase_curve_scale_percent: 155
 borg_param_town_oil_curve_scale_percent: 100
 
 # #1119: first discretionary radius-one room-lighting cast needs evidence of darkness.
@@ -2502,7 +2506,7 @@ borg_param_attack_preference_warrior_thrown_permille: 1200
 borg_param_town_heal_curve_scale_percent_warrior: 50
 borg_param_town_heal_reserve_hp_percent_warrior: 100
 borg_param_town_devices_percent__warrior: 75
-borg_param_town_phase_curve_scale_percent__warrior: 75
+borg_param_town_phase_curve_scale_percent__warrior: 66
 borg_param_caution_breeder_hunt_max_count__warrior: 7
 borg_param_prepared_dl2_min_clevel__warrior: 6
 borg_param_prepared_dl34_min_hp__warrior: 0
@@ -2514,7 +2518,7 @@ borg_param_prepared_deep_clevel_offset__warrior: 7
 borg_param_prepared_deep_min_clevel__warrior: 0
 borg_param_prepared_deep_max_clevel__warrior: 40
 borg_param_town_staple_clw__warrior: 7
-borg_param_town_staple_phase__warrior: 16
+borg_param_town_staple_phase__warrior: 13
 borg_param_town_staple_oil__warrior: 15
 borg_param_attack_throw_point_blank_divisor__warrior: 0
 borg_param_stair_scum_slack_steps__warrior: 4
@@ -2569,7 +2573,7 @@ borg_param_attack_preference_priest_spell_permille: 1700
 borg_param_town_heal_curve_scale_percent_priest: 125
 borg_param_town_heal_reserve_hp_percent_priest: 250
 borg_param_town_devices_percent__priest: 125
-borg_param_town_phase_curve_scale_percent__priest: 125
+borg_param_town_phase_curve_scale_percent__priest: 111
 borg_param_town_oil_curve_scale_percent__priest: 150
 borg_param_light_detect_evil_spell_min_level__priest: 10
 borg_param_prepared_dl2_min_clevel__priest: 10
@@ -2616,7 +2620,7 @@ borg_param_attack_preference_paladin_melee_permille: 1800
 borg_param_attack_preference_paladin_spell_permille: 1200
 borg_param_town_heal_curve_scale_percent_paladin: 75
 borg_param_town_heal_reserve_hp_percent_paladin: 150
-borg_param_town_phase_curve_scale_percent__paladin: 100
+borg_param_town_phase_curve_scale_percent__paladin: 89
 borg_param_town_oil_curve_scale_percent__paladin: 125
 borg_param_light_detect_evil_spell_min_level__paladin: 10
 borg_param_caution_breeder_hunt_max_count__paladin: 6
@@ -2629,7 +2633,7 @@ borg_param_prepared_deep_clevel_offset__paladin: 9
 borg_param_prepared_deep_min_clevel__paladin: 0
 borg_param_prepared_deep_max_clevel__paladin: 42
 borg_param_town_staple_clw__paladin: 5
-borg_param_town_staple_phase__paladin: 14
+borg_param_town_staple_phase__paladin: 12
 borg_param_town_staple_oil__paladin: 11
 borg_param_attack_throw_point_blank_divisor__paladin: 0
 borg_param_explore_bfs_max_hp__paladin: 31
@@ -2641,7 +2645,7 @@ borg_param_attack_preference_rogue_projectile_permille: 1300
 borg_param_attack_preference_rogue_thrown_permille: 1600
 borg_param_attack_arrow_point_blank_divisor_rogue: 3
 borg_param_town_devices_percent__rogue: 135
-borg_param_town_phase_curve_scale_percent__rogue: 125
+borg_param_town_phase_curve_scale_percent__rogue: 111
 borg_param_town_oil_curve_scale_percent__rogue: 125
 borg_param_caution_breeder_hunt_max_count__rogue: 6
 borg_param_prepared_dl2_min_clevel__rogue: 7
@@ -2653,7 +2657,7 @@ borg_param_prepared_mid_clevel_offset__rogue: 0
 borg_param_prepared_deep_clevel_offset__rogue: 12
 borg_param_prepared_deep_min_clevel__rogue: 0
 borg_param_prepared_deep_max_clevel__rogue: 45
-borg_param_town_staple_phase__rogue: 16
+borg_param_town_staple_phase__rogue: 13
 borg_param_attack_throw_point_blank_divisor__rogue: 0
 borg_param_explore_bfs_max_hp__rogue: 33
 borg_param_stair_scum_slack_steps__rogue: 3
@@ -2663,7 +2667,7 @@ borg_param_town_quiver_trim_reserve__rogue: 60
 borg_param_attack_preference_ranger_projectile_permille: 2000
 borg_param_attack_arrow_point_blank_divisor_ranger: 2
 borg_param_town_devices_percent__ranger: 115
-borg_param_town_phase_curve_scale_percent__ranger: 150
+borg_param_town_phase_curve_scale_percent__ranger: 133
 borg_param_town_phase_reserve__ranger: 10
 borg_param_town_first_cure__ranger: 2
 borg_param_town_oil_curve_scale_percent__ranger: 50
@@ -2681,7 +2685,7 @@ borg_param_town_oil_apart__ranger: 0
 borg_param_town_ranger_arrows_max__ranger: 50
 borg_param_town_ranger_arrows_curve_scale_percent__ranger: 50
 borg_param_town_staple_clw__ranger: 7
-borg_param_town_staple_phase__ranger: 20
+borg_param_town_staple_phase__ranger: 17
 borg_param_town_staple_oil__ranger: 6
 borg_param_explore_bfs_max_hp__ranger: 41
 borg_param_stair_scum_slack_steps__ranger: 3
@@ -2691,7 +2695,7 @@ borg_param_town_departure_free_weight__ranger: 110
 # blackguard
 borg_param_attack_preference_blackguard_melee_permille: 1600
 borg_param_attack_preference_blackguard_spell_permille: 1400
-borg_param_town_phase_curve_scale_percent__blackguard: 50
+borg_param_town_phase_curve_scale_percent__blackguard: 44
 borg_param_caution_breeder_hunt_max_count__blackguard: 8
 borg_param_prepared_dl2_min_clevel__blackguard: 7
 borg_param_prepared_dl34_min_hp__blackguard: 0
@@ -2703,7 +2707,7 @@ borg_param_prepared_deep_clevel_offset__blackguard: 7
 borg_param_prepared_deep_min_clevel__blackguard: 0
 borg_param_prepared_deep_max_clevel__blackguard: 40
 borg_param_town_staple_clw__blackguard: 7
-borg_param_town_staple_phase__blackguard: 16
+borg_param_town_staple_phase__blackguard: 13
 borg_param_town_staple_oil__blackguard: 14
 borg_param_town_phase_reserve__blackguard: 10
 borg_param_attack_throw_point_blank_divisor__blackguard: 0

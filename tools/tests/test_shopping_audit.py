@@ -66,6 +66,8 @@ class TailPolicyTest(unittest.TestCase):
         ccw = audit.PREP_CCW
         self.assertEqual(audit.tail_percent(ccw, (50, 25, 10)), 50)
         self.assertEqual(audit.tail_percent(audit.CAPS.index('prepared: fear cure'), (50, 25, 10)), 25)
+        self.assertEqual(audit.tail_percent(audit.CAPS.index('prepared: detect invisible'), (50, 25, 10)), 0,
+                         '#1433: Detect Invisible takes no tail')
         self.assertEqual(audit.tail_percent(audit.CAPS.index('identify runes'), (50, 25, 10)), 10)
         self.assertEqual(audit.tail_percent(audit.CAPS.index('recall reserve'), (50, 25, 10)), 0)
 

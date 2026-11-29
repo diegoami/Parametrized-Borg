@@ -2678,10 +2678,11 @@ mod tests {
     /// when it has one, and no other row is a prepared row.
     #[test]
     fn every_prepared_row_has_a_tail() {
-        for row in [PREP_POISON, PREP_CURSE, PREP_INVISIBLE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE] {
+        for row in [PREP_POISON, PREP_CURSE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE] {
             assert_eq!(prepared_tail_percent(row as i64, 50, 25), Some(25), "{}: the shared percent", NAMES[row]);
             assert_eq!(prepared_tail_percent(row as i64, 0, 0), Some(0), "{}: off", NAMES[row]);
         }
+        assert_eq!(prepared_tail_percent(PREP_INVISIBLE as i64, 50, 25), None, "#1433: Detect Invisible takes no tail");
         assert_eq!(prepared_tail_percent(PREP_CCW as i64, 50, 25), Some(50), "Cure Critical Wounds: its resolved percent");
         assert_eq!(prepared_tail_percent(PREP_CCW as i64, 0, 25), Some(0), "none while its gate holds");
         for row in [RECALL, RECALL_RESERVE, PHASE_RESERVE, FIRST_CURE, DEV_ATTACK, RESTORE_STAT_RESERVE] {
@@ -3772,12 +3773,14 @@ fn prepared_tail(weight: i64, target: i64, amount: i64, tail_percent: i32) -> i6
 /// borg-reborn-rs (owner, 2026-11-29: "we need to have curves for all of these"):
 /// the tail percent of a prepared row, or None for a row that is not one. Every
 /// prepared remedy (Cure Critical Wounds, Neutralize Poison, the poison, curse,
-/// Detect Invisible, confusion and fear rows) takes the shared percent; Cure
-/// Critical Wounds its own, already resolved (`ccw_tail_percent`).
+/// confusion and fear rows) takes the shared percent; Cure Critical Wounds its
+/// own, already resolved (`ccw_tail_percent`). The Detect Invisible row takes
+/// none (#1433, owner, 2026-11-29: "too many detect invisible compared to other
+/// objects"): its four copies are its minimum and nothing past them.
 fn prepared_tail_percent(row: i64, ccw: i32, shared: i32) -> Option<i32> {
     let is = |r: usize| row == r as i64;
     if is(PREP_CCW) { Some(ccw) }
-    else if [PREP_POISON, PREP_CURSE, PREP_INVISIBLE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE].into_iter().any(is) { Some(shared) }
+    else if [PREP_POISON, PREP_CURSE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE].into_iter().any(is) { Some(shared) }
     else { None }
 }
 

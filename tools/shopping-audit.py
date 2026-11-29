@@ -120,7 +120,8 @@ def _rows(*names):
 # the policy row that records the percents a plan was scored with (#1474).
 TAIL_POLICY = CAPS.index('tail policy') if 'tail policy' in CAPS else None
 PREP_CCW = CAPS.index('prepared: Cure Critical Wounds')
-PREP_SHARED = _rows('prepared: poison cure', 'prepared: remove curse', 'prepared: detect invisible',
+# Detect Invisible takes no tail (#1433, owner, 2026-11-29).
+PREP_SHARED = _rows('prepared: poison cure', 'prepared: remove curse',
                     'prepared: confusion cure', 'prepared: fear cure', 'prepared: Neutralize Poison')
 REQUIREMENT_TAIL = (_rows('device: attack charges', 'device: escape charges', 'device: detection charges',
                           'device: control charges', 'first cure', 'restore stat reserve', 'identify runes',
