@@ -1,12 +1,10 @@
 //! borg-reborn-rs (#1140): poison triage.
 //!
-//! Poison costs 1 HP each world tick and stops regeneration
-//! (`process_world`, game-world.c:513-519; `player_regen_hp`,
-//! player-util.c:468), while `decrease_timeouts` lowers the counter by
-//! `adj_con_fix[stat_ind[CON]] + 1` (game-world.c:282, 317-320). A poisoned
-//! Borg with no monster near still loses `ceil(counter / (adj_con_fix + 1))`
-//! HP. The core held poison as a flag (`BI_ISPOISONED`) and never compared
-//! that pending damage with its HP and the healing it carries. Zoo run
+//! Poison deals a one-HP hit before flat reduction each world tick and stops
+//! regeneration (`process_world`, game-world.c:513-519; `player_regen_hp`,
+//! player-util.c:468). It lasts `ceil(counter / (adj_con_fix + 1))` ticks
+//! (`decrease_timeouts`, game-world.c:282, 317-320).
+//! Zoo run
 //! 45121432449 (track-p `1c071812`, borg-cemetery#146): the Rogue 626789725
 //! drank its Cure Light Wounds at 10/19 HP (8 HP of a 20 HP potion) and died
 //! of the poison in town, no monster near; the Ranger 956247604 explored DL1
@@ -14,18 +12,19 @@
 //! meleeing a white jelly while the poison rose from 4 to 190.
 //!
 //! One switch, `deal_with_poison` (owner, 2026-11-23: "just one switch"),
-//! compiled and shipped 0, turns on all six parts (RULES 14: a hypothesis
-//! until borg-zoo measures it); `poison_late_drink_margin` and
+//! compiled off and shipped on, controls all six parts. `poison_late_drink_margin` and
 //! `poison_cure_pending_percent` tune B and F:
 //!
 //! * A, the note: the pending damage, from the engine counter
 //!   (the owner's choice for #1136) and the CON index, is noted with the HP
-//!   and the healing carried; `pending >= HP + healing` is named.
+//!   and the healing carried. Triage aims to leave at least 1 HP after
+//!   the poison clears. Vanilla only kills the character below 0 HP
+//!   (`take_hit`, player-util.c).
 //! * B, the late drink: poisoned and safe (danger 0, not cut), Cure Light
 //!   and Cure Serious Wounds are drunk only when the whole heal fits under the
 //!   maximum HP, or when the HP is at most the next turn's poison plus
 //!   `poison_late_drink_margin`.
-//! * C, leave while it can be fixed: when the poison will take more than the HP
+//! * C, leave while it can be fixed: when the forecast spends the HP
 //!   and the healing carried and no cure is carried, leave for town now:
 //!   Recall (below DL1, or on DL1 with no known up staircase), else the
 //!   stairs, rising level by level.
@@ -75,12 +74,18 @@ pub(crate) fn decay(con_index: i32) -> i32 {
     ADJ_CON_FIX[con_index.clamp(0, 37) as usize] + 1
 }
 
-/// The HP a running poison counter still takes: 1 a world tick while it is
-/// above 0, the counter falling by `decay` each tick. Damage reduction
-/// (`player_apply_damage_reduction`) is ignored.
-pub(crate) fn pending_hp(counter: i32, con_index: i32) -> i32 {
+/// Known flat reduction applies to each poison hit (game-world.c:513-519,
+/// player-util.c:167-178). Use the Borg's equipment trait for future ticks.
+pub(crate) fn hp_per_tick(flat_reduction: i32) -> i32 {
+    1i32.saturating_sub(flat_reduction).max(0)
+}
+
+/// The remaining poison ticks, each charged at the expected HP loss.
+pub(crate) fn pending_hp(counter: i32, con_index: i32, per_tick: i32) -> i32 {
     let d = decay(con_index);
-    (counter.max(0) + d - 1) / d
+    let counter = counter.max(0);
+    let ticks = counter / d + i32::from(counter % d != 0);
+    ticks.saturating_mul(per_tick)
 }
 
 /// #1083: the running poison charged to Phase, outmatched healing and flight.
@@ -89,7 +94,11 @@ pub(crate) fn decision_pending_hp(st: &BorgState) -> i32 {
     if param(Param::escape_phase_lost_poison_pending) == 0 || st.borg.tr(BI_ISPOISONED) == 0 {
         return 0;
     }
-    pending_hp(i32::from(engine::player_timed(TMD_POISONED)), engine::player_con_index())
+    pending_hp(
+        i32::from(engine::player_timed(TMD_POISONED)),
+        engine::player_con_index(),
+        hp_per_tick(st.borg.tr(BI_DAM_RED)),
+    )
 }
 
 /// What a potion of `heal` HP gives drunk late: B drinks it at HP at most
@@ -108,7 +117,7 @@ pub(crate) fn healing_carried(clw: i32, csw: i32, maxhp: i32, line: i32) -> i32 
 
 /// The Cure Light Wounds that close a gap of `gap` HP (`pending - HP -
 /// healing carried`, the poison outlasting them by `gap`), with one HP to
-/// spare: `HP + healing` must exceed `pending` to live.
+/// spare at the end of the forecast.
 pub(crate) fn clw_to_cover(gap: i32, maxhp: i32, line: i32) -> i32 {
     let each = late_heal(CLW_HEAL, maxhp, line);
     if gap < 0 || each <= 0 { return 0; }
@@ -116,8 +125,7 @@ pub(crate) fn clw_to_cover(gap: i32, maxhp: i32, line: i32) -> i32 {
 }
 
 /// Word of Recall's delay: `15 + randint0(20)` (effect-handler-general.c:1145),
-/// counted down once a world tick (game-world.c:709-711), while the poison
-/// takes 1 HP a tick.
+/// counted down once a world tick (game-world.c:709-711).
 const RECALL_MIN_TICKS: i32 = 15;
 const RECALL_MAX_TICKS: i32 = 34;
 
@@ -125,14 +133,14 @@ const RECALL_MAX_TICKS: i32 = 34;
 /// Recall only when the HP and the healing carried outlast its longest delay,
 /// or, with no up staircase known, its shortest (some chance beats none).
 /// Otherwise the stairs.
-pub(crate) fn recall_survivable(budget: i32, stairs_known: bool) -> bool {
-    budget > RECALL_MAX_TICKS || (!stairs_known && budget > RECALL_MIN_TICKS)
-}
-
-/// The delay C's exposure test charges: the longest when the budget outlasts
-/// it, else the shortest (the no-stairs chance `recall_survivable` allows).
-pub(crate) fn recall_delay_charged(budget: i32) -> i32 {
-    if budget > RECALL_MAX_TICKS { RECALL_MAX_TICKS } else { RECALL_MIN_TICKS }
+fn recall_delay_charged(budget: i32, stairs_known: bool, per_tick: i32) -> Option<i32> {
+    if budget > RECALL_MAX_TICKS.saturating_mul(per_tick) {
+        Some(RECALL_MAX_TICKS)
+    } else if !stairs_known && budget > RECALL_MIN_TICKS.saturating_mul(per_tick) {
+        Some(RECALL_MIN_TICKS)
+    } else {
+        None
+    }
 }
 
 /// What the poison and the Borg's healing are, read once.
@@ -172,14 +180,13 @@ pub(crate) struct Triage {
 }
 
 impl Triage {
-    /// The poison takes more than the HP and the healing carried, and
-    /// nothing carried cures it.
+    /// The forecast falls short of the one-HP reserve, with no usable cure.
     pub(crate) fn unfixable(&self) -> bool {
         !self.cure && self.pending >= self.hp + self.healing
     }
 
-    /// D's condition: the poison takes at least the HP (a cure carried
-    /// still counts: it is to be drunk).
+    /// D's condition: the forecast leaves less than one HP (including when
+    /// a cure is available).
     pub(crate) fn outlasts_hp(&self) -> bool {
         self.pending >= self.hp
     }
@@ -247,16 +254,19 @@ fn usable_cure(st: &mut BorgState) -> bool {
         || potions(st, ccw) > 0
 }
 
-/// B's drink line: the next turn's poison plus `poison_late_drink_margin`.
-fn drink_line() -> i32 {
-    ticks_per_turn() + param(Param::poison_late_drink_margin)
+/// Poison HP the combat-heal forecast charges before the next action.
+pub(crate) fn next_turn_hp(st: &BorgState) -> i32 {
+    if st.borg.tr(BI_ISPOISONED) == 0 { return 0; }
+    ticks_per_turn() * hp_per_tick(st.borg.tr(BI_DAM_RED))
 }
 
-/// The triage now; `None` when not poisoned (or the counter is 0).
+/// The triage now, when the running timer is expected to cost HP.
 pub(crate) fn read(st: &mut BorgState) -> Option<Triage> {
     if st.borg.tr(BI_ISPOISONED) == 0 { return None; }
     let counter = i32::from(engine::player_timed(TMD_POISONED));
-    if counter <= 0 { return None; }
+    let per_tick = hp_per_tick(st.borg.tr(BI_DAM_RED));
+    let pending = pending_hp(counter, st.borg.tr(BI_CON_INDEX), per_tick);
+    if pending == 0 { return None; }
     let v = &st.item_val;
     let (clw_sv, csw_sv) = (v.sv_potion_cure_light, v.sv_potion_cure_serious);
     let (heal_sv, star_sv, life_sv) = (v.sv_potion_healing, v.sv_potion_star_healing, v.sv_potion_life);
@@ -264,11 +274,11 @@ pub(crate) fn read(st: &mut BorgState) -> Option<Triage> {
     let csw = potions(st, csw_sv);
     let precious = potions(st, heal_sv) + potions(st, star_sv) + potions(st, life_sv) > 0;
     let maxhp = st.borg.tr(BI_MAXHP);
-    let line = drink_line();
+    let line = ticks_per_turn() * per_tick + param(Param::poison_late_drink_margin);
     let cure_carried = usable_cure(st);
     Some(Triage {
         counter,
-        pending: pending_hp(counter, st.borg.tr(BI_CON_INDEX)),
+        pending,
         hp: st.borg.tr(BI_CURHP),
         maxhp,
         clw,
@@ -296,7 +306,7 @@ pub(crate) fn observe(st: &mut BorgState) {
     st.poison.noted = Some(key);
     let d = decay(st.borg.tr(BI_CON_INDEX));
     let verdict = if t.cure_carried { "a cure carried".to_owned() } else if t.unfixable() {
-        format!("more than HP + healing by {}", t.pending - t.hp - t.healing + 1)
+        format!("{} HP short of a 1 HP reserve", t.pending - t.hp - t.healing + 1)
     } else { "covered".to_owned() };
     borg_note(st, &format!(
         "# Poison: counter {} (falls by {d} a tick), about {} HP still to come; HP {}/{}, healing carried {} ({} CLW, {} CSW): {verdict} (#1140)",
@@ -314,8 +324,8 @@ pub(crate) fn ticks_per_turn() -> i32 {
 /// B's test, apart from the engine: hold a potion of `heal` HP when the
 /// heal does not fit under the maximum and the HP is above the next turn's
 /// poison (`per_turn`) plus `margin`.
-pub(crate) fn late_drink_hold(hp: i32, maxhp: i32, heal: i32, per_turn: i32, margin: i32) -> bool {
-    hp + heal > maxhp && hp > per_turn + margin
+fn late_drink_hold(hp: i32, maxhp: i32, heal: i32, line: i32) -> bool {
+    hp + heal > maxhp && hp > line
 }
 
 /// B (and D in town): `borg_heal` holds a Cure Light
@@ -327,7 +337,7 @@ pub(crate) fn late_drink_holds(st: &mut BorgState, danger: i32, heal: i32) -> bo
     }
     let Some(t) = read(st) else { return false };
     if t.cure { return false; }
-    let hold = late_drink_hold(t.hp, t.maxhp, heal, ticks_per_turn(), param(Param::poison_late_drink_margin));
+    let hold = late_drink_hold(t.hp, t.maxhp, heal, t.line);
     let carried = if heal == CLW_HEAL { t.clw } else { t.csw };
     if hold && carried > 0 && st.poison.held != Some(t.hp) {
         // One note a HP value, for a potion carried, not one a think.
@@ -462,13 +472,14 @@ pub(crate) fn leave_recall(st: &mut BorgState, t: &Triage) -> bool {
     // nearby monster that makes waiting lethal still refuses it, and the
     // running poison is not charged the whole delay against the HP alone.
     let budget = t.hp + t.healing;
+    let per_tick = hp_per_tick(st.borg.tr(BI_DAM_RED));
     let recall = st.borg.goal.recalling == 0
         && (st.borg.tr(BI_CDEPTH) >= 2 || !stairs_known)
-        && recall_survivable(budget, stairs_known)
-        && crate::borg_caution::poison_recall_survivable(st, budget, recall_delay_charged(budget), t.pending)
+        && recall_delay_charged(budget, stairs_known, per_tick)
+            .is_some_and(|ticks| crate::borg_caution::poison_recall_survivable(st, budget, ticks, t.pending))
         && crate::borg_escape::borg_recall(st);
     if recall {
-        borg_note(st, &format!("# Recalling: the poison takes about {} HP, more than HP {} + healing {} (#1140)",
+        borg_note(st, &format!("# Recalling: the poison takes about {} HP, leaving less than 1 HP from HP {} + healing {} (#1140)",
             t.pending, t.hp, t.healing));
     }
     recall
@@ -477,11 +488,10 @@ pub(crate) fn leave_recall(st: &mut BorgState, t: &Triage) -> bool {
 /// E's race, apart from the engine: the HP the fight and the poison take,
 /// from now to the poison's end, against the HP and the healing carried.
 /// `turns` to kill every adjacent poisoner, `damage` their HP a Borg turn,
-/// `timer` the poison counter they add a Borg turn, `pending` the HP the
-/// running counter takes.
-pub(crate) fn poison_race_lost(turns: f64, damage: f64, timer: f64, decay: i32, pending: i32, hp: i32, healing: i32) -> bool {
-    let added = turns * timer / f64::from(decay.max(1));
-    turns * damage + added + f64::from(pending) >= f64::from(hp + healing)
+/// `poison_per_turn` the expected HP from poison added per Borg turn,
+/// `pending` the HP the running counter takes.
+fn poison_race_lost(turns: f64, damage: f64, poison_per_turn: f64, pending: i32, budget: i32) -> bool {
+    turns * damage + turns * poison_per_turn + f64::from(pending) >= f64::from(budget)
 }
 
 /// The poison counter a monster adds each Borg turn: each POISON blow that
@@ -540,7 +550,8 @@ pub(crate) fn fight_race(st: &mut BorgState) -> Option<(bool, bool)> {
     }
     if count == 0 { return None; }
     let d = decay(st.borg.tr(BI_CON_INDEX));
-    let lost = poison_race_lost(turns, damage, timer, d, t.pending, t.hp, t.healing);
+    let poison_per_turn = timer / f64::from(d) * f64::from(hp_per_tick(st.borg.tr(BI_DAM_RED)));
+    let lost = poison_race_lost(turns, damage, poison_per_turn, t.pending, t.hp + t.healing);
     borg_note(st, &format!(
         "# Poison fight race: {count} poisoner(s), {turns:.1} turns to kill, {damage:.2} damage and {timer:.2} poison a turn, \
          about {} HP of poison pending; HP {} + healing {}: {} (#1140)",
@@ -622,7 +633,7 @@ pub(crate) fn no_sale_now(st: &mut BorgState) -> bool {
 pub(crate) fn town_cure(st: &mut BorgState) -> bool {
     if !enabled() || st.borg.tr(BI_CDEPTH) != 0 { return false; }
     let Some(t) = read(st) else { return false };
-    if t.pending < t.hp || st.borg.in_shop { return false; }
+    if !t.outlasts_hp() || st.borg.in_shop { return false; }
     let (np, ccw) = (st.item_val.sv_potion_cure_poison, st.item_val.sv_potion_cure_critical);
     let drunk = crate::borg_item_use::borg_quaff_potion(st, np) || crate::borg_item_use::borg_quaff_potion(st, ccw);
     if drunk {
@@ -639,10 +650,10 @@ pub(crate) fn store_leave_to_drink(st: &mut BorgState) -> bool {
     let Some(t) = read(st) else { return false };
     let np = potions(st, st.item_val.sv_potion_cure_poison);
     let ccw = potions(st, st.item_val.sv_potion_cure_critical);
-    let cure_due = t.pending >= t.hp && np + ccw > 0
+    let cure_due = t.outlasts_hp() && np + ccw > 0
         || (enabled() && t.cure_carried
             && cure_due(t.pending, t.hp, param(Param::poison_cure_pending_percent)));
-    let heal_due = t.clw + t.csw > 0 && t.hp <= ticks_per_turn() + param(Param::poison_late_drink_margin);
+    let heal_due = t.clw + t.csw > 0 && t.hp <= t.line;
     if cure_due || heal_due {
         borg_note(st, &format!("# Poison triage: leaving the store to drink at HP {}/{} (#1140)", t.hp, t.maxhp));
     }
@@ -680,14 +691,16 @@ mod tests {
     #[test]
     fn pending_damage_from_counter_and_con() {
         // 626789725: poison 28, falling by 1 a tick: 28 HP to come.
-        assert_eq!(pending_hp(28, 0), 28);
+        assert_eq!(pending_hp(28, 0, hp_per_tick(0)), 28);
+        assert_eq!(pending_hp(20, 0, hp_per_tick(1)), 0);
+        assert_eq!(pending_hp(20, 0, hp_per_tick(3)), 0);
         // 799968561: poison 162, falling by 2 a tick: 81 HP.
-        assert_eq!(pending_hp(162, 15), 54, "CON index 15 falls by 3");
-        assert_eq!(pending_hp(162, 11), 81, "CON index 11 falls by 2");
-        assert_eq!(pending_hp(1, 37), 1, "a counter above 0 still takes the tick");
-        assert_eq!(pending_hp(0, 10), 0);
-        assert_eq!(pending_hp(-3, 10), 0);
-        assert_eq!(pending_hp(14, 99), 2, "an index past the table is the last");
+        assert_eq!(pending_hp(162, 15, hp_per_tick(0)), 54, "CON index 15 falls by 3");
+        assert_eq!(pending_hp(162, 11, hp_per_tick(0)), 81, "CON index 11 falls by 2");
+        assert_eq!(pending_hp(1, 37, hp_per_tick(0)), 1, "a counter above 0 still takes the tick");
+        assert_eq!(pending_hp(0, 10, hp_per_tick(0)), 0);
+        assert_eq!(pending_hp(-3, 10, hp_per_tick(0)), 0);
+        assert_eq!(pending_hp(14, 99, hp_per_tick(0)), 2, "an index past the table is the last");
     }
 
     #[test]
@@ -707,16 +720,16 @@ mod tests {
     #[test]
     fn late_drink_at_the_max_hp_cap() {
         // 626789725 (max HP 19): at 10/19 a CLW gives 9 of 20: hold.
-        assert!(late_drink_hold(10, 19, CLW_HEAL, 1, 2));
+        assert!(late_drink_hold(10, 19, CLW_HEAL, 3));
         // At 3 (one tick plus a margin of 2) it drinks.
-        assert!(!late_drink_hold(3, 19, CLW_HEAL, 1, 2));
-        assert!(late_drink_hold(4, 19, CLW_HEAL, 1, 2));
+        assert!(!late_drink_hold(3, 19, CLW_HEAL, 3));
+        assert!(late_drink_hold(4, 19, CLW_HEAL, 3));
         // A slow Borg loses two a turn: drinks at 4.
-        assert!(!late_drink_hold(4, 19, CLW_HEAL, 2, 2));
+        assert!(!late_drink_hold(4, 19, CLW_HEAL, 4));
         // The whole heal fits: drink as before.
-        assert!(!late_drink_hold(27, 47, CLW_HEAL, 1, 2));
-        assert!(late_drink_hold(28, 47, CLW_HEAL, 1, 2));
-        assert!(!late_drink_hold(7, 47, CSW_HEAL, 1, 2), "CSW fits at 7/47");
+        assert!(!late_drink_hold(27, 47, CLW_HEAL, 3));
+        assert!(late_drink_hold(28, 47, CLW_HEAL, 3));
+        assert!(!late_drink_hold(7, 47, CSW_HEAL, 3), "CSW fits at 7/47");
     }
 
     fn triage(pending: i32, hp: i32, maxhp: i32, clw: i32) -> Triage {
@@ -742,7 +755,7 @@ mod tests {
         assert!(!covered.unfixable(), "25 < 26");
         assert_eq!(covered.clw_wanted(), 0);
         assert!(!Triage { cure: true, ..ranger }.unfixable());
-        assert!(triage(20, 20, 30, 0).outlasts_hp());
+        assert!(triage(20, 20, 30, 0).outlasts_hp(), "zero HP is alive but spends the one-HP reserve");
         assert!(!triage(19, 20, 30, 0).outlasts_hp());
     }
 
@@ -772,14 +785,13 @@ mod tests {
     fn recall_only_when_its_delay_can_be_outlived() {
         // Review of #1146 (finding 4): 8 HP, 12 poison to come, no healing,
         // an up staircase known: Recall's 15 to 34 ticks cannot be outlived.
-        assert!(!recall_survivable(8, true));
-        assert!(!recall_survivable(8, false), "not even the shortest delay");
-        assert!(recall_survivable(20, false), "no stairs: the shortest delay is a chance");
-        assert!(!recall_survivable(20, true), "stairs known: walk");
-        assert!(recall_survivable(35, true), "the longest delay is outlived");
-        assert!(!recall_survivable(34, true));
-        assert_eq!(recall_delay_charged(45), 34);
-        assert_eq!(recall_delay_charged(20), 15, "the no-stairs chance: the shortest delay");
+        assert_eq!(recall_delay_charged(8, true, 1), None);
+        assert_eq!(recall_delay_charged(8, false, 1), None);
+        assert_eq!(recall_delay_charged(20, false, 1), Some(15));
+        assert_eq!(recall_delay_charged(20, true, 1), None);
+        assert_eq!(recall_delay_charged(35, true, 1), Some(34));
+        assert_eq!(recall_delay_charged(34, true, 1), None, "keep one HP in reserve");
+        assert_eq!(recall_delay_charged(1, true, 0), Some(34));
     }
 
     #[test]
@@ -799,11 +811,11 @@ mod tests {
         // 799968561's white jelly, illustrative numbers: 36 HP to kill at
         // 1.5 HP a turn (24 turns), 1 HP of damage and 4.5 poison a turn,
         // falling by 2; pending 2, HP 29/32, 11 CLW (220): 24 + 54 + 2 = 80.
-        assert!(!poison_race_lost(24.0, 1.0, 4.5, 2, 2, 29, 220));
+        assert!(!poison_race_lost(24.0, 1.0, 2.25, 2, 249));
         // With no CLW left it is lost.
-        assert!(poison_race_lost(24.0, 1.0, 4.5, 2, 2, 29, 0));
+        assert!(poison_race_lost(24.0, 1.0, 2.25, 2, 29));
         // The pending poison alone can lose it.
-        assert!(poison_race_lost(1.0, 0.0, 0.0, 1, 40, 29, 10));
-        assert!(!poison_race_lost(1.0, 0.0, 0.0, 1, 38, 29, 10));
+        assert!(poison_race_lost(1.0, 0.0, 0.0, 40, 39));
+        assert!(!poison_race_lost(1.0, 0.0, 0.0, 38, 39));
     }
 }
