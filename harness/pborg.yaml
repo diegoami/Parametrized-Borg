@@ -1174,6 +1174,11 @@ borg_param_explore_bfs_leave_when_done: 1
 # too once it finds nothing it may reach, before the secret-door search.
 # Shipped 1 (owner, 2026-11-23: "merge it but with all settings on").
 borg_param_explore_c_leave_when_done: 1
+# Get out of breadth-first and mixed exploration for the rest of the level
+# when the Borg was teleported (its own teleport, a trap, an unexplained jump;
+# not Phase Door), or when up staircases are known and none is reachable over
+# known grids: C's exploration runs then. Shipped 1 (RULES 28); 0 = stay in it.
+borg_param_explore_stair_exit_stranded: 1
 # #1189, #1227: stair-anchored and legacy exploration aim only at unknown
 # grids, rubble and closed doors. GOAL_DARK refuses to dig walls and seams,
 # and repeatedly routing to them can trap the Borg in a loop. Shipped 1.

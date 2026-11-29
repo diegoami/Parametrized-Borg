@@ -199,6 +199,11 @@ pub fn borg_flow_reverse(
 /// returning to the stairs and trying to explore in anohter direction.
 /// The leash is different for exploring vs trying to get something.
 pub fn borg_get_leash(st: &BorgState, pick_up: bool) -> i32 {
+    // borg-reborn-rs (`explore_stair_exit_stranded`): teleported, or the up
+    // staircases unreachable: no leash.
+    if crate::borg_leash::stranded(st) {
+        return crate::borg_flow::c_leash().unbounded;
+    }
     // borg-reborn-rs (#732): C's numbers are parameters (`c_leash`).
     let c = crate::borg_flow::c_leash();
     let twitch = i32::from(st.borg.times_twitch);
@@ -837,7 +842,11 @@ pub fn borg_flow_spastic(st: &mut BorgState, bored: bool) -> bool {
             }
 
             /* Skip ones that make me wander too far unless twitchy (Leash)*/
-            if b_stair != -1 && clevel < 15 && i32::from(st.borg.avoidance) <= st.borg.tr(BI_CURHP) {
+            if b_stair != -1
+                && clevel < 15
+                && i32::from(st.borg.avoidance) <= st.borg.tr(BI_CURHP)
+                && !crate::borg_leash::stranded(st) // borg-reborn-rs (`explore_stair_exit_stranded`)
+            {
                 let (sy, sx) = (st.stairs.less.y[b_stair as usize], st.stairs.less.x[b_stair as usize]);
 
                 /* Check the distance of this grid to the stair */
@@ -1593,6 +1602,10 @@ pub fn borg_flow_far_from_stairs_dist(
     distance: i32,
 ) -> bool {
     let c = crate::borg_flow::c_leash(); // borg-reborn-rs (#732)
+    // borg-reborn-rs (`explore_stair_exit_stranded`): no leash.
+    if crate::borg_leash::stranded(st) {
+        return false;
+    }
     // borg-reborn-rs (#840): a short kit puts the stair check on at any depth.
     if (st.borg.tr(BI_CDEPTH) >= st.borg.tr(BI_CLEVEL) - c.depth_margin && st.borg.tr(BI_CLEVEL) < c.stairs_max_level)
         || crate::borg_kit::leash_active(st)

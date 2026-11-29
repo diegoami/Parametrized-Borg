@@ -193,6 +193,11 @@ fn nearest_up_stair(st: &BorgState, mut b_j: i32) -> i32 {
 /// With `any_stair` (`flow_leash_any_stair`, #1062) a known down staircase
 /// also makes it apply; without it, a known up staircase only (C's).
 pub(crate) fn return_leash_with(st: &BorgState, any_stair: bool) -> Option<i32> {
+    // borg-reborn-rs (`explore_stair_exit_stranded`): teleported, or the up
+    // staircases unreachable: no return leash.
+    if crate::borg_leash::stranded(st) {
+        return None;
+    }
     if !((st.stairs.less.num != 0 || (any_stair && st.stairs.more.num != 0))
         && (st.borg.tr(BI_MAXHP) < 30 || st.borg.tr(BI_CLEVEL) < 15)
         && st.borg.tr(BI_CDEPTH) >= st.borg.tr(BI_CLEVEL) - 5)
@@ -800,6 +805,15 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     // staircase of either kind; the walk back goes to the nearest of them.
     let any_stair = crate::borg_leash::any_stair(st);
     if !st.borg.goal.less {
+        st.leash.return_any = false;
+    }
+    // borg-reborn-rs (`explore_stair_exit_stranded`): a walk back this leash
+    // started ends when the Borg is teleported or loses its way to the up
+    // staircases (`return_leash_with` is off then).
+    if st.leash.return_any && st.borg.goal.less && crate::borg_leash::stranded(st) {
+        borg_note(st, "# Leash off (teleported, or no route to an up staircase): no return to the stairs.");
+        st.borg.goal.less = false;
+        st.borg.goal.type_0 = 0;
         st.leash.return_any = false;
     }
     if let Some(leash) = return_leash_with(st, any_stair) {
