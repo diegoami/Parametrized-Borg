@@ -199,19 +199,15 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
         st.think.do_spell = false;
     }
 
-    /* Always revert shapechanged players to normal form. */
-    // borg-reborn-rs (#551): with escape_fox_form, a fleeing fox keeps its
-    // shape; the revert's "(r)eturn" is then answered by the prompt
-    // handler (borg_messages), so only the command is queued here.
+    /* Revert temporary forms once their movement goal ends. */
     if !engine::player_is_shapechanged() {
-        st.borg.fox_revert = false;
-    }
-    if engine::player_is_shapechanged() && !crate::borg_escape::keep_fox_form(st) {
+        st.borg.shape_revert = false;
+    } else if !crate::borg_escape::keep_fox_form(st) && !crate::borg_escape::keep_bat_form(st) {
         /* it looks like throw is a good command that checks */
         /* your form without a prerequisite check */
-        if crate::borg_escape::any_fox_form_on() {
+        if crate::borg_escape::any_fox_form_on() || (crate::borg_escape::bat_form_on() && crate::borg_escape::is_bat()) {
             crate::borg_escape::note_fox_revert(st);
-            crate::borg_escape::queue_fox_revert(st);
+            crate::borg_escape::queue_shape_revert(st);
         } else {
             borg_keypress(st, 'v' as u32);
             borg_keypress(st, 'r' as u32);

@@ -1782,8 +1782,8 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
             kill.pos.x,
         );
 
-        // borg-reborn-rs (#551, owner): a fox changes back before a blow.
-        if crate::borg_escape::revert_fox_to_fight(st) {
+        // Movement forms change back before a blow.
+        if crate::borg_escape::revert_shape_to_fight(st) {
             return true;
         }
 
@@ -2252,6 +2252,10 @@ fn borg_flow_old_step(st: &mut BorgState, why: i32) -> bool {
 
     /* Try it */
     if let Some(loc { x, y }) = next {
+        let steps = i32::from(st.flow.data_flow[st.borg.c.y as usize][st.borg.c.x as usize]);
+        if crate::borg_escape::bat_form_before_step(st, why, loc { x, y }, steps) {
+            return true;
+        }
         let here = st.borg.c;
         let known = why == GOAL_FLEE && st.flow.up_stair_flight;
         let departure = if (why == GOAL_DARK || known) && st.borg.tr(BI_CDEPTH) > 0

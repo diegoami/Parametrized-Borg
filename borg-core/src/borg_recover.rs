@@ -582,7 +582,8 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     // Rest until healed
     let rest_sp = rest_sp_floor(st);
-    let rest_hp = st.borg.tr(BI_ISBLIND) == 0
+    let bat_walk = crate::borg_escape::bat_form_defers_rest(st);
+    let rest_hp = !bat_walk && st.borg.tr(BI_ISBLIND) == 0
         && st.borg.tr(BI_ISPOISONED) == 0
         && st.borg.tr(BI_ISCUT) == 0
         && st.borg.tr(BI_ISWEAK) == 0
@@ -651,7 +652,7 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     // Rest until HP and SP are full (player-util.c:1500-1501).
     // Combat regenerators have no mana-rest floor because their SP drains.
-    if mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
+    if !bat_walk && mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
         && p < mana_rest_danger_gate(
             param(Param::recover_mana_rest_full_hp) != 0,
             st.borg.tr(BI_CURHP),

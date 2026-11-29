@@ -2673,6 +2673,16 @@ pub fn borg_notice(st: &mut BorgState, notice_swap: bool) {
     /* Notice the equipment */
     borg_notice_equipment(st);
 
+    // shape.txt: the bat moves faster and detects invisible monsters.
+    if st.borg.bat_form_attempt.is_some() && crate::borg_escape::is_bat() {
+        let mut traits = tr(st);
+        traits[BI_SPEED] += crate::borg_escape::BAT_SPEED_BONUS;
+        traits[BI_INFRA] += 5;
+        traits[BI_STL] = (traits[BI_STL] + 3).min(30);
+        traits[BI_ARMOR] += 10;
+        traits[BI_SINV] = 1;
+    }
+
     /* Notice the inventory */
     borg_notice_inventory(st);
 
