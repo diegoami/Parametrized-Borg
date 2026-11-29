@@ -10167,6 +10167,12 @@ From the Codex (GPT-6) review of the PR:
   group goes to the routine trial, which tries every candidate of it on the
   whole kit (`weight-third-weapon`: a known War Hammer (+2,+6) [+6] <+1 STR>
   is wielded over the hidden-rune hammer, and 'Narthanc' stays declined).
+- A piece the plan owns, tried by the routine trial after its group was
+  declined, keeps the plan's eligibility of the piece it replaces
+  (`allows_ranked_wear`: not sticky, not the One Ring, not marked), for the
+  weapon slot and for each finger. Without it the trial could score taking
+  off a sticky ring, which the engine does not offer. Rereview of the PR;
+  covered by a unit test of the predicate, no native ring case.
 - The town organizer (`borg_town_live::organize_gear`) applies the same
   check before it schedules `WEAR_UPGRADE`, so it does not wear what the
   ordinary pass declined. Checked by inspection; there is no native town

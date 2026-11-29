@@ -46,6 +46,10 @@ PR 177. The analysis is on the issue.
   check. Native cases `weight-swap-ranged` and `weight-third-weapon` added.
   Both fail on the first version of the PR and pass now.
 
+- From the Codex rereview of the PR: a plan-owned piece the routine trial
+  tries after a veto keeps `allows_ranked_wear` for each target (the weapon
+  slot, each finger), so a sticky ring is never scored as removable.
+
 ## Checked
 
 - `cargo clippy`, `cargo fmt --check -p borg-reborn-rs`,
@@ -61,7 +65,9 @@ PR 177. The analysis is on the issue.
 ## Not checked
 
 - The town organizer's use of the check: by inspection only, no native town
-  case.
+  case. The review's direct native check of it is not in the repository.
+- The sticky-ring guard of the fallback: a unit test of `allows_ranked_wear`
+  only, no native ring case.
 
 - The recorded 976-wield streak itself (the save does not hold it) and a
   zoo run. The effect of the flag on whole games is the smoke suite's, and

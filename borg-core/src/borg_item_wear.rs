@@ -1053,6 +1053,10 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
             continue;
         }
         if ranked && crate::borg_spare_gear::planned_slot(item).is_some_and(|group| !vetoed.contains(&group)) { continue; }
+        // Review of #1506: a piece the plan owns reaches this trial only
+        // because its group was declined; it keeps the plan's eligibility of
+        // the piece it replaces (not sticky, not the One Ring, not marked).
+        let fallback = ranked && crate::borg_spare_gear::planned_slot(item).is_some();
 
         /* Require aware */
         if !item.aware {
@@ -1153,6 +1157,11 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
         if slot != left
             || (st.items.items[left as usize].iqty == 0 || st.items.items[right as usize].iqty == 0)
         {
+            if fallback && slot != left
+                && !allows_ranked_wear(&st.items.items[i as usize], &st.items.items[slot as usize])
+            {
+                continue;
+            }
             /* Fix later */
             fix = true;
             let (mut p, d) = wear_trial(st, hole, slot, i);
@@ -1190,6 +1199,10 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
                 && st.items.items[right as usize].iqty != 0
             {
                 for ii in right..=left {
+                    /* Review of #1506: a sticky ring cannot be taken off. */
+                    if fallback && !allows_ranked_wear(&st.items.items[i as usize], &st.items.items[ii as usize]) {
+                        continue;
+                    }
                     /* Does One Ring need to be handled here? */
                     fix = true;
                     let (mut p, d) = wear_trial(st, hole, ii, i);
@@ -1823,6 +1836,28 @@ mod tests {
             full.flags[offset / 8] |= 1 << (offset % 8);
         }
         full
+    }
+
+    #[test]
+    fn a_ranked_wear_never_replaces_a_sticky_one_ring_or_marked_piece() {
+        use crate::headers::list_object_flags_h::OF_STICKY;
+
+        let mut ring = crate::borg_item::blank_item();
+        ring.tval = TV_RING as u8;
+        ring.iqty = 1;
+        let mut sticky = ring;
+        let offset = (OF_STICKY as i32 - engine::FLAG_START) as usize;
+        sticky.flags[offset / 8] |= 1 << (offset % 8);
+        let one = borg_item { one_ring: true, ..ring };
+        let mut marked = ring;
+        marked.desc[0] = b'!' as core::ffi::c_char;
+        // Review of #1506: the whole-kit fallback asks the same question of
+        // each finger before it scores a removal.
+        assert!(allows_ranked_wear(&ring, &ring));
+        assert!(!allows_ranked_wear(&ring, &sticky));
+        assert!(!allows_ranked_wear(&ring, &one));
+        assert!(!allows_ranked_wear(&ring, &marked));
+        assert!(!allows_ranked_wear(&marked, &ring));
     }
 
     #[test]
