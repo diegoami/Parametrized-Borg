@@ -796,6 +796,31 @@ fn enchanted_quiver_trim(st: &BorgState, required_weight: i64) -> Option<TownAct
     crate::borg_junk::town_enchanted_quiver_surplus(st, shortfall, need_slot).map(|slot| quiver_drop(st, slot))
 }
 
+/// #1473: `town_arrival_planned_disposals`.
+fn planned_disposals_first() -> bool {
+    crate::params::value(crate::params::Param::town_arrival_planned_disposals) != 0
+}
+
+/// #1473: the live planner's first sale, Home deposit or drop of a pack item,
+/// ahead of its purchases: what the visit would shed anyway (spare books,
+/// devices, unknown potions, the copies past its own keep value per weight),
+/// before the arrival unload drops supplies the purchase side would buy back.
+fn planned_disposal(st: &mut BorgState) -> Option<TownAction> {
+    crate::borg_town_shadow::live_disposal(st).filter(|&a| goal(a).is_some())
+}
+
+/// #1473: start the lighter Home loadout (`borg_town_loadout::propose`) if
+/// one is safe and not yet tried on this visit.
+fn lighter_kit(st: &mut BorgState) -> Option<TownAction> {
+    if !crate::borg_town_home_budget::moves_left(st) { return None; }
+    let tried = st.think.town_live.departure_slots;
+    let swap = borg_town_loadout::propose(st, &tried, false)?;
+    borg_note(st, "# Town loadout: preparing a lighter kit at Home before dropping a protected supply");
+    st.think.town_live.departure_slots[swap.equipment_index()] = true;
+    st.think.town_live.departure_swap = Some(swap);
+    continue_loadout(st)
+}
+
 /// Cleanup runs once on arrival. A temporary acquisition is allowed while
 /// an observed exchange is in progress, until the old item reaches Home.
 fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
@@ -804,7 +829,21 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
     }
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
     let lighten = allowance < crate::borg_town_utility::departure_room().weight;
-    let mut drop = crate::borg_junk::surplus_drop(st, lighten);
+    // #1473: the planner's own disposals come before any supply drop.
+    let planned_first = lighten && planned_disposals_first();
+    let mut drop = crate::borg_junk::surplus_drop(st, lighten && !planned_first);
+    if planned_first && drop.is_none() {
+        if let Some(disposal) = planned_disposal(st) {
+            st.think.town_live.arrival_sale_planned = true;
+            return Some(set_action(st, disposal));
+        }
+        drop = crate::borg_junk::surplus_drop(st, true);
+        // #1473: an encumbered pack tries the lighter Home loadout before it
+        // spends a copy the trip relies on.
+        if allowance < 0 && drop.is_some_and(|drop| crate::borg_junk::protected_supply_drop(st, &drop)) {
+            if let Some(a) = lighter_kit(st) { return Some(set_action(st, a)); }
+        }
+    }
     let mut sale = None;
     if let Some(surplus) = drop.filter(|drop| drop.sell_first) {
         if crate::borg_spare_gear::teaches_on_sale(&st.items.items[surplus.slot]) {

@@ -844,18 +844,30 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
         return None;
     }
     let supplies = crate::borg_town_capability::carried_supplies(st);
+    // borg-reborn-rs (#1473): the cheapest copy per pound first, and the
+    // copies a trip relies on only while the pack is encumbered.
+    let by_value = crate::params::value(crate::params::Param::junk_drop_by_value) != 0;
+    let encumbered = crate::borg_town_budget::Facts::of(st).allowance() < 0;
     (0..pack_size() as usize).chain(quiver_start() as usize..quiver_end() as usize)
         .filter_map(|slot| {
             if exploration_first() && supplies.keeps_exploration_supply(slot, 1) {
                 return None;
             }
             let (excess, target) = supplies.discard_surplus(st, slot)?;
-            Some((slot, excess, target))
+            let copy = SupplyCopy {
+                slot, excess, target,
+                loss: if by_value { supplies.removal_loss(slot) } else { 0 },
+                weight: i64::from(st.items.items[slot].weight),
+                protected: by_value && supplies.protected_supply(slot),
+            };
+            (!copy.protected || encumbered).then_some(copy)
         })
         .reduce(|a, b| {
-            let ratio = (i128::from(b.1) * i128::from(a.2)).cmp(&(i128::from(a.1) * i128::from(b.2)));
-            let (first, second) = (&st.items.items[a.0], &st.items.items[b.0]);
-            let order = ratio.then_with(|| {
+            // Greater: `b` goes first.
+            let preferred = if by_value { cheaper_copy(&b, &a).reverse() } else { std::cmp::Ordering::Equal };
+            let ratio = (i128::from(b.excess) * i128::from(a.target)).cmp(&(i128::from(a.excess) * i128::from(b.target)));
+            let (first, second) = (&st.items.items[a.slot], &st.items.items[b.slot]);
+            let order = preferred.then(ratio).then_with(|| {
                 if first.tval == second.tval && matches!(u32::from(first.tval), TV_SHOT | TV_ARROW | TV_BOLT) {
                     let damage = |ammo: &borg_item| crate::borg_ranged::missile_damage_twice(ammo, 0);
                     damage(first).cmp(&damage(second))
@@ -865,7 +877,36 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
             }).then_with(|| second.weight.cmp(&first.weight));
             if order.is_gt() { b } else { a }
         })
-        .map(|(slot, _, _)| SurplusDrop { slot, quantity: 1, sell_first: false })
+        .map(|copy| SurplusDrop { slot: copy.slot, quantity: 1, sell_first: false })
+}
+
+/// borg-reborn-rs (#1473): one supply copy a weight disposal may take.
+#[derive(Clone, Copy, Debug)]
+struct SupplyCopy {
+    slot: usize,
+    /// Copies above the target, and the target, in the same units.
+    excess: i64,
+    target: i64,
+    /// `Model::removal_loss` of one copy, and its weight in tenths of a pound.
+    loss: i64,
+    weight: i64,
+    /// `Model::protected_supply`.
+    protected: bool,
+}
+
+/// borg-reborn-rs (#1473): `Less` when `a` should be dropped before `b`: an
+/// unprotected copy first, then the one whose loss costs less per pound.
+fn cheaper_copy(a: &SupplyCopy, b: &SupplyCopy) -> std::cmp::Ordering {
+    a.protected.cmp(&b.protected).then_with(|| {
+        (i128::from(a.loss) * i128::from(b.weight.max(1))).cmp(&(i128::from(b.loss) * i128::from(a.weight.max(1))))
+    })
+}
+
+/// borg-reborn-rs (#1473): the next arrival drop takes a copy the trip
+/// relies on (`Model::protected_supply`); the lighter Home loadout is tried first.
+pub(crate) fn protected_supply_drop(st: &BorgState, drop: &SurplusDrop) -> bool {
+    crate::params::value(crate::params::Param::junk_drop_by_value) != 0
+        && crate::borg_town_capability::carried_supplies(st).protected_supply(drop.slot)
 }
 
 /// borg-reborn-rs (#1397, review of #1398): a drop stays on a grid only on
@@ -2565,6 +2606,23 @@ mod tests {
             .filter_map(|(slot, item)| inferior_spare(item, &worn).then_some(slot))
             .collect();
         assert_eq!(discarded, [1]);
+    }
+
+    /// #1473: the weight disposal takes the copy that costs least per pound,
+    /// and a protected copy (Recall, Cure Critical Wounds) only after every
+    /// other one, however cheap per pound it is.
+    #[test]
+    fn cheaper_copy_is_least_loss_per_pound_and_protected_last() {
+        let copy = |slot, loss, weight, protected| SupplyCopy { slot, excess: 8, target: 2, loss, weight, protected };
+        let clw = copy(0, 30, 4, false); // 7.5 per tenth-pound
+        let phase = copy(1, 20, 5, false); // 4 per tenth-pound
+        let recall = copy(2, 1, 5, true);
+        let ccw = copy(3, 0, 4, true);
+        let mut pack = [recall, ccw, clw, phase];
+        pack.sort_by(cheaper_copy);
+        assert_eq!(pack.map(|c| c.slot), [1, 0, 3, 2]);
+        // Equal loss per pound is a tie the fractional surplus then breaks.
+        assert_eq!(cheaper_copy(&copy(4, 10, 5, false), &copy(5, 8, 4, false)), std::cmp::Ordering::Equal);
     }
 
     #[test]

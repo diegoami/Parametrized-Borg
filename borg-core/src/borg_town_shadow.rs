@@ -548,6 +548,9 @@ pub(crate) struct LivePlan {
     pub urgent: crate::borg_town_utility::Room,
     pub urgent_action: bool,
     pub gold: i64,
+    /// borg-reborn-rs (#1473): the plan's first sale, drop or Home deposit of
+    /// a pack item, ahead of any purchase (`live_disposal` only).
+    pub disposal: Option<TownAction>,
 }
 
 /// #1317: the live planner's kit, for the native town fixtures.
@@ -558,6 +561,14 @@ pub(crate) fn kit_for_test(st: &mut BorgState) -> Vec<KitItem> {
 
 pub(crate) fn live_plan(st: &mut BorgState) -> LivePlan {
     evaluate(st, true)
+}
+
+/// borg-reborn-rs (#1473): the live plan's first disposal of a pack item (a
+/// sale, a drop or a Home deposit), in the order the planner frees room,
+/// before the urgent and planned purchases it would make first. The arrival
+/// unload carries it out before it drops any supply surplus.
+pub(crate) fn live_disposal(st: &mut BorgState) -> Option<TownAction> {
+    evaluate_for(st, true, true).disposal
 }
 
 /// Refill the torch reserve after immediate needs and before other shopping.
@@ -617,6 +628,10 @@ fn executed_copies(code: i64, planned: i64) -> i64 {
 }
 
 fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
+    evaluate_for(st, live, false)
+}
+
+fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan {
     let file = crate::borg_town_dump::plan_record_file();
     // borg-reborn-rs (#1239): select the schema and record the departure pass.
     let overloaded_shopping = crate::borg_town_live::shop_overloaded();
@@ -848,6 +863,7 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
         kit: &kit,
         home_slots: budget.home_slots,
     });
+    let mut disposal = None;
     let (paction, mut act, for_need, now) = if live {
         // Do not undo this visit's Home moves (borg-rs#90). The recorded
         // step output stays as solved; only the executed choice is barred.
@@ -876,6 +892,12 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
                     &stock.candidates, &budget.urgent, &chosen_from, &wares, &kit, pack_slots)
             } else { None };
             let weight_room = if overloaded_shopping { i64::MAX } else { facts.allowance() };
+            if want_disposal {
+                use crate::borg_town_record::action;
+                let (code, at, _, _) = crate::borg_town_record::first_executable_action(
+                    &stock.candidates, &[], &chosen_from, &wares, &kit, budget.home_slots, pack_slots, weight_room);
+                if matches!(code, action::SELL | action::DROP | action::STORE) { disposal = Some((code, at)); }
+            }
             acquire.unwrap_or_else(|| crate::borg_town_record::live_selection(
                 &stock.candidates, &budget.urgent, &chosen_from, &wares, &kit,
                 budget.home_slots, pack_slots, weight_room, |blocked| {
@@ -888,8 +910,11 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
         }
     } else { first_action(&stock.candidates, &budget.urgent, &out, &wares, &kit) };
 
-    if live && paction != crate::borg_town_record::action::LEAVE && paction != crate::borg_town_record::action::DROP {
+    // The executed copies and the sale quote of a live action (the chosen
+    // one, and #1473's disposal).
+    let finish = |paction: i64, mut act: [i64; 4], now: bool| -> [i64; 4] {
         use crate::borg_town_record::action;
+        if !live || paction == action::LEAVE || paction == action::DROP { return act; }
         // Use batches only for intentional Home cleanup. The existing
         // one-copy actions still settle and re-solve as before.
         let slot = act[1] as usize;
@@ -921,7 +946,10 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
                     .map_or(0, |o| i64::from(o.sale_quote(act[0] as usize, qty)))
             };
         }
-    }
+        act
+    };
+    act = finish(paction, act, now);
+    let disposal = disposal.map(|(code, at)| TownAction { code, at: finish(code, at, false) });
     let chosen = LivePlan {
         action: TownAction { code: paction, at: act },
         urgent_action: now,
@@ -930,6 +958,7 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
             slots: crate::borg_town_budget::Facts::of(st).pack_capacity - stock.pack_slots_used() - budget.pack_slots,
         },
         gold: budget.gold,
+        disposal,
     };
     if file.is_none() { return chosen; }
     let rec = PlanRecord {
