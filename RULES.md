@@ -46,15 +46,19 @@ whatever the model.
       and, when the merge moved lines in `borg-core/`, runs
       `scripts/check-param-citations.py --fix`;
    2. runs the quick checks on the result (CI's `cargo` commands, and the
-      task's own checks), **commits whatever the fixer or a check changed**,
-      and pushes, so that CI receives the files that were tested;
+      task's own checks), reads the diff they leave, **commits only the
+      intended changes** (the citation refresh) and pushes, so that CI
+      receives the files that were tested. Any other change, generated output
+      or an edit the fixer should not have made, is not committed: it goes to
+      the owner under the last paragraph;
    3. waits for every check on the resulting head (its three `engine-full`
       shards run at once, about five minutes in all);
    4. merges with a merge commit pinned to that head
       (`gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f
-      merge_method=merge -f sha=<head>`). If the base advanced while the
-      checks ran, GitHub refuses the merge even with every check passed:
-      repeat steps 1 to 4 on the new head;
+      merge_method=merge -f sha=<head>`). `track-p` requires the branch to be
+      up to date (`main` does not): if the base advanced while the checks
+      ran and GitHub refuses the merge for that reason, repeat steps 1 to 4
+      on the new head. Any other refusal is diagnosed, not retried;
    5. closes the task issue by hand after a `track-p` merge (rule 1),
       removes the worktree (rule 5a) and unsubscribes from the PR.
 

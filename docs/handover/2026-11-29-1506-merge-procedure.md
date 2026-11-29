@@ -28,9 +28,12 @@ rules of ours" while #1506 was open.
 
 - From a review of the PR: the procedure is scoped to task branches (a
   pinned promotion is the reviewed head and is never updated by a session);
-  the commit of the fixer's changes is explicit, so CI receives what was
-  tested (#1506 needed a separate citation commit); and a base that advances
-  during the wait sends the session back to step 1 for the new head.
+  the commit of the fixer's changes is explicit and limited to the intended
+  citation refresh (#1506 needed a separate citation commit, and had to
+  restore lines the fixer moved), so CI receives what was tested; and a
+  refusal because the base advanced during the wait, which only `track-p`
+  enforces, sends the session back to step 1 for the new head, while any
+  other refusal is diagnosed.
 
 ## Left
 
