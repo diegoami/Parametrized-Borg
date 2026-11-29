@@ -1808,7 +1808,7 @@ mod tests {
         record.push_fields(&mut line);
         line.push('}');
         let (parsed, _) = replay_parts(&line).unwrap();
-        assert_eq!(parsed.capability.as_ref().map(|m| m.tails()), Some([50, 25, 25]), "the same percents back");
+        assert_eq!(parsed.capability.as_ref().map(|m| m.tails()), Some([50, 25, 25, 25]), "the same percents back (a row with no flag: before #1433)");
     }
 
     #[test]
