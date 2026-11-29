@@ -58,7 +58,8 @@ use crate::headers::list_mon_spells_h::*;
 use crate::headers::list_options_h::OPT_birth_randarts;
 use crate::headers::list_stats_h::{STAT_CON, STAT_DEX, STAT_INT, STAT_STR, STAT_WIS};
 use crate::headers::list_terrain_h::{
-    FEAT_BROKEN, FEAT_FLOOR, FEAT_MAGMA, FEAT_NONE, FEAT_OPEN, FEAT_PASS_RUBBLE, FEAT_PERM,
+    FEAT_BROKEN, FEAT_FLOOR, FEAT_HOME, FEAT_LAVA, FEAT_MAGMA, FEAT_NONE, FEAT_OPEN,
+    FEAT_PASS_RUBBLE, FEAT_PERM, FEAT_STORE_GENERAL,
 };
 use crate::headers::list_tvals_h::{
     TV_BOOTS, TV_FLASK, TV_HAFTED, TV_POLEARM, TV_POTION, TV_RING, TV_ROD, TV_SWORD, TV_WAND,
@@ -597,10 +598,12 @@ pub fn borg_thrust_damage_one(st: &BorgState, i: i32) -> i32 {
 
 fn thrust_damage(st: &BorgState, i: i32, spell_blows: i32) -> i32 {
     let kind = st.fight_attack.focused_target.map(|_| st.fight_attack.focused_kind);
-    thrust_damage_with(st, i, spell_blows, kind)
+    thrust_damage_with(st, i, tr(st, BI_BLOWS), spell_blows, kind)
 }
 
-fn thrust_damage_with(st: &BorgState, i: i32, spell_blows: i32, focused_kind: Option<i32>) -> i32 {
+fn thrust_damage_with(
+    st: &BorgState, i: i32, ordinary_blows: i32, spell_blows: i32, focused_kind: Option<i32>,
+) -> i32 {
     /* Examine current weapon */
     let item = &st.items.items[inven_wield() as usize];
 
@@ -669,8 +672,6 @@ fn thrust_damage_with(st: &BorgState, i: i32, spell_blows: i32, focused_kind: Op
     dam += tr(st, BI_TODAM) * unit;
 
     let focused_blow_damage = dam;
-    /* multiply the damage for the whole round of attacks */
-    dam *= tr(st, BI_BLOWS);
 
     /* Bonuses for combat */
     let mut chance = tr(st, BI_THN) + ((tr(st, BI_TOHIT) + i32::from(item.to_h)) * 3);
@@ -694,6 +695,8 @@ fn thrust_damage_with(st: &BorgState, i: i32, spell_blows: i32, focused_kind: Op
         let rate = if focused_kind == Some(BF_THRUST as i32) { engine::player_attack_rates().0 } else { 100 * spell_blows.max(0) };
         return (per_blow * i64::from(rate.max(0)) / 100) as i32;
     }
+
+    dam *= ordinary_blows;
 
     /* Chance of hitting the monsters AC */
     if chance < (r_ptr.ac * 3 / 4) * param(Param::attack_melee_min_hit_tenths) / 10 {
@@ -4240,6 +4243,54 @@ fn borg_attack_aux_whirlwind_attack(st: &mut BorgState) -> i32 {
     0
 }
 
+// MOVE_ATTACK tries the direct step, then the clockwise and counterclockwise
+// alternatives (effect-handler-attack.c:1789-1850, cave.c:clockwise_grid).
+// Return the landing grid and blows against the intended target. An uncertain
+// step makes the forecast unavailable rather than changing the route order.
+fn leap_outcome(
+    mut landing: loc, target: loc, level: i32, mut observed_grid: impl FnMut(loc) -> BorgGrid,
+) -> Option<(loc, i32)> {
+    const CLOCKWISE: [(i32, i32); 8] = [
+        (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1),
+    ];
+    let mut moves = 4;
+    while engine::distance(landing, target) > 1 && moves > 0 {
+        let direction = ((target.x - landing.x).signum(), (target.y - landing.y).signum());
+        let index = CLOCKWISE.iter().position(|&step| step == direction)?;
+        let mut next_step = None;
+        for offset in [0, 1, 7] {
+            let (dx, dy) = CLOCKWISE[(index + offset) % CLOCKWISE.len()];
+            let next = loc { x: landing.x + dx, y: landing.y + dy };
+            let ag = observed_grid(next);
+            let feat = u32::from(ag.feat);
+            if feat == FEAT_NONE {
+                return None;
+            }
+            // PASSABLE terrain in terrain.txt includes store entrances.
+            if !borg_cave_floor_grid(&ag) && !(FEAT_STORE_GENERAL..=FEAT_HOME).contains(&feat) {
+                continue;
+            }
+            if ag.kill != 0 {
+                // move_player bumps the intervening monster and stops the spell.
+                return Some((landing, 0));
+            }
+            if ag.info & (BORG_OKAY | BORG_VIEW) != (BORG_OKAY | BORG_VIEW)
+                || ag.trap || feat == FEAT_LAVA || (FEAT_STORE_GENERAL..=FEAT_HOME).contains(&feat)
+            {
+                return None;
+            }
+            next_step = Some(next);
+            break;
+        }
+        let Some(next) = next_step else { return Some((landing, 0)); };
+        landing = next;
+        moves -= 1;
+    }
+    // class.txt: Leap into Battle sets base blows to (PLAYER_LEVEL + 5) / 15.
+    let base = (level + 5) / 15;
+    Some((landing, (base * moves + 2) / 4))
+}
+
 /// trying the Leap into Battle spell (`borg_attack_aux_leap_into_battle`)
 fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
     let mut b_i: i32 = -1;
@@ -4250,14 +4301,12 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
         return 0;
     }
 
-    /* Too afraid to attack */
-    if tr(st, BI_ISAFRAID) != 0 || tr(st, BI_CRSFEAR) != 0 {
+    /* Too afraid to attack, or unable to identify the intended monster. */
+    if tr(st, BI_ISAFRAID) != 0 || tr(st, BI_CRSFEAR) != 0 || tr(st, BI_ISIMAGE) != 0 {
         return 0;
     }
 
-    if st.fight_attack.target_closest < param(Param::attack_leap_min_target_score) {
-        return 0;
-    }
+    let min_score = param(Param::attack_leap_min_target_score);
 
     /* Examine possible destinations */
     let mut i = 0;
@@ -4278,23 +4327,32 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
             continue;
         }
 
-        /* Calculate "average" damage */
-        let mut blows = (tr(st, BI_CLEVEL) + 5) / 15;
-        blows = if st.fight_attack.focused_target.is_some() {
-            // Certify only an adjacent leap: no uncertain MOVE_ATTACK route
-            // or distance-scaled blow count (effect-handler-attack.c:1789-1850).
-            if m_dist != 1 { continue; }
-            blows
-        } else { ((blows * m_dist + 2) / 4) + 1 };
-        let d = if st.fight_attack.focused_target.is_some() { thrust_damage(st, k, blows) } else { borg_thrust_damage_one(st, k) * blows };
-
-        /* No damage */
-        if d <= 0 {
+        let target = loc { x, y };
+        let Some((_, blows)) = leap_outcome(st.borg.c, target, tr(st, BI_CLEVEL), |step| {
+            if engine::square_in_bounds_fully(step.x, step.y) {
+                grid(st, step.x, step.y)
+            } else {
+                BorgGrid { feat: FEAT_PERM as u8, ..BorgGrid::default() }
+            }
+        }) else {
+            continue;
+        };
+        if blows == 0 {
             continue;
         }
 
-        /* "player ghosts" */
-        if is_ghost(st.kills.kills[k as usize].r_idx) {
+        // Apply the configured floor to the same ordinary damage score in
+        // both planners. target_closest is message feedback, never a score.
+        let ordinary_damage = thrust_damage_with(st, k, blows, blows, None);
+        if ordinary_damage < min_score {
+            continue;
+        }
+        let d = if st.fight_attack.focused_target.is_some() {
+            thrust_damage(st, k, blows)
+        } else {
+            ordinary_damage
+        };
+        if d <= 0 {
             continue;
         }
 
@@ -4358,8 +4416,10 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
     m.push(b'\'');
     borg_note_bytes(st, &m);
 
-    /* Attack the grid */
-    let _ = borg_target(st, g, true);
+    // MOVE_ATTACK reads a target grid and checks the monster there. Free
+    // targeting keeps that grid even when a projectile could not reach it
+    // (target.c:target_able, target_set_location).
+    let _ = borg_target(st, g, false);
     let _ = borg_spell(st, LEAP_INTO_BATTLE);
 
     /* Use target */
@@ -5897,7 +5957,7 @@ fn focused_score(a: FocusedAttack) -> (i64, i32) {
 }
 
 pub(crate) fn town_melee_damage(st: &BorgState, target: usize) -> i32 {
-    thrust_damage_with(st, target as i32, 1, Some(BF_THRUST as i32))
+    thrust_damage_with(st, target as i32, tr(st, BI_BLOWS), 1, Some(BF_THRUST as i32))
 }
 
 /// borg-reborn-rs (#933, review of #967): the expected melee damage a turn
@@ -5905,7 +5965,7 @@ pub(crate) fn town_melee_damage(st: &BorgState, target: usize) -> i32 {
 /// `borg_thrust_damage_one` (the unique bonus and the rest): the real hit
 /// chance and blows (`thrust_damage_with`'s focused branch).
 pub(crate) fn melee_milli_per_turn(st: &BorgState, target: usize) -> i32 {
-    thrust_damage_with(st, target as i32, 1, Some(BF_THRUST as i32))
+    thrust_damage_with(st, target as i32, tr(st, BI_BLOWS), 1, Some(BF_THRUST as i32))
 }
 
 pub(crate) fn focused_attack_is_ranged(attack: FocusedAttack) -> bool {
@@ -5930,6 +5990,51 @@ pub(crate) fn town_focused_attack(
 #[cfg(test)]
 mod focused_tests {
     use super::*;
+
+    fn leap_grid(feat: u32) -> BorgGrid {
+        BorgGrid { feat: feat as u8, info: BORG_OKAY | BORG_VIEW, ..BorgGrid::default() }
+    }
+
+    #[test]
+    fn leap_uses_engine_landing_and_blow_counts() {
+        let start = loc { x: 10, y: 10 };
+        for (level, expected) in [(10, [1, 1, 1, 0]), (25, [2, 2, 1, 1]), (40, [3, 2, 2, 1])] {
+            for (index, blows) in expected.into_iter().enumerate() {
+                let target = loc { x: start.x + index as i32 + 1, ..start };
+                let landing = loc { x: target.x - 1, ..start };
+                assert_eq!(leap_outcome(start, target, level, |step| {
+                    leap_grid(if step.y == start.y { FEAT_FLOOR } else { FEAT_PERM })
+                }), Some((landing, blows)));
+            }
+        }
+    }
+
+    #[test]
+    fn leap_follows_engine_fallback_order_and_stops_on_obstructions() {
+        let start = loc { x: 10, y: 10 };
+        let target = loc { x: 13, y: 10 };
+        let blocked = loc { x: 11, y: 10 };
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            leap_grid(if step == blocked { FEAT_PERM } else { FEAT_FLOOR })
+        }), Some((loc { x: 12, y: 10 }, 1)));
+
+        // Both detours reach the target's neighborhood. The engine takes
+        // the clockwise detour first and lands south of the target.
+        let near_target = loc { x: 12, ..target };
+        assert_eq!(leap_outcome(start, near_target, 25, |step| {
+            leap_grid(if step == blocked { FEAT_PERM } else { FEAT_FLOOR })
+        }), Some((loc { x: 11, y: 11 }, 2)));
+
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            leap_grid(if step == blocked || step.y != start.y { FEAT_PERM } else { FEAT_FLOOR })
+        }), Some((start, 0)));
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            BorgGrid { kill: u8::from(step == blocked), ..leap_grid(FEAT_FLOOR) }
+        }), Some((start, 0)));
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            leap_grid(if step == blocked { FEAT_NONE } else { FEAT_FLOOR })
+        }), None);
+    }
 
     #[test]
     fn fixed_spell_blows_are_counted_without_repeating_the_hp_budget() {
