@@ -259,22 +259,42 @@ fn borg_heal_outmatched(st: &mut BorgState, danger: i32) -> bool {
     false
 }
 
-/// Whether `caution_blind_true_seeing` lets the blind-cure chain in
-/// `borg_caution` drink a Potion of True Seeing. 0 keeps today's play.
-/// True Seeing restores no HP, so it is not drunk when the danger reaches the
-/// current HP and the Borg stands on a staircase it can take at once: the
-/// stair logic later in `borg_caution` leaves instead (review of #1499).
-fn true_seeing_cures_blind(flag: i32, danger: i32, cur_hp: i32, stair_ready: bool) -> bool {
-    flag != 0 && !(stair_ready && danger >= cur_hp)
+/// Whether `caution_blind_true_seeing` lets the Borg drink a Potion of True
+/// Seeing to cure blindness. 0 keeps today's play.
+fn true_seeing_cures_blind(flag: i32) -> bool {
+    flag != 0
 }
 
-/// Whether the Borg stands on a staircase the stair logic of `borg_caution`
-/// would take now: an up staircase unless the level is forced downward or
-/// Recall holds it, a down staircase unless Recall restricts it.
-fn blind_stair_ready(st: &BorgState, danger: i32) -> bool {
-    let feat = u32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat);
-    (feat == FEAT_LESS && !engine::player_opt(OPT_birth_force_descend) && !recall_holds_up_stair(st, danger))
-        || (feat == FEAT_MORE && !recall_restricts(st))
+/// borg-reborn-rs (#1498): a Potion of True Seeing cures blindness
+/// (`object.txt`: `effect:CURE:BLIND`), though the Borg used it only as
+/// Detect Invisible; a Warrior died blind holding three. Behind
+/// `caution_blind_true_seeing`, `borg_caution` asks this after the stair
+/// logic: the potion restores no HP, so a staircase that logic takes is taken
+/// first (review of #1499; the checks in the stair logic need flags it sets
+/// itself, so no copy of them is kept here). After the cures of `borg_heal`
+/// and the same two exceptions as its blind chain: a usable staff of
+/// Teleportation in extreme danger, and a Warrior with ESP above its HP
+/// divisor.
+fn borg_true_seeing_cure(st: &mut BorgState, danger: i32) -> bool {
+    if !true_seeing_cures_blind(p(Param::caution_blind_true_seeing)) || st.borg.tr(BI_ISBLIND) == 0 {
+        return false;
+    }
+    if danger > i32::from(st.borg.avoidance) * p(Param::caution_blind_escape_danger_tenths) / 10
+        && borg_equips_staff_fail(st, st.item_val.sv_staff_teleportation)
+    {
+        return false;
+    }
+    if st.borg.tr(BI_CLASS) == CLASS_WARRIOR
+        && st.borg.tr(BI_CURHP) > st.borg.tr(BI_MAXHP) / p(Param::caution_blind_warrior_hp_divisor)
+        && st.borg.tr(BI_ESP) != 0
+    {
+        return false;
+    }
+    if borg_quaff_potion(st, st.item_val.sv_potion_detect_invis) {
+        borg_note(st, "# Fixing Blindness (True Seeing).");
+        return true;
+    }
+    false
 }
 
 /// Try healing.
@@ -429,12 +449,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
                 || borg_quaff_crit(st, true)
                 || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
                 || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-                || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-                // borg-reborn-rs: True Seeing cures blindness too (`object.txt`:
-                // `effect:CURE:BLIND`). Last, so it only acts when the cures above
-                // are gone; a Warrior died blind holding three.
-                || (true_seeing_cures_blind(p(Param::caution_blind_true_seeing), danger, st.borg.tr(BI_CURHP), blind_stair_ready(st, danger))
-                    && borg_quaff_potion(st, st.item_val.sv_potion_detect_invis)))
+                || borg_quaff_potion(st, st.item_val.sv_potion_healing))
         {
             borg_note(st, "# Fixing Blindness.");
             return true;
@@ -4546,6 +4561,11 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1498): True Seeing as a blindness cure, after the stairs.
+    if borg_true_seeing_cure(st, pos_danger) {
+        return true;
+    }
+
     /*** Deal with critical situations ***/
 
     // Require light
@@ -7552,20 +7572,24 @@ mod outmatched_tests {
         let spec = |name| crate::params::SPECS.iter().find(|s| s.name == name).unwrap();
         let flag = spec("caution_blind_true_seeing");
         assert_eq!((flag.default, flag.min, flag.max), (0, 0, 1));
-        assert!(!true_seeing_cures_blind(flag.default, 0, 100, false));
-        assert!(true_seeing_cures_blind(1, 0, 100, false));
+        assert!(!true_seeing_cures_blind(flag.default));
+        assert!(true_seeing_cures_blind(1));
     }
 
     #[test]
-    fn true_seeing_yields_to_a_usable_stair_in_lethal_danger() {
-        // Blind, 20 HP, True Seeing the only cure, an up staircase underfoot.
-        assert!(!true_seeing_cures_blind(1, 20, 20, true), "danger reaches HP");
-        assert!(!true_seeing_cures_blind(1, 90, 20, true), "danger above HP");
-        // Not lethal, or no stair to take: the potion is drunk as before.
-        assert!(true_seeing_cures_blind(1, 19, 20, true));
-        assert!(true_seeing_cures_blind(1, 90, 20, false));
-        // The flag still gates everything.
-        assert!(!true_seeing_cures_blind(0, 0, 20, false));
+    fn true_seeing_is_asked_after_the_stairs_and_not_in_the_heal_chain() {
+        // A source-order check (the stair logic needs flags it sets itself, so
+        // the cure is placed after it rather than guarded by a copy of it): the
+        // True Seeing cure comes after both stair takes, and `borg_heal` has no
+        // True Seeing in it.
+        let src = include_str!("borg_caution.rs");
+        let at = |needle: &str| src.find(needle).unwrap_or_else(|| panic!("missing {needle}"));
+        let ask = at(concat!("if borg_true_seeing", "_cure(st, pos_danger)"));
+        assert!(at("    // Take stairs up\n") < ask, "up stairs first");
+        assert!(at("    // Take stairs down\n") < ask, "down stairs first");
+        assert!(at("// Take the stairs\n                borg_keypress(st, key(b'>'))") < ask, "the down take itself");
+        let chain = &src[at("// Heal when blind. This is deadly.")..at("// We generally try to conserve ez-heal pots")];
+        assert!(!chain.contains("sv_potion_detect_invis"), "not in the blind-cure chain");
     }
 
     #[test]
@@ -7929,10 +7953,9 @@ mod scary_stand_tests {
         // Count the callers so a raw Recall check cannot silently bypass
         // the switch. In caution this covers the three #603 checks, the
         // #1147 walk-away staircase, and the #1159 refusal note that
-        // distinguishes a rising hold from a pending Recall, and the #1499
-        // True Seeing check that mirrors the down-staircase condition.
+        // distinguishes a rising hold from a pending Recall.
         for (file, src, calls) in [
-            ("borg_caution.rs", include_str!("borg_caution.rs"), 6),
+            ("borg_caution.rs", include_str!("borg_caution.rs"), 5),
             ("borg_flow_stairs.rs", include_str!("borg_flow_stairs.rs"), 1),
             ("borg_escape.rs", include_str!("borg_escape.rs"), 1),
             ("borg_fight_attack.rs", include_str!("borg_fight_attack.rs"), 1),
