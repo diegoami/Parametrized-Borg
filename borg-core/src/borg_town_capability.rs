@@ -602,7 +602,19 @@ impl Model {
         let per_copy = if id == LIGHT && it.fuel > 0 { it.fuel } else { modeled };
         let other = row[3] - modeled * i64::from(it.qty);
         let missing = (-row[2] - other).max(0);
-        ((missing + per_copy - 1) / per_copy).clamp(0, i64::from(it.qty)) as i32
+        let copies = ((missing + per_copy - 1) / per_copy).clamp(0, i64::from(it.qty)) as i32;
+        // #1433 (review of #1478, P2): an early Cure Critical Wounds target (from
+        // DL5, before the gate's DL10) is bought and valued, not a mandatory carry
+        // floor: only the copies the row already protected stay hard.
+        if id == PREP_CCW { return self.ccw_hard_cap().map_or(copies, |cap| copies.min(cap)); }
+        copies
+    }
+    /// #1433 (review of #1478, P2): how many Cure Critical Wounds copies stay a
+    /// hard floor while the target is the early one, from the policy row's demand
+    /// (`UNIT` = no early target: all of them, as before; `UNIT + 1 + n` = n).
+    fn ccw_hard_cap(&self) -> Option<i32> {
+        let d = self.curves.get(TAIL_POLICY)?[2];
+        (d > UNIT).then(|| i32::try_from((d - UNIT - 1).clamp(0, 99)).unwrap_or(0))
     }
     /// borg-reborn-rs (#1151): the copies of a fuel stack the light reserve
     /// still needs; the copies past them can go. `protects_fuel` asks the
@@ -1962,9 +1974,16 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         t(BI_RECALL), i64::from(param(Param::town_recall_reserve)));
     let tails = [ccw_tail_percent(dear_now, param(Param::town_prepared_ccw_tail_percent), param(Param::town_prepared_tail_percent)),
         param(Param::town_prepared_tail_percent), param(Param::town_requirement_tail_percent)];
-    if tails.iter().any(|&p| p > 0) {
+    // #1433 (review of #1478, P2): while the Cure Critical Wounds target is the
+    // early one (a trip above the gate's own depth), only the copies the prepared
+    // row protected before (when its gate is paid) stay a hard carry floor.
+    let ccw_hard = if ccw_floor_early(st, &journey) {
+        Some(if dear_now { i64::from(param(Param::town_prepared_ccw)).max(0) } else { 0 })
+    } else { None };
+    if tails.iter().any(|&p| p > 0) || ccw_hard.is_some() {
         while model.curves.len() < TAIL_POLICY { model.curves.push([model.curves.len() as i64, 0, UNIT, 0, 0]); }
-        model.curves.push([TAIL_POLICY as i64, i64::from(tails[0]), UNIT, i64::from(tails[1]), i64::from(tails[2])]);
+        model.curves.push([TAIL_POLICY as i64, i64::from(tails[0]), ccw_hard.map_or(UNIT, |h| UNIT + 1 + h),
+            i64::from(tails[1]), i64::from(tails[2])]);
     }
     debug_assert!(model.valid());
     model
@@ -2601,6 +2620,26 @@ mod tests {
         for row in [RECALL, RECALL_RESERVE, PHASE_RESERVE, FIRST_CURE, DEV_ATTACK, RESTORE_STAT_RESERVE] {
             assert_eq!(prepared_tail_percent(row as i64, 50, 25), None, "{} is not a prepared row", NAMES[row]);
         }
+    }
+
+    /// Review of #1478, P2: the early Cure Critical Wounds target (from DL5) is not
+    /// a mandatory carry floor. Three carried, a floor of three: all three stay
+    /// as before; with the early target only the copies the row protected before
+    /// (none, or its prepared copies) stay, the rest take the normal comparison.
+    #[test]
+    fn the_early_ccw_target_is_not_a_hard_floor() {
+        let mut m = model();
+        m.supplies.push([PACK, 0, PREP_CCW as i64, UNIT]);
+        m.curves[PREP_CCW] = [PREP_CCW as i64, 168 * UNIT, -3 * UNIT, 3 * UNIT, 0];
+        let stack = item(Place::Pack, 0, 3);
+        assert_eq!(m.reserve_keep(&stack), 3, "no early target: the row is a floor, as before");
+        m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, 0, UNIT, 0, 0];
+        assert_eq!(m.reserve_keep(&stack), 3, "a policy row without an early target: still a floor");
+        m.curves[TAIL_POLICY][2] = UNIT + 1;
+        assert_eq!(m.reserve_keep(&stack), 0, "early, none protected: all three can go");
+        m.curves[TAIL_POLICY][2] = UNIT + 1 + 2;
+        assert_eq!(m.reserve_keep(&stack), 2, "early, its two prepared copies protected");
+        assert!(m.keep(&stack) > 0, "the copies still carry their value, so the comparison keeps them");
     }
 
     /// Review of #1474, P2: the Cure Critical Wounds tail waits for the Recall
@@ -3593,6 +3632,12 @@ pub(crate) fn ccw_gate_floor(st: &BorgState, journey: &Journey) -> i32 {
     let start = if from > 0 { from.min(i64::from(param(Param::prepared_dl10_min_depth))) } else { i64::from(param(Param::prepared_dl10_min_depth)) };
     ccw_floor(param(Param::town_ccw_gate_floor) != 0, journey.depth, start,
         st.borg.tr(BI_MAXCLEVEL), param(Param::prepared_dl10_cure_critical_until_clevel), param(Param::prepared_dl10_min_cure_critical))
+}
+
+/// #1433 (review of #1478, P2, P3): whether the Cure Critical Wounds floor is
+/// the early one: wanted, for a trip above the gate's own depth.
+pub(crate) fn ccw_floor_early(st: &BorgState, journey: &Journey) -> bool {
+    ccw_gate_floor(st, journey) > 0 && journey.depth < i64::from(param(Param::prepared_dl10_min_depth))
 }
 
 fn ccw_floor(on: bool, depth: i64, band_depth: i64, clevel: i32, until_clevel: i32, wanted: i32) -> i32 {
