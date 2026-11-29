@@ -815,6 +815,18 @@ pub fn borg_backup_swap(st: &mut BorgState, p: i32) -> bool {
 fn wear_trial(st: &mut BorgState, hole: i32, slot: i32, i: i32) -> (i32, i32) {
     let ranged = crate::borg_ranged::wear_coverage(st, slot as usize, &st.items.items[i as usize]);
     let previous_danger = ranged.map(|_| danger_here(st));
+    let (mut p, d) = trial_power(st, hole, slot, i);
+    if previous_danger.is_some_and(|old| d >= old)
+        && ranged.is_some_and(|old| crate::borg_ranged::worsens(old, crate::borg_ranged::coverage_here(st)))
+    {
+        p = i32::MIN / 2;
+    }
+    (p, d)
+}
+
+/// The power and danger of the whole kit with `safe_items[i]` worn in `slot`
+/// and the old item in `hole` (`borg_wear_stuff`'s trial block, as in C).
+fn trial_power(st: &mut BorgState, hole: i32, slot: i32, i: i32) -> (i32, i32) {
     /* Take off old item */
     from_safe(st, hole, slot);
 
@@ -831,15 +843,10 @@ fn wear_trial(st: &mut BorgState, hole: i32, slot: i32, i: i32) -> (i32, i32) {
     crate::borg_trait::borg_notice(st, true);
 
     /* Evaluate the inventory */
-    let mut p = borg_power(st);
+    let p = borg_power(st);
 
     /* Evaluate local danger */
     let d = danger_here(st);
-    if previous_danger.is_some_and(|old| d >= old)
-        && ranged.is_some_and(|old| crate::borg_ranged::worsens(old, crate::borg_ranged::coverage_here(st)))
-    {
-        p = i32::MIN / 2;
-    }
 
     /* Restore the old item */
     from_safe(st, slot, slot);
@@ -919,6 +926,45 @@ pub(crate) fn keeps_wielded_digger(slot: i32, item: &borg_item) -> bool {
         && !item.cursed
 }
 
+/// #1505 (`wear_ranked_power_check`): the ranked plan weighs a candidate
+/// without the weapon it displaces and without its own pack copy
+/// (`borg_spare_gear::gear_plan`), so it can wear a piece whose real load
+/// slows the character. The routine trial in this function weighs the whole
+/// kit, the displaced piece in the pack, and then wields the other piece
+/// back, one wield per turn (a recorded High-Elf Paladin: 976 wields between
+/// 'Narthanc' and a War Hammer <+1 STR>, at a load of 1,329 against a speed
+/// threshold of 1,320 that only 'Narthanc' crosses). The plan's upgrade is
+/// declined while the whole-kit trial says it lowers the power the Borg
+/// measures now, so the two never disagree on the same swap. The rule that a
+/// combat weapon replaces a worn digger whatever the power (#1361) is policy,
+/// not a power choice, and stays.
+fn ranked_upgrade_lowers_power(st: &mut BorgState, source: usize, target: usize) -> bool {
+    if param(Param::wear_ranked_power_check) == 0 || !ranked_wear_fits(st, source, target) {
+        return false;
+    }
+    /* A combat weapon replaces a worn digger whatever the power (#1361). */
+    if param(Param::wear_digger_keeps_weapon) != 0 && u32::from(st.items.items[target].tval) == TV_DIGGING
+        && u32::from(st.items.items[source].tval) != TV_DIGGING
+    {
+        return false;
+    }
+    /* The trial needs a hole to take the old item. */
+    let hole = borg_first_empty_inventory_slot(st);
+    if hole == -1 {
+        return false;
+    }
+    let before = st.borg.power;
+    let (p, _) = trial_power(st, hole, target as i32, source as i32);
+    /* Restore bonuses */
+    crate::borg_trait::borg_notice(st, true);
+    if p < before {
+        let item = st.items.items[source];
+        note_desc(st, "# Not wearing ", &item, ": the whole kit would be weaker.");
+        return true;
+    }
+    false
+}
+
 pub(crate) fn ranked_wear_safe(st: &mut BorgState) -> bool {
     !engine::player_is_shapechanged() && danger_here(st) == 0
 }
@@ -964,6 +1010,7 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
             .iter().filter_map(planned_slot).collect();
         for group in groups {
             if let Some((GearLocation::Pack(source), target)) = gear_plan(st, group, false).upgrade {
+                if ranked_upgrade_lowers_power(st, source, target) { continue; }
                 if wear_ranked_upgrade(st, source, target) { return true; }
             }
         }
@@ -1977,6 +2024,90 @@ pub(crate) mod digger_fixture {
         assert_eq!(u32::from(worn), TV_SWORD, "{case}: the combat weapon is wielded");
         assert_eq!(WIELDS.get(), limit);
         println!("{case} passed (#1361)");
+        std::process::exit(0);
+    }
+}
+
+/// #1505 (`wear_ranked_power_check`): the ranked plan and the routine trial
+/// must agree on a swap near a speed threshold of the load.
+///
+/// `weight-swap-loop`: 'Narthanc' wielded, a War Hammer <+1 STR> with a
+/// hidden rune in the pack, and a load half a pound over the point where
+/// 'Narthanc' (carry limit 2,200) loses a point of speed and the hammer
+/// (2,400) does not (`engine::setup_test_weight_kit`). The trial wields the
+/// hammer once, on the whole kit's power. The plan, which weighs 'Narthanc'
+/// without the hammer, used to wield it back on every think, one wield per
+/// turn. Watched for `WATCH` thinks: at most one wield, the hammer worn at
+/// the end, and the Borg must leave its starting square.
+///
+/// `weight-upgrade`: a plain Dagger wielded, 'Narthanc' in the pack, a
+/// light load. A genuine upgrade: the plan wields 'Narthanc' once, and keeps it.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) mod weight_fixture {
+    use super::*;
+    use crate::borg_headers::borg_trait_h::{BI_CARRY, BI_CDEPTH, BI_SPEED, BI_WEIGHT};
+    use crate::headers::list_tvals_h::TV_HAFTED;
+    use std::cell::Cell;
+
+    thread_local! {
+        static START: Cell<Option<(i32, i32, i32)>> = const { Cell::new(None) };
+        static THINKS: Cell<u32> = const { Cell::new(0) };
+        static WIELDS: Cell<u32> = const { Cell::new(0) };
+        static WORN: Cell<u8> = const { Cell::new(0) };
+    }
+
+    /// Thinks watched after the setup: the recorded loop wields on every
+    /// eligible think, so a loop shows within a few of them.
+    const WATCH: u32 = 60;
+
+    pub(crate) fn step(st: &mut BorgState, case: &str) {
+        let upgrade = case == "weight-upgrade";
+        let wield = inven_wield() as usize;
+        // main-borgh.c:borgh_key checks the synthetic start (max depth
+        // included) at the first key, so the kit replaces the gear after it.
+        if THINKS.get() == 0 && START.get().is_none() {
+            THINKS.set(u32::MAX);
+            return;
+        }
+        if START.get().is_none() {
+            THINKS.set(0);
+            assert_eq!(st.borg.tr(BI_CDEPTH), 5, "the fixture starts on DL5");
+            engine::setup_test_weight_kit(st, upgrade);
+            crate::borg_item::borg_find_all_items(st);
+            crate::borg_trait::borg_notice(st, true);
+            let worn = st.items.items[wield];
+            println!("{case}: wielded art {} weight {} carry {} speed {}", worn.art_idx,
+                st.borg.tr(BI_WEIGHT), st.borg.tr(BI_CARRY), st.borg.tr(BI_SPEED));
+            if upgrade {
+                assert_eq!(worn.art_idx, 0, "the plain Dagger is wielded");
+            } else {
+                assert!(worn.art_idx != 0, "'Narthanc' is wielded");
+                assert_eq!(st.borg.tr(BI_SPEED), 109, "the load slows the character with 'Narthanc'");
+                let hammer = st.items.items[..wield].iter().find(|item| item.iqty > 0 && u32::from(item.tval) == TV_HAFTED);
+                assert!(hammer.is_some_and(|item| item.needs_ident), "the War Hammer is a {{??}} item");
+            }
+            START.set(Some((st.borg.tr(BI_CDEPTH), st.borg.c.x, st.borg.c.y)));
+            WORN.set(u8::from(worn.art_idx != 0));
+            return;
+        }
+        let think = THINKS.get();
+        let worn = st.items.items[wield];
+        if (worn.art_idx != 0) != (WORN.replace(u8::from(worn.art_idx != 0)) != 0) {
+            WIELDS.set(WIELDS.get() + 1);
+            println!("{case}: think {think} wields {}", if worn.art_idx != 0 { "Narthanc" } else { "the other weapon" });
+        }
+        assert!(WIELDS.get() <= 1, "{case}: {} weapon changes in {think} thinks", WIELDS.get());
+        THINKS.set(think + 1);
+        if THINKS.get() < WATCH { return; }
+        let start = START.get().unwrap();
+        let moved = start != (st.borg.tr(BI_CDEPTH), st.borg.c.x, st.borg.c.y);
+        assert!(moved, "{case}: still on the starting square after {WATCH} thinks");
+        if upgrade {
+            assert!(worn.art_idx != 0 && WIELDS.get() == 1, "{case}: 'Narthanc' is wielded once");
+        } else {
+            assert!(worn.art_idx == 0 && WIELDS.get() == 1, "{case}: the hammer is wielded once and kept");
+        }
+        println!("{case} passed (#1505)");
         std::process::exit(0);
     }
 }
