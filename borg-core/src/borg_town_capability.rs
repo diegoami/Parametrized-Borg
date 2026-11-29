@@ -2153,29 +2153,37 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // borg-reborn-rs (#1504): the multi-cure bonus, worth nothing until the dear
     // rows are paid, so Recall, the staples and Cure Critical Wounds come first.
     // The weight is in the model, so a recorded plan replays as scored.
-    if multicure_on() {
-        // The bonus is earned on the pack plus the Home (`Model::gain`): a device
-        // stored at the Home covers it, so a duplicate earns nothing. The columns
-        // stay separate, so a withdrawal is neither a gain nor applied twice.
-        // And only once the staples (light, food, the Phase Door reserve) and the
-        // Cure Critical Wounds target are carried (review of 0498d529, P2): the
-        // Recall gate alone let a Rod of Curing outbid them. What is already owned
-        // keeps its value below the gate (`multicure_row`).
-        let covered = dear_now && csw_staples_covered(&model, required_fuel, food_floor, phase_reserve)
-            && ccw_covered(&model);
-        let (weight, demand) = multicure_row(
-            scale_percent(cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), param(Param::town_multicure_percent)),
-            covered, model.curves[MULTI_CURE][3] + model.curves[MULTI_CURE][4]);
+    // borg-reborn-rs (#1503): the gear weight's rise with the purse, in the model.
+    let gear = wealth_ramp(gold_after_urgent, i64::from(param(Param::town_wealth_gear_from)), i64::from(param(Param::town_wealth_gear_percent)));
+    let multicure = multicure_on().then(|| (
+        scale_percent(cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), param(Param::town_multicure_percent)),
+        dear_now && csw_staples_covered(&model, required_fuel, food_floor, phase_reserve)));
+    finish_policy_rows(&mut model, gear, applied, multicure);
+    debug_assert!(model.valid());
+    model
+}
+
+/// borg-reborn-rs (#1503, #1504): the last rows of the model, in the order that matters
+/// (review of 510b124c, P2): the wealth policy row first, so the Cure Critical Wounds
+/// target the multi-cure gate reads (`ccw_covered`, through `hard_target`) is the base
+/// target without the purse's extras, then the multi-cure row. `multicure` is the unit
+/// value of an extra affliction and whether the Recall gate and the staples are covered.
+///
+/// The bonus is earned on the pack plus the Home (`Model::gain`): a device stored at the
+/// Home covers it, so a duplicate earns nothing, and the columns stay separate so a
+/// withdrawal is neither a gain nor applied twice. It waits for the staples and the
+/// Cure Critical Wounds target (review of 0498d529, P2); what is already owned keeps its
+/// value below that gate (`multicure_row`).
+fn finish_policy_rows(model: &mut Model, gear: i64, applied: [i64; 3], multicure: Option<(i64, bool)>) {
+    if gear > 0 || applied.iter().any(|&u| u > 0) {
+        set_row(model, [WEALTH_POLICY as i64, gear, UNIT + applied[0], applied[1], applied[2]]);
+    }
+    if let Some((unit, gated)) = multicure {
+        let covered = gated && ccw_covered(model);
+        let (weight, demand) = multicure_row(unit, covered, model.curves[MULTI_CURE][3] + model.curves[MULTI_CURE][4]);
         model.curves[MULTI_CURE][1] = weight;
         model.curves[MULTI_CURE][2] = demand;
     }
-    // borg-reborn-rs (#1503): the gear weight's rise with the purse, in the model.
-    let gear = wealth_ramp(gold_after_urgent, i64::from(param(Param::town_wealth_gear_from)), i64::from(param(Param::town_wealth_gear_percent)));
-    if gear > 0 || applied.iter().any(|&u| u > 0) {
-        set_row(&mut model, [WEALTH_POLICY as i64, gear, UNIT + applied[0], applied[1], applied[2]]);
-    }
-    debug_assert!(model.valid());
-    model
 }
 
 /// borg-reborn-rs (#1503, owner: "it annoys seeing borgs sitting on 100k dollars
@@ -3314,6 +3322,24 @@ mod tests {
         // an owned one keeps its value (the carried column).
         assert_eq!(multicure_row(100, false, 0), (0, -MULTICURE_TARGET * UNIT));
         assert_eq!(multicure_row(100, false, 4 * UNIT), (400, -4 * UNIT));
+    }
+
+    /// #1504 (review of 510b124c, P2): the gate reads the base Cure Critical Wounds
+    /// target, in the order the model is built: a rich Borg carrying the two base
+    /// potions of a row the purse raised to six is covered, one carrying one is not.
+    #[test]
+    fn the_multi_cure_gate_ignores_the_purse_extras_in_the_built_model() {
+        for (carried, want_weight) in [(2, 400), (1, 0)] {
+            let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+            m.curves[PREP_CCW] = [PREP_CCW as i64, 600, -6 * UNIT, carried * UNIT, 0];
+            finish_policy_rows(&mut m, 0, [0, 4 * UNIT, 0], Some((100, true)));
+            assert_eq!(m.hard_target(PREP_CCW), 2 * UNIT, "the policy row is written before the gate reads it");
+            assert_eq!(m.curves[MULTI_CURE][1], want_weight, "{carried} Cure Critical Wounds carried of a base of two");
+        }
+        // The staples or the Recall gate uncovered: no bonus, whatever is carried.
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        finish_policy_rows(&mut m, 0, [0, 0, 0], Some((100, false)));
+        assert_eq!(m.curves[MULTI_CURE][1], 0);
     }
 
     /// #1504 (review of 0498d529, P2): a Rod of Curing at the Home covers the combined

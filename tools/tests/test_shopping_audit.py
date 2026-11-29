@@ -107,10 +107,6 @@ class StapleKneeTest(unittest.TestCase):
         self.assertEqual(audit.decayed(9 * unit, 8 * unit, unit, 80), 8 * unit + unit * 80 // 100)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class CappedAndStoredTest(unittest.TestCase):
     """Review of 0498d529, P3: an offer the purchase cap left none of is not priced,
     and the multi-cure bonus is scored against the pack plus the Home."""
@@ -150,3 +146,7 @@ class CappedAndStoredTest(unittest.TestCase):
         stored = [multi, 400 * unit, -4 * unit, 0, 4 * unit]
         self.assertEqual(self.reason(self.record(multi, free)), 'gold kept', 'nothing owned: the bonus is worth buying')
         self.assertEqual(self.reason(self.record(multi, stored)), 'demand met', 'covered at the Home')
+
+
+if __name__ == '__main__':
+    unittest.main()
