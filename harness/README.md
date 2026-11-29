@@ -145,6 +145,12 @@ keys in their settings mapping.
   six values above from `6062b84a`. Their additional hold rule requires
   that specimen. [borg-zoo#627](https://github.com/diegoami/borg-zoo/issues/627)
 
+For the dangerous-town-monster experiment, enable
+`borg_param_attack_town_dangerous_on_sight=1`. The optional
+`borg_param_attack_town_dangerous_` parameters are `min_damage` (6),
+`bonus_percent` (300), `caster_walk` (0), `wand` (0), and `bonus_whole` (0).
+Set them with `PBORG_SET` for the experimental run.
+
 Old profiles that set `escape_teleport_landing_either`,
 `caution_ranged_vs_immobile`, `caution_immobile_no_return`, or
 `caution_confusion_cure_when_stuck` load with a warning. Remove those lines
