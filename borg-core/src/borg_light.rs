@@ -1060,9 +1060,56 @@ pub(crate) fn lantern_shell_slot(st: &BorgState) -> Option<usize> {
     empty_lantern_shell(&st.items.items[inven_light() as usize], &st.items.items[..inven_wield() as usize])
 }
 
+/// borg-reborn-rs (#1540): a light source whose only properties are the ones
+/// a light has: the radius (`LIGHT_2`, `LIGHT_3`, the `LIGHT` modifier of a
+/// Lantern of Brightness), its fuel rules and nothing else. It is known (every
+/// rune learned, no inscription), clean, not an artifact and has no
+/// activation, resistance, brand, slay, other modifier or other flag.
+/// obj-properties.h gives a torch `BURNS_OUT | LIGHT_2` and a lantern
+/// `TAKES_FUEL | LIGHT_3`; `EASY_KNOW` and `IGNORE_FIRE` are kind and element
+/// flags, not in `flags`. An Unlight character (the Necromancer) has no use
+/// for such a light, whatever its radius (`unlight_dead_weight`).
+pub(crate) fn light_only_light(item: &BorgItem) -> bool {
+    if item.iqty == 0 || u32::from(item.tval) != TV_LIGHT || !item.aware || !item.ident
+        || item.needs_ident || item.cursed || item.curses.contains(&true) || item.art_idx != 0
+        || item.activ_idx != 0 || item.desc.contains(&(b'{' as core::ffi::c_char))
+        || item.to_a != 0 || item.to_h != 0 || item.to_d != 0
+    {
+        return false;
+    }
+    let mut flags = item.flags;
+    for flag in [OF_LIGHT_2, OF_LIGHT_3, OF_TAKES_FUEL, OF_BURNS_OUT, OF_NO_FUEL] {
+        let bit = (flag as i32 - engine::FLAG_START) as usize;
+        flags[bit / 8] &= !(1 << (bit % 8));
+    }
+    flags.iter().all(|&byte| byte == 0)
+        && item.modifiers.iter().enumerate().all(|(index, &m)| m == 0 || index == OBJ_MOD_LIGHT as usize)
+        && item.el_info.iter().all(|element| element.res_level == 0)
+        && !item.brands.contains(&true)
+        && item.slays.iter().all(|&slay| slay == 0)
+}
+
+/// borg-reborn-rs (#1540): the Necromancer (the only `PF_UNLIGHT` class)
+/// sees by unlight and casts its spells in the dark; a lit slot ends both, and
+/// `borg_notice` already discounts a radius-1 light. A light that offers
+/// nothing but light (`light_only_light`) is dead weight in its pack: 5 lb and
+/// a slot for the length of the game (#1540: a Lantern of Brightness, ~795,000
+/// game ticks). Under `town_refused_kind_policy`, beside the Unlight kinds of
+/// #1375 (Wooden Torch, Scroll of Light), which keep their own path; the
+/// junk, town and Home routines ask it.
+pub(crate) fn unlight_dead_weight(st: &BorgState, item: &BorgItem) -> bool {
+    param(Param::town_refused_kind_policy) != 0
+        && st.borg.tr(BI_CLASS) == CLASS_NECROMANCER
+        && light_only_light(item)
+        // A Wooden Torch is already the policy's refused kind: the shop buys
+        // it (`# Selling Wooden Torches`), where this rule would drop it.
+        && !crate::borg_town_capability::refused_kind(st, u32::from(item.tval), i32::from(item.sval))
+}
+
 pub(crate) fn surplus_light(st: &BorgState) -> Option<usize> {
     let worn = &st.items.items[inven_light() as usize];
     let pack = &st.items.items[..inven_wield() as usize];
+    if let Some(slot) = pack.iter().position(|item| unlight_dead_weight(st, item)) { return Some(slot); }
     if let Some(slot) = lantern_shell_slot(st) { return Some(slot); }
     if !crate::borg_town_live::gear_home_backups() { return None; }
     if !permanent_light(worn) { return None; }
@@ -2163,5 +2210,109 @@ mod hallway_beam_tests {
         north.set(FEAT_FLOOR as u8);
         assert!(try_beam(&mut st, false, queue_north));
         assert!(!try_beam(&mut st, false, unexpected));
+    }
+}
+
+#[cfg(test)]
+mod light_only_tests {
+    use super::{light_only_light, BorgItem};
+    use crate::borg_item::blank_item;
+    use crate::headers::list_object_flags_h::{OF_LIGHT_2, OF_LIGHT_3, OF_PROT_BLIND, OF_SEE_INVIS, OF_TAKES_FUEL};
+    use crate::headers::list_object_modifiers_h::{OBJ_MOD_LIGHT, OBJ_MOD_STEALTH};
+    use crate::headers::list_tvals_h::TV_LIGHT;
+    use crate::engine;
+
+    fn set(item: &mut BorgItem, flag: u32) {
+        let bit = (flag as i32 - engine::FLAG_START) as usize;
+        item.flags[bit / 8] |= 1 << (bit % 8);
+    }
+
+    /// `& Lantern~` (object.txt: `TAKES_FUEL | LIGHT_3`), known, clean.
+    fn lantern() -> BorgItem {
+        let mut item = blank_item();
+        item.tval = TV_LIGHT as u8;
+        item.iqty = 1;
+        item.aware = true;
+        item.ident = true;
+        item.weight = 50;
+        set(&mut item, OF_TAKES_FUEL);
+        set(&mut item, OF_LIGHT_3);
+        item
+    }
+
+    /// #1540: a plain lantern, a Torch and a Lantern of Brightness
+    /// (ego_item.txt: `values:LIGHT[1]`, nothing else) are light and nothing
+    /// else; so is an Everburning one.
+    #[test]
+    fn a_light_with_only_light_properties_is_light_only() {
+        let plain = lantern();
+        assert!(light_only_light(&plain));
+        let mut brightness = lantern();
+        brightness.ego_idx = 1;
+        brightness.modifiers[OBJ_MOD_LIGHT as usize] = 1;
+        assert!(light_only_light(&brightness));
+        let mut torch = blank_item();
+        torch.tval = TV_LIGHT as u8;
+        torch.iqty = 1;
+        torch.aware = true;
+        torch.ident = true;
+        set(&mut torch, OF_LIGHT_2);
+        assert!(light_only_light(&torch));
+        let mut everburning = lantern();
+        set(&mut everburning, crate::headers::list_object_flags_h::OF_NO_FUEL);
+        assert!(light_only_light(&everburning));
+    }
+
+    /// #1540: every property beyond light, and every doubt about the item,
+    /// keeps it: a Lantern of Shadows (stealth, a resistance), of True Sight
+    /// (see invisible, blindness protection), an activation, an artifact, a
+    /// curse, a rune still to learn, an inscription, and another tval.
+    #[test]
+    fn anything_beyond_light_or_still_unknown_is_not_light_only() {
+        let mut shadows = lantern();
+        shadows.modifiers[OBJ_MOD_STEALTH as usize] = 2;
+        assert!(!light_only_light(&shadows));
+        let mut resist = lantern();
+        resist.el_info[3].res_level = 1;
+        assert!(!light_only_light(&resist));
+        let mut true_sight = lantern();
+        set(&mut true_sight, OF_SEE_INVIS);
+        set(&mut true_sight, OF_PROT_BLIND);
+        assert!(!light_only_light(&true_sight));
+        let mut flagged = lantern();
+        set(&mut flagged, OF_SEE_INVIS);
+        assert!(!light_only_light(&flagged));
+        let mut activation = lantern();
+        activation.activ_idx = 1;
+        assert!(!light_only_light(&activation));
+        let mut artifact = lantern();
+        artifact.art_idx = 1;
+        assert!(!light_only_light(&artifact));
+        let mut cursed = lantern();
+        cursed.cursed = true;
+        assert!(!light_only_light(&cursed));
+        let mut curse_rune = lantern();
+        curse_rune.curses[0] = true;
+        assert!(!light_only_light(&curse_rune));
+        let mut unassessed = lantern();
+        unassessed.ident = false;
+        assert!(!light_only_light(&unassessed));
+        let mut needs_id = lantern();
+        needs_id.needs_ident = true;
+        assert!(!light_only_light(&needs_id));
+        let mut unknown_rune = lantern();
+        for (dest, &src) in unknown_rune.desc.iter_mut().zip(b"Lantern (7500 turns) {??}") {
+            *dest = src as core::ffi::c_char;
+        }
+        assert!(!light_only_light(&unknown_rune));
+        let mut unaware = lantern();
+        unaware.aware = false;
+        assert!(!light_only_light(&unaware));
+        let mut empty = lantern();
+        empty.iqty = 0;
+        assert!(!light_only_light(&empty));
+        let mut flask = lantern();
+        flask.tval = crate::headers::list_tvals_h::TV_FLASK as u8;
+        assert!(!light_only_light(&flask));
     }
 }
