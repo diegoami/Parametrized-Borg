@@ -205,6 +205,16 @@ class TownArrivalUnloadTest(unittest.TestCase):
         self.assertEqual(refused.lost("Cure Critical Wounds"), 0)
         refused.room()  # the planner reached its departure
 
+    def test_the_shopping_planner_does_not_retry_a_refused_home_deposit(self):
+        # Re-review of #1476 at a2c5f8bd (P1): the unmodified kit, every Home
+        # command refused. The planner's own deposits (after the torch
+        # purchases) are not chosen again once refused, and the Borg leaves.
+        visit = self.first_visit(5, env={"BORG_TEST_DROP_STORE_COMMAND": "7"})
+        self.assertLessEqual(visit.log.count("# Town plan: sale made no inventory change"), 6)
+        self.assertEqual(visit.lost("Cure Critical Wounds"), 0)
+        self.assertEqual(visit.lost("Word of Recall"), 0)
+        visit.room()  # the planner reached its departure
+
     def test_no_safe_fit_still_departs_and_spends_protected_copies_last(self):
         # Encumbered with nothing safe left to shed, Recall and Cure Critical
         # Wounds go last, Recall no lower than town_recall_reserve (2).

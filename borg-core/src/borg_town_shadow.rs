@@ -885,12 +885,19 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
         // never sells or drops a copy the trip relies on (Recall, Cure Critical
         // Wounds, teleport escapes; it values them low, #1433); room it still
         // needs comes from the departure trim's value rule.
+        // Re-review of #1476 (P1, at `a2c5f8bd`): nor a sale or Home deposit
+        // the shop or Home refused this visit, for every selector below.
         if crate::borg_town_live::protects_trip_supplies(st) {
             let supplies = crate::borg_town_capability::carried_supplies(st);
             for (k, d) in kit.iter().zip(chosen_from.dispositions.iter_mut()) {
-                if k.place == Place::Pack && matches!(*d, Disposition::Sell | Disposition::Drop)
-                    && supplies.protected_supply(st, usize::from(k.slot))
-                {
+                if k.place != Place::Pack { continue; }
+                let slot = usize::from(k.slot);
+                let refused = match *d {
+                    Disposition::Store => crate::borg_town_live::disposal_refused(st, slot, true, -1),
+                    Disposition::Sell => crate::borg_town_live::disposal_refused(st, slot, false, i16::from(k.sell_shop)),
+                    _ => false,
+                };
+                if refused || matches!(*d, Disposition::Sell | Disposition::Drop) && supplies.protected_supply(st, slot) {
                     *d = Disposition::Keep;
                 }
             }
@@ -911,18 +918,11 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
                 // Review of #1476: the planner's own shedding while overweight
                 // never takes a copy the trip relies on (Recall, Cure Critical
                 // Wounds, teleport escapes); the arrival's value rule decides those.
+                // Refused sales and deposits are already Keep in `chosen_from`.
                 let supplies = crate::borg_town_capability::carried_supplies(st);
                 let mut shedding = chosen_from.clone();
                 for (k, d) in kit.iter().zip(shedding.dispositions.iter_mut()) {
-                    let slot = usize::from(k.slot);
-                    if k.place != Place::Pack { continue; }
-                    // Re-review of #1476 (P1): nor one the shop or Home refused.
-                    let refused = match *d {
-                        Disposition::Store => crate::borg_town_live::disposal_refused(st, slot, true, -1),
-                        Disposition::Sell => crate::borg_town_live::disposal_refused(st, slot, false, i16::from(k.sell_shop)),
-                        _ => false,
-                    };
-                    if refused || supplies.protected_supply(st, slot) { *d = Disposition::Keep; }
+                    if k.place == Place::Pack && supplies.protected_supply(st, usize::from(k.slot)) { *d = Disposition::Keep; }
                 }
                 let (code, at, _, _) = crate::borg_town_record::first_executable_action(
                     &stock.candidates, &[], &shedding, &wares, &kit, budget.home_slots, pack_slots, weight_room);

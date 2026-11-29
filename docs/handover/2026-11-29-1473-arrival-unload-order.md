@@ -125,3 +125,14 @@ Home deposit move them.
   its lighter loadout on every slot it could, which no fixture here reaches.
 - `inven_object` is called only for pack slots in the new refusal checks
   (the supply scan includes the quiver).
+
+## Second re-review of #1476 (Codex, `a2c5f8bd`)
+
+- P1, the regular shopping planner retried a refused Home deposit (560 CCW
+  deposits, no departure, unmodified STR 5 kit with
+  `BORG_TEST_DROP_STORE_COMMAND=7`): the refusal filter ran only on the arrival
+  pre-pass's copy (`shedding`). It now edits the shared dispositions
+  (`chosen_from`) that every live selector reads, with the switches on. Native
+  case `test_the_shopping_planner_does_not_retry_a_refused_home_deposit`: 4
+  refusals, then the Borg leaves (76 of 150 free) with all 9 CCW and 10 Recall.
+- The departure swap is still exercised only by its unit test (as above).

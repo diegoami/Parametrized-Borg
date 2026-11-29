@@ -10069,7 +10069,8 @@ After the review of #1476 (Codex, `37508eee`):
   visit or would not take now is not chosen again, by the departure deposit
   or the arrival pre-pass; and a departure trim in progress counts as a
   loadout in preparation, so the lighter swap it starts may acquire its
-  piece.
+  piece. A refused sale or deposit is kept out of the shared dispositions
+  every live selector reads (second re-review, `a2c5f8bd`).
 
 Both ship 1 as a fix (RULES 28). The effect on play is not measured. The
 native regression is `engine/tests/test_town_arrival_unload.py` with the
