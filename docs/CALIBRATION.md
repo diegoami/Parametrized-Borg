@@ -9121,7 +9121,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1168` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1219` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1222` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9172,7 +9172,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:730` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:737` |
 
 ### Drops from clear floor (#1397)
 
@@ -9186,7 +9186,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1514` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1521` |
 
 ### Spare lanterns (#1413)
 
@@ -9451,7 +9451,7 @@ identified spares.
 |---|---:|---|---|---|
 | `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2501` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
-| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:256` |
+| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:264` |
 
 The removal establishes the control for the paired pilot of the #1264
 redesign. [Handover](handover/2026-11-25-1265-remove-sandal-flag.md)
@@ -9592,7 +9592,7 @@ backups per slot).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_home_backup_protections` | 0 | flag | 0–1 | `borg_town_live.rs:246` |
+| `town_home_backup_protections` | 0 | flag | 0–1 | `borg_town_live.rs:254` |
 
 [Handover](handover/2026-11-27-1316-distinct-backups.md)
 
@@ -9613,7 +9613,7 @@ leave when two stronger spares outrank it.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_home_melee_spares` | 0 | count | 0–8 | `borg_town_live.rs:252` |
+| `town_home_melee_spares` | 0 | count | 0–8 | `borg_town_live.rs:260` |
 
 ## The Home slot budget (#1435)
 
@@ -9638,6 +9638,16 @@ resistances as possible (`borg_town_home_budget.rs`):
   for the first piece and two less one for the second, times
   `town_home_gear_cover_percent`, plus `town_home_gear_power_percent` of the
   piece's power. Ties go to the lighter piece, then the earlier slot.
+- **Replacements** (#1444): a stack is valued by what it adds to the Home its
+  group would hold, never by a score of its own: a supply by its capability's
+  value with it less without it (so a stack that would be the only source counts
+  as the first, and one larger than the current source moves that one to second
+  place), a piece of gear by the properties it adds. The stacks at Home are kept
+  first while there is room, then the free slots take the best additions, then a
+  stack replaces a kept one only when the Home after the move is worth more than
+  the Home before it, from the same inputs. A Home purchase that merges into a
+  stack the budget keeps uses no slot and fits; one that would merge into a stack
+  put outside does not.
 
 A stack outside its group's budget takes the role `Overflow`
 (`borg_town_home::Role`): the planner never stores or buys it, and clears it
@@ -9652,8 +9662,8 @@ a group has placed, like any other).
 
 **Loop guards** (#368, #651, #1048): the visit's decisions are made once, from
 the state on arrival, and stand for the visit (`Memory::decided`); an incumbent
-keeps its slot unless a challenger's score is higher by
-`town_home_replace_margin_percent`; an evicted kind (for gear, the variant) is
+keeps its slot unless what a challenger adds to the rest of the group beats
+what the incumbent adds to it by `town_home_replace_margin_percent` (#1444); an evicted kind (for gear, the variant) is
 not bought, stored or withdrawn again for `town_home_evict_cooldown_visits`
 visits unless its score has risen past the margin; the stacks this visit
 bought, stored or withdrew are never evicted; after `town_home_max_moves`
@@ -9672,26 +9682,26 @@ value is a hypothesis; nothing here is measured.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_home_slot_groups` | 0 | flag | 0–1 | `borg_town_home_budget.rs:45` |
-| `town_home_gear_slots` | 16 | slots | 0–24 | `borg_town_home_budget.rs:66` |
-| `town_home_supply_slots` | 8 | slots | 0–24 | `borg_town_home_budget.rs:67` |
+| `town_home_slot_groups` | 0 | flag | 0–1 | `borg_town_home_budget.rs:51` |
+| `town_home_gear_slots` | 16 | slots | 0–24 | `borg_town_home_budget.rs:72` |
+| `town_home_supply_slots` | 8 | slots | 0–24 | `borg_town_home_budget.rs:73` |
 | `town_home_borrow_free` | 0 | flag | 0–1 | `borg_town_home_budget.rs:77` |
-| `town_home_repeat_percent` | 25 | percent | 0–100 | `borg_town_home_budget.rs:226` |
-| `town_home_spell_fail` | 25 | percent | 0–100 | `borg_town_home_budget.rs:204` |
-| `town_home_fill_min_percent` | 10 | percent | 0–100 | `borg_town_home_budget.rs:231` |
+| `town_home_repeat_percent` | 25 | percent | 0–100 | `borg_town_home_budget.rs:270` |
+| `town_home_spell_fail` | 25 | percent | 0–100 | `borg_town_home_budget.rs:248` |
+| `town_home_fill_min_percent` | 10 | percent | 0–100 | `borg_town_home_budget.rs:275` |
 | `town_home_reserve_target` | 5 | copies | 1–40 | `borg_town_home_budget.rs:151` |
-| `town_home_gear_power_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:422` |
-| `town_home_gear_cover_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:312` |
+| `town_home_gear_power_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:470` |
+| `town_home_gear_cover_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:375` |
 | `town_home_replace_margin_percent` | 25 | percent | 0–1000 | `borg_town_home_budget.rs:78` |
 | `town_home_evict_cooldown_visits` | 3 | visits | 0–100 | `borg_town_home_budget.rs:79` |
 | `town_home_max_moves` | 8 | moves | 0–1000 | `borg_town_home_budget.rs:80` |
-| `town_home_shift_depth_step` | 0 | levels | 0–127 | `borg_town_home_budget.rs:68` |
-| `town_home_shift_from_depth` | 30 | depth | 0–127 | `borg_town_home_budget.rs:70` |
+| `town_home_shift_depth_step` | 0 | levels | 0–127 | `borg_town_home_budget.rs:74` |
+| `town_home_shift_from_depth` | 30 | depth | 0–127 | `borg_town_home_budget.rs:76` |
 | `town_home_supply_slots_max` | 12 | slots | 0–24 | `borg_town_home_budget.rs:71` |
-| `town_home_rank_teleport` | 100 | weight | 0–1000 | `borg_town_home_budget.rs:120` |
-| `town_home_rank_heal` | 90 | weight | 0–1000 | `borg_town_home_budget.rs:121` |
-| `town_home_rank_speed` | 85 | weight | 0–1000 | `borg_town_home_budget.rs:122` |
-| `town_home_rank_big_heal` | 80 | weight | 0–1000 | `borg_town_home_budget.rs:123` |
+| `town_home_rank_teleport` | 100 | weight | 0–1000 | `borg_town_home_budget.rs:126` |
+| `town_home_rank_heal` | 90 | weight | 0–1000 | `borg_town_home_budget.rs:127` |
+| `town_home_rank_speed` | 85 | weight | 0–1000 | `borg_town_home_budget.rs:128` |
+| `town_home_rank_big_heal` | 80 | weight | 0–1000 | `borg_town_home_budget.rs:129` |
 | `town_home_rank_level_escape` | 70 | weight | 0–1000 | `borg_town_home_budget.rs:124` |
 | `town_home_rank_restore_life` | 60 | weight | 0–1000 | `borg_town_home_budget.rs:125` |
 | `town_home_rank_mana` | 60 | weight | 0–1000 | `borg_town_home_budget.rs:126` |
@@ -10073,7 +10083,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:854` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:807` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:814` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
