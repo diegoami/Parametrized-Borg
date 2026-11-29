@@ -10029,3 +10029,67 @@ back.
 | `inventory_staff_charged_stack` | 0 | 1 | flag | 0–1 | see `params.rs` |
 
 [Handover](handover/2026-11-28-1450-staff-stack.md)
+
+## Arrival unload: the planner's disposals first, then the cheapest copies (#1473)
+
+A CL13 Mage on Track P `f5db1d16` (borg-cemetery
+`incidents/2026-11-29-mage-town-recall-churn`) arrived at 97.8 lb. The
+arrival unload (`unload_arrival_kit`, `town_shop_overloaded = 2`) dropped 37
+supply copies, among them 8 Word of Recall and 5 Cure Critical Wounds,
+because `surplus_drop` ranked copies only by their fractional surplus over a
+fixed target (Recall: 8 over `town_recall_reserve` 2, the first). The town
+planner then sold three spare Books of Magic Spells, an unknown Potion of
+Constitution and a Staff of Detect Evil (14.2 lb, its own dispositions, which
+the unload never consulted) and bought 8 Recall back.
+
+- `town_arrival_planned_disposals`: before the unload drops any supply
+  surplus, it carries out the planner's first pack disposal (a sale, a drop
+  or a Home deposit, `borg_town_shadow::live_disposal`, in the planner's own
+  room-freeing order and ahead of its purchases). While the pack is
+  encumbered (allowance below 0) it tries the lighter Home loadout before a
+  protected copy goes.
+- `junk_drop_by_value`: the supply copy that goes next is the one whose
+  removal costs the carried-supply curves least per pound
+  (`Model::removal_loss` over the copy's weight). Word of Recall, Cure
+  Critical Wounds and the teleport and level escapes
+  (`Model::protected_supply`) go only after every other copy, and only while
+  the pack is encumbered, never for the departure room alone. The fractional
+  surplus breaks ties. The same rule serves the slowed dungeon drop
+  (`borg_drop_slow` with `town_shop_overloaded = 2`).
+
+After the review of #1476 (Codex, `37508eee`):
+
+- the Cure Critical Wounds the next depth band's gate wants
+  (`ccw_gate_floor`) are a hard floor for every drop, active prepared row or
+  not; `Model::protected_supply` knows Cure Critical Wounds by its kind (its
+  staple row exists only from `town_variety_min_depth`);
+- with both switches on, the live planner never sells or drops a protected
+  copy (it values Cure Critical Wounds low, #1433, and sold 6 of 9 to make
+  room after the torch purchases); Home deposits stay its own;
+- the purchases after the arrival can use up the departure room: when the
+  planner would leave short of it, the departure trim drops supply surplus by
+  the same rule, then deposits protected surplus at the Home (within
+  `deposit_fits` and the visit's Home moves), with no purchases until the
+  Borg leaves; a quiver trim and the lighter Home loadout come before any
+  protected copy;
+- in town, the copies of the chosen stack that its targets let go and the
+  weight still needs are dropped in one command
+  (`Model::removable_copies`).
+- after the re-review (`3b0fed2e`): a Home deposit the Home refused this
+  visit or would not take now is not chosen again, by the departure deposit
+  or the arrival pre-pass; and a departure trim in progress counts as a
+  loadout in preparation, so the lighter swap it starts may acquire its
+  piece. A refused sale or deposit is kept out of the shared dispositions
+  every live selector reads (second re-review, `a2c5f8bd`).
+
+Both ship 1 as a fix (RULES 28). The effect on play is not measured. The
+native regression is `engine/tests/test_town_arrival_unload.py` with the
+fixture `arrival-supply-surplus.build` (seed 105: no town monster interrupts
+the first visit; a visit ends at the first think below the town).
+
+| Parameter | Default | Unit | Range | Read at |
+| --- | --- | --- | --- | --- |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:854` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:807` |
+
+[Handover](handover/2026-11-29-1473-arrival-unload-order.md)

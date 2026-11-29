@@ -437,8 +437,16 @@ pub(crate) const RATION_NUTRITION: i64 = 30;
 /// Waybread 75: object.txt) is worth what it adds from there.
 pub(crate) const HUNGRY_PERCENT: i64 = 15;
 
-const _: () = assert!(CSW_RESERVE + 1 == NAMES.len());
-pub const NAMES: [&str; 86] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
+/// borg-reborn-rs (review of #1474, P1): the tail percents a plan was scored
+/// with, held in the model's own data so a town record carries them and a
+/// replay scores the same plan the same way whatever the process's settings.
+/// A policy row, not a capability: weight = the Cure Critical Wounds row's
+/// tail percent (already 0 while its gate holds), carried = the other prepared
+/// rows', Home = the device, healing and single-need rows'. Absent (an older
+/// record, or every tail off): all 0.
+pub(crate) const TAIL_POLICY: usize = CSW_RESERVE + 1;
+const _: () = assert!(TAIL_POLICY + 1 == NAMES.len());
+pub const NAMES: [&str; 87] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
     "ranged damage", "teleport", "level escape", "teleport other", "digging", "trap/door detection",
     "monster detection", "invisible detection", "mapping", "illumination", "speed", "resist fire",
     "resist cold", "resist poison", "resist acid", "resist electricity", "combat buff", "mana",
@@ -448,7 +456,7 @@ pub const NAMES: [&str; 86] = ["light turns", "nutrition", "healing HP", "poison
     "banishment", "destruction", "wound/stun cure", "identify runes", "gain experience", "recharge target", "equipment opportunity", "cut reduction", "stun reduction", "monster control", "Ranger usable shots", "healing reserve", "thrown oil", "extra shots", "phase reserve", "ranged reserve", "recall reserve",
     "prepared: poison cure", "prepared: remove curse", "prepared: detect invisible", "prepared: confusion cure", "prepared: fear cure", "staple: Cure Light Wounds", "staple: Cure Serious Wounds", "staple: Cure Critical Wounds", "staple: Phase Door", "staple: oil", "staple: food", "staple: light", "restore life reserve", "first cure",
     "device: attack charges", "device: escape charges", "device: detection charges", "device: control charges",
-    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve"];
+    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy"];
 
 /// Curves: [capability, weight in utility thousandths, demand, carried, Home].
 /// Supplies: [scope (shop 0..7, pack 8, Home 9), slot, capability, units/copy].
@@ -472,7 +480,10 @@ fn extra_gain(m: &Model, r: &[i64; 5], n: i64) -> i64 {
     coverage(r, past((r[3] + n).max(0))) - coverage(r, past(r[3]))
 }
 
-fn coverage(row: &[i64; 5], amount: i64) -> i64 {
+fn coverage(row: &[i64; 5], amount: i64) -> i64 { coverage_with(row, amount, [0; 3]) }
+
+/// `coverage` with the model's tail percents (`Model::tails`).
+fn coverage_with(row: &[i64; 5], amount: i64, tails: [i32; 3]) -> i64 {
     if amount <= 0 || row[1] <= 0 { return 0; }
     if row[0] == CSW_RESERVE as i64 {
         let first = amount.min(UNIT);
@@ -488,6 +499,17 @@ fn coverage(row: &[i64; 5], amount: i64) -> i64 {
             let extra = amount - target;
             return reserved + (row[1] / 4).saturating_mul(extra) / (target + extra);
         }
+        // borg-reborn-rs (owner, 2026-11-29: Cure Critical Wounds "works as
+        // Word of Recall"): copies past the row's requirement are worth
+        // something, each less than the last, never a ceiling.
+        if let Some(percent) = prepared_tail_percent(row[0], tails[0], tails[1]) {
+            return reserved + prepared_tail(row[1], target, amount, percent);
+        }
+        // borg-reborn-rs (owner, 2026-11-29: "and for these no minimum"): the
+        // other rows with a target are not a ceiling either.
+        if requirement_tail_row(row[0]) {
+            return reserved + prepared_tail(row[1], target, amount, tails[2]);
+        }
         return reserved;
     }
     row[1].saturating_mul(amount) / amount.saturating_add(row[2].max(1))
@@ -500,9 +522,16 @@ impl Model {
     fn value(&self, id: usize, r: &[i64; 5], amount: i64) -> i64 {
         let knee = STAPLES.iter().find(|&&(cap, _)| cap == id).and_then(|&(_, row)| self.curves.get(row)).and_then(knee_of);
         match knee {
-            Some(k) => coverage(r, decayed(amount, k.free, k.per_copy, k.decay)),
-            None => coverage(r, amount),
+            Some(k) => coverage_with(r, decayed(amount, k.free, k.per_copy, k.decay), self.tails()),
+            None => coverage_with(r, amount, self.tails()),
         }
+    }
+    /// The tail percents the plan is scored with (review of #1474, P1): the
+    /// policy row's, [Cure Critical Wounds, the other prepared rows, the rest];
+    /// all 0 when the model has none.
+    pub(crate) fn tails(&self) -> [i32; 3] {
+        let at = |v: i64| i32::try_from(v.clamp(0, 10_000)).unwrap_or(0);
+        self.curves.get(TAIL_POLICY).map_or([0; 3], |r| [at(r[1]), at(r[3]), at(r[4])])
     }
     /// The healing units the decay takes off `copies` (in `UNIT`s per copy) of
     /// each healing potion: what a pack of 40 Cure Light Wounds adds to the
@@ -572,8 +601,23 @@ impl Model {
         if modeled <= 0 { return 0; }
         let per_copy = if id == LIGHT && it.fuel > 0 { it.fuel } else { modeled };
         let other = row[3] - modeled * i64::from(it.qty);
-        let missing = (-row[2] - other).max(0);
+        // #1433 (review of #1478, P2): an early Cure Critical Wounds target (from
+        // DL5, before the gate's DL10) is bought and valued, not a mandatory carry
+        // floor: the hard target is the copies the row already protected, counted
+        // across the whole pack (the other stacks subtracted from it), not per stack.
+        let target = match (id == PREP_CCW).then(|| self.ccw_hard_cap()).flatten() {
+            Some(cap) => (-row[2]).min(i64::from(cap) * UNIT),
+            None => -row[2],
+        };
+        let missing = (target - other).max(0);
         ((missing + per_copy - 1) / per_copy).clamp(0, i64::from(it.qty)) as i32
+    }
+    /// #1433 (review of #1478, P2): how many Cure Critical Wounds copies stay a
+    /// hard floor while the target is the early one, from the policy row's demand
+    /// (`UNIT` = no early target: all of them, as before; `UNIT + 1 + n` = n).
+    fn ccw_hard_cap(&self) -> Option<i32> {
+        let d = self.curves.get(TAIL_POLICY)?[2];
+        (d > UNIT).then(|| i32::try_from((d - UNIT - 1).clamp(0, 99)).unwrap_or(0))
     }
     /// borg-reborn-rs (#1151): the copies of a fuel stack the light reserve
     /// still needs; the copies past them can go. `protects_fuel` asks the
@@ -1395,6 +1439,17 @@ impl Model {
     /// Use an independent target for staples that have one, then check the
     /// shared reserves for any other effect the copy would take with it.
     pub(crate) fn discard_surplus(&self, st: &BorgState, slot: usize) -> Option<(i64, i64)> {
+        self.discard_copies(st, slot, 1)
+    }
+
+    /// borg-reborn-rs (#1473, review of #1476): the most copies, up to
+    /// `most`, that `discard_surplus`'s targets and reserves let go together.
+    pub(crate) fn removable_copies(&self, st: &BorgState, slot: usize, most: i64) -> i64 {
+        (1..=most.max(0)).rev().find(|&copies| self.discard_copies(st, slot, copies).is_some()).unwrap_or(0)
+    }
+
+    /// `discard_surplus` for `copies` copies at once.
+    fn discard_copies(&self, st: &BorgState, slot: usize, copies: i64) -> Option<(i64, i64)> {
         let item = &st.items.items[slot];
         if item.iqty == 0 || !item.aware || !item.flavour_aware
             || item.cursed || item.art_idx != 0 || item.ego_idx != 0 || item.weight <= 0 {
@@ -1453,18 +1508,46 @@ impl Model {
             TV_FOOD | TV_MUSHROOM | TV_SCROLL if supply(FOOD) > 0 => coverage(FOOD),
             _ => return None,
         };
-        if target <= 0 || per_copy <= 0 || held - per_copy < target {
+        if target <= 0 || per_copy <= 0 || copies < 1 || held - per_copy * copies < target {
             return None;
         }
         if supplies.iter().any(|&(cap, units)| {
             let row = self.curves[cap];
             // Removal spends throwing bottles first, even when the model
             // attributed a fractional share of fuel to every bottle.
-            !(oil && cap == LIGHT) && row[1] > 0 && row[2] < 0 && row[3] - units < -row[2]
+            !(oil && cap == LIGHT) && row[1] > 0 && row[2] < 0 && row[3] - units * copies < -row[2]
         }) {
             return None;
         }
         Some((held - target, target))
+    }
+
+    /// borg-reborn-rs (#1473): what removing one copy of this pack or
+    /// quiver slot costs on the supply curves (the negative of the gain its
+    /// units add), never below zero. The weight disposal compares it per pound.
+    pub(crate) fn removal_loss(&self, slot: usize) -> i64 {
+        let units: Vec<_> = self.units(PACK, slot as i64, 1).into_iter().map(|(cap, n)| (cap, -n)).collect();
+        if units.is_empty() { return 0; }
+        (-self.gain(&units)).max(0)
+    }
+
+    /// borg-reborn-rs (#1473): a copy the trip relies on and the shops may
+    /// not replace on the same visit: Word of Recall, a teleport or level
+    /// escape, Cure Critical Wounds (an intermittent Alchemist ware). A Phase
+    /// Door supplies only PHASE and its reserve. Cure Critical Wounds is
+    /// known by its kind (review of #1476): its staple row exists only from
+    /// `town_variety_min_depth`.
+    pub(crate) fn protected_supply(&self, st: &BorgState, slot: usize) -> bool {
+        let item = &st.items.items[slot];
+        let ccw = item.iqty > 0 && item.aware && u32::from(item.tval) == TV_POTION
+            && i32::from(item.sval) == st.item_val.sv_potion_cure_critical;
+        ccw || self.protected_units(slot)
+    }
+
+    /// The supply rows that make a copy protected.
+    fn protected_units(&self, slot: usize) -> bool {
+        self.units(PACK, slot as i64, 1).iter()
+            .any(|&(cap, n)| n > 0 && matches!(cap, RECALL | RECALL_RESERVE | TELEPORT | LEVEL | STAPLE_CCW))
     }
 }
 
@@ -1922,6 +2005,28 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             add_csw_reserve(&mut model, stock, st.item_val.sv_potion_cure_serious, csw_weight);
         }
     }
+    // borg-reborn-rs (review of #1474, P1, P2): the tail percents this plan is
+    // scored with, in a policy row appended last, after everything that reads
+    // the row count (`count`) and the Cure Serious Wounds reserve (which is
+    // pushed at a fixed index), so it changes no other row. The Cure Critical
+    // Wounds tail waits for the Recall gate (`dear_rows_paid`). With every tail
+    // off the row is absent, as before.
+    let dear_now = dear_rows_paid(param(Param::town_prepared_dear_after_recall) > 0,
+        gold_after_urgent, i64::from(crate::borg_store_buy::recall_purchase_floor()),
+        t(BI_RECALL), i64::from(param(Param::town_recall_reserve)));
+    let tails = [ccw_tail_percent(dear_now, param(Param::town_prepared_ccw_tail_percent), param(Param::town_prepared_tail_percent)),
+        param(Param::town_prepared_tail_percent), param(Param::town_requirement_tail_percent)];
+    // #1433 (review of #1478, P2): while the Cure Critical Wounds target is the
+    // early one (a trip above the gate's own depth), only the copies the prepared
+    // row protected before (when its gate is paid) stay a hard carry floor.
+    let ccw_hard = if ccw_floor_early(st, &journey) {
+        Some(if dear_now { i64::from(param(Param::town_prepared_ccw)).max(0) } else { 0 })
+    } else { None };
+    if tails.iter().any(|&p| p > 0) || ccw_hard.is_some() {
+        while model.curves.len() < TAIL_POLICY { model.curves.push([model.curves.len() as i64, 0, UNIT, 0, 0]); }
+        model.curves.push([TAIL_POLICY as i64, i64::from(tails[0]), ccw_hard.map_or(UNIT, |h| UNIT + 1 + h),
+            i64::from(tails[1]), i64::from(tails[2])]);
+    }
     debug_assert!(model.valid());
     model
 }
@@ -2110,6 +2215,31 @@ mod tests {
         KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place, slot, kind: 1, qty: count, weight: 10, need: -1, reduction: 0,
             power: 0, proceeds: 0, sell_shop: 0, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, serves: 0 }
     }
+    /// #1473: a copy's removal loss follows its curves, and Recall, Cure
+    /// Critical Wounds and a teleport escape are protected; Phase Door is not.
+    #[test]
+    fn removal_loss_and_protected_supplies() {
+        let mut m = model();
+        m.supplies = vec![
+            [PACK, 0, RECALL as i64, UNIT], [PACK, 0, RECALL_RESERVE as i64, UNIT],
+            [PACK, 1, PHASE as i64, UNIT], [PACK, 1, PHASE_RESERVE as i64, UNIT],
+            [PACK, 2, STAPLE_CCW as i64, UNIT],
+            [PACK, 3, TELEPORT as i64, UNIT],
+            [HOME, 4, RECALL as i64, UNIT],
+        ];
+        assert_eq!([0, 1, 2, 3, 4, 5].map(|slot| m.protected_units(slot)), [true, false, true, true, false, false]);
+        // Held: 4 Recall on a heavier curve than 4 Phase Door.
+        m.curves[RECALL] = [RECALL as i64, 400 * UNIT, 4 * UNIT, 4 * UNIT, 0];
+        m.curves[PHASE] = [PHASE as i64, 50 * UNIT, 4 * UNIT, 4 * UNIT, 0];
+        let (recall, phase) = (m.removal_loss(0), m.removal_loss(1));
+        assert!(phase > 0 && recall > phase, "recall {recall}, phase {phase}");
+        assert_eq!(m.removal_loss(5), 0, "a slot with no supply costs nothing");
+        // Nothing held: removing a copy cannot go below zero.
+        m.curves[PHASE][3] = 0;
+        m.curves[PHASE_RESERVE][3] = 0;
+        assert_eq!(m.removal_loss(1), 0);
+    }
+
     #[test]
     fn csw_preference_waits_for_staples() {
         let mut m = model();
@@ -2523,6 +2653,134 @@ mod tests {
         assert_eq!(m.gain(&[(PREP_NEUTRALIZE, 3 * UNIT)]) - m.gain(&[(PREP_NEUTRALIZE, 2 * UNIT)]), 0, "the 3rd past 2 copies is worth nothing");
     }
 
+    /// Owner, 2026-11-29: Cure Critical Wounds "works as Word of Recall": past
+    /// the row's copies each potion is worth less than the last and never
+    /// nothing, and 0 is the ceiling #1134 left.
+    #[test]
+    fn the_ccw_tail_values_every_copy_less_than_the_last() {
+        let (w, target) = (112 * UNIT, 2 * UNIT);
+        assert_eq!(prepared_tail(w, target, 3 * UNIT, 0), 0, "0: the ceiling");
+        assert_eq!(prepared_tail(w, target, 2 * UNIT, 50), 0, "nothing at the requirement itself");
+        let tail = |copies: i64, percent: i32| prepared_tail(w, target, (2 + copies) * UNIT, percent);
+        let gains: Vec<i64> = (1..=4).map(|n| tail(n, 50) - tail(n - 1, 50)).collect();
+        assert!(gains[0] > 0 && gains.windows(2).all(|g| g[1] < g[0] && g[1] > 0), "each less, never nothing: {gains:?}");
+        assert!(gains[0] < w / 2 / 2, "a copy past the requirement is worth less than one inside it: {gains:?}");
+        assert!(tail(1, 100) > tail(1, 50), "a larger percent values the tail more");
+        assert!(tail(4, 50) < scale_percent(w, 50), "the tail saturates below its percent of the row");
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        let (rw, rd) = prepared_row(50 * UNIT, 112, 2);
+        m.curves[PREP_CCW] = [PREP_CCW as i64, rw, rd, 0, 0];
+        assert_eq!(m.gain(&[(PREP_CCW, 3 * UNIT)]) - m.gain(&[(PREP_CCW, 2 * UNIT)]), 0, "the shipped-off tail leaves the ceiling as #1134 had it");
+    }
+
+    /// Owner, 2026-11-29: "we need to have curves for all of these": every
+    /// prepared row takes the shared tail percent, Cure Critical Wounds its own
+    /// when it has one, and no other row is a prepared row.
+    #[test]
+    fn every_prepared_row_has_a_tail() {
+        for row in [PREP_POISON, PREP_CURSE, PREP_INVISIBLE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE] {
+            assert_eq!(prepared_tail_percent(row as i64, 50, 25), Some(25), "{}: the shared percent", NAMES[row]);
+            assert_eq!(prepared_tail_percent(row as i64, 0, 0), Some(0), "{}: off", NAMES[row]);
+        }
+        assert_eq!(prepared_tail_percent(PREP_CCW as i64, 50, 25), Some(50), "Cure Critical Wounds: its resolved percent");
+        assert_eq!(prepared_tail_percent(PREP_CCW as i64, 0, 25), Some(0), "none while its gate holds");
+        for row in [RECALL, RECALL_RESERVE, PHASE_RESERVE, FIRST_CURE, DEV_ATTACK, RESTORE_STAT_RESERVE] {
+            assert_eq!(prepared_tail_percent(row as i64, 50, 25), None, "{} is not a prepared row", NAMES[row]);
+        }
+    }
+
+    /// Review of #1478, P2: the early Cure Critical Wounds target (from DL5) is not
+    /// a mandatory carry floor. Three carried, a floor of three: all three stay
+    /// as before; with the early target only the copies the row protected before
+    /// (none, or its prepared copies) stay, the rest take the normal comparison.
+    #[test]
+    fn the_early_ccw_target_is_not_a_hard_floor() {
+        let mut m = model();
+        m.supplies.push([PACK, 0, PREP_CCW as i64, UNIT]);
+        m.curves[PREP_CCW] = [PREP_CCW as i64, 168 * UNIT, -3 * UNIT, 3 * UNIT, 0];
+        let stack = item(Place::Pack, 0, 3);
+        assert_eq!(m.reserve_keep(&stack), 3, "no early target: the row is a floor, as before");
+        m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, 0, UNIT, 0, 0];
+        assert_eq!(m.reserve_keep(&stack), 3, "a policy row without an early target: still a floor");
+        m.curves[TAIL_POLICY][2] = UNIT + 1;
+        assert_eq!(m.reserve_keep(&stack), 0, "early, none protected: all three can go");
+        m.curves[TAIL_POLICY][2] = UNIT + 1 + 2;
+        assert_eq!(m.reserve_keep(&stack), 2, "early, its two prepared copies protected");
+        assert!(m.keep(&stack) > 0, "the copies still carry their value, so the comparison keeps them");
+    }
+
+    /// Review of #1478, P2: the hard target counts across the pack. Three
+    /// carried in stacks of two and one (different inscriptions), an early target
+    /// of three and two copies hard: the two together protect two, not three.
+    #[test]
+    fn the_hard_ccw_target_counts_across_stacks() {
+        let mut m = model();
+        m.supplies.push([PACK, 0, PREP_CCW as i64, UNIT]);
+        m.supplies.push([PACK, 1, PREP_CCW as i64, UNIT]);
+        m.curves[PREP_CCW] = [PREP_CCW as i64, 168 * UNIT, -3 * UNIT, 3 * UNIT, 0];
+        m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, 0, UNIT + 1 + 2, 0, 0];
+        let (two, one) = (item(Place::Pack, 0, 2), item(Place::Pack, 1, 1));
+        assert_eq!((m.reserve_keep(&two), m.reserve_keep(&one)), (1, 0), "two copies hard in all, not three");
+        m.curves[TAIL_POLICY][2] = UNIT;
+        assert_eq!((m.reserve_keep(&two), m.reserve_keep(&one)), (2, 1), "no early target: all three, as before");
+    }
+
+    /// Review of #1474, P2: the Cure Critical Wounds tail waits for the Recall
+    /// gate. With the departure floor funding the row's first three copies, the
+    /// fourth adds nothing while the gate holds and something once it clears.
+    #[test]
+    fn the_ccw_tail_waits_for_the_recall_gate() {
+        assert_eq!(ccw_tail_percent(false, 50, 25), 0, "the gate holds: none");
+        assert_eq!(ccw_tail_percent(false, 0, 25), 0, "the gate holds: not even the shared one");
+        assert_eq!(ccw_tail_percent(true, 50, 25), 50, "paid: its own");
+        assert_eq!(ccw_tail_percent(true, 0, 25), 25, "paid, no own percent: the shared one");
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        let (w, d) = prepared_row(50 * UNIT, 112, 3);
+        m.curves[PREP_CCW] = [PREP_CCW as i64, w, d, 0, 0];
+        let fourth = |m: &Model| m.gain(&[(PREP_CCW, 4 * UNIT)]) - m.gain(&[(PREP_CCW, 3 * UNIT)]);
+        let third = m.gain(&[(PREP_CCW, 3 * UNIT)]) - m.gain(&[(PREP_CCW, 2 * UNIT)]);
+        for gate_holds in [true, false] {
+            m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, i64::from(ccw_tail_percent(!gate_holds, 50, 25)), UNIT, 25, 25];
+            if gate_holds { assert_eq!(fourth(&m), 0, "the fourth potion adds nothing before the gate clears"); }
+            else { assert!(fourth(&m) > 0 && fourth(&m) < third, "after: something, less than the third: {} {third}", fourth(&m)); }
+        }
+        assert!(third > 0, "the floor's first three copies are funded either way");
+    }
+
+    /// Review of #1474, P1: the tail percents are part of the model's data, so a
+    /// replay scores a plan as the live planner did: with no policy row (an
+    /// older record) a spare spell book is worth nothing; with the row, it is.
+    #[test]
+    fn the_tail_policy_is_in_the_model_not_the_process() {
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        m.curves[BOOKS] = [BOOKS as i64, 100 * UNIT, -UNIT, 0, 0];
+        let spare = |m: &Model| m.gain(&[(BOOKS, 2 * UNIT)]) - m.gain(&[(BOOKS, UNIT)]);
+        assert_eq!(m.tails(), [0; 3]);
+        assert_eq!(spare(&m), 0, "no policy: the requirement alone");
+        m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, 50, UNIT, 25, 25];
+        assert_eq!(m.tails(), [50, 25, 25]);
+        assert!(spare(&m) > 0, "the policy row values the spare");
+        m.curves.truncate(TAIL_POLICY);
+        assert_eq!(m.tails(), [0; 3], "an older record has no policy row");
+        assert_eq!(spare(&m), 0);
+    }
+
+    /// Owner, 2026-11-29: "and for these no minimum": the device charges, the
+    /// first healing potions, the restore-stat potion and the single needs take
+    /// their own tail; the prepared rows, Recall and the reserves with a curve
+    /// on top do not, and the neighbours of a range are outside it.
+    #[test]
+    fn the_single_needs_and_devices_have_a_tail() {
+        for row in [DEV_ATTACK, DEV_ESCAPE, DEV_DETECT, DEV_CONTROL, FIRST_CURE, RESTORE_STAT_RESERVE, IDENTIFY,
+            GAIN_EXPERIENCE, CURSE, RECHARGE, STATS, STATS + 4, BOOKS, BOOKS + 8] {
+            assert!(requirement_tail_row(row as i64), "{} has a tail", NAMES[row]);
+        }
+        for row in [PREP_CCW, PREP_INVISIBLE, RECALL, RECALL_RESERVE, PHASE_RESERVE, HEAL_RESERVE, STATS + 5, BOOKS + 9, STATS - 1, BOOKS - 1] {
+            assert!(!requirement_tail_row(row as i64), "{} has none", NAMES[row]);
+        }
+        assert!(!requirement_tail_row(-1));
+    }
+
     /// #1438: the Cure Critical Wounds the DL10 gate wants are a requirement of
     /// the row, not a luxury: the third copy is worth something at a floor of 3
     /// and nothing at 2 copies; the floor ends with the level limit, and below DL10.
@@ -2536,6 +2794,10 @@ mod tests {
         assert_eq!(ccw_floor(true, 9, 10, 29, 30, 3), 0, "above the band");
         assert_eq!(ccw_floor(true, 12, 10, 30, 30, 3), 0, "the gate stops at CL30");
         assert_eq!(ccw_floor(false, 12, 10, 20, 30, 3), 0, "switched off");
+        // #1433: the floor starts at DL5, the gate stays at DL10 and CL30.
+        assert_eq!(ccw_floor(true, 5, 5, 20, 30, 3), 3, "bought from DL5");
+        assert_eq!(ccw_floor(true, 4, 5, 20, 30, 3), 0, "not before");
+        assert_eq!(ccw_floor(true, 7, 5, 30, 30, 3), 0, "still stops at CL30");
         let gain = |copies: i32, held: i64| {
             let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
             let (w, d) = prepared_row(50 * 1000, 8 * 14, copies);
@@ -3447,8 +3709,25 @@ fn ccw_row_on(prepared: bool, copies: i32, floor_flag: i32) -> bool { prepared &
 /// `town_ccw_gate_floor` is off, the trip stays above the band, or the
 /// character is past that level. Weaker cures never count toward it.
 pub(crate) fn ccw_gate_floor(st: &BorgState, journey: &Journey) -> i32 {
-    ccw_floor(param(Param::town_ccw_gate_floor) != 0, journey.depth, i64::from(param(Param::prepared_dl10_min_depth)),
+    // #1433 (owner, 2026-11-29): buy toward the gate from `town_ccw_gate_floor_from_depth`
+    // (DL5), not only once the trip reaches the gate's own depth (0 = that depth).
+    ccw_floor(param(Param::town_ccw_gate_floor) != 0, journey.depth, ccw_floor_start(),
         st.borg.tr(BI_MAXCLEVEL), param(Param::prepared_dl10_cure_critical_until_clevel), param(Param::prepared_dl10_min_cure_critical))
+}
+
+/// #1433 (review of #1478, P3): the trip depth the Cure Critical Wounds floor
+/// starts at: `town_ccw_gate_floor_from_depth`, held to the gate's own depth, or
+/// the gate's own depth when it is 0.
+pub(crate) fn ccw_floor_start() -> i64 {
+    let band = i64::from(param(Param::prepared_dl10_min_depth));
+    let from = i64::from(param(Param::town_ccw_gate_floor_from_depth));
+    if from > 0 { from.min(band) } else { band }
+}
+
+/// #1433 (review of #1478, P2, P3): whether the Cure Critical Wounds floor is
+/// the early one: wanted, for a trip above the gate's own depth.
+pub(crate) fn ccw_floor_early(st: &BorgState, journey: &Journey) -> bool {
+    ccw_gate_floor(st, journey) > 0 && journey.depth < i64::from(param(Param::prepared_dl10_min_depth))
 }
 
 fn ccw_floor(on: bool, depth: i64, band_depth: i64, clevel: i32, until_clevel: i32, wanted: i32) -> i32 {
@@ -3470,6 +3749,49 @@ fn dear_rows_paid(after_recall: bool, gold: i64, recall_floor: i64, carried: i64
 /// copies is worth `percent` of the trip weight, a copy past them nothing, so
 /// a cheap remedy (an 8 gold Potion of Boldness) is bought to its target and
 /// no further (the diminishing curve it replaced let it pile up to 8).
+/// borg-reborn-rs (review of #1474, P2): the Cure Critical Wounds tail percent a
+/// plan is scored with: the row's own percent (0 = the shared one), and none
+/// while the Recall gate holds (`dear` false: the departure floor funds the
+/// row's first copies, and nothing past them may outbid a missing Recall).
+fn ccw_tail_percent(dear: bool, own: i32, shared: i32) -> i32 {
+    if !dear { 0 } else if own > 0 { own } else { shared }
+}
+
+/// borg-reborn-rs (owner, 2026-11-29): the value of the copies of a prepared row
+/// past its `target` (the requirement, in UNITs), given the row's `weight` (the
+/// whole requirement's value) and `tail_percent` of it as the most the tail can
+/// add. Saturating, as the extra light's: the first copy past the target is worth
+/// the most, each next less, and none is ever worth nothing. 0 = no tail, the
+/// requirement alone (#1134: "a copy past them nothing").
+fn prepared_tail(weight: i64, target: i64, amount: i64, tail_percent: i32) -> i64 {
+    if tail_percent <= 0 || target <= 0 || amount <= target { return 0; }
+    let extra = amount - target;
+    scale_percent(weight, tail_percent).saturating_mul(extra) / (target + extra)
+}
+
+/// borg-reborn-rs (owner, 2026-11-29: "we need to have curves for all of these"):
+/// the tail percent of a prepared row, or None for a row that is not one. Every
+/// prepared remedy (Cure Critical Wounds, Neutralize Poison, the poison, curse,
+/// Detect Invisible, confusion and fear rows) takes the shared percent; Cure
+/// Critical Wounds its own, already resolved (`ccw_tail_percent`).
+fn prepared_tail_percent(row: i64, ccw: i32, shared: i32) -> Option<i32> {
+    let is = |r: usize| row == r as i64;
+    if is(PREP_CCW) { Some(ccw) }
+    else if [PREP_POISON, PREP_CURSE, PREP_INVISIBLE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE].into_iter().any(is) { Some(shared) }
+    else { None }
+}
+
+/// borg-reborn-rs (owner, 2026-11-29: "and for these no minimum"): the rows that
+/// were a minimum and nothing past it, other than the prepared remedies': the
+/// device charges, the first healing potions, the restore-stat potion, and the
+/// single needs (Identify, Gain Experience, curse removal, Recharging, a stat
+/// restore, a spell book). They take `town_requirement_tail_percent`.
+fn requirement_tail_row(row: i64) -> bool {
+    let r = usize::try_from(row).unwrap_or(usize::MAX);
+    (DEV_ATTACK..=DEV_CONTROL).contains(&r) || (STATS..STATS + 5).contains(&r) || (BOOKS..BOOKS + 9).contains(&r)
+        || [FIRST_CURE, RESTORE_STAT_RESERVE, IDENTIFY, GAIN_EXPERIENCE, CURSE, RECHARGE].contains(&r)
+}
+
 fn prepared_row(trip_weight: i64, percent: i32, copies: i32) -> (i64, i64) {
     let copies = i64::from(copies.max(1));
     (scale_percent(trip_weight, percent) * copies, -copies * UNIT)

@@ -258,6 +258,16 @@ borg_param_town_departure_free_slots: 2
 borg_param_town_quiver_trim_reserve: 40
 # #1256: unload on arrival, try a lighter loadout, then shop within the allowance.
 borg_param_town_shop_overloaded: 2
+# #1473: on arrival, first sell, store or drop what the town planner itself
+# would shed (spare books, devices, its own surplus), and try the lighter Home
+# loadout before spending Recall, Cure Critical Wounds or a teleport escape.
+# Supply surplus then goes cheapest per pound first, and those copies only
+# while the pack is encumbered. A CL13 Mage dropped 8 Recall and 5 CCW on
+# arrival, then sold 14 lb of books, a staff and a potion and bought 8 Recall
+# back. Shipped on as a fix (RULES 28); the effect on play is not measured.
+# 0 and 0 = #1256's order.
+borg_param_town_arrival_planned_disposals: 1
+borg_param_junk_drop_by_value: 1
 
 # What goes home first (#859, owner: "prefer objects that they have an
 # abundance of, typically healing potions and phase doors, ideally we want
@@ -319,6 +329,30 @@ borg_param_town_prepared_neutralize: 2
 borg_param_town_prepared_neutralize_percent: 40
 borg_param_town_prepared_ccw: 2
 borg_param_town_prepared_ccw_percent: 112
+# No ceiling on Cure Critical Wounds (owner, 2026-11-29: it should "work as
+# Word of Recall"; a hypothesis until borg-zoo measures it): past the row's
+# copies each potion is worth less than the last, never nothing, up to this
+# percent of the row's whole requirement (50: the first potion past it is worth
+# about a third of one inside it, and a Borg with gold to spare keeps buying,
+# after the copies of the row, the staples and Recall). Only where the row is
+# paid (town_prepared_dear_after_recall). 0 = the ceiling of #1134.
+borg_param_town_prepared_ccw_tail_percent: 50
+# The same for every other prepared remedy (owner, 2026-11-29: "we need to have
+# curves for all of these"; a hypothesis until borg-zoo measures it): past its
+# copies (Detect Invisible 4, Remove Curse 2, confusion 2, fear 2, poison 3,
+# Neutralize Poison 2) each is worth less than the last, never nothing, up to
+# this percent of the row's whole requirement. 25: smaller than Cure Critical
+# Wounds', which is the dear one to run short of. 0 = the ceilings of #863.
+borg_param_town_prepared_tail_percent: 25
+# And for the rest of the rows that were a minimum (owner, 2026-11-29: "and for
+# these no minimum"; a hypothesis until borg-zoo measures it): the device
+# charges, the first healing potions, the restore-stat potion, and the single
+# needs (Identify, Gain Experience, curse removal, Recharging, a stat restore,
+# a spell book). A copy past the requirement is worth up to this percent of the
+# row's whole requirement, each less than the last, never nothing; the pack
+# space it takes (borg_town_w_space) still limits it. 0 = a minimum and nothing
+# past it.
+borg_param_town_requirement_tail_percent: 25
 borg_param_town_prepared_dear_after_recall: 1
 # #1438 (owner: buy more Cure Critical Wounds, enough for the departure gate):
 # 1 = the copies the next depth band's gate wants (prepared_dl10_min_cure_critical,
@@ -326,6 +360,11 @@ borg_param_town_prepared_dear_after_recall: 1
 # the dear rows, and a shortage is noted when shopping ends; the Alchemist
 # stocks Cure Critical Wounds as normal (not guaranteed) stock.
 borg_param_town_ccw_gate_floor: 1
+# #1433 (owner, 2026-11-29: "buy toward the next gate from DL5"; a hypothesis
+# until borg-zoo measures it): the floor above starts at this trip depth, not at
+# the gate's own DL10, so the three Cure Critical Wounds are bought before the
+# gate is due. 0 = from DL10 (#1438).
+borg_param_town_ccw_gate_floor_from_depth: 5
 
 # Variety starts below the first level (#863, owner: "it is important that in
 # the first level we have the staples"): the staples' decay and the remedies
@@ -2490,6 +2529,7 @@ borg_param_prepared_deep_clevel_offset__mage: 10
 borg_param_prepared_deep_min_clevel__mage: 0
 borg_param_prepared_deep_max_clevel__mage: 40
 borg_param_town_staple_csw__mage: 5
+borg_param_town_staple_ccw__mage: 3
 borg_param_explore_bfs_max_hp__mage: 32
 borg_param_explore_bfs_hp_per_level__mage: 1
 borg_param_town_quiver_trim_reserve__mage: 30
@@ -2511,6 +2551,7 @@ borg_param_prepared_deep_min_clevel__druid: 0
 borg_param_prepared_deep_max_clevel__druid: 48
 borg_param_town_staple_clw__druid: 5
 borg_param_town_staple_csw__druid: 5
+borg_param_town_staple_ccw__druid: 3
 borg_param_town_staple_oil__druid: 9
 borg_param_explore_bfs_max_hp__druid: 33
 borg_param_explore_mix_max_clevel__druid: 7
@@ -2533,6 +2574,7 @@ borg_param_prepared_deep_clevel_offset__priest: 15
 borg_param_prepared_deep_min_clevel__priest: 0
 borg_param_prepared_deep_max_clevel__priest: 48
 borg_param_town_staple_csw__priest: 5
+borg_param_town_staple_ccw__priest: 3
 borg_param_town_staple_oil__priest: 8
 borg_param_town_phase_reserve__priest: 8
 borg_param_explore_mix_max_clevel__priest: 9
@@ -2556,6 +2598,7 @@ borg_param_prepared_deep_min_clevel__necromancer: 0
 borg_param_prepared_deep_max_clevel__necromancer: 40
 borg_param_town_staple_clw__necromancer: 5
 borg_param_town_staple_csw__necromancer: 5
+borg_param_town_staple_ccw__necromancer: 3
 borg_param_town_staple_oil__necromancer: 14
 borg_param_explore_mix_max_clevel__necromancer: 9
 borg_param_town_quiver_trim_reserve__necromancer: 35
