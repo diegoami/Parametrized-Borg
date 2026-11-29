@@ -1680,8 +1680,8 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         }
     }
     // borg-reborn-rs (#1556): while the kit lacks a fundamental supply (Cure
-    // Critical Wounds, a first cure, the Phase Door or Recall reserve, the light
-    // reserve), the slot a full pack gives up comes from a stack whose every
+    // Critical Wounds, the Recall and light reserves, food, a consumable the depth
+    // gate of the trip asks for: `Model::short_fundamentals`), the slot a full pack gives up comes from a stack whose every
     // capability another carried stack also supplies (a Staff of Curing beside a
     // Rod of Curing), the one with the least loss, before the power-ranked scan,
     // so the room is there for that supply. Same safe-drop conditions as above.

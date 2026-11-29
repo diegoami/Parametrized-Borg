@@ -1076,14 +1076,17 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
 /// borg-reborn-rs (#1556, owner: "keep the stack that covers the shared need
 /// best and free the other slot for the missing supply"): the make-way rule.
 ///
-/// When a fundamental requirement row is short (`Model::short_fundamentals`),
+/// When a fundamental requirement row is short (`Model::short_fundamentals`: the
+/// prepared Cure Critical Wounds row, the Recall and light reserves, food, and
+/// the consumables the planned trip's depth gate lacks, `GATE`),
 /// a source of it needs a pack slot (a shop ware that does not stack, or a Home
 /// stack that does not join a carried one) and no slot is left for purchases,
 /// one kept pack stack gives way: a stack whose every capability another kept
 /// pack stack also supplies (two stacks covering the same need), that supplies
 /// none of the short rows and no reserve floor, and whose loss to the kit
 /// (`Utility::keep`, its power included) is below what the source would add once
-/// it is gone, less the gold the purchase costs (the solver's cash loss). Of
+/// it is gone (with the gate's own worth for the copies it fills,
+/// `Model::gate_bonus`), less the gold the purchase costs (the solver's cash loss). Of
 /// those, the one with the most net gain goes, so the stack that covers the
 /// shared need best stays. A second stack with a capability no other kept stack
 /// has, or enough coverage of its own, is kept. It goes to the Home when the Home
@@ -1147,7 +1150,7 @@ fn make_way(input: &StepInput, u: &mut Utility, room: Room, limit: usize, ranked
             let gain = match home {
                 Some(j) => without.take(&KitItem { qty: n as i32, ..input.kit[j] }),
                 None => without.gain(&without.units(scope, slot, n)),
-            };
+            } + without.gate_bonus(scope, slot, n);
             let cash = u.gold_weight.saturating_mul(spent) / (gold - spent).max(0).saturating_add(1);
             let net = gain - cash - loss;
             if net > 0 && best.is_none_or(|(b, _)| net > b) { best = Some((net, i)); }
@@ -2989,8 +2992,8 @@ mod urgent_recall_depth_tests {
 #[cfg(test)]
 mod make_way_tests {
     use super::*;
-    use crate::borg_town_capability::{Model, BLIND, CONFUSION, HEAL, HOME, NAMES, PACK, PHASE, PREP_CCW,
-        RECALL, RECALL_RESERVE, TELEPORT};
+    use crate::borg_town_capability::{Model, BLIND, CONFUSION, GATE, HEAL, HOME, NAMES, PACK, PHASE, PHASE_RESERVE,
+        PREP_CCW, RECALL, RECALL_RESERVE, TELEPORT};
     use crate::borg_town_record::PARAMS;
     use crate::borg_town_stock::Candidate;
 
@@ -3175,6 +3178,31 @@ mod make_way_tests {
         let mut inp = input(&kit, vec![ware(5, 0, 9, 200)], &ccw);
         inp.limits.pack_slots = 1;
         assert_eq!(decide(&inp, &ccw, true).0, [Disposition::Keep, Disposition::Take]);
+    }
+
+    #[test]
+    fn the_depth_gate_consumables_are_fundamental_and_the_phase_reserve_is_not() {
+        // The planned trip's gate lacks two cures (`GATE`, frozen by the model):
+        // a Potion of Cure Light Wounds on sale counts, and its own small healing
+        // value would not outweigh the curing stack, the gate's worth does.
+        let m = model(&[(GATE, 2000, -2 * U), (BLIND, 400, U), (CONFUSION, 400, U), (HEAL, 1, 60 * U), (PHASE, 300, U)],
+            &[[PACK, 0, BLIND as i64, 6 * U], [PACK, 0, CONFUSION as i64, 6 * U],
+              [PACK, 1, BLIND as i64, U], [PACK, 1, CONFUSION as i64, U], [PACK, 2, PHASE as i64, 5 * U],
+              [5, 0, HEAL as i64, 20 * U], [5, 0, GATE as i64, U]]);
+        let kit = [stack(0, 1), stack(1, 2), stack(2, 3)];
+        let inp = input(&kit, vec![ware(5, 0, 9, 20)], &m);
+        assert_eq!(decide(&inp, &m, true).0, [Disposition::Keep, Disposition::Store, Disposition::Keep]);
+        let mut no_gate = m.clone();
+        no_gate.curves[GATE][1] = 0;
+        assert_eq!(decide(&input(&kit, vec![ware(5, 0, 9, 20)], &no_gate), &no_gate, true).0, [Disposition::Keep; 3],
+            "without the gate the potion is worth less than the stack");
+        // A short Phase Door reserve frees no slot (owner: "Phase Door: No").
+        let phase = model(&[(PHASE_RESERVE, 5000, -3 * U), (BLIND, 400, U), (CONFUSION, 400, U)],
+            &[[PACK, 0, BLIND as i64, 6 * U], [PACK, 0, CONFUSION as i64, 6 * U],
+              [PACK, 1, BLIND as i64, U], [PACK, 1, CONFUSION as i64, U],
+              [1, 0, PHASE_RESERVE as i64, U]]);
+        let kit = [stack(0, 1), stack(1, 2)];
+        assert_eq!(decide(&input(&kit, vec![ware(1, 0, 9, 15)], &phase), &phase, true).0, [Disposition::Keep; 2]);
     }
 
     #[test]

@@ -1574,8 +1574,9 @@ borg_param_town_home_melee_spares: 2
 borg_param_town_home_slot_groups: 1
 
 # #1556: when two carried stacks cover the same need (a Staff and a Rod of
-# Curing) and a fundamental supply is short (Cure Critical Wounds, a first
-# cure, the Phase Door or Recall reserve, the light reserve), the stack that
+# Curing) and a fundamental supply is short (Cure Critical Wounds, the Recall
+# and light reserves, food, and any consumable the depth gate of the planned
+# trip asks for at the character's level), the stack that
 # adds least gives its slot to that supply: in town to the Home (sold when the
 # Home is full), in the dungeon as the slot a full pack gives up. A stack with
 # a capability no other carried stack has stays. Shipped on as a fix (RULES
