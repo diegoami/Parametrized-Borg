@@ -2857,6 +2857,55 @@ mod tests {
         }
     }
 
+    /// Marginal value of each Neutralize Poison, as a percent of the trip weight
+    /// (trip weight 10_000 here), for the shared poison row (`shared` copies at 8
+    /// percent) and its own row (`own` copies at 40, only once the Recall gate is
+    /// paid), both with the shared tail of 25 percent.
+    fn neutralize_marginals(shared: i32, own: i32, gate_paid: bool) -> Vec<f64> {
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        let (w, d) = prepared_row(10_000, 8, shared);
+        m.curves[PREP_POISON] = [PREP_POISON as i64, w, d, 0, 0];
+        let (w, d) = if gate_paid { prepared_row(10_000, 40, own) } else { (0, UNIT) };
+        m.curves[PREP_NEUTRALIZE] = [PREP_NEUTRALIZE as i64, w, d, 0, 0];
+        m.curves[TAIL_POLICY] = [TAIL_POLICY as i64, 0, UNIT + INVISIBLE_UNTAILED, 25, 25];
+        let n = |k: i64| m.gain(&[(PREP_POISON, k * UNIT), (PREP_NEUTRALIZE, k * UNIT)]);
+        (1..=5).map(|k| (n(k) - n(k - 1)) as f64 / 100.0).collect()
+    }
+
+    /// #1503, review: the two rows overlap, so the old 3 + 2 did not pay for five
+    /// potions: the first two earned 48 percent of the trip weight each, the third
+    /// about 14.7, the fourth 4.8 and the fifth 2.9 (gate paid, nothing else
+    /// carried). The shipped 2 + 1 pays 48, then about 11, then about 4.
+    /// Before the Recall gate opens the own row is worth nothing and the shared row
+    /// alone pays, so the first cure is still bought there.
+    #[test]
+    fn the_poison_rows_overlap_and_the_first_cure_is_kept_before_the_gate() {
+        let close = |got: &[f64], want: &[f64]| got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.1);
+        let old = neutralize_marginals(3, 2, true);
+        assert!(close(&old[..5], &[48.0, 48.0, 14.7, 4.8, 2.9]), "the old rows: {old:?}");
+        let new = neutralize_marginals(2, 1, true);
+        assert!(new[0] > 47.9 && new[1] < 0.3 * new[0] && new[2] < new[1] && new[4] > 0.0, "the shipped rows: {new:?}");
+        let before = neutralize_marginals(2, 1, false);
+        assert!(before[0] >= 8.0 && before[1] > 0.0 && before[2] < before[1], "no gate: the shared row alone: {before:?}");
+    }
+
+    /// #1504, review: the bonus counts the afflictions a ware answers by their
+    /// capabilities, not by the prepared rows (only poison and confusion have
+    /// one): a Rod of Curing's effects (object.txt: cure blindness, cuts, poison,
+    /// stun and confusion) are five, four after the first, though just two of
+    /// them are on a prepared row.
+    #[test]
+    fn a_rod_of_curing_answers_five_afflictions_though_two_have_a_prepared_row() {
+        let cure = |t: u32| (EF_CURE as u16, t as i32, 5);
+        let effects = [cure(TMD_BLIND), cure(TMD_CUT), cure(TMD_POISONED), cure(TMD_STUN), cure(TMD_CONFUSED)];
+        let mut out = effect_supply_for_consumer(&effects, 100, 30, false);
+        for (cap, row) in PREPARED { if out.iter().any(|&(id, _)| id == cap) { out.push((row, UNIT)); } }
+        let caps: Vec<usize> = AFFLICTIONS.iter().copied().filter(|c| out.iter().any(|&(id, _)| id == *c)).collect();
+        assert_eq!(caps, vec![POISON, CONFUSION, BLIND, CUT, STUN]);
+        assert_eq!(out.iter().filter(|&&(id, _)| PREPARED.iter().any(|&(_, row)| row == id)).count(), 2, "two prepared rows");
+        assert_eq!(multicure_extra(&out), 4);
+    }
+
     /// #1503 (owner, 2026-11-29: "too many poison potions now ... buy a little
     /// less once it is covered"): at the shipped rows (shared poison 2 copies at
     /// 8 percent, Neutralize Poison 1 copy at 40, shared tail 25) a Neutralize
