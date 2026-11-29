@@ -9398,7 +9398,7 @@ measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1309` |
+| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1320` |
 
 With `light_drop_partial_torches` (owner, #1546: "dump half consumed, plain
 torches ... if they are wielding better light sources"), a plain partly used
@@ -9418,7 +9418,7 @@ is worn. Not measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_drop_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1069` |
+| `light_drop_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1075` |
 
 ### Recall-first trial
 

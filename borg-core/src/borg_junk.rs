@@ -1697,11 +1697,12 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         }
     }
     let reserves = protect_supplies.then(|| crate::borg_town_capability::carried_supplies(st));
-    // Re-review of #1552: the partly used torch the preferred drop above left
-    // for want of clear floor is not dropped by this scan either, normal or
-    // desperate, off clear floor; the scan chooses other room.
-    let held_torch = crate::borg_light::partial_torch_drop_slot(st)
-        .filter(|_| !drop_lands_underfoot(st)).map(|slot| slot as i32);
+    // Re-review of #1552: the partly used torches the preferred drop above
+    // leaves for want of clear floor (every eligible one, not only the
+    // shortest) are not dropped by this scan either, normal or desperate,
+    // off clear floor; the scan chooses other room.
+    let held_torches = if drop_lands_underfoot(st) { Vec::new() }
+        else { crate::borg_light::partial_torch_drop_slots(st) };
 
     /* Scan the inventory */
     for i in 0..pack_size() {
@@ -1710,7 +1711,7 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
 
         let mut value_boost: i32 = 0;
 
-        if Some(i) == held_torch {
+        if held_torches.contains(&(i as usize)) {
             continue;
         }
 

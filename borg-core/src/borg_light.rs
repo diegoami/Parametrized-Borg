@@ -1066,14 +1066,20 @@ pub(crate) fn lantern_shell_slot(st: &BorgState) -> Option<usize> {
 /// `light_drop_partial_torches` on. Like `lantern_shell_slot`, it does not
 /// depend on the ranked gear cleanup.
 pub(crate) fn partial_torch_drop_slot(st: &BorgState) -> Option<usize> {
+    partial_torch_drop_slots(st).first().copied()
+}
+
+/// Every partly used torch `partial_torch_drop_slot` could name, shortest
+/// first (re-review of #1552: a pack-room scan off clear floor skips them all).
+pub(crate) fn partial_torch_drop_slots(st: &BorgState) -> Vec<usize> {
     if param(Param::light_drop_partial_torches) == 0
         || engine::player_has(crate::headers::list_player_flags_h::PF_UNLIGHT)
     {
-        return None;
+        return Vec::new();
     }
     let v = &st.item_val;
-    if v.fuel_torch <= 0 { return None; }
-    droppable_partial_torch(
+    if v.fuel_torch <= 0 { return Vec::new(); }
+    droppable_partial_torches(
         &st.items.items[inven_light() as usize],
         &st.items.items[..inven_wield() as usize],
         v.sv_light_torch,
@@ -1114,9 +1120,12 @@ fn better_than_torch(worn: &BorgItem, spare: &BorgItem, torch: i32) -> bool {
 /// (`lantern_fuel_on_hand`) and the other torches; a brighter torch counts
 /// its own fuel and the other torches (#1263: a lantern with no oil keeps
 /// its backup torches).
-fn droppable_partial_torch(
+///
+/// All the eligible slots, shortest first; each is eligible on its own (the
+/// goal is checked without that one torch), and the first is the one to drop.
+fn droppable_partial_torches(
     worn: &BorgItem, pack: &[BorgItem], torch: i32, oil: i32, full: i16, capacity: i64, goal: i64,
-) -> Option<usize> {
+) -> Vec<usize> {
     let turns = |item: &BorgItem| if clean_torch(item, torch) { i64::from(light_stack_turns(item)) } else { 0 };
     let torches = pack.iter().map(turns).sum::<i64>();
     let worn_turns = if has_flag(worn, OF_NO_FUEL) {
@@ -1124,14 +1133,16 @@ fn droppable_partial_torch(
     } else {
         Some(lantern_fuel_on_hand(worn, pack, oil, capacity).unwrap_or_else(|| turns(worn)))
     };
-    pack.iter().enumerate()
+    let mut slots: Vec<usize> = pack.iter().enumerate()
         .filter(|&(_, item)| {
             plain_partial_torch(item, torch, full)
                 && better_than_torch(worn, item, torch)
                 && worn_turns.is_none_or(|own| own + torches - turns(item) >= goal)
         })
-        .min_by_key(|&(slot, item)| (item.timeout, slot))
         .map(|(slot, _)| slot)
+        .collect();
+    slots.sort_by_key(|&slot| (pack[slot].timeout, slot));
+    slots
 }
 
 /// borg-reborn-rs (#1540): a light source whose only properties are the ones
@@ -2389,7 +2400,17 @@ mod partial_torch_drop_tests {
     }
 
     fn drop(worn: &BorgItem, pack: &[BorgItem], goal: i64) -> Option<usize> {
-        droppable_partial_torch(worn, pack, TORCH, OIL, FULL, CAPACITY, goal)
+        droppable_partial_torches(worn, pack, TORCH, OIL, FULL, CAPACITY, goal).first().copied()
+    }
+
+    #[test]
+    fn every_eligible_partial_torch_is_named_shortest_first() {
+        // Re-review of #1552: two partial torches under a permanent light are
+        // both eligible, so a pack-room scan off clear floor skips both.
+        let pack = [torch(4000), BorgItem { iqty: 2, ..torch(FULL) }, torch(2000)];
+        assert_eq!(droppable_partial_torches(&everburning(), &pack, TORCH, OIL, FULL, CAPACITY, GOAL), [2, 0]);
+        // Under a lantern without oil neither is.
+        assert!(droppable_partial_torches(&lantern(7_000), &pack, TORCH, OIL, FULL, CAPACITY, GOAL).is_empty());
     }
 
     /// The Blackguard of #1546 at turn 1,210,765: the Torch of Brightness worn.
