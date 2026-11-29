@@ -1548,6 +1548,9 @@ pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
     if let Some(case) = case.strip_prefix("town-recall-") {
         crate::borg_think_dungeon_util::check_town_recall(st, case);
     }
+    if let Some(case) = case.strip_prefix("ccw-row-") {
+        crate::borg_think_dungeon_util::check_ccw_row(st, &format!("row-{case}"));
+    }
     if let Some(case) = case.strip_prefix("ccw-shortage-") {
         crate::borg_think_dungeon_util::check_ccw_shortage(st, case);
     }

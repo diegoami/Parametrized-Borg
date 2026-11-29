@@ -1536,6 +1536,36 @@ pub(crate) fn check_ccw_shortage(st: &mut BorgState, case: &str) -> ! {
     std::process::exit(0);
 }
 
+/// borg-reborn-rs (#1486): the Cure Critical Wounds requirement the live
+/// planner's model carries, so a planner that stopped applying the DL10 floor
+/// fails here (the planner-model unit test builds its own requirement). A first
+/// DL10 trip from a DL9 maximum, no Recall scroll carried (the dear rows are not
+/// paid): the floor's three copies are the row's requirement, and worth
+/// something. With `town_ccw_gate_floor` 0 (`row-off`), or a trip above the
+/// floor's start (`row-shallow`), the row is empty.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn check_ccw_row(st: &mut BorgState, case: &str) -> ! {
+    use crate::borg_headers::borg_trait_h::{BI_GOLD, BI_MAXCLEVEL, BI_MAXDEPTH, BI_RECALL};
+    use crate::borg_town_utility::UNIT;
+
+    assert_eq!(engine::player_depth(), 0);
+    let max_depth = if case == "row-shallow" { 2 } else { 9 };
+    for (index, value) in [(BI_MAXDEPTH, max_depth), (BI_MAXCLEVEL, 24), (BI_RECALL, 0), (BI_GOLD, 5000)] {
+        st.borg.trait_[index as usize] = value;
+    }
+    let row = crate::borg_town_capability::ccw_row_for_test(st).expect("the Cure Critical Wounds row exists");
+    match case {
+        "row-on" => {
+            assert_eq!(row.1, -3 * UNIT, "the floor's three copies are the requirement: {row:?}");
+            assert!(row.0 > 0, "and worth something: {row:?}");
+        }
+        "row-off" | "row-shallow" => assert_eq!(row, (0, UNIT), "{case}: no requirement"),
+        _ => panic!("unknown row case {case}"),
+    }
+    println!("ccw row passed: {case}");
+    std::process::exit(0);
+}
+
 /// Excavate an existing vault using ranged spells.
 /// Stand where you are, use stone to mud to excavate the vault.  This will
 /// allow the druid or blackgaurd borgs to get a few more attack spells on
