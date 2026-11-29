@@ -491,8 +491,8 @@ fn coverage(row: &[i64; 5], amount: i64) -> i64 {
         // borg-reborn-rs (owner, 2026-11-29: Cure Critical Wounds "works as
         // Word of Recall"): copies past the row's requirement are worth
         // something, each less than the last, never a ceiling.
-        if row[0] == PREP_CCW as i64 {
-            return reserved + prepared_tail(row[1], target, amount, param(Param::town_prepared_ccw_tail_percent));
+        if let Some(percent) = prepared_tail_percent(row[0], param(Param::town_prepared_ccw_tail_percent), param(Param::town_prepared_tail_percent)) {
+            return reserved + prepared_tail(row[1], target, amount, percent);
         }
         return reserved;
     }
@@ -2549,6 +2549,22 @@ mod tests {
         assert_eq!(m.gain(&[(PREP_CCW, 3 * UNIT)]) - m.gain(&[(PREP_CCW, 2 * UNIT)]), 0, "the shipped-off tail leaves the ceiling as #1134 had it");
     }
 
+    /// Owner, 2026-11-29: "we need to have curves for all of these": every
+    /// prepared row takes the shared tail percent, Cure Critical Wounds its own
+    /// when it has one, and no other row is a prepared row.
+    #[test]
+    fn every_prepared_row_has_a_tail() {
+        for row in [PREP_POISON, PREP_CURSE, PREP_INVISIBLE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE] {
+            assert_eq!(prepared_tail_percent(row as i64, 50, 25), Some(25), "{}: the shared percent", NAMES[row]);
+            assert_eq!(prepared_tail_percent(row as i64, 0, 0), Some(0), "{}: off", NAMES[row]);
+        }
+        assert_eq!(prepared_tail_percent(PREP_CCW as i64, 50, 25), Some(50), "Cure Critical Wounds: its own");
+        assert_eq!(prepared_tail_percent(PREP_CCW as i64, 0, 25), Some(25), "0: the shared one");
+        for row in [RECALL, RECALL_RESERVE, PHASE_RESERVE, FIRST_CURE, DEV_ATTACK, RESTORE_STAT_RESERVE] {
+            assert_eq!(prepared_tail_percent(row as i64, 50, 25), None, "{} is not a prepared row", NAMES[row]);
+        }
+    }
+
     /// #1438: the Cure Critical Wounds the DL10 gate wants are a requirement of
     /// the row, not a luxury: the third copy is worth something at a floor of 3
     /// and nothing at 2 copies; the floor ends with the level limit, and below DL10.
@@ -3506,6 +3522,18 @@ fn prepared_tail(weight: i64, target: i64, amount: i64, tail_percent: i32) -> i6
     if tail_percent <= 0 || target <= 0 || amount <= target { return 0; }
     let extra = amount - target;
     scale_percent(weight, tail_percent).saturating_mul(extra) / (target + extra)
+}
+
+/// borg-reborn-rs (owner, 2026-11-29: "we need to have curves for all of these"):
+/// the tail percent of a prepared row, or None for a row that is not one. Every
+/// prepared remedy (Cure Critical Wounds, Neutralize Poison, the poison, curse,
+/// Detect Invisible, confusion and fear rows) takes `town_prepared_tail_percent`;
+/// Cure Critical Wounds may have a percent of its own (0 = the shared one).
+fn prepared_tail_percent(row: i64, ccw: i32, shared: i32) -> Option<i32> {
+    let is = |r: usize| row == r as i64;
+    if is(PREP_CCW) { Some(if ccw > 0 { ccw } else { shared }) }
+    else if [PREP_POISON, PREP_CURSE, PREP_INVISIBLE, PREP_CONFUSION, PREP_FEAR, PREP_NEUTRALIZE].into_iter().any(is) { Some(shared) }
+    else { None }
 }
 
 fn prepared_row(trip_weight: i64, percent: i32, copies: i32) -> (i64, i64) {

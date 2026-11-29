@@ -327,6 +327,13 @@ borg_param_town_prepared_ccw_percent: 112
 # after the copies of the row, the staples and Recall). Only where the row is
 # paid (town_prepared_dear_after_recall). 0 = the ceiling of #1134.
 borg_param_town_prepared_ccw_tail_percent: 50
+# The same for every other prepared remedy (owner, 2026-11-29: "we need to have
+# curves for all of these"; a hypothesis until borg-zoo measures it): past its
+# copies (Detect Invisible 4, Remove Curse 2, confusion 2, fear 2, poison 3,
+# Neutralize Poison 2) each is worth less than the last, never nothing, up to
+# this percent of the row's whole requirement. 25: smaller than Cure Critical
+# Wounds', which is the dear one to run short of. 0 = the ceilings of #863.
+borg_param_town_prepared_tail_percent: 25
 borg_param_town_prepared_dear_after_recall: 1
 # #1438 (owner: buy more Cure Critical Wounds, enough for the departure gate):
 # 1 = the copies the next depth band's gate wants (prepared_dl10_min_cure_critical,
