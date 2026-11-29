@@ -166,3 +166,33 @@ list (`test-engine.sh --fixtures`) on CI's test-feature build, all 25 modules
 pass. Smoke was not re-run for this round (the change is in the Home budget's
 entries and the Home-purchase quantity; the earlier 4/4 identical result was for
 the previous head).
+
+### Second rereview of PR #1479 at f5cec964 (Codex, GPT-6, comment 7256972653)
+
+Fixed:
+
+- P2, a gate stash the departure-discard rules do not know (Potions of Speed) never
+  competed: `depositable` required a positive `Model::removable_copies` for every
+  `protect_disposal` stack, and that function returns 0 for an unhandled kind. A
+  stack with a gate-reserve floor (`KitItem::gate_reserve` set) now counts by that
+  floor alone, which is what the ordinary planner applies; `removable_copies` caps
+  only a protected stack outside the gate reserve. Unit test extended
+  (`a_protected_surplus_is_a_candidate_and_a_recent_purchase_is_not`, a gate stash
+  with removable 0 deposits `qty - floor`).
+- Native case `budget-speed` (`test_a_gate_stash_the_discard_rules_do_not_know_competes_for_a_full_supply_group`,
+  shipped town mode 2, `town_home_supply_slots` 1): five carried Potions of Speed
+  against a Scroll of Rune of Protection (Glyph, rank 30 against Speed's 85) at Home.
+  The fixture asserts its premises (mode 2, `protect_disposal` on the stack, the
+  gate floor below the stack, `removable_copies` 0 for it, the surplus beating the
+  scroll past the margin) and that the scroll goes to Overflow. With the old
+  condition the case fails on that last assertion (checked by disabling the fix).
+  `setup_test_zero_sale` now takes the setup by name (`zero-sale`,
+  `protected-staff`, `speed-surplus`).
+
+Still not done: the planner's `reserve_keep`, Restore Life and capped-kind floors are
+read by no budget path (a protected stack outside the gate reserve is capped by
+`removable_copies` instead); no native case for a carry-only recent purchase or a
+multi-item shop offer.
+
+Checks: fmt, clippy, both cargo test commands, the citation check, CI's fixture list
+on CI's test-feature build (25 modules pass, the new case among them).

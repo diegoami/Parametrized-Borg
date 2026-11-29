@@ -35,11 +35,11 @@ class TownLoadoutTest(unittest.TestCase):
                 BORG_CORE="borg-rs",
                 BORG_TEST_TOWN_LOADOUT=case,
                 BORG_PARAM_TOWN_SHOP_OVERLOADED="2" if arrival else "1",
-                BORG_PARAM_JUNK_EXPLORATION_FIRST="1" if reserve or case in ("reserve-swap", "swap-spare", "zero-sale", "budget-protected") else "0",
+                BORG_PARAM_JUNK_EXPLORATION_FIRST="1" if reserve or case in ("reserve-swap", "swap-spare", "zero-sale", "budget-protected", "budget-speed") else "0",
                 BORG_PARAM_TOWN_LOADOUT_POWER_LOSS="3000",
                 BORG_PARAM_TOWN_QUIVER_TRIM_RESERVE__PRIEST=ammo_reserve,
                 BORG_PARAM_TOWN_RECALL_URGENT_DEPTH="5",
-                BORG_PARAM_TOWN_HOME_RESERVE="1" if reserve or case in ("reserve-overlap", "reserve-swap", "reserve-book", "reserve-budget", "swap-spare", "arrival-shop", "zero-sale", "budget-protected") else "0",
+                BORG_PARAM_TOWN_HOME_RESERVE="1" if reserve or case in ("reserve-overlap", "reserve-swap", "reserve-book", "reserve-budget", "swap-spare", "arrival-shop", "zero-sale", "budget-protected", "budget-speed") else "0",
                 BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1",
                 BORG_PARAM_CAUTION_SCARY_NAMED_MONSTERS="0",
                 BORG_PARAM_CAUTION_SCARY_DAMAGE_PERCENT="0",
@@ -132,6 +132,11 @@ class TownLoadoutTest(unittest.TestCase):
     def test_a_challenger_the_pack_must_keep_does_not_evict_the_home_source(self):
         # PR #1479 review: the gate reserve keeps the staff whole; the Home scroll keeps its slot.
         self.run_case("budget-protected", BORG_PARAM_TOWN_HOME_SUPPLY_SLOTS="1")
+
+    def test_a_gate_stash_the_discard_rules_do_not_know_competes_for_a_full_supply_group(self):
+        # Rereview of #1479: Potions of Speed, banked above the gate floor at shipped town mode 2,
+        # replace the weaker Home source of another capability in a one-slot supply group.
+        self.run_case("budget-speed", BORG_PARAM_TOWN_HOME_SUPPLY_SLOTS="1", BORG_PARAM_TOWN_SHOP_OVERLOADED="2")
 
     def test_the_active_swap_stays_in_the_pack(self):
         # #1315: the active armour swap is never stored, sold or dropped.

@@ -210,21 +210,24 @@ pub(crate) fn copies_in(item: &borg_item, qty: i32) -> i32 {
     } else { qty.max(0) }
 }
 
-/// PR #1479 review, and its rereview: the objects of a carried stack the live
+/// PR #1479 review, and its rereviews: the objects of a carried stack the live
 /// planner may put at Home, by the paths that store it:
-/// - a purchase for Home that is waiting to be stored (`stash`): its copies,
-///   whatever protects the kind (`borg_town_live`'s stash step);
+/// - a purchase for Home waiting to be stored (`stash`): its copies, whatever
+///   protects the kind (`borg_town_live`'s stash step);
 /// - any other recent purchase is carried, not stored (the planner's
 ///   `recent_purchase`);
 /// - what the #1417 gate reserve keeps stays; of a reserved scarce book one
 ///   copy goes at a time, of another class book the copy read stays
 ///   (`borg_town_utility`'s floors);
-/// - `protect_disposal` bars a sale or a drop, not a deposit: a protected
-///   stack competes with the copies its targets and reserves let go
-///   (`removable`, `Model::removable_copies`, the protected-surplus deposit's
-///   own measure). The other utility floors (`reserve_keep`, the Restore Life
-///   and capped-kind floors) need the plan's model and are not read here: the
-///   stack is credited with at most what these let go.
+/// - `protect_disposal` bars a sale or a drop, not a deposit. A gate-reserve
+///   kind (`gate_reserve` is set: Speed, Healing, teleports, ...) is banked by
+///   the ordinary planner above its gate floor, whatever `protect_disposal` says
+///   and whatever the departure-discard rules (`Model::removable_copies`) know of
+///   the kind; so it counts by that floor alone. Any other protected stack
+///   competes with the copies those rules let go (`removable`, the protected-
+///   surplus deposit's own measure). The planner's remaining floors
+///   (`reserve_keep`, the Restore Life and capped-kind floors) need the plan's
+///   model and are not read here.
 /// A stack with none is no candidate for a Home slot.
 fn depositable(k: &KitItem, stash: Option<i32>, removable: impl FnOnce() -> i32) -> i32 {
     if let Some(copies) = stash { return copies.clamp(0, k.qty); }
@@ -234,7 +237,7 @@ fn depositable(k: &KitItem, stash: Option<i32>, removable: impl FnOnce() -> i32)
     let reserved_book = k.home_role == Role::Scarce && k.keep_last_book;
     let book = if reserved_book { k.qty - 1 } else { i32::from(k.keep_last_book) };
     let by_floors = (k.qty - gate.max(book)).max(0);
-    if k.protect_disposal && by_floors > 0 { by_floors.min(removable().max(0)) } else { by_floors }
+    if k.protect_disposal && k.gate_reserve.is_none() && by_floors > 0 { by_floors.min(removable().max(0)) } else { by_floors }
 }
 
 /// A capability the character already renews without stock: a spell legal at
@@ -1314,6 +1317,13 @@ mod tests {
         assert_eq!(depositable(&potion, None, || 4), 4, "four copies past the target go Home");
         assert_eq!(depositable(&potion, None, || 0), 0, "nothing past the target");
         assert_eq!(depositable(&potion, None, || 9), 6, "never more than the stack");
+        // Rereview of #1479 (P2): a gate-reserve kind the departure-discard rules do not
+        // know (Potions of Speed: removable 0) is banked above its gate floor all the same.
+        let mut speed = carried(5, Some(2), false);
+        speed.protect_disposal = true;
+        assert_eq!(depositable(&speed, None, || 0), 3, "a gate stash counts by the gate floor alone");
+        speed.gate_reserve = Some(5);
+        assert_eq!(depositable(&speed, None, || 5), 0, "the gate keeps the whole stack");
         let mut bought = carried(3, None, false);
         bought.just_bought = true;
         assert_eq!(depositable(&bought, None, || 3), 0, "bought to carry: no slot");

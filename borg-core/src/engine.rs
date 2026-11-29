@@ -2494,8 +2494,8 @@ pub(crate) fn setup_test_town_loadout(
 /// Staff of Teleportation with 5 charges: the only teleport the pack carries,
 /// so the #1417 gate reserve keeps it whole.
 #[cfg(feature = "test-town-loadout")]
-pub(crate) fn setup_test_zero_sale(st: &mut BorgState, protected_staff: bool) {
-    use crate::headers::list_tvals_h::{TV_FOOD, TV_LIGHT, TV_SCROLL, TV_SOFT_ARMOR, TV_STAFF, TV_SWORD};
+pub(crate) fn setup_test_zero_sale(st: &mut BorgState, setup: &str) {
+    use crate::headers::list_tvals_h::{TV_FOOD, TV_LIGHT, TV_POTION, TV_SCROLL, TV_SOFT_ARMOR, TV_STAFF, TV_SWORD};
     use crate::headers::object_h::{artifact, object, object_kind, OBJ_NOTICE_ASSESSED};
     use crate::headers::player_h::player;
     use crate::headers::store_h::stores;
@@ -2575,12 +2575,20 @@ pub(crate) fn setup_test_zero_sale(st: &mut BorgState, protected_staff: bool) {
         inven_carry(player, know(plain(TV_FOOD, "Ration of Food", 5)), false, false);
         let home = stores.add(crate::borg_store::BORG_HOME);
         assert_eq!((*home).stock_num, 0);
-        if protected_staff {
+        assert!(matches!(setup, "zero-sale" | "protected-staff" | "speed-surplus"), "unknown setup {setup}");
+        if setup == "protected-staff" {
             home_carry(know(plain(TV_SCROLL, "Teleportation", 1)));
             inven_carry(player, know(plain(TV_SCROLL, "Word of Recall", 3)), false, false);
             let staff = plain(TV_STAFF, "Teleportation", 1);
             (*staff).pval = 5;
             inven_carry(player, know(staff), false, false);
+        } else if setup == "speed-surplus" {
+            // Rereview of #1479: a carried gate stash of a kind the departure rules do
+            // not discard, against a weaker source of another capability at Home (a
+            // Rune of Protection: Glyph ranks 30 against Speed's 85).
+            home_carry(know(plain(TV_SCROLL, "Rune of Protection", 1)));
+            inven_carry(player, know(plain(TV_SCROLL, "Word of Recall", 3)), false, false);
+            inven_carry(player, know(plain(TV_POTION, "Speed", 5)), false, false);
         } else {
             home_carry(dagger(20, 40));
             home_carry(dagger(20, 38));

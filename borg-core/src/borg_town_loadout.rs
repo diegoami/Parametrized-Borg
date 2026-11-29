@@ -532,6 +532,9 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
     if case == "budget-protected" {
         protected_challenger_fixture(st);
     }
+    if case == "budget-speed" {
+        speed_surplus_fixture(st);
+    }
     assert!(matches!(case, "trim" | "arrival" | "arrival-shop" | "restore" | "no-storage" | "reserve-overlap" | "reserve-swap" | "reserve-book" | "reserve-budget" | "swap-spare" | "digger-swap" | "reserve-overweight" | "reserve-overweight-shop"));
     let shop_reserve = case == "reserve-overweight-shop";
     let reserve = shop_reserve || case == "reserve-overweight";
@@ -812,7 +815,7 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
 fn protected_challenger_fixture(st: &mut BorgState) -> ! {
     use crate::borg_town_dispose::Place;
     use crate::borg_town_home_budget::{group_of, supply_score, Capability, Group};
-    engine::setup_test_zero_sale(st, true);
+    engine::setup_test_zero_sale(st, "protected-staff");
     crate::borg_item::borg_find_all_items(st);
     crate::borg_trait::borg_notice(st, true);
     let wield = inven_wield() as usize;
@@ -841,6 +844,43 @@ fn protected_challenger_fixture(st: &mut BorgState) -> ! {
     std::process::exit(0);
 }
 
+/// Rereview of PR #1479: a carried stack of Potions of Speed (a gate-reserve kind
+/// that shipped town mode 2 marks `protect_disposal`, and that the departure-discard
+/// rules do not know) is banked by the ordinary planner above its gate floor, so it
+/// competes for the supply slot: the Home's single Scroll of Rune of Protection (a
+/// weaker capability), in a group of one slot, leaves.
+#[cfg(feature = "test-town-loadout")]
+fn speed_surplus_fixture(st: &mut BorgState) -> ! {
+    use crate::borg_town_dispose::Place;
+    use crate::borg_town_home::Role;
+    use crate::borg_town_home_budget::{supply_score, Capability};
+    engine::setup_test_zero_sale(st, "speed-surplus");
+    crate::borg_item::borg_find_all_items(st);
+    crate::borg_trait::borg_notice(st, true);
+    let wield = inven_wield() as usize;
+    assert!(crate::borg_town_home_budget::enabled() && crate::borg_town_gate_reserve::active(st));
+    assert_eq!(crate::params::value(crate::params::Param::town_shop_overloaded), 2, "the shipped town mode");
+    assert_eq!(crate::params::value(crate::params::Param::town_home_supply_slots), 1, "one supply slot");
+    let slot = st.items.items[..wield].iter()
+        .position(|it| it.iqty > 0 && u32::from(it.tval) == TV_POTION && i32::from(it.sval) == st.item_val.sv_potion_speed)
+        .expect("the carried Speed potions");
+    let speed = st.items.items[slot];
+    let floor = crate::borg_town_gate_reserve::keep(st, &speed, slot).expect("Speed is a gate-reserve kind");
+    assert!(floor < i32::from(speed.iqty), "the gate floor {floor} leaves copies to bank");
+    assert_eq!(crate::borg_town_capability::carried_supplies(st).removable_copies(st, slot, i64::from(speed.iqty)), 0,
+        "the departure-discard rules know nothing of Speed");
+    assert!(supply_score(Capability::Speed, false, 0, i32::from(speed.iqty) - floor) * 100
+        > supply_score(Capability::Glyph, false, 0, 1) * 125, "the surplus beats the single scroll past the margin");
+    let kit = crate::borg_town_shadow::kit_for_test(st);
+    let carried = kit.iter().find(|k| k.place == Place::Pack && usize::from(k.slot) == slot).expect("Speed in the kit");
+    assert!(carried.protect_disposal, "mode 2 protects the carried potions");
+    assert_eq!(carried.gate_reserve, Some(floor));
+    let scroll = kit.iter().find(|k| k.place == Place::Home).expect("the Home scroll in the kit");
+    assert_eq!(scroll.home_role, Role::Overflow, "the weaker source leaves the full supply group");
+    println!("#1239 town loadout passed: budget-speed");
+    std::process::exit(0);
+}
+
 /// #1448: an artifact over the melee cap is given to a shop that quotes 0
 /// gold (`birth_no_selling`), not dropped. The setup checks the plan releases
 /// it and every shop that buys it quotes 0; the Borg then plays the visit, and
@@ -854,7 +894,7 @@ fn zero_sale_fixture(st: &mut BorgState) {
     let wield = inven_wield() as usize;
     let artifact = |item: &borg_item| item.iqty > 0 && item.art_idx > 0 && crate::borg_spare_gear::melee_weapon(item);
     if !SETUP.swap(true, Relaxed) {
-        engine::setup_test_zero_sale(st, false);
+        engine::setup_test_zero_sale(st, "zero-sale");
         crate::borg_item::borg_find_all_items(st);
         crate::borg_trait::borg_notice(st, true);
         assert_eq!(crate::borg_town_live::home_melee_spares(), 2, "the shipped cap");

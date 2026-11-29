@@ -9709,7 +9709,7 @@ value is a hypothesis; nothing here is measured.
 | `town_home_supply_slots` | 8 | slots | 0–24 | `borg_town_home_budget.rs:73` |
 | `town_home_borrow_free` | 0 | flag | 0–1 | `borg_town_home_budget.rs:77` |
 | `town_home_repeat_percent` | 25 | percent | 0–100 | `borg_town_home_budget.rs:267` |
-| `town_home_spell_fail` | 25 | percent | 0–100 | `borg_town_home_budget.rs:245` |
+| `town_home_spell_fail` | 25 | percent | 0–100 | `borg_town_home_budget.rs:248` |
 | `town_home_fill_min_percent` | 10 | percent | 0–100 | `borg_town_home_budget.rs:272` |
 | `town_home_reserve_target` | 5 | copies | 1–40 | `borg_town_home_budget.rs:151` |
 | `town_home_gear_power_percent` | 100 | percent | 0–1000 | `borg_town_home_budget.rs:467` |
