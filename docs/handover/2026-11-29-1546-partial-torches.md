@@ -41,8 +41,14 @@ only then the Brightness torch, in either pack order; with the switch off the
 Brightness torch comes first as before; full torches wait while a partial one
 is carried; cursed, exhausted and curse-rune cases; a Lantern of Brightness
 still beats a partial torch. CI's `cargo` commands and
-`check-param-citations.py --fix` (one citation's line moved). The smoke suite
-at the shipped settings: see the PR.
+`check-param-citations.py --fix` (one citation's line moved).
+
+Smoke at the shipped settings: 3/4 games identical to `smoke-borg-rs`; with
+the switch at 0, 4/4. The Warrior (`smoke-warrior-1`) is the #1546 case: at
+game turn 7,200 the old reference swapped its burning torch (4,791 turns) for
+a picked-up `{??}` torch that turned out to be a Wooden Torch of Brightness;
+now it keeps burning its torch and plays on to the turn cap, alive (CL4, DL1).
+`smoke-borg-rs` is re-recorded in this PR (`scripts/rerecord-smoke-borg-rs.sh`).
 
 Not checked: a game that reaches the case (the Cemetery save was not
 reloaded), and the zoo.
@@ -52,6 +58,10 @@ reloaded), and the zoo.
 - The radius the Brightness torch would add is given up while partial torches
   remain (about 11,000 turns in the recorded pack). Whether that costs
   anything is a zoo question.
+- A torch with unknown runes (`{??}`) is no longer tried on while a torch
+  burns, so its runes are learned only once it is lit in turn (the smoke
+  Warrior's Brightness torch). The owner decides whether an unknown torch
+  should still be worn to learn it.
 - A floor torch is still walked to and picked up whatever the carried fuel;
   `skip_floor_lantern` (#1413) has no torch counterpart. Not filed: no case
   shows it costing anything yet.
