@@ -1636,17 +1636,6 @@ borg_param_attack_reserve_spell_overexert: 0
 # Borg stops). Shipped 1 (owner, 2026-11-27; a hypothesis for the zoo).
 borg_param_lightless_fallback: 1
 
-# borg-rs v15R fixes (#1353, borg-rs 5e6cd07, from better-borg-c v14/v15).
-# 0 = borg-rs at our pin 8c5d000a. Shipped on (owner, 2026-11-27).
-# - Mind blast priced as the engine casts it (monster_spell.txt:665-670):
-#   8d8 damage, plus confusion danger without resist confusion.
-borg_param_danger_mind_blast_upstream: 1
-# - Retreat gives up a direction whose first step is next to a faster monster.
-borg_param_caution_retreat_adjacent_faster_upstream: 1
-# - Without light, "You have removed the" clears remembered rubble around
-#   the Borg (the grid it dug) instead of reading only the goal grid.
-borg_param_messages_dark_rubble_upstream: 1
-
 # #933 (seed 829474344): no strategic retreat from a lone immobile neighbour
 # that melee kills in this many turns while the danger here from every
 # monster over the fight stays below the percent of the HP. The turns ship 0
