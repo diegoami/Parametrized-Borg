@@ -34,6 +34,26 @@ whatever the model.
    an earlier "set it in a PR" are not that. When CI is green, the session
    says so and asks; it does not merge. A PR the owner said is under review
    is never merged by a session.
+   **Merging once the owner has said so** (owner, 2026-11-29, #1506: the
+   merge was refused by the rules of `track-p`). A protected branch can
+   require more than green CI on the PR head: `track-p` requires
+   `engine-full` on a branch that is up to date with it. After the owner's
+   word the session:
+   1. merges the base into the PR branch (never a rebase or a force-push),
+      and refreshes `scripts/check-param-citations.py --fix` when the merge
+      moved lines in `borg-core/`;
+   2. runs the quick checks on the result (CI's `cargo` commands, and the
+      task's own checks) and pushes the merge commit;
+   3. waits for every check on that head (its three `engine-full` shards run
+      at once, about five minutes in all);
+   4. merges with a merge commit pinned to the head it checked
+      (`gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f
+      merge_method=merge -f sha=<head>`);
+   5. closes the task issue by hand after a `track-p` merge (rule 1),
+      removes the worktree (rule 5a) and unsubscribes from the PR.
+
+   A base merge that conflicts, or whose result needs more than step 1's
+   refresh, is reported to the owner, not resolved by guessing.
 2. Scope comes from [docs/GOALS.md](docs/GOALS.md), [PLAN.md](PLAN.md) and
    the task issues of the current GitHub milestone.
    **Work only inside the current milestone.** Work outside them waits
