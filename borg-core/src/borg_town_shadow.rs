@@ -797,8 +797,11 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
             .map_or(0, |t| t.value);
         let role = borg_town_home::classify(st, item, false, gain);
         // #1435: a stack the supply budget has no room for is not bought for Home.
+        // Rereview of #1479: BUY_FOR_HOME buys one object (`borg_town_record`), so
+        // the room, the merge and the charges are those of one object, not of the
+        // shop's whole stack.
         if matches!(role, Role::LatePotion | Role::Device | Role::Scarce)
-            && !crate::borg_town_home_budget::supply_fits(st, item, c.qty)
+            && !crate::borg_town_home_budget::supply_fits(st, item, 1)
         {
             return 0;
         }
