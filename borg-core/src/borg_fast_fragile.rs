@@ -182,10 +182,10 @@ pub(crate) fn quantile(pmf: &[f64], percent: i32) -> f64 {
 /// (game-world.c:513-519) and a cut 1, 2 for a Severe Cut (timer 101-200),
 /// 3 for a Deep Gash or a Mortal Wound (above 200; player_timed.txt grades;
 /// game-world.c:522-538), nothing for a rock-skinned player (PF_ROCK).
-/// HP per world tick. Damage reduction (player-util.c:167-178) is ignored.
-pub(crate) fn dot_per_tick(poisoned: bool, cut: i32, rock: bool) -> i32 {
+/// The caller supplies poison HP after flat reduction.
+pub(crate) fn dot_per_tick(poison_hp: i32, cut: i32, rock: bool) -> i32 {
     let cut_hp = if rock || cut <= 0 { 0 } else if cut > 200 { 3 } else if cut > 100 { 2 } else { 1 };
-    i32::from(poisoned) + cut_hp
+    poison_hp + cut_hp
 }
 
 /// #1028 (review of #1068, F2): the world ticks between the Borg's action
@@ -412,22 +412,24 @@ fn monster_pmf(st: &BorgState, i: usize) -> Vec<f64> {
 
 /// #926: the Borg's own cut and poison expected before its next action, when
 /// `fast_fragile_count_dot` is on; 0 otherwise.
-fn own_dot() -> f64 {
-    let (per_tick, ticks) = own_dot_parts();
+fn own_dot(st: &BorgState) -> f64 {
+    let (per_tick, ticks) = own_dot_parts(st);
     f64::from(per_tick * ticks)
 }
 
 /// The HP a world tick of the Borg's own cut and poison takes, and the world
 /// ticks before its next action (`window_ticks`); (0, 0) with
 /// `fast_fragile_count_dot` off.
-fn own_dot_parts() -> (i32, i32) {
+fn own_dot_parts(st: &BorgState) -> (i32, i32) {
     if param(Param::fast_fragile_count_dot) == 0 { return (0, 0); }
     // The timers as borg_trait reads them (BI_ISPOISONED, BI_ISCUT come from
     // the same player->timed, borg_trait.rs:2852-2858).
     let move_energy = i32::from(engine::z_info().move_energy).max(1);
     let gain = i32::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize))
         * move_energy / 100; // turn_energy, game-world.c:136-139
-    (dot_per_tick(engine::player_timed(TMD_POISONED) > 0, i32::from(engine::player_timed(TMD_CUT)),
+    let poison_hp = i32::from(engine::player_timed(TMD_POISONED) > 0)
+        * crate::borg_poison::hp_per_tick(st.borg.tr(BI_DAM_RED));
+    (dot_per_tick(poison_hp, i32::from(engine::player_timed(TMD_CUT)),
         engine::player_has(PF_ROCK)), window_ticks(engine::game_turn(), engine::player_energy(), gain, move_energy))
 }
 
@@ -444,7 +446,9 @@ fn own_dot_cure(st: &mut BorgState) -> Option<(DotCure, i32)> {
         .into_iter()
         .filter(|&c| crate::borg_inventory::borg_slot(st, TV_POTION as i32, sval(st, c)) >= 0)
         .collect();
-    dot_cure(engine::player_timed(TMD_POISONED) > 0, i32::from(engine::player_timed(TMD_CUT)),
+    let poison_hurts = engine::player_timed(TMD_POISONED) > 0
+        && crate::borg_poison::hp_per_tick(st.borg.tr(BI_DAM_RED)) > 0;
+    dot_cure(poison_hurts, i32::from(engine::player_timed(TMD_CUT)),
         engine::player_has(PF_ROCK), |c| carried.contains(&c))
         .map(|c| (c, sval(st, c)))
 }
@@ -463,25 +467,25 @@ fn next_turn_damage(st: &mut BorgState, target: usize, f: &Facts) -> f64 {
     } else {
         incoming_total(st, target, f)
     };
-    blows + own_dot()
+    blows + own_dot(st)
 }
 
 /// #926: the Borg's own cut and poison kill it before its next action
 /// wherever it stands (death is below 0 HP, player-util.c:228): Phase Door
 /// and the stairs cannot save it, a cure can. Only with
 /// `fast_fragile_count_dot`.
-fn dot_kills(cur_hp: i32) -> bool {
+fn dot_kills(st: &BorgState, cur_hp: i32) -> bool {
     // #1028: the ticks of this window, counted from the turn and the energy
     // (review of #1068, F2), not the expectation, which under-counts a
     // hasted Borg's risk on the windows that hold a tick.
-    let (per_tick, ticks) = own_dot_parts();
+    let (per_tick, ticks) = own_dot_parts(st);
     per_tick > 0 && per_tick * ticks > cur_hp
 }
 
 /// #926: the heal ban lifts at or below `fast_fragile_heal_floor` percent of
 /// the maximum HP, or when the Borg's own cut and poison kill it first.
 fn ban_lifted(st: &BorgState, cur_hp: i32) -> bool {
-    below_heal_floor(cur_hp, st.borg.tr(BI_MAXHP), param(Param::fast_fragile_heal_floor)) || dot_kills(cur_hp)
+    below_heal_floor(cur_hp, st.borg.tr(BI_MAXHP), param(Param::fast_fragile_heal_floor)) || dot_kills(st, cur_hp)
 }
 
 /// Whether `escape_instead` could act now: a staircase underfoot, or a Phase
@@ -562,10 +566,10 @@ pub(crate) fn escape_instead(st: &mut BorgState, target: usize, f: &Facts) -> bo
     // wherever it stands; the potion that stops them comes before the
     // attack, Phase Door and the stairs (review of #1002: the one that stops
     // this damage, not any cure).
-    if dot_kills(f.cur_hp) {
+    if dot_kills(st, f.cur_hp) {
         if let Some((cure, sval)) = own_dot_cure(st) {
             if crate::borg_item_use::borg_quaff_potion(st, sval) {
-                let (per_tick, ticks) = own_dot_parts();
+                let (per_tick, ticks) = own_dot_parts(st);
                 borg_note(st, &format!("# Fast-fragile: its own cut and poison ({ticks} world ticks of {per_tick} HP before its next action) take it below 0 from HP {}: {} instead of the attack or Phase Door (#1028)", f.cur_hp, cure.name()));
                 return true;
             }
@@ -812,14 +816,14 @@ mod tests_926 {
 
     #[test]
     fn cut_and_poison_ticks_follow_process_world() {
-        assert_eq!(dot_per_tick(false, 0, false), 0);
-        assert_eq!(dot_per_tick(true, 0, false), 1, "poison: 1 a tick");
-        assert_eq!(dot_per_tick(false, 7, false), 1, "the 798380952 graze");
-        assert_eq!(dot_per_tick(false, 100, false), 1, "a Nasty Cut");
-        assert_eq!(dot_per_tick(false, 101, false), 2, "a Severe Cut");
-        assert_eq!(dot_per_tick(false, 201, false), 3, "a Deep Gash");
-        assert_eq!(dot_per_tick(true, 5000, false), 4, "a Mortal Wound and poison");
-        assert_eq!(dot_per_tick(true, 50, true), 1, "rock skin keeps the cut, not the poison");
+        assert_eq!(dot_per_tick(0, 0, false), 0);
+        assert_eq!(dot_per_tick(1, 0, false), 1, "poison: 1 a tick");
+        assert_eq!(dot_per_tick(0, 7, false), 1, "the 798380952 graze");
+        assert_eq!(dot_per_tick(0, 100, false), 1, "a Nasty Cut");
+        assert_eq!(dot_per_tick(0, 101, false), 2, "a Severe Cut");
+        assert_eq!(dot_per_tick(0, 201, false), 3, "a Deep Gash");
+        assert_eq!(dot_per_tick(1, 5000, false), 4, "a Mortal Wound and poison");
+        assert_eq!(dot_per_tick(1, 50, true), 1, "rock skin keeps the cut, not the poison");
     }
 
 

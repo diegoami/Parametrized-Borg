@@ -140,10 +140,6 @@ pub struct FlowState {
     /// borg-reborn-rs (#1067): the spread running is `borg_trap_way`'s,
     /// which crosses known traps (to reopen a way back they cut).
     pub through_traps: bool,
-    /// borg-reborn-rs (#713): the spread running is a stair flow's
-    /// (`borg_flow_spread_stairs`), which may pass through the reach of an
-    /// immobile creature kept at range (never onto its grid).
-    pub to_stairs: bool,
     /// A weighted stair route gives one step per observation.
     weighted_flight: WeightedFlight,
     /// This committed flight explicitly chose an up staircase.
@@ -201,7 +197,6 @@ impl Default for FlowState {
             hunting: false,
             flight_no_danger: false,
             through_traps: false,
-            to_stairs: false,
             weighted_flight: WeightedFlight::None,
             up_stair_flight: false,
             retreats: Vec::new(),
@@ -563,6 +558,8 @@ pub(crate) fn carried_digger_skill(st: &mut BorgState) -> Option<i32> {
         let borg = st.borg.clone();
         let traits = st.traits.clone();
         let home = st.home.clone();
+        // The notice also rebuilds the teleport readiness (#1464, review of #1467).
+        let readiness = (st.prepared.use_teleports, st.prepared.use_teleport_or_level);
         let do_spell = std::mem::replace(&mut st.think.do_spell, false);
         for i in diggers {
             st.items.items[wield] = crate::borg_headers::borg_item_h::borg_item { iqty: 1, ..items[i] };
@@ -574,6 +571,7 @@ pub(crate) fn carried_digger_skill(st: &mut BorgState) -> Option<i32> {
         st.borg = borg;
         st.traits = traits;
         st.home = home;
+        (st.prepared.use_teleports, st.prepared.use_teleport_or_level) = readiness;
         st.think.do_spell = do_spell;
     }
     CACHE.set(Some((now, best)));
@@ -723,19 +721,6 @@ fn spread_blocked(
         return true;
     }
 
-    // borg-reborn-rs (#713): never into the reach of an immobile creature
-    // kept at range: its grid (a step into it is a blow) or a grid next to
-    // it (an item under a jelly drew the Borg back beside it, 60 touches).
-    // Not the Borg's own grid, so a flow can always lead out (as
-    // `breeder_blocks` keeps the grids next to the Borg open).
-    if (x, y) != (b.c.x, b.c.y) && crate::borg_caution::in_reach_of_kept(st, x, y) {
-        return true;
-    }
-    // borg-reborn-rs (#837): nor back into the reach of an immobile attacker
-    // it has just stepped away from (`caution_immobile_no_return`).
-    if (x, y) != (b.c.x, b.c.y) && crate::borg_caution::in_reach_of_stepped_from(st, x, y) {
-        return true;
-    }
     // borg-reborn-rs (#1125, `caution_paralyser_no_reach`): without Free
     // Action, never onto a known paralyser's grid or next to it, stair
     // flights included. Not the Borg's own grid, so a flow can lead out.
@@ -898,11 +883,10 @@ pub(crate) fn weighted_stair_path(
     weight: i32,
     mut allowed: impl FnMut(&mut BorgState, loc) -> bool,
 ) -> Option<StairPath> {
-    let was = std::mem::replace(&mut st.flow.to_stairs, true);
     let twitchy = i32::from(st.borg.avoidance) > st.borg.tr(BI_CURHP);
     let hp = st.borg.tr(BI_CURHP);
     let unknown_rule = crate::borg_caution::stair_flight_unknown_rule();
-    let path = least_cost_stair_path(st.borg.c, stairs, depth.min(249), |grid| {
+    least_cost_stair_path(st.borg.c, stairs, depth.min(249), |grid| {
         let loc { x, y } = grid;
         if !engine::square_in_bounds_fully(x, y) {
             return None;
@@ -919,9 +903,7 @@ pub(crate) fn weighted_stair_path(
         // borg-reborn-rs (#881): an unknown grid is priced or refused.
         let unknown = flight_unknown_extra(u32::from(ag.feat) == FEAT_NONE, unknown_rule)?;
         Some(stair_entry_cost(borg_danger(st, y, x, 1, true, false), hp, weight) + unknown)
-    });
-    st.flow.to_stairs = was;
-    path
+    })
 }
 
 /// borg-reborn-rs (#881): the extra cost, in hundredths of a step, of
@@ -1031,25 +1013,6 @@ fn least_cost_stair_path(
         }
     }
     None
-}
-
-/// borg-reborn-rs (#556): `borg_flow_spread` for a flow toward monsters
-/// borg-reborn-rs (#713): `borg_flow_spread` for a flow to stairs: it may
-/// pass through the reach of an immobile creature kept at range (owner: "do
-/// not block the path through their reach if they need to go to their
-/// stairs"); its own grid stays blocked.
-pub fn borg_flow_spread_stairs(
-    st: &mut BorgState,
-    depth: i32,
-    optimize: bool,
-    avoid: bool,
-    tunneling: bool,
-    stair_idx: i32,
-    sneak: bool,
-) {
-    let was = std::mem::replace(&mut st.flow.to_stairs, true);
-    borg_flow_spread(st, depth, optimize, avoid, tunneling, stair_idx, sneak);
-    st.flow.to_stairs = was;
 }
 
 /// (the kill flows, their digging): it may cross the grids near remembered
@@ -1797,8 +1760,7 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
             return false;
         }
 
-        // borg-reborn-rs (#713): no walking into an immobile creature kept
-        // at range (a flow made before it was known may still lead there).
+        // A flow made before the ranged-only or walk-away target was known may still lead here.
         if crate::borg_caution::kept_at_range(st, r_idx as usize) {
             return false;
         }
