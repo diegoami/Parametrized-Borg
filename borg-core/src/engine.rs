@@ -2200,6 +2200,7 @@ pub(crate) fn carry_test_escapes(st: &mut BorgState, case: &str) {
         // A rod's `charges` 0 is a rod still charging (a timeout), more is ready.
         "split-rods" => &[(TV_ROD, "Treasure Location", 1, 0, Some(c"@z1")), (TV_ROD, "Treasure Location", 2, 1, Some(c"@z2"))],
         "charging-rod" => &[(TV_ROD, "Treasure Location", 1, 0, None)],
+        "split-recall-rods" => &[(TV_ROD, "Recall", 1, 0, Some(c"@z1")), (TV_ROD, "Recall", 2, 1, Some(c"@z2"))],
         "scrolls" => &[(TV_SCROLL, "Teleportation", 2, 0, None), (TV_SCROLL, "Teleport Level", 1, 0, None)],
         _ => panic!("unknown escape case {case}"),
     };

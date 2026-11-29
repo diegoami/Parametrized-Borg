@@ -6989,3 +6989,54 @@ mod tests_890_adjacent {
         assert!(!counts_as_adjacent(true, true, 1, 2));
     }
 }
+
+/// borg-reborn-rs (#1475): the wand attack simulation against a real target.
+/// A corridor and one small kobold three grids away in the Borg's own map; a
+/// Wand of Magic Missile with no charges as the smallest pile beside a charged
+/// stack of two. The rated attack is worth something with
+/// `inventory_device_charged_stack` 1 (`wand-probe-on`) and nothing with 0
+/// (`wand-probe-off`: the empty pile is picked and refused).
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn run_wand_probe_regression(st: &mut BorgState, case: &str) -> ! {
+    use crate::borg_flow_kill::BorgKill;
+    use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
+    let on = case == "wand-probe-on";
+    assert!(on || case == "wand-probe-off", "unknown wand probe case {case}");
+
+    engine::carry_test_escapes(st, "split-wands");
+    crate::borg_item::borg_find_all_items(st);
+    crate::borg_trait::borg_notice(st, true);
+
+    let start = engine::player_grid();
+    let target = crate::headers::player_h::loc { x: start.x - 3, y: start.y };
+    let race = (1..usize::from(engine::r_max()))
+        .find(|&race| engine::race_name(race) == b"small kobold")
+        .expect("the small kobold race");
+    crate::borg_cave::borg_init_cave(st);
+    let (width, height) = engine::cave_size();
+    for y in 0..height {
+        for x in 0..width {
+            st.cave.grid_mut(x, y).feat = FEAT_GRANITE as u8;
+        }
+    }
+    for x in (start.x - 4)..=start.x {
+        st.cave.grid_mut(x, start.y).feat = FEAT_FLOOR as u8;
+    }
+    st.borg.c = start;
+    st.kills.cnt = 1;
+    st.kills.nxt = 2;
+    st.kills.kills[1] = BorgKill { r_idx: race as u16, pos: target, ..BorgKill::BLANK };
+    st.cave.grid_mut(target.x, target.y).kill = 1;
+
+    let tmp = std::mem::replace(&mut st.traits.simulate, true);
+    let worth = borg_calculate_attack_effectiveness(st, BF_WAND_MAGIC_MISSILE as i32);
+    st.traits.simulate = tmp;
+    println!("wand probe {case}: rated {worth}");
+    if on {
+        assert!(worth > 0, "the charged stack is rated: {worth}");
+    } else {
+        assert_eq!(worth, 0, "the empty pile is picked and refused");
+    }
+    println!("wand probe passed: {case}");
+    std::process::exit(0);
+}

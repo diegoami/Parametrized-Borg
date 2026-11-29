@@ -1417,6 +1417,19 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
                 _ => assert!(carried, "a charged staff is a cure"),
             }
         }
+        "split-recall-rods-on" | "split-recall-rods-off" => {
+            // The Rod of Recall test of `recall_ready` (a cure and escape
+            // probe), with no other Recall source: a rod still charging as the
+            // smallest pile beside a charged stack of two.
+            let on = case.ends_with("-on");
+            let scroll = st.item_val.sv_scroll_word_of_recall;
+            for item in st.items.items.iter_mut().filter(|item| {
+                u32::from(item.tval) == crate::headers::list_tvals_h::TV_SCROLL && i32::from(item.sval) == scroll
+            }) {
+                item.iqty = 0;
+            }
+            assert_eq!(crate::borg_escape::recall_ready(st), on, "recall ready only if the charged stack is picked");
+        }
         "split-wands-on" | "split-wands-off" | "split-rods-on" | "split-rods-off" | "charging-rod" => {
             // (#1475) An empty wand, or a rod still charging, as the smallest
             // pile beside a charged stack of two: the use takes the charged
