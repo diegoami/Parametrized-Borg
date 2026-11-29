@@ -583,7 +583,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6754` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6762` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -612,7 +612,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6771` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6779` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -671,7 +671,7 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1203` |
 | `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:3910` |
-| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3826` |
+| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3834` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:9061` |
 | `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:9061` |
 
@@ -4623,8 +4623,8 @@ recommended values.
 | `attack_dispel_escape_penalty` | 750 | multiplier | 2787 |
 | `attack_wand_paranoia_chance` | 2 | percent | 2818 |
 | `attack_wand_charge_penalty` | 50 | score | 2831 |
-| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4441` |
-| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4464` |
+| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4449` |
+| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4472` |
 | `attack_rod_paranoia_chance` | 2 | percent | 2854 |
 | `attack_rod_max_failure` | 500 | permille | 2859 |
 | `attack_unknown_device_paranoia_chance` | 2 | percent | 2911 |
@@ -5827,7 +5827,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7044` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7052` |
 
 ## C Borg dive gates (#768)
 

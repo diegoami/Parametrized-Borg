@@ -23,3 +23,5 @@ comparison setting through the initialized engine. The default smoke roster
 exercises other classes. Effects on survival have not been measured.
 
 The implementation and acceptance tests are complete. The remaining integration step is owner approval to merge PR #1530 into `track-p`. The owner can request a Necromancer survival comparison in borg-zoo using the two switch settings.
+
+Merge commit `1ad41f17` incorporates `track-p` at `1431dd85`, including both shipped confusion cures. For a future zoo comparison, use one integrated commit and its shipped `harness/pborg.yaml` for both arms and vary only `borg_param_attack_necromancer_spell_scoring`.

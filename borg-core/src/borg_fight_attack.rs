@@ -3662,7 +3662,7 @@ pub fn borg_attack_aux_spell_bolt(
     max_range: i32,
     is_arc: bool,
 ) -> i32 {
-    score_attack_spell(st, spell, true, |st| {
+    score_attack_spell(st, spell, SpellTargeting::Aimed, |st| {
         if is_arc {
             borg_launch_arc(st, rad, dam, typ, max_range)
         } else {
@@ -3671,8 +3671,15 @@ pub fn borg_attack_aux_spell_bolt(
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpellTargeting {
+    Aimed,
+    Unaimed,
+    UnaimedWithStagedTargets,
+}
+
 fn score_attack_spell(
-    st: &mut BorgState, spell: borg_spells, aimed: bool,
+    st: &mut BorgState, spell: borg_spells, targeting: SpellTargeting,
     score: impl FnOnce(&mut BorgState) -> i32,
 ) -> i32 {
     /* No firing while blind, confused, or hallucinating */
@@ -3751,12 +3758,13 @@ fn score_attack_spell(
         return 0;
     }
     let queued = borg_spell(st, spell);
-    if !aimed && spell != DISPEL_LIFE {
+    // A dispel stages the unseen monsters its cast is expected to hit.
+    if targeting == SpellTargeting::Unaimed {
         st.fight_attack.pending_unseen.clear();
     }
     st.fight_attack.pending_unseen.command_queued(queued);
     if !queued && spell == DISPEL_LIFE { return 0; }
-    finish_attack_spell(st, aimed, |st, key| {
+    finish_attack_spell(st, targeting == SpellTargeting::Aimed, |st, key| {
         borg_keypress(st, key);
     });
 
@@ -5550,7 +5558,7 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
         /* Spell -- thrust away */
         BF_SPELL_THRUST_AWAY => bolt(st, THRUST_AWAY, 0, cl * (8 + 1) / 2, BORG_ATTACK_FORCE, (cl / 10) + 1),
 
-        BF_SPELL_LIGHTNING_STRIKE => score_attack_spell(st, LIGHTNING_STRIKE, true, |st| {
+        BF_SPELL_LIGHTNING_STRIKE => score_attack_spell(st, LIGHTNING_STRIKE, SpellTargeting::Aimed, |st| {
             let blast = DruidBlast::Lightning(cl);
             let radius = blast.radius();
             let attack = choose_bolt_with_score(
@@ -5580,7 +5588,7 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
             (cl / 5) + 4,
         ),
 
-        BF_SPELL_VOLCANIC_ERUPTION => score_attack_spell(st, VOLCANIC_ERUPTION, false, |st| {
+        BF_SPELL_VOLCANIC_ERUPTION => score_attack_spell(st, VOLCANIC_ERUPTION, SpellTargeting::Unaimed, |st| {
             st.fight_attack.dmg_acc = 0;
             st.fight_attack.kill_acc = 0.0;
             let score = druid_blast_score(st, st.borg.c.y, st.borg.c.x, DruidBlast::Volcanic(cl), &mut Vec::new());
@@ -5627,7 +5635,7 @@ fn calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32) -> i32 {
         BF_SPELL_VAMPIRE_STRIKE => borg_attack_aux_vampire_strike(st),
 
         /* Spell - Dispel Life */
-        BF_PRAYER_DISPEL_LIFE if necromancer_spell_scoring() => score_attack_spell(st, DISPEL_LIFE, false, |st| {
+        BF_PRAYER_DISPEL_LIFE if necromancer_spell_scoring() => score_attack_spell(st, DISPEL_LIFE, SpellTargeting::UnaimedWithStagedTargets, |st| {
             score_dispel_life(st, ((cl * 3) + 1) / 2)
         }),
 
