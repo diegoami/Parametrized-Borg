@@ -530,7 +530,12 @@ pub(crate) struct Map {
 impl Map {
     /// The map while the mode applies; `None` otherwise (no restriction).
     pub(crate) fn of(st: &mut BorgState) -> Option<Map> {
-        if !active(st) {
+        // borg-reborn-rs (`explore_stair_exit_stranded`): teleported, or the up
+        // staircases unreachable: the safe area is a leash like the others, and
+        // it is off (no forced return, no filter on the exploration, the kills
+        // or the loot). The threat exit on a staircase (`leave_on_threat`)
+        // still applies.
+        if !active(st) || crate::borg_leash::stranded(st) {
             return None;
         }
         let (up, down) = usable_kinds(st);

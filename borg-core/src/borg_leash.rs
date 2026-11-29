@@ -221,8 +221,15 @@ pub fn stranded(st: &BorgState) -> bool {
 /// was lost) is not followed on.
 pub fn stranding_began(st: &mut BorgState) -> bool {
     let now = stranded(st);
-    let began = now && !st.leash.was_stranded;
-    st.leash.was_stranded = now;
+    stranding_step(&mut st.leash, now)
+}
+
+/// `stranding_began` for a Borg that is `now` stranded (or not): true on the
+/// think it becomes so, false while it stays so, and true again if it is
+/// freed and stranded afresh.
+fn stranding_step(l: &mut LeashState, now: bool) -> bool {
+    let began = now && !l.was_stranded;
+    l.was_stranded = now;
     began
 }
 
@@ -896,14 +903,28 @@ mod tests_1062 {
     /// teleport or a lost way to the up staircases strands the Borg.
     #[test]
     fn stranding_begins_once() {
+        // The transition, with the verdict given (the switch is off in tests).
+        let mut l = LeashState::default();
+        assert!(!stranding_step(&mut l, false), "never stranded");
+        assert!(stranding_step(&mut l, true), "entering stranding");
+        assert!(!stranding_step(&mut l, true), "the next think");
+        assert!(!stranding_step(&mut l, true));
+        assert!(!stranding_step(&mut l, false), "a route restored");
+        assert!(stranding_step(&mut l, true), "lost again: a fresh transition");
+        // A new level's state starts unstranded and not returning.
+        assert!(!LeashState::default().was_stranded && !LeashState::default().returning);
+    }
+
+    /// With the switch off (as in tests) nothing strands, so the wrapper
+    /// never reports a transition.
+    #[test]
+    fn the_wrapper_follows_the_verdict() {
         let mut st = BorgState::default();
         st.borg.trait_ = vec![0; BI_MAX as usize];
-        // The switch is off in tests: never stranded, never began.
+        st.borg.trait_[BI_CDEPTH as usize] = 3;
         st.leash.teleported = true;
-        assert!(!stranding_began(&mut st));
+        assert!(!stranded(&st) && !stranding_began(&mut st));
         assert!(!st.leash.was_stranded);
-        // A new level's state starts unstranded.
-        assert!(!LeashState::default().was_stranded && !LeashState::default().returning);
     }
 
     #[test]
