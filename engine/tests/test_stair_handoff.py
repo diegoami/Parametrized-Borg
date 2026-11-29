@@ -41,6 +41,9 @@ PINNED_TOWN_SETTINGS = [
     # not exempt with item_use_idle pinned off) and the intentional drinks
     # postdate these recorded routes.
     ("town_refused_kind_policy", 0), ("item_use_drink_experience", 0), ("item_use_star_enlightenment", 0),
+    # #1507-#1510: the wares' use rules postdate these recorded routes.
+    ("item_use_cure_light_staff", 0), ("item_use_second_sight", 0), ("item_use_emergency_mushroom", 0),
+    ("item_use_restoration_rod", 0), ("attack_dragons_breath_wand", 0), ("attack_dispel_undead_scroll", 0),
     # #1273: preserve the original lighting and inventory-use decisions.
     ("light_scroll_idle_spend", 0),
     # #1253: keep the recorded inventory actions and the turns they took.

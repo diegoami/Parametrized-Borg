@@ -2851,3 +2851,16 @@ borg_param_town_keep_last_class_book: 1
 # seed 212818316) died blind at CL17/DL7 holding three; its engine effect is
 # CURE:BLIND (object.txt). Hypothesis: no zoo measurement yet.
 borg_param_caution_blind_true_seeing: 1
+
+# #1507-#1510 (owner, 2026-11-29: "set them to one"): use for the attack and
+# utility wares the Borg never used, each with its use rule and each off the
+# never-used kinds (#443) while on, so the planner may buy and keep it. Every
+# one is a hypothesis: no zoo measurement yet (RULES 14). The Staff of Cure
+# Light Wounds cures confusion only with caution_confused_clw_cure, as the
+# potion.
+borg_param_item_use_cure_light_staff: 1
+borg_param_item_use_second_sight: 1
+borg_param_item_use_emergency_mushroom: 1
+borg_param_item_use_restoration_rod: 1
+borg_param_attack_dragons_breath_wand: 1
+borg_param_attack_dispel_undead_scroll: 1
