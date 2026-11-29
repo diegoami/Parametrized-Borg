@@ -38,7 +38,7 @@ use crate::borg_headers::borg_item_h::borg_item;
 use crate::borg_headers::borg_trait_h::{
     BI_AMISSILES, BI_AMMO_POWER, BI_AMMO_TVAL, BI_ASTFDEST, BI_ATELEPORTLVL, BI_ATPORTOTHER, BI_CARRY, BI_CCON, BI_CDEPTH,
     BI_CDEX, BI_CINT, BI_CLASS, BI_CLEVEL, BI_CSTR, BI_CURHP, BI_CWIS, BI_FOOD, BI_GOLD,
-    BI_GOOD_S_CHG, BI_ISFIXEXP, BI_ISFULL, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXCLEVEL, BI_MAXDEPTH,
+    BI_GOOD_S_CHG, BI_ISCONFUSED, BI_ISFIXEXP, BI_ISFULL, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXCLEVEL, BI_MAXDEPTH,
     BI_MAXHP, BI_MAXSP, BI_QUIVER_SLOTS, BI_SPEED, BI_WEIGHT,
 };
 use crate::headers::list_options_h::OPT_birth_randarts;
@@ -986,6 +986,14 @@ pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
     {
         return None;
     }
+    // Review of #1551 (P3): the step is optional, and a confused walk goes
+    // astray. player-util.c:player_confuse_dir turns 75% of the directions
+    // into a random one (cmd-cave.c:do_cmd_walk), into a square this loop
+    // did not check or a turn spent without moving. Wait for the confusion
+    // to pass; a drop from clear floor, above, is not held up.
+    if st.borg.tr(BI_ISCONFUSED) != 0 {
+        return Some(false);
+    }
     for direction in 0..8 {
         let nx = x + i32::from(engine::ddx_ddd(direction));
         let ny = y + i32::from(engine::ddy_ddd(direction));
@@ -1417,12 +1425,15 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
          * it lands, under the Borg. Off clear floor (stairs, a trap, a glyph,
          * a pile) the engine scatters it, and `pickup_always` takes it back
          * on the next step, so step to clear floor first, as `drop_surplus`
-         * does (#1397). The what-if scan left the traits of the pack
-         * without the item: examine the inventory again before leaving. */
+         * does (#1397). Review of #1551 (P2): the what-if scan restored the
+         * item but left the traits (speed, weight) of the last simulated
+         * removal, and the step weighs the danger of the grid it walks to
+         * by them: examine the real pack first. */
+        if fix {
+            crate::borg_trait::borg_notice(st, true);
+            fix = false;
+        }
         if let Some(stepped) = step_to_drop_floor(st) {
-            if fix {
-                crate::borg_trait::borg_notice(st, true);
-            }
             return stepped;
         }
 
@@ -1633,6 +1644,11 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         && danger_here(st) <= st.borg.tr(BI_CURHP) / 20
     {
         if let Some(slot) = crate::borg_light::lantern_shell_slot(st) {
+            // Review of #1562 (P2): this drop is ignored where it lands too, and
+            // `off_floor` above accepts a trap, a glyph or a pile.
+            if let Some(stepped) = step_to_drop_floor(st) {
+                return stepped;
+            }
             note_desc(st, "# Dropping empty lantern shell to make pack room ", slot as i32, ".");
             drop_ignored_pack_stack(st, slot as i32);
             return true;
@@ -1663,6 +1679,10 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
             (0..pack_size()).find(|&slot| crate::borg_spare_gear::inferior(st, slot as usize))
         };
         if let Some(slot) = spare {
+            // Review of #1562 (P2): as the empty shell above.
+            if let Some(stepped) = step_to_drop_floor(st) {
+                return stepped;
+            }
             note_desc(st, "# Dropping inferior spare to make pack room ", slot, ".");
             drop_ignored_pack_stack(st, slot);
             return true;
@@ -1894,6 +1914,17 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
             return true;
         }
 
+        /* borg-reborn-rs (#1549, as #1548): the drop is ignored where it lands,
+         * under the Borg. This routine runs only on plain floor
+         * (`off_floor`), but a trap, a glyph or a pile there still scatters
+         * the drop (obj-pile.c:drop_find_grid), and `pickup_always` takes it
+         * back. Step to clear floor first, as `drop_surplus` does (#1397). The
+         * inventory was examined above, so the step weighs danger by the
+         * real pack (review of #1551). */
+        if let Some(stepped) = step_to_drop_floor(st) {
+            return stepped;
+        }
+
         /* Message */
         note_desc(st, "# Dropping ", b_i, ".");
 
@@ -2093,6 +2124,15 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
         /* Attempt to consume it */
         if borg_consume(st, b_i) {
             return true;
+        }
+
+        /* borg-reborn-rs (#1549, as #1548): the drop is ignored where it lands,
+         * under the Borg; off clear floor (stairs, a trap, a glyph, a pile)
+         * the engine scatters it and `pickup_always` takes it back. Step to
+         * clear floor first, as `drop_surplus` does (#1397); the inventory
+         * was examined above (review of #1551). */
+        if let Some(stepped) = step_to_drop_floor(st) {
+            return stepped;
         }
 
         /* Message */

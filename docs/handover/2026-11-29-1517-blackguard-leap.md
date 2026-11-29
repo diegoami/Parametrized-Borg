@@ -27,3 +27,6 @@ in the branch-name convention.
 The Track P8 borg-zoo exit run will cover Leap at the shipped 10 HP floor
 as part of the combined Track P build. An isolated on/off comparison has
 not been run.
+
+The CI smoke suite plays Warrior, Mage and Priest. Blackguard gameplay
+coverage is planned for the Track P8 borg-zoo run.
