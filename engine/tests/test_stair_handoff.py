@@ -66,7 +66,7 @@ PINNED_TOWN_SETTINGS = [
     ("town_multicure_percent", 0),
     # #1503 (owner, 2026-11-29): the caps on Phase Door, Word of Recall and Detect
     # Invisible postdate these routes.
-    ("town_phase_max", 0), ("town_recall_max", 0), ("town_invisible_max", 0),
+    ("town_phase_max", 0), ("town_recall_max", 0), ("town_invisible_max", 0), ("town_teleport_max", 0),
     # #1503 (owner, 2026-11-29): the rows' rise with the purse postdates these routes.
     ("town_wealth_healing_copies", 0), ("town_wealth_escape_copies", 0), ("town_wealth_cures_copies", 0), ("town_wealth_gear_percent", 0), ("town_wealth_all_percent", 0),
     ("town_wealth_healing_percent", 0), ("town_wealth_escape_percent", 0), ("town_wealth_protection_percent", 0),

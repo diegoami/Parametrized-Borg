@@ -1434,6 +1434,8 @@ borg_param_town_phase_reserve: 3
 borg_param_town_phase_max: 15
 borg_param_town_recall_max: 5
 borg_param_town_invisible_max: 5
+# Teleportation and Teleport Level scrolls (owner: teleports are escapes too): 8 of each.
+borg_param_town_teleport_max: 8
 
 # What a large purse wants (#1503, owner, 2026-11-29: borgs "sitting on" a big
 # purse "and not covering their needs"; value rising, not linearly, with the money to
@@ -1462,6 +1464,12 @@ borg_param_town_invisible_max: 5
 #   reserve; town_phase_max rises with it). Valued, not a carry floor.
 # Gear (armor, weapons, rings: borg_town_w_power) has its own ramp, carried in the
 # model as a policy row. 0 = off. The order of the thresholds is the order of need.
+# The curve's steepness (owner: "the curve is more important" than the thresholds):
+# the ramp is the maximum times x^k/(1+x^k), x the gold past the threshold over the
+# threshold. Nothing at the threshold and half the maximum at twice it whatever k; k
+# sets how sharply it turns: 1 rises at once and saturates slowly, 2 starts gently and
+# saturates quickly, 4 is flat, then steep near twice the threshold, then flat.
+borg_param_town_wealth_curve_power: 2
 borg_param_town_wealth_healing_from: 3000
 borg_param_town_wealth_healing_percent: 100
 borg_param_town_wealth_healing_copies: 4

@@ -2135,11 +2135,25 @@ fn wealth_copies(gold: i64, from: i64, copies: i64) -> i32 {
     i32::try_from(wealth_ramp(gold, from, copies)).unwrap_or(0)
 }
 
-/// `max` times the ramp x*x / (1 + x*x), rounded, 0 up to `from` or with either 0.
+/// `max` times the ramp x^k / (1 + x^k), rounded, with `k` = `town_wealth_curve_power`
+/// (2 shipped), 0 up to `from` or with either 0.
 pub(crate) fn wealth_ramp(gold: i64, from: i64, max: i64) -> i64 {
+    wealth_ramp_k(gold, from, max, param(Param::town_wealth_curve_power))
+}
+
+/// The ramp for a given steepness `k` (1..=4): x is the gold past `from` over
+/// `from`, and the curve is `max` times x^k / (1 + x^k). Half of `max` at twice
+/// `from` whatever `k` (x = 1); `k` only sets how sharply it turns there. k = 1 rises
+/// at once and saturates slowly, k = 2 (shipped) starts gently and saturates
+/// quickly, k = 4 is flat, then steep around twice `from`, then flat again. The
+/// table is in docs/CALIBRATION.md.
+pub(crate) fn wealth_ramp_k(gold: i64, from: i64, max: i64, k: i32) -> i64 {
     if from <= 0 || max <= 0 || gold <= from { return 0; }
     let x = (i128::from(gold) - i128::from(from)) * 1000 / i128::from(from);
-    let ramp = x * x * 1000 / (x * x + 1_000_000);
+    let k = k.clamp(1, 4);
+    let mut xk = 1000_i128;
+    for _ in 0..k { xk = xk * x / 1000; }
+    let ramp = xk * 1000 / (xk + 1000);
     ((i128::from(max) * ramp + 500) / 1000) as i64
 }
 
@@ -2242,6 +2256,11 @@ fn purchase_cap(st: &BorgState, tval: u32, sval: i32) -> Option<i32> {
         (param(Param::town_recall_max), param(Param::town_recall_reserve))
     } else if sval == v.sv_scroll_detect_invis {
         (param(Param::town_invisible_max), param(Param::town_prepared_invisible))
+    } else if sval == v.sv_scroll_teleport || sval == v.sv_scroll_teleport_level {
+        // borg-reborn-rs (#1503, owner: teleports are escapes too): each of the two
+        // escape scrolls (Teleportation, Teleport Level) up to the cap, never fewer
+        // than the escape reserve the Borg keeps (`caution_reserve_escape_count`).
+        (param(Param::town_teleport_max), param(Param::caution_reserve_escape_count))
     } else { return None };
     cap_with_floor(cap, floor)
 }
@@ -3082,6 +3101,24 @@ mod tests {
         m.curves[PHASE][1] = 0;
         scale_for_wealth(&mut m, percents);
         assert_eq!(m.curves[PHASE][1], 0, "a row with no weight stays without");
+    }
+
+    /// #1503 (owner: the curve is more important than the threshold): the steepness
+    /// sets only how sharply the ramp turns: always nothing at `from`, half at twice
+    /// `from`, rising with the purse, never past the maximum.
+    #[test]
+    fn the_ramp_steepness_changes_the_turn_not_the_half_point() {
+        for k in 1..=4 {
+            assert_eq!(wealth_ramp_k(3000, 3000, 100, k), 0, "k {k}: nothing at the threshold");
+            assert_eq!(wealth_ramp_k(6000, 3000, 100, k), 50, "k {k}: half at twice the threshold");
+            let r: Vec<i64> = [3500, 4500, 6000, 9000, 15_000, 60_000].iter().map(|&g| wealth_ramp_k(g, 3000, 100, k)).collect();
+            assert!(r.windows(2).all(|w| w[0] <= w[1]) && r[5] <= 100, "k {k}: monotone and bounded: {r:?}");
+        }
+        let early = |k| wealth_ramp_k(4500, 3000, 100, k);
+        assert!(early(1) > early(2) && early(2) > early(3) && early(3) >= early(4), "a steeper k starts later");
+        let late = |k| wealth_ramp_k(12_000, 3000, 100, k);
+        assert!(late(1) < late(2) && late(2) < late(3) && late(3) < late(4), "and saturates sooner");
+        assert_eq!(wealth_ramp_k(6000, 3000, 100, 9), wealth_ramp_k(6000, 3000, 100, 4), "k is clamped to 1..=4");
     }
 
     /// #1503: the gear weight's rise travels in the model's own row, after the
