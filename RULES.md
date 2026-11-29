@@ -37,18 +37,24 @@ whatever the model.
    **Merging once the owner has said so** (owner, 2026-11-29, #1506: the
    merge was refused by the rules of `track-p`). A protected branch can
    require more than green CI on the PR head: `track-p` requires
-   `engine-full` on a branch that is up to date with it. After the owner's
-   word the session:
-   1. merges the base into the PR branch (never a rebase or a force-push),
-      and refreshes `scripts/check-param-citations.py --fix` when the merge
-      moved lines in `borg-core/`;
+   `engine-full` on a branch that is up to date with it. This is for a
+   **task branch**. A pinned promotion (rule 1, for example `track-p` →
+   `main`) is the reviewed head itself: the session never updates it, and
+   any change to it goes back through review. After the owner's word on a
+   task branch the session:
+   1. merges the base into the PR branch (never a rebase or a force-push)
+      and, when the merge moved lines in `borg-core/`, runs
+      `scripts/check-param-citations.py --fix`;
    2. runs the quick checks on the result (CI's `cargo` commands, and the
-      task's own checks) and pushes the merge commit;
-   3. waits for every check on that head (its three `engine-full` shards run
-      at once, about five minutes in all);
-   4. merges with a merge commit pinned to the head it checked
+      task's own checks), **commits whatever the fixer or a check changed**,
+      and pushes, so that CI receives the files that were tested;
+   3. waits for every check on the resulting head (its three `engine-full`
+      shards run at once, about five minutes in all);
+   4. merges with a merge commit pinned to that head
       (`gh api -X PUT repos/<owner>/<repo>/pulls/<n>/merge -f
-      merge_method=merge -f sha=<head>`);
+      merge_method=merge -f sha=<head>`). If the base advanced while the
+      checks ran, GitHub refuses the merge even with every check passed:
+      repeat steps 1 to 4 on the new head;
    5. closes the task issue by hand after a `track-p` merge (rule 1),
       removes the worktree (rule 5a) and unsubscribes from the PR.
 

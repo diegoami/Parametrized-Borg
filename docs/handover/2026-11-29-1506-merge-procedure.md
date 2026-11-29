@@ -26,6 +26,12 @@ rules of ours" while #1506 was open.
   owner chose this form (the procedure only) over making "merge when green" a
   standing instruction or merging on a posted review.
 
+- From a review of the PR: the procedure is scoped to task branches (a
+  pinned promotion is the reviewed head and is never updated by a session);
+  the commit of the fixer's changes is explicit, so CI receives what was
+  tested (#1506 needed a separate citation commit); and a base that advances
+  during the wait sends the session back to step 1 for the new head.
+
 ## Left
 
 - Nothing. There is no task issue for this change; it came from the
