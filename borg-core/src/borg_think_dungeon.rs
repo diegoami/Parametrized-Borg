@@ -806,15 +806,24 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     let any_stair = crate::borg_leash::any_stair(st);
     if !st.borg.goal.less {
         st.leash.return_any = false;
+        st.leash.returning = false;
     }
-    // borg-reborn-rs (`explore_stair_exit_stranded`): a walk back this leash
-    // started ends when the Borg is teleported or loses its way to the up
-    // staircases (`return_leash_with` is off then).
-    if st.leash.return_any && st.borg.goal.less && crate::borg_leash::stranded(st) {
+    // borg-reborn-rs (`explore_stair_exit_stranded`): when the Borg is
+    // teleported or loses its way to the up staircases, a committed
+    // stair-anchored exploration flow is dropped, so exploration plans again
+    // (C's methods), and a walk back this leash started ends
+    // (`return_leash_with` is off then). `returning` marks the leash's own
+    // return in either stair mode; the depth correction's climb stays.
+    if crate::borg_leash::stranding_began(st) && i32::from(st.borg.goal.type_0) == GOAL_DARK {
+        borg_note(st, "# Stranded (teleported, or no route to an up staircase): exploring on afresh.");
+        st.borg.goal.type_0 = 0;
+    }
+    if st.leash.returning && st.borg.goal.less && crate::borg_leash::stranded(st) {
         borg_note(st, "# Leash off (teleported, or no route to an up staircase): no return to the stairs.");
         st.borg.goal.less = false;
         st.borg.goal.type_0 = 0;
         st.leash.return_any = false;
+        st.leash.returning = false;
     }
     if let Some(leash) = return_leash_with(st, any_stair) {
         /* Check for an existing "up stairs" */
@@ -834,6 +843,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
                 /* Start returning */
                 st.borg.goal.less = true;
                 st.leash.return_any = any_stair;
+                st.leash.returning = true;
             }
         }
         /* Clear the flag to Return to the upstair-- we are close enough now */
@@ -845,6 +855,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
             st.borg.goal.less = false;
             st.borg.goal.type_0 = 0;
             st.leash.return_any = false;
+            st.leash.returning = false;
         }
     }
 

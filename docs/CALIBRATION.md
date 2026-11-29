@@ -8232,7 +8232,7 @@ It does not read Recall: that is `flow_leash_teleported_recall`.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `explore_stair_exit_stranded` | 0 | flag | 0–1 | `borg_leash.rs:199` |
+| `explore_stair_exit_stranded` | 0 | flag | 0–1 | `borg_leash.rs:206` |
 
 ## More food and light while breadth-first exploration applies (#1110)
 

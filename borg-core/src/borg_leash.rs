@@ -74,6 +74,13 @@ pub struct LeashState {
     /// A teleport (`is_teleport`) happened on this level, seen with
     /// `explore_stair_exit_stranded` on (`stranded`).
     pub teleported: bool,
+    /// The return leash started the walk back that `goal.less` now holds
+    /// (with or without `flow_leash_any_stair`; `return_any` says only which
+    /// staircases it goes to). Other reasons for `goal.less` (the depth
+    /// correction's climb) leave it false, so stranding ends only this one.
+    pub returning: bool,
+    /// The Borg was stranded (`stranded`) at the last `stranding_began`.
+    pub was_stranded: bool,
     /// Up staircases are known and the Borg has no walkable route over
     /// known terrain to any of them, as of the last update; with
     /// `explore_stair_exit_stranded` on (`stranded`).
@@ -206,6 +213,17 @@ fn exit_stranded() -> bool {
 /// known and none is reachable (`LeashState::up_lost`).
 pub fn stranded(st: &BorgState) -> bool {
     stranded_verdict(exit_stranded(), st.borg.tr(BI_CDEPTH), st.leash.teleported, st.leash.up_lost)
+}
+
+/// Once per dungeon think: did stranding begin since the last call? The
+/// think then drops the committed stair-anchored exploration flow, so a flow
+/// planned before the teleport (or before the route to the up staircases
+/// was lost) is not followed on.
+pub fn stranding_began(st: &mut BorgState) -> bool {
+    let now = stranded(st);
+    let began = now && !st.leash.was_stranded;
+    st.leash.was_stranded = now;
+    began
 }
 
 fn stranded_verdict(on: bool, depth: i32, teleported: bool, up_lost: bool) -> bool {
@@ -876,6 +894,18 @@ mod tests_1062 {
 
     /// `explore_stair_exit_stranded`: in the dungeon, with the switch on, a
     /// teleport or a lost way to the up staircases strands the Borg.
+    #[test]
+    fn stranding_begins_once() {
+        let mut st = BorgState::default();
+        st.borg.trait_ = vec![0; BI_MAX as usize];
+        // The switch is off in tests: never stranded, never began.
+        st.leash.teleported = true;
+        assert!(!stranding_began(&mut st));
+        assert!(!st.leash.was_stranded);
+        // A new level's state starts unstranded.
+        assert!(!LeashState::default().was_stranded && !LeashState::default().returning);
+    }
+
     #[test]
     fn stranded_verdict_reads_its_facts() {
         assert!(stranded_verdict(true, 3, true, false));
