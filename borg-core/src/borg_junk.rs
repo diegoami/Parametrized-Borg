@@ -1905,6 +1905,17 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
             return true;
         }
 
+        /* borg-reborn-rs (#1549, as #1548): the drop is ignored where it lands,
+         * under the Borg. This routine runs only on plain floor
+         * (`off_floor`), but a trap, a glyph or a pile there still scatters
+         * the drop (obj-pile.c:drop_find_grid), and `pickup_always` takes it
+         * back. Step to clear floor first, as `drop_surplus` does (#1397). The
+         * inventory was examined above, so the step weighs danger by the
+         * real pack (review of #1551). */
+        if let Some(stepped) = step_to_drop_floor(st) {
+            return stepped;
+        }
+
         /* Message */
         note_desc(st, "# Dropping ", b_i, ".");
 
@@ -2104,6 +2115,15 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
         /* Attempt to consume it */
         if borg_consume(st, b_i) {
             return true;
+        }
+
+        /* borg-reborn-rs (#1549, as #1548): the drop is ignored where it lands,
+         * under the Borg; off clear floor (stairs, a trap, a glyph, a pile)
+         * the engine scatters it and `pickup_always` takes it back. Step to
+         * clear floor first, as `drop_surplus` does (#1397); the inventory
+         * was examined above (review of #1551). */
+        if let Some(stepped) = step_to_drop_floor(st) {
+            return stepped;
         }
 
         /* Message */
