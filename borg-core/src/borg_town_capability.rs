@@ -1780,7 +1780,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         let own = |p: Param| { let v = param(p); if v > 0 && dear { v } else { percent } };
         // borg-reborn-rs (#1503): a purse to spare wants more copies of the
         // protection remedies (`wealth_extra`), valued, not a carry floor.
-        let rich = wealth_extra(gold_after_urgent, Param::town_wealth_protection_from, Param::town_wealth_protection_copies);
+        let rich = wealth_extra(gold_after_urgent, Param::town_wealth_cures_from, Param::town_wealth_cures_copies);
         for (row, copies, row_percent) in [(PREP_POISON, Param::town_prepared_poison, own(Param::town_prepared_poison_percent)),
             (PREP_CURSE, Param::town_prepared_curse, percent),
             (PREP_INVISIBLE, Param::town_prepared_invisible, percent), (PREP_CONFUSION, Param::town_prepared_confusion, percent),
@@ -2070,10 +2070,12 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let ramp = |from: Param, percent: Param| wealth_ramp(gold_after_urgent, i64::from(param(from)), i64::from(param(percent)));
     scale_for_wealth(&mut model, [
         ramp(Param::town_wealth_healing_from, Param::town_wealth_healing_percent),
+        ramp(Param::town_wealth_cures_from, Param::town_wealth_cures_percent),
         ramp(Param::town_wealth_escape_from, Param::town_wealth_escape_percent),
         ramp(Param::town_wealth_protection_from, Param::town_wealth_protection_percent),
         ramp(Param::town_wealth_speed_from, Param::town_wealth_speed_percent),
         ramp(Param::town_wealth_stats_from, Param::town_wealth_stats_percent),
+        ramp(Param::town_wealth_upkeep_from, Param::town_wealth_upkeep_percent),
         ramp(Param::town_wealth_all_from, Param::town_wealth_all_percent),
     ]);
     // borg-reborn-rs (review of #1474, P1, P2): the tail percents this plan is
@@ -2134,7 +2136,7 @@ fn wealth_copies(gold: i64, from: i64, copies: i64) -> i32 {
 }
 
 /// `max` times the ramp x*x / (1 + x*x), rounded, 0 up to `from` or with either 0.
-fn wealth_ramp(gold: i64, from: i64, max: i64) -> i64 {
+pub(crate) fn wealth_ramp(gold: i64, from: i64, max: i64) -> i64 {
     if from <= 0 || max <= 0 || gold <= from { return 0; }
     let x = (i128::from(gold) - i128::from(from)) * 1000 / i128::from(from);
     let ramp = x * x * 1000 / (x * x + 1_000_000);
@@ -2143,23 +2145,31 @@ fn wealth_ramp(gold: i64, from: i64, max: i64) -> i64 {
 
 /// The need categories whose weights rise with the purse, each on its own ramp
 /// (`scale_for_wealth`); the last takes every other row.
-const WEALTH_CATEGORIES: usize = 6;
+const WEALTH_CATEGORIES: usize = 8;
 
-/// borg-reborn-rs (#1503): a capability row's wealth category: 0 healing, 1 escape
-/// (Recall and the teleports included), 2 protection (the resists, the combat buff
-/// and the remedies), 3 speed, 4 the stat potions, 5 every other row (the Black
-/// Market's wares are in whichever their effect puts them). None for a knee row
-/// (`STAPLES`, `HEAL_KINDS`: their weight encodes a decay) and the policy rows.
+/// borg-reborn-rs (#1503): a capability row's wealth category, in the order they
+/// start to matter: 0 healing (restore life levels included), 1 affliction cures
+/// (poison, confusion, blindness, fear, cuts, stun, Remove Curse and the prepared
+/// remedy rows), 2 escape (Recall and the teleports included), 3 protection (the
+/// resists and the combat buff), 4 speed, 5 the stat potions, 6 upkeep (enchantment,
+/// identification, recharging, gain experience, the restore-stat reserve, books,
+/// banishment, destruction), 7 every other row (light, food, detection, and so on;
+/// the Black Market's wares are in whichever their effect puts them). None for a
+/// knee row (`STAPLES`, `HEAL_KINDS`: their weight encodes a decay) and the policy
+/// rows.
 fn wealth_category(id: usize) -> Option<usize> {
     if id >= TAIL_POLICY || STAPLES.iter().any(|&(_, row)| row == id) || HEAL_KINDS.contains(&id) { return None; }
     Some(match id {
-        HEAL | HEAL_RESERVE | WOUNDS | PREP_CCW | FIRST_CURE | CSW_RESERVE => 0,
-        PHASE | PHASE_RESERVE | RECALL | RECALL_RESERVE | TELEPORT | LEVEL | OTHER | DEV_ESCAPE => 1,
-        FIRE | COLD | RESPOIS | ACID | ELEC | BUFF | POISON | CONFUSION | BLIND | FEAR | CUT | STUN
-            | PREP_POISON | PREP_CONFUSION | PREP_FEAR | PREP_NEUTRALIZE => 2,
-        SPEED => 3,
-        i if (STATS..STATS + 5).contains(&i) => 4,
-        _ => 5,
+        HEAL | HEAL_RESERVE | WOUNDS | PREP_CCW | FIRST_CURE | CSW_RESERVE | EXPERIENCE | RESTORE_LIFE_RESERVE => 0,
+        POISON | CONFUSION | BLIND | FEAR | CUT | STUN | CURSE
+            | PREP_POISON | PREP_CURSE | PREP_CONFUSION | PREP_FEAR | PREP_NEUTRALIZE => 1,
+        PHASE | PHASE_RESERVE | RECALL | RECALL_RESERVE | TELEPORT | LEVEL | OTHER | DEV_ESCAPE => 2,
+        FIRE | COLD | RESPOIS | ACID | ELEC | BUFF => 3,
+        SPEED => 4,
+        i if (STATS..STATS + 5).contains(&i) => 5,
+        ENCHANT | IDENTIFY | RECHARGE | RECHARGE_TARGET | GAIN_EXPERIENCE | RESTORE_STAT_RESERVE | BANISH | DESTROY => 6,
+        i if (BOOKS..BOOKS + 9).contains(&i) => 6,
+        _ => 7,
     })
 }
 
@@ -3044,28 +3054,33 @@ mod tests {
     }
 
     /// #1503, owner: every object rises in value with the purse, each category on its
-    /// own ramp, the staples (knee rows) and the policy rows not at all. Recall, the
-    /// teleports, the resists, speed and the stat potions are in.
+    /// own ramp, the staples (knee rows) and the policy rows not at all. Affliction
+    /// cures, Recall, the teleports, the resists, speed, the stat potions, restore
+    /// life levels, enchantment and identification are all in a category.
     #[test]
     fn every_row_weighs_more_with_a_large_purse_by_category_except_knees_and_policies() {
         let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 1000, UNIT, 0, 0]).collect(), supplies: Vec::new() };
         let before = m.curves.clone();
         scale_for_wealth(&mut m, [0; WEALTH_CATEGORIES]);
         assert_eq!(m.curves, before, "0 = off");
-        scale_for_wealth(&mut m, [10, 20, 30, 40, 50, 60]);
+        let percents = [10, 20, 30, 40, 50, 60, 70, 80];
+        scale_for_wealth(&mut m, percents);
         for id in 0..COUNT {
-            let want = match wealth_category(id) { Some(c) => 1000 + 100 * (c as i64 + 1), None => 1000 };
+            let want = match wealth_category(id) { Some(c) => 1000 + 10 * percents[c], None => 1000 };
             assert_eq!(m.curves[id][1], want, "{} ({id})", NAMES[id]);
         }
-        for (id, c) in [(HEAL, 0), (PREP_CCW, 0), (PHASE, 1), (RECALL, 1), (TELEPORT, 1), (LEVEL, 1), (FIRE, 2), (BUFF, 2),
-            (POISON, 2), (SPEED, 3), (STATS, 4), (STATS + 4, 4), (LIGHT, 5), (ATTACK, 5), (BOOKS, 5), (MONSTERS, 5)] {
+        for (id, c) in [(HEAL, 0), (PREP_CCW, 0), (EXPERIENCE, 0), (RESTORE_LIFE_RESERVE, 0),
+            (POISON, 1), (CONFUSION, 1), (BLIND, 1), (FEAR, 1), (CUT, 1), (STUN, 1), (CURSE, 1), (PREP_POISON, 1), (PREP_CURSE, 1),
+            (PHASE, 2), (RECALL, 2), (TELEPORT, 2), (LEVEL, 2), (FIRE, 3), (RESPOIS, 3), (BUFF, 3), (SPEED, 4), (STATS, 5), (STATS + 4, 5),
+            (ENCHANT, 6), (IDENTIFY, 6), (RECHARGE, 6), (GAIN_EXPERIENCE, 6), (RESTORE_STAT_RESERVE, 6), (BOOKS, 6),
+            (LIGHT, 7), (FOOD, 7), (ATTACK, 7), (MONSTERS, 7), (INVISIBLE, 7)] {
             assert_eq!(wealth_category(id), Some(c), "{}", NAMES[id]);
         }
         for id in [STAPLE_CLW, STAPLE_CSW, STAPLE_CCW, STAPLE_PHASE, STAPLE_OIL, STAPLE_FOOD, STAPLE_LIGHT, TAIL_POLICY, MULTI_CURE, WEALTH_POLICY] {
             assert_eq!(wealth_category(id), None, "{} is not scaled", NAMES[id]);
         }
         m.curves[PHASE][1] = 0;
-        scale_for_wealth(&mut m, [10, 20, 30, 40, 50, 60]);
+        scale_for_wealth(&mut m, percents);
         assert_eq!(m.curves[PHASE][1], 0, "a row with no weight stays without");
     }
 
