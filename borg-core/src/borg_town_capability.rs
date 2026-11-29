@@ -552,6 +552,11 @@ impl Model {
     fn value(&self, id: usize, r: &[i64; 5], amount: i64) -> i64 {
         let knee = STAPLES.iter().find(|&&(cap, _)| cap == id).and_then(|&(_, row)| self.curves.get(row)).and_then(knee_of);
         match knee {
+            // borg-reborn-rs (#1564, review of 08f40938, P2): the food floor is a
+            // requirement in physical nutrition, so the knee starts no lower than
+            // it: four Remove Hunger scrolls and a Hard Biscuit (150) meet the
+            // five-ration floor, not 144 of it.
+            Some(k) if id == FOOD && r[2] < 0 => coverage_with(r, decayed(amount, k.free.max(-r[2]), k.per_copy, k.decay), self.tails()),
             Some(k) => coverage_with(r, decayed(amount, k.free, k.per_copy, k.decay), self.tails()),
             None => coverage_with(r, amount, self.tails()),
         }
@@ -3890,6 +3895,21 @@ mod tests {
         assert!(buy(&m) > 0, "four scrolls leave a gap");
         m.curves[FOOD][3] += ration;
         assert_eq!(buy(&m), 0, "one ration closes it");
+        // Review of 08f40938, P2: with the shipped knee (town_staple_food 4,
+        // town_staple_decay_percent 80) the floor is still physical: four
+        // scrolls and a Hard Biscuit (10) are 150, so a biscuit or a ration on
+        // offer adds nothing; three scrolls and a biscuit (115) still buy.
+        let biscuit = effect_supply(&[(EF_NOURISH as u16, 0, 10), (EF_CRUNCH as u16, 0, 0)], 20, 1000)[0].1;
+        m.curves[STAPLE_FOOD] = [STAPLE_FOOD as i64, knee_row(80, ration), -4 * ration, 0, 0];
+        m.curves[FOOD][3] = 4 * scroll + biscuit;
+        assert_eq!(decayed(150 * UNIT, 4 * ration, ration, 80), 144 * UNIT, "the knee alone credits 144");
+        assert_eq!(m.gain(&[(FOOD, biscuit)]), 0, "the floor is met: no biscuit");
+        assert_eq!(buy(&m), 0, "the floor is met: no ration");
+        m.curves[FOOD][3] = 3 * scroll + biscuit;
+        assert!(buy(&m) > 0, "115 of 150: a ration");
+        // Past the floor (a long trip's positive demand) the knee decays as before.
+        m.curves[FOOD] = [FOOD as i64, w_food, 10 * ration, 6 * ration, 0];
+        assert!(m.value(FOOD, &m.curves[FOOD].clone(), 6 * ration) < coverage(&m.curves[FOOD], 6 * ration));
     }
     #[test]
     fn replenishment_competes_with_existing_and_substitute_stock() {
