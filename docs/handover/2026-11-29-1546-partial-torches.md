@@ -92,6 +92,26 @@ Brightness, while it burns a 4,791-turn torch.
 Not checked: a game that reaches the case (the Cemetery save was not
 reloaded), and the zoo.
 
+### Review (GPT-6, Codex, pinned to 0929d92d)
+
+- P2, drop on clear floor: the dungeon drop of a partly used torch
+  (`borg_drop_inferior_spare`) and the pack-room drop that reaches it through
+  `surplus_light` (`borg_drop_hole`) now step to clear floor first
+  (`step_to_drop_floor`), as `drop_surplus` does; with no clear grid next to
+  the Borg the pack-room path looks for other room. The town path already went
+  through `drop_surplus`.
+- P2, cursed light: `uncursed_light_replacement` takes the partial-first
+  setting (`borg_cursed::Removal::next` passes it), so a harmful torch is
+  replaced by the 3,116-turn partial torch before a full Torch of Brightness;
+  `a_cursed_torch_is_replaced_by_the_partial_torch_first` checks both values.
+- P3, reference identity: already addressed at 6d77ee29. The reference was
+  re-recorded on 1421176f, where both switches ship on, and `pborg.yaml` has
+  not changed since (`REFERENCE`'s run configurations match). Smoke at the
+  fixed head is 4/4 identical to it.
+
+The step to clear floor is unit-tested only through the existing
+`drop_lands_here` tests; no smoke game reaches either drop.
+
 ### What is left / for the owner
 
 - The radius the Brightness torch would add is given up while partial torches
