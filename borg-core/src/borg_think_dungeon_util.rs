@@ -1181,6 +1181,23 @@ pub fn borg_leave_level(st: &mut BorgState, mut bored: bool) -> bool {
     false
 }
 
+/// #1445: the depth `leave_town` checks a Recall departure at, or `None` when
+/// it takes the town stairs (DL1) instead: too shallow to Recall, fewer than
+/// three Recalls, no destination. Keep in step with `leave_town` below. The
+/// DL100 `borg_restock` refusal is not applied (it needs `&mut`); a crawl
+/// there only leaves Home stock withdrawn for nothing.
+pub(crate) fn recall_check_depth(st: &BorgState) -> Option<i32> {
+    let min_recall_depth = if st.cfg(BORG_WORSHIPS_GOLD) != 0 { 10 } else { 8 };
+    recall_check_depth_of(st.borg.tr(BI_MAXDEPTH), min_recall_depth, st.borg.tr(BI_RECALL),
+        engine::town_recall_destination().map(i32::from),
+        crate::params::value(crate::params::Param::town_recall_prepared_depth_percent))
+}
+
+fn recall_check_depth_of(max_depth: i32, min_recall_depth: i32, recalls: i32, destination: Option<i32>, percent: i32) -> Option<i32> {
+    if max_depth < min_recall_depth || recalls < 3 { return None; }
+    destination.map(|depth| depth * percent / 100)
+}
+
 /// The town part of `borg_leave_level` (C returns from it in every case).
 fn leave_town(st: &mut BorgState, bored: bool) -> bool {
     /* Cancel rising */
@@ -3635,4 +3652,19 @@ pub(crate) fn run_recovery_mana_loop_regression(st: &mut BorgState, on: bool) ->
     // This test-only process owns a fabricated Borg observation. End before
     // its queued keys can be applied to the live engine's unrelated cave.
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod recall_departure_tests {
+    use super::recall_check_depth_of;
+
+    /// #1445: a saved DL30 does not mean a Recall: fewer than three Recalls take the stairs.
+    #[test]
+    fn the_recall_departure_needs_depth_recalls_and_a_destination() {
+        assert_eq!(recall_check_depth_of(30, 8, 3, Some(30), 100), Some(30));
+        assert_eq!(recall_check_depth_of(30, 8, 2, Some(30), 100), None, "fewer than three Recalls");
+        assert_eq!(recall_check_depth_of(7, 8, 3, Some(7), 100), None, "not deep enough");
+        assert_eq!(recall_check_depth_of(30, 8, 3, None, 100), None, "no destination");
+        assert_eq!(recall_check_depth_of(30, 8, 3, Some(30), 80), Some(24), "the prepared-depth percent");
+    }
 }
