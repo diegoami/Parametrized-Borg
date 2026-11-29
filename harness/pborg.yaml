@@ -458,6 +458,9 @@ borg_param_town_stat_trade_floor: 1
 # kinds, the refused stat trades, an Unlight class's Light scroll and torch)
 # across the shop, the pack and Home, and the floor. Shipped on (RULES 28).
 borg_param_town_refused_kind_policy: 1
+# #1557: no cure is bought or kept for an affliction a durable protection
+# (race, class, worn gear) prevents; other roles of the item still count.
+borg_param_town_covered_cures: 1
 # #1373, #1374: drink a known Potion of Experience, and a known Potion of
 # *Enlightenment* (which then also leaves the never-used kinds), on purpose.
 # Shipped on (RULES 28).
