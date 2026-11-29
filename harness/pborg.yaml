@@ -1358,6 +1358,7 @@ borg_param_light_spare_lanterns: 1
 # Dark-entry detection (#796): opt in below the spell level gate while retaining response SP.
 borg_param_light_hallway_repeat_guard: 1
 borg_param_light_detect_dark_entry: 0
+borg_param_light_detect_life: 1
 borg_param_light_detect_dark_entry_reserve_sp: 2
 
 # No detection prayer by panel at low level (#685, owner 2026-11-19): below
@@ -1956,6 +1957,9 @@ borg_param_escape_fox_form_stand_speed: 10
 borg_param_escape_fox_form_town: 1
 borg_param_escape_fox_form_town_max_level: 20
 borg_param_escape_fox_form_town_min_steps: 10
+
+# Use Bat Form for safe Necromancer scouting and staircase retreats.
+borg_param_escape_bat_form: 1
 
 # #694 (owner: "make the druid learn this spell first"): the rating Fox Form
 # is studied by. C rates it 5, below the 50 a spell needs unless the Borg is
