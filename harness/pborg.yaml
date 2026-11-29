@@ -2767,3 +2767,9 @@ borg_param_poison_cure_pending_percent: 50
 borg_param_town_book_lookahead_levels: 1
 # Keep the last owned copy of each class spellbook, including dungeon books.
 borg_param_town_keep_last_class_book: 1
+
+# #1498 (owner, 2026-11-29: "it must be set to one"): a Potion of True Seeing
+# is the last item of the blind-cure chain. A Warrior (zoo run 46223496874,
+# seed 212818316) died blind at CL17/DL7 holding three; its engine effect is
+# CURE:BLIND (object.txt). Hypothesis: no zoo measurement yet.
+borg_param_caution_blind_true_seeing: 1
