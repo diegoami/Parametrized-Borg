@@ -197,9 +197,28 @@ pub(crate) fn capability_of(st: &BorgState, item: &borg_item) -> Option<Capabili
 /// The copies a stack counts for: the charges of a staff or wand, else the
 /// stack size.
 pub(crate) fn copies_of(item: &borg_item) -> i32 {
+    copies_in(item, i32::from(item.iqty))
+}
+
+/// PR #1479 review: the copies `qty` objects of `item`'s stack carry: for a
+/// staff or wand the charges they take with them (obj-pile.c
+/// `object_copy_amt`: `pval * amt / number`), else `qty`.
+pub(crate) fn copies_in(item: &borg_item, qty: i32) -> i32 {
     if matches!(u32::from(item.tval), TV_STAFF | TV_WAND) {
-        i32::from(item.pval).max(0)
-    } else { i32::from(item.iqty) }
+        let number = i32::from(item.iqty).max(1);
+        (i32::from(item.pval).max(0) * qty.clamp(0, number) / number).max(0)
+    } else { qty.max(0) }
+}
+
+/// PR #1479 review: the objects of a carried stack the planner may put at Home:
+/// what the #1417 gate reserve keeps carried stays, and of a reserved book one
+/// copy goes at a time (`borg_town_utility`'s floors for these facts). A stack
+/// with none is no candidate for a Home slot.
+fn depositable(k: &KitItem) -> i32 {
+    let gate = k.gate_reserve.map_or(0, |keep| keep.min(k.qty));
+    let book = i32::from(k.keep_last_book && k.qty > 1);
+    if k.protect_disposal || k.keep_last_book && k.qty <= 1 { return 0; }
+    (k.qty - gate.max(book)).max(0)
 }
 
 /// A capability the character already renews without stock: a spell legal at
@@ -546,36 +565,46 @@ fn place_group(entries: &[Entry], group: Group, capacity: usize, margin: i64, me
         let e = &entries[i];
         (gain, std::cmp::Reverse(e.weight), e.incumbent, std::cmp::Reverse(e.slot), std::cmp::Reverse(i))
     };
-    // 1 and 2: the incumbents first, then the others, the best addition first.
-    for incumbents in [true, false] {
-        while held.set.len() < capacity {
-            let best = pool.iter().copied()
-                .filter(|&i| !held.holds(i) && (!incumbents || entries[i].incumbent))
-                .map(|i| (i, held.gain(i)))
-                .filter(|&(i, gain)| admits(gain) && !blocked(i, gain))
-                .max_by_key(|&(i, gain)| rank(i, gain));
-            let Some((i, _)) = best else { break; };
-            held.push(i);
-        }
-    }
-    // 3: replacements, each the Home after the move against the Home before it.
-    // Every one raises the group's value, so the loop ends; the bound is a guard.
-    for _ in 0..=pool.len() * pool.len() {
-        let mut best: Option<(i64, usize, usize)> = None;
-        for &v in held.set.iter().filter(|v| !fixed.contains(v)) {
-            let rest = held.without(v);
-            let before = rest.gain(v);
-            for &c in pool.iter().filter(|&&c| !held.holds(c)) {
-                let after = rest.gain(c);
-                if !admits(after) || blocked(c, after) { continue; }
-                let bar = if entries[v].incumbent && !entries[c].incumbent { 100 + margin } else { 100 };
-                let advantage = after.saturating_mul(100).saturating_sub(before.saturating_mul(bar));
-                if advantage > 0 && best.is_none_or(|(a, _, _)| advantage > a) { best = Some((advantage, v, c)); }
+    // Rounds of: 1 and 2, the incumbents first, then the others, the best
+    // addition first; 3, replacements, each the Home after the move against the
+    // Home before it; 4 (PR #1479 review), a supply the later stacks pushed to a
+    // third source adds nothing and leaves its slot to the next round. Steps 1-3
+    // raise the group's value and step 4 removes only stacks worth nothing, so
+    // the rounds settle; the bounds are guards.
+    for _ in 0..=pool.len() {
+        for incumbents in [true, false] {
+            while held.set.len() < capacity {
+                let best = pool.iter().copied()
+                    .filter(|&i| !held.holds(i) && (!incumbents || entries[i].incumbent))
+                    .map(|i| (i, held.gain(i)))
+                    .filter(|&(i, gain)| admits(gain) && !blocked(i, gain))
+                    .max_by_key(|&(i, gain)| rank(i, gain));
+                let Some((i, _)) = best else { break; };
+                held.push(i);
             }
         }
-        let Some((_, v, c)) = best else { break; };
+        for _ in 0..=pool.len() * pool.len() {
+            let mut best: Option<(i64, usize, usize)> = None;
+            for &v in held.set.iter().filter(|v| !fixed.contains(v)) {
+                let rest = held.without(v);
+                let before = rest.gain(v);
+                for &c in pool.iter().filter(|&&c| !held.holds(c)) {
+                    let after = rest.gain(c);
+                    if !admits(after) || blocked(c, after) { continue; }
+                    let bar = if entries[v].incumbent && !entries[c].incumbent { 100 + margin } else { 100 };
+                    let advantage = after.saturating_mul(100).saturating_sub(before.saturating_mul(bar));
+                    if advantage > 0 && best.is_none_or(|(a, _, _)| advantage > a) { best = Some((advantage, v, c)); }
+                }
+            }
+            let Some((_, v, c)) = best else { break; };
+            held = held.without(v);
+            held.push(c);
+        }
+        let idle = held.set.iter().copied()
+            .filter(|&v| !fixed.contains(&v) && group == Group::Supply && !admits(held.without(v).gain(v)))
+            .max_by_key(|&v| (!entries[v].incumbent, std::cmp::Reverse(entries[v].slot)));
+        let Some(v) = idle else { break; };
         held = held.without(v);
-        held.push(c);
     }
     for &i in &pool {
         values[i] = if held.holds(i) { held.without(i).gain(i) } else { held.gain(i) };
@@ -682,6 +711,11 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
         let k = &kit[i];
         if k.place != Place::Pack { continue; }
         let pack_item = item_of(st, k);
+        // PR #1479 review: a carried stack competes with what it can deposit; one
+        // the pack must keep whole (a fully protected gate reserve) wins no slot,
+        // so no Home source is evicted for a deposit that never happens.
+        let deposit = depositable(k);
+        let pack_copies = copies_in(&pack_item, deposit);
         let target = (0..entries.len()).find(|&e| {
             let first = &kit[entries[e].members[0]];
             let held = item_of(st, first);
@@ -692,16 +726,17 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
             Some(e) => {
                 entries[e].members.push(i);
                 if !entries[e].incumbent {
-                    if let Some(r) = ranked.iter_mut().find(|r| r.0 == e) { r.2 += copies_of(&pack_item); }
+                    if let Some(r) = ranked.iter_mut().find(|r| r.0 == e) { r.2 += pack_copies; }
                 }
             }
+            None if deposit == 0 => {}
             None => {
                 entries.push(Entry {
                     members: vec![i], group: Group::Supply, key: key_of(&pack_item), incumbent: false,
                     pinned: k.just_bought || k.keep_last_book || k.unknown,
                     weight: k.weight, slot: k.slot, score: 0, item: None, source: None,
                 });
-                ranked.push((entries.len() - 1, capability, copies_of(&pack_item)));
+                ranked.push((entries.len() - 1, capability, pack_copies));
             }
         }
     }
@@ -858,7 +893,9 @@ pub(crate) fn supply_fits(st: &BorgState, item: &borg_item, copies: i32) -> bool
     }
     let held: Vec<i32> = home.iter().filter(staying)
         .filter(|w| capability_of(st, w) == Some(capability)).map(copies_of).collect();
-    added_value(capability, renewable(st, capability), &held, copies) > 0
+    // PR #1479 review: `copies` is the objects bought (the merge check above);
+    // the score counts what they carry, the charges of a staff or wand.
+    added_value(capability, renewable(st, capability), &held, copies_in(item, copies)) > 0
 }
 
 /// #1442: whether the purchase follow-up may store a carried stack: a supply
@@ -1222,6 +1259,62 @@ mod tests {
             supply_score(t, false, 0, target) + supply_score(t, false, 1, 1) - supply_score(t, false, 0, 1));
         assert_eq!(added_value(t, false, &[target, target], 1), 0, "a third source");
         assert_eq!(added_value(t, true, &[], target), 0, "a spell renews it");
+    }
+
+    fn carried(qty: i32, gate_reserve: Option<i32>, keep_last_book: bool) -> KitItem {
+        KitItem { home_role: Role::Device, home_room: None, keep_last_book, gate_reserve, protect_disposal: false,
+            home_unwanted: false, home_limited: false, joins_pack: false, place: Place::Pack, slot: 0, kind: 1, qty,
+            weight: 50, need: -1, reduction: 0, serves: 0, power: 0, proceeds: 0, sell_shop: -1, unknown: false,
+            unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0 }
+    }
+
+    /// PR #1479 review (P2): a carried stack competes with what the planner may
+    /// deposit; one the gate reserve keeps whole has nothing to deposit.
+    #[test]
+    fn a_carried_stack_competes_with_what_it_can_deposit() {
+        assert_eq!(depositable(&carried(1, Some(1), false)), 0, "a fully protected staff");
+        assert_eq!(depositable(&carried(5, Some(2), false)), 3);
+        assert_eq!(depositable(&carried(5, None, false)), 5);
+        assert_eq!(depositable(&carried(3, None, true)), 2, "a reserved book: the copy read stays");
+        assert_eq!(depositable(&carried(1, None, true)), 0);
+    }
+
+    /// PR #1479 review (P2): a staff or wand counts the charges the objects carry,
+    /// the engine's split (`pval * amt / number`).
+    #[test]
+    fn a_device_counts_the_charges_it_carries() {
+        let mut staff = crate::borg_item::blank_item();
+        staff.tval = TV_STAFF as u8;
+        staff.iqty = 2;
+        staff.pval = 12;
+        assert_eq!(copies_in(&staff, 1), 6);
+        assert_eq!(copies_in(&staff, 2), 12);
+        assert_eq!(copies_of(&staff), 12);
+        let mut scroll = crate::borg_item::blank_item();
+        scroll.tval = TV_SCROLL as u8;
+        scroll.iqty = 5;
+        assert_eq!(copies_in(&scroll, 3), 3);
+        // One staff of six charges improves a capability whose second source holds
+        // two; counted as one object it was a worthless third source.
+        let t = Capability::Teleport;
+        let held = [t.target().max(10), 2];
+        assert_eq!(added_value(t, false, &held, 1), 0);
+        let mut offer = staff;
+        offer.iqty = 1;
+        offer.pval = 6;
+        assert!(added_value(t, false, &held, copies_in(&offer, 1)) > 0, "six charges replace the two-charge second source");
+    }
+
+    /// PR #1479 review (P3): a larger source that pushes a Home stack to a third
+    /// source leaves that stack outside: it would hold a slot worth nothing.
+    #[test]
+    fn a_source_pushed_to_third_place_leaves_its_slot() {
+        let t = Capability::Teleport;
+        let target = t.target();
+        let entries = [source(1, 0, t, 3, true), source(2, 1, t, 2, true), source(3, 2, t, target.max(4) + 1, false)];
+        let placed = place(&entries, &budget(16, 3), &Memory::default(), &Cover::of([]), false);
+        assert_eq!(placed.inside, [true, false, true], "the two-copy stack is now a third source");
+        assert_eq!(placed.value[1], 0);
     }
 
     #[test]

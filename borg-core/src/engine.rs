@@ -2464,9 +2464,15 @@ pub(crate) fn setup_test_town_loadout(
 /// `borg_power_equipment`: the damage terms saturate.) All runes known, the
 /// town monsters removed. Under `birth_no_selling` (the default) a shop quotes
 /// 0 gold for it.
+///
+/// With `protected_staff` (PR #1479 review) the Home and pack hold instead one
+/// Scroll of Teleportation at Home and, carried, three Scrolls of Word of
+/// Recall (a DL10 recall depth, so the next trip is checked at DL10) and a
+/// Staff of Teleportation with 5 charges: the only teleport the pack carries,
+/// so the #1417 gate reserve keeps it whole.
 #[cfg(feature = "test-town-loadout")]
-pub(crate) fn setup_test_zero_sale(st: &mut BorgState) {
-    use crate::headers::list_tvals_h::{TV_FOOD, TV_LIGHT, TV_SOFT_ARMOR, TV_SWORD};
+pub(crate) fn setup_test_zero_sale(st: &mut BorgState, protected_staff: bool) {
+    use crate::headers::list_tvals_h::{TV_FOOD, TV_LIGHT, TV_SCROLL, TV_SOFT_ARMOR, TV_STAFF, TV_SWORD};
     use crate::headers::object_h::{artifact, object, object_kind, OBJ_NOTICE_ASSESSED};
     use crate::headers::player_h::player;
     use crate::headers::store_h::stores;
@@ -2546,13 +2552,21 @@ pub(crate) fn setup_test_zero_sale(st: &mut BorgState) {
         inven_carry(player, know(plain(TV_FOOD, "Ration of Food", 5)), false, false);
         let home = stores.add(crate::borg_store::BORG_HOME);
         assert_eq!((*home).stock_num, 0);
-        home_carry(dagger(20, 40));
-        home_carry(dagger(20, 38));
-        let art = lookup_artifact_name(c"of Pain".as_ptr());
-        assert!(!art.is_null());
-        let glaive = object_new();
-        assert!(make_fake_artifact(glaive, art));
-        inven_carry(player, know(glaive), false, false);
+        if protected_staff {
+            home_carry(know(plain(TV_SCROLL, "Teleportation", 1)));
+            inven_carry(player, know(plain(TV_SCROLL, "Word of Recall", 3)), false, false);
+            let staff = plain(TV_STAFF, "Teleportation", 1);
+            (*staff).pval = 5;
+            inven_carry(player, know(staff), false, false);
+        } else {
+            home_carry(dagger(20, 40));
+            home_carry(dagger(20, 38));
+            let art = lookup_artifact_name(c"of Pain".as_ptr());
+            assert!(!art.is_null());
+            let glaive = object_new();
+            assert!(make_fake_artifact(glaive, art));
+            inven_carry(player, know(glaive), false, false);
+        }
         // PU_BONUS | PU_HP | PU_MANA, engine/angband/src/player-calcs.h:36-39.
         (*(*player).upkeep).update |= 0b1101;
         update_stuff(player);

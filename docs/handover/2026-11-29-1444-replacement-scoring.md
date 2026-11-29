@@ -84,3 +84,41 @@ review's P2 item 3, issue comment 7245376597).
 - #1448: the full receiving shop (`release_home_gear` has no room check before
   the withdrawal); the native swap case; the full Home with four spare weapons
   and an arriving Teleportation stack.
+
+### Review of PR #1479 at 6c4707ae (Codex, GPT-6, comment 7250602059)
+
+Fixed, on `track-p` merged at `8fb22590`:
+
+- P2, a carried stack the pack must keep evicts a Home source: a carried supply
+  now competes with the copies it can deposit (`depositable`: the #1417 gate
+  reserve's kept copies stay, a reserved book goes one copy at a time; a staff or
+  wand counts the charges those objects carry). A stack with nothing to deposit
+  has no entry, so it wins no slot and evicts nothing. Unit test
+  `a_carried_stack_competes_with_what_it_can_deposit`; native case
+  `budget-protected` (`test_a_challenger_the_pack_must_keep_does_not_evict_the_home_source`):
+  one Scroll of Teleportation at Home in a one-slot supply group, a 5-charge Staff
+  of Teleportation the gate reserve keeps whole (three Word of Recall carried,
+  DL10 recall depth); the scroll stays inside. With the old scoring the same case
+  puts the scroll at Overflow (checked by disabling the fix).
+- P2, a shop device scored in objects: `supply_fits` scores the charges the
+  bought objects carry (`copies_in`, obj-pile.c `object_copy_amt`:
+  `pval * amt / number`), and keeps the object count for the merge check. Unit
+  test `a_device_counts_the_charges_it_carries` (one six-charge staff over a
+  two-charge second source adds value; as one object it was a third source).
+- P3, a stack pushed to a third source keeps its slot: placement now runs in
+  rounds (keep, fill, replace, then drop one unpinned supply that adds nothing),
+  until nothing is dropped. Unit test `a_source_pushed_to_third_place_leaves_its_slot`.
+- `zero-sale` now runs with the shipped `town_home_reserve` 1 (the test file set 0
+  for cases it does not list), as `budget-protected` does.
+
+Not fixed: the planner's other deposit floors (`reserve_keep`'s weighted
+reserves, `restore_life_keep`, the copy-limit floor) are computed inside
+`borg_town_utility` from the capability model, which `apply` does not have; a
+challenger held by one of those can still win a slot. The Restore Life reserve
+is the one supply capability that floor serves. No native case.
+
+Checks: fmt, clippy, both cargo test commands, the citation check, CI's fixture
+list on CI's test-feature build (22 modules pass; one earlier run failed three
+`test_exploration_pack` cases with `unknown borg_param_town_arrival_planned_disposals`,
+a setting `track-p` added; the module passed three reruns and the full list
+passed again), smoke 4/4 identical to `smoke-borg-rs`.

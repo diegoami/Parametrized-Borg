@@ -529,6 +529,9 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
         zero_sale_fixture(st);
         return;
     }
+    if case == "budget-protected" {
+        protected_challenger_fixture(st);
+    }
     assert!(matches!(case, "trim" | "arrival" | "arrival-shop" | "restore" | "no-storage" | "reserve-overlap" | "reserve-swap" | "reserve-book" | "reserve-budget" | "swap-spare" | "digger-swap" | "reserve-overweight" | "reserve-overweight-shop"));
     let shop_reserve = case == "reserve-overweight-shop";
     let reserve = shop_reserve || case == "reserve-overweight";
@@ -801,6 +804,43 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
     }
 }
 
+/// PR #1479 review: a carried stack the gate reserve keeps whole cannot be
+/// deposited, so it wins no Home slot: the Home's only other Teleportation
+/// source, a single scroll in a supply group of one slot, stays inside although
+/// the 5-charge staff would beat it past the margin as a deposit.
+#[cfg(feature = "test-town-loadout")]
+fn protected_challenger_fixture(st: &mut BorgState) -> ! {
+    use crate::borg_town_dispose::Place;
+    use crate::borg_town_home_budget::{group_of, supply_score, Capability, Group};
+    engine::setup_test_zero_sale(st, true);
+    crate::borg_item::borg_find_all_items(st);
+    crate::borg_trait::borg_notice(st, true);
+    let wield = inven_wield() as usize;
+    assert!(crate::borg_town_home_budget::enabled() && crate::borg_town_gate_reserve::active(st));
+    assert_eq!(crate::params::value(crate::params::Param::town_home_supply_slots), 1, "one supply slot");
+    let slot = st.items.items[..wield].iter().position(|it| it.iqty > 0 && u32::from(it.tval) == TV_STAFF)
+        .expect("the carried staff");
+    let staff = st.items.items[slot];
+    assert_eq!(crate::borg_town_gate_reserve::keep(st, &staff, slot), Some(1), "the gate reserve keeps the staff whole");
+    let teleport = Capability::Teleport;
+    assert!(supply_score(teleport, false, 0, 5) * 100 > supply_score(teleport, false, 0, 1) * 125,
+        "as a deposit the staff would take the slot");
+    let kit = crate::borg_town_shadow::kit_for_test(st);
+    let role = |place: Place, tval: u32| kit.iter()
+        .find(|k| k.place == place && {
+            let item = if place == Place::Home { st.store.shops[BORG_HOME].ware[usize::from(k.slot)] }
+                else { st.items.items[usize::from(k.slot)] };
+            u32::from(item.tval) == tval
+        }).map(|k| k.home_role);
+    let scroll = role(Place::Home, TV_SCROLL).expect("the Home scroll is in the kit");
+    assert_eq!(group_of(scroll), Some(Group::Supply), "the scroll is a supply: {scroll:?}");
+    let carried = kit.iter().find(|k| k.place == Place::Pack && usize::from(k.slot) == slot).expect("the staff in the kit");
+    assert_eq!(carried.gate_reserve, Some(1));
+    assert_eq!(group_of(carried.home_role), Some(Group::Supply), "the staff is a supply: {:?}", carried.home_role);
+    println!("#1239 town loadout passed: budget-protected");
+    std::process::exit(0);
+}
+
 /// #1448: an artifact over the melee cap is given to a shop that quotes 0
 /// gold (`birth_no_selling`), not dropped. The setup checks the plan releases
 /// it and every shop that buys it quotes 0; the Borg then plays the visit, and
@@ -814,7 +854,7 @@ fn zero_sale_fixture(st: &mut BorgState) {
     let wield = inven_wield() as usize;
     let artifact = |item: &borg_item| item.iqty > 0 && item.art_idx > 0 && crate::borg_spare_gear::melee_weapon(item);
     if !SETUP.swap(true, Relaxed) {
-        engine::setup_test_zero_sale(st);
+        engine::setup_test_zero_sale(st, false);
         crate::borg_item::borg_find_all_items(st);
         crate::borg_trait::borg_notice(st, true);
         assert_eq!(crate::borg_town_live::home_melee_spares(), 2, "the shipped cap");
