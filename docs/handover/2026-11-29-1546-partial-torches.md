@@ -5,7 +5,9 @@ for a Wooden Torch of Brightness (5,000 turns, `<+1>`) on DL2 and kept the
 displaced torch in the pack, beside three other partly burnt torches and four
 full ones (Cemetery PR #180). The owner chose to burn the shorter torches
 rather than drop them, and to light the partly used ones before a full torch,
-the Brightness one included (in this session).
+the Brightness one included (in this session). The owner then asked for a
+second switch, shipped on as well: drop the plain partly used torches while a
+better light is worn.
 
 ### What was done
 
@@ -21,16 +23,34 @@ the Brightness one included (in this session).
   any brightness. The light maintenance, the light restore and the cursed-light
   replacement read it.
 
+`light_drop_partial_torches` (code default 0, shipped 1):
+`borg_light::partial_torch_drop_slot` names a plain partly used torch (clean,
+known, no artifact, ego or inscription, below `fuel_torch`), the shortest
+first, while the worn light is better (clean, lit, not running out, and
+brighter, or a lantern or a permanent light at least as bright) and the light
+left still meets the light goal (`fuel_goal`). The dungeon drops it in
+`borg_drop_inferior_spare`, beside the empty lantern shell and under the same
+safe-drop check; the town releases it through `surplus_light`, sold first.
+
 A cursed worn torch, or one with a curse rune, can still be replaced; an empty
 light slot always gets a torch; a brighter lantern or a permanent light is
-worn as before (#1263). No torch is dropped.
+worn as before; a lantern without oil keeps its backup torches (#1263).
+
+The light choosers (`best_light` and its callers) now take the new-torch fuel
+from the caller: `item_val.fuel_torch` and `fuel_lamp` are read once from
+`z_info` at start-up. Reading `z_info` inside them made the borg-core unit
+tests, which link without the engine, fail to link (`undefined symbol:
+z_info`) once a test reached the path.
 
 ### What was found
 
 Torches are not in the ranked gear plan (`ranked_slot` ranks only `NO_FUEL`
 lights), so the two wear routines above are the only paths that swap one in.
-A first draft dropped the partial torches past the light goal; the owner
-preferred burning them, and it was withdrawn before any commit.
+With both switches on, the burn switch keeps a burning torch in place, so the
+drop applies once a lantern, a permanent light or a brighter torch is worn
+(for example the recorded Blackguard, which already wore the Brightness torch:
+its 3,116 and 3,764 torches go, the 4,028 and 4,177 stay for the 30,000-turn
+goal).
 
 ### How it was checked
 
@@ -40,8 +60,14 @@ torch for a plain one); the partial torches are lit 3,116, 3,764, 4,177 and
 only then the Brightness torch, in either pack order; with the switch off the
 Brightness torch comes first as before; full torches wait while a partial one
 is carried; cursed, exhausted and curse-rune cases; a Lantern of Brightness
-still beats a partial torch. CI's `cargo` commands and
-`check-param-citations.py --fix` (one citation's line moved).
+still beats a partial torch. `borg_light::partial_torch_drop_tests`: the
+recorded pack under the Brightness torch (shortest first, down to the goal, in
+either order); a permanent light, a fuelled lantern with oil and a Lantern of
+Brightness drop, a lantern without oil does not; a plain worn torch keeps its
+partial torches; full, ego, artifact, unknown, unaware, cursed and inscribed
+torches stay; a cursed, empty or nearly burnt worn light is not better. CI's
+`cargo` commands, `check-param-citations.py --fix` (citation lines moved in
+`params.rs` and `docs/CALIBRATION.md`), and `borg-core-vendor.py check`.
 
 Smoke at the shipped settings: 3/4 games identical to `smoke-borg-rs`; with
 the switch at 0, 4/4. The Warrior (`smoke-warrior-1`) is the #1546 case: at
@@ -49,6 +75,8 @@ game turn 7,200 the old reference swapped its burning torch (4,791 turns) for
 a picked-up `{??}` torch that turned out to be a Wooden Torch of Brightness;
 now it keeps burning its torch and plays on to the turn cap, alive (CL4, DL1).
 `smoke-borg-rs` is re-recorded in this PR (`scripts/rerecord-smoke-borg-rs.sh`).
+With the drop switch on as well, smoke is 4/4 identical to that reference: no
+smoke game wears a better light while it carries a partial torch.
 
 Not checked: a game that reaches the case (the Cemetery save was not
 reloaded), and the zoo.
