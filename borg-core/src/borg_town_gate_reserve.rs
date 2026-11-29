@@ -82,10 +82,7 @@ pub(crate) fn deficit(st: &BorgState, capability: Capability, depth: i32) -> i32
     let lacks = match capability {
         // PR #1459 review: the counts readiness reads (`teleport_uses`: charged staves
         // only, none under a teleport block), not the legacy aggregate.
-        Capability::Teleport => {
-            let aggregate = need - crate::borg_prepared::teleport_uses(st, &|p| param(p), false);
-            aggregate.max(dl36_lacks(st, depth))
-        }
+        Capability::Teleport => need - crate::borg_prepared::teleport_uses(st, &|p| param(p), false),
         // The DL36 row counts Teleport Level scrolls with the teleports.
         Capability::LevelEscape => dl36_lacks(st, depth),
         Capability::Heal if tr(BI_AEZHEAL) < star => need - tr(BI_AHEAL),
@@ -159,6 +156,11 @@ pub(crate) fn held(st: &BorgState, capability: Capability) -> (i32, i32) {
     (count(&st.items.items[..pack]), count(&st.store.shops[BORG_HOME].ware))
 }
 
+/// A Scroll of Teleportation: it counts for the DL36 row as well as the teleports.
+fn scroll_of_teleportation(st: &BorgState, item: &borg_item) -> bool {
+    u32::from(item.tval) == crate::headers::list_tvals_h::TV_SCROLL && i32::from(item.sval) == st.item_val.sv_scroll_teleport
+}
+
 fn device(item: &borg_item) -> bool {
     use crate::headers::list_tvals_h::{TV_ROD, TV_STAFF, TV_WAND};
     matches!(u32::from(item.tval), TV_STAFF | TV_WAND | TV_ROD)
@@ -178,11 +180,15 @@ pub(crate) fn keep(st: &BorgState, item: &borg_item, slot: usize) -> Option<i32>
     let depth = st.borg.tr(BI_MAXDEPTH);
     let (pack, home) = held(st, capability);
     // A withdrawal that is due wins over banking the same kind.
-    if deficit(st, capability, departure_depth(st)) > 0 { return Some(i32::from(item.iqty)); }
+    if deficit(st, capability, departure_depth(st)) > 0
+        || scroll_of_teleportation(st, item) && deficit(st, Capability::LevelEscape, departure_depth(st)) > 0
+    { return Some(i32::from(item.iqty)); }
     let need = requirement(capability, departure_depth(st));
     let keep = pack_keep(pack, home, need, reserve_target(capability, depth));
     // This visit's withdrawal stays carried.
     if crate::borg_town_live::home_moved(st, item, false) { return Some(i32::from(item.iqty)); }
+    // The gate needs the whole stack carried: that is a floor, not permission (PR #1459).
+    if need >= pack && pack > 0 && !device(item) { return Some(i32::from(item.iqty)); }
     // Home at its target wants nothing: the stack is an ordinary one.
     if keep >= pack { return None; }
     Some(if device(item) {
@@ -217,7 +223,10 @@ pub(crate) fn withdraw(st: &BorgState) -> Option<TownAction> {
         let ware = &st.store.shops[BORG_HOME].ware;
         let stock = crate::engine::store_stock(&st.access, BORG_HOME);
         for (slot, item) in ware.iter().enumerate() {
-            if item.iqty == 0 || kind_of(st, item) != Some(capability)
+            // The DL36 row counts Teleport Level scrolls and Scrolls of Teleportation, not staves.
+            let matches = kind_of(st, item) == Some(capability)
+                || capability == Capability::LevelEscape && scroll_of_teleportation(st, item);
+            if item.iqty == 0 || !matches
                 || crate::borg_town_live::home_moved(st, item, true)
                 || crate::borg_town_live::buy_rejected(st, BORG_HOME as i16, slot)
                 || crate::borg_town_live::shopping_weight_capacity(st, item.weight) <= 0

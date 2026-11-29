@@ -891,7 +891,9 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
             || matches!(entry.source, GearLocation::Pack(i) if crate::borg_junk::is_swap(st, i as i32))
     };
     let allowed: Option<Vec<u8>> = (melee_cap > 0).then(|| {
-        let entries: Vec<_> = choices.iter().zip(&keep).enumerate().skip(capacity).map(|(index, (entry, &kept))| {
+        // The stack each entry belongs to (the lighter copy is split from its stack).
+        let mut owners: Vec<usize> = Vec::new();
+        let entries: Vec<_> = choices.iter().zip(&keep).enumerate().skip(capacity).flat_map(|(index, (entry, &kept))| {
             let pinned = hard_protected(entry) || entry.observed;
             let present = entry.item.iqty.saturating_sub(worn_copies(index));
             // Rereview of #1416: every eligible spare counts by the same rule, an
@@ -899,10 +901,22 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
             let _ = kept;
             let counted = if pinned || entry.backup || protected_gear(st, &entry.item, entry.source) { present }
                 else { kept.saturating_sub(worn_copies(index)) };
-            CapEntry { copies: counted, pinned, reserved: lighter_pick == Some(index), power: entry.power,
-                weight: i32::from(entry.item.weight), source: entry.source }
+            let weight = i32::from(entry.item.weight);
+            let make = |copies, reserved| CapEntry { copies, pinned, reserved, power: entry.power, weight, source: entry.source };
+            // PR #1459 rereview: the lighter role is one copy; the rest of a stack
+            // competes by power like any other spare.
+            if lighter_pick == Some(index) && !pinned && counted > 1 {
+                owners.extend([index, index]);
+                vec![make(1, true), make(counted - 1, false)]
+            } else {
+                owners.push(index);
+                vec![make(counted, lighter_pick == Some(index))]
+            }
         }).collect();
-        cap_spares(&entries, melee_cap)
+        let by_entry = cap_spares(&entries, melee_cap);
+        let mut allowed = vec![0u8; choices.len() - capacity];
+        for (owner, copies) in owners.iter().zip(by_entry) { allowed[owner - capacity] += copies; }
+        allowed
     });
     let mut stock: Vec<_> = choices.iter().zip(&keep).enumerate().skip(capacity).map(|(index, (entry, &keep))| {
         let item = entry.item;
@@ -1765,6 +1779,17 @@ mod tests {
         let no_light = [entry(Home(0), 80, 150, false, false), entry(Home(1), 70, 150, false, false),
             entry(Pack(0), 10, 50, false, false)];
         assert_eq!(cap_spares(&no_light, 2), [1, 1, 0], "no lighter pick: power decides");
+    }
+
+    /// PR #1459 rereview: a stack of two lighter weapons gives the lighter role one copy,
+    /// and the regular backup keeps the other place.
+    #[test]
+    fn a_stack_of_lighter_weapons_does_not_take_both_places() {
+        use GearLocation::{Home, Pack};
+        let stack = |copies, reserved, source, power, weight| CapEntry { copies, pinned: false, reserved, power, weight, source };
+        // The stack split as `gear_plan` does: one reserved copy, the rest by power.
+        let entries = [stack(1, true, Pack(0), 10, 50), stack(1, false, Pack(0), 10, 50), stack(1, false, Home(0), 80, 150)];
+        assert_eq!(cap_spares(&entries, 2), [1, 0, 1], "the lighter copy and the regular backup");
     }
 
     #[test]

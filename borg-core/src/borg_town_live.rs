@@ -1294,6 +1294,17 @@ fn execute_store_action(st: &mut BorgState) -> bool {
         action::SELL | action::STORE => {
             let slot = a.at[1] as usize;
             let stamp = SaleStamp::of(st.think.shop_num, slot, &st.items.items[slot]);
+            // PR #1459 rereview: the exact merge check at the store itself. A supply
+            // that needs a slot its group has not got is refused, once, and held.
+            if a.code == action::STORE && st.think.shop_num == BORG_HOME as i16
+                && !crate::borg_town_home_budget::deposit_fits(st, &st.items.items[slot], a.at[2] as i32)
+            {
+                st.think.town_live.rejected_sales.push(stamp);
+                borg_note(st, "# Home budget: no slot in the group for this deposit");
+                st.think.town_action = None;
+                why(st, "the Home budget has no slot for the deposit");
+                return false;
+            }
             let sold = crate::borg_store_sell::sell_selected_quantity(st, a.at[2] as i32);
             if a.code == action::STORE && st.think.town_live.stash == Some(st.items.items[slot].kind) {
                 st.think.town_live.stash = None;

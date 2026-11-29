@@ -186,3 +186,19 @@ nor counts confirmed evictions once.
   Home command is chosen: the gate withdrawal, the stash follow-up and the ranked
   stash. The executor is still not gated (see the earlier note) and no native case
   counts completed commands.
+
+### Rereview of PR #1459 at e0f8549f (Codex, GPT-6, comment 7247761597)
+
+- P2, an incompatible stack: carried supply stacks are placed one by one. A stack
+  joins the Home stack it merges into by the engine's rule (`stackable`: the same
+  kind and variant, charges of staves and wands not compared, inscriptions
+  compatible when either has none or both are equal, and room under the stack limit
+  for the whole quantity), else an earlier carried stack it stacks with, else it is
+  an entry of its own that needs a slot. The live `STORE` into Home refuses a supply
+  the group has no slot for (`deposit_fits`) and holds it as a rejected sale. The
+  check is still description-based, not the engine's `object_stackable`: a rune the
+  description does not show is not compared.
+- P2, ordinary planner actions: the Home stores and withdrawals the planner chose
+  are barred once the visit's budget is spent (`moves_left`, in the barred-choice
+  filter of `evaluate`), as the gate withdrawal and the follow-ups are. No native
+  case counts completed commands.

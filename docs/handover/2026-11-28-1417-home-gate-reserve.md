@@ -175,3 +175,13 @@ gate's count, 5 for kinds no gate names).
 - P2, the purchase follow-up: it stores the purchased copies only above the
   per-stack floor `keep` and not after a withdrawal this visit, and not once the
   visit's Home budget is spent.
+
+### Rereview of PR #1459 at e0f8549f (Codex, GPT-6, comment 7247761597)
+
+- P2, DL36: the `Teleport` deficit is the aggregate readiness counts only; the DL36
+  row is the `LevelEscape` deficit, and its candidates are Teleport Level scrolls and
+  Scrolls of Teleportation, never a staff (the DL36 count excludes charges). A scroll
+  of teleportation is kept carried while that row is short.
+- P2, a purchase meeting the floor: `keep` returns the whole stack when the gate
+  needs every copy (`need >= pack`), so the purchase follow-up stores none of it; a
+  Home already at its target still returns `None` (an ordinary stack).

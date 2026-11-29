@@ -549,38 +549,47 @@ pub(crate) fn apply(st: &mut BorgState, kit: &mut [KitItem], live: bool) {
             None => no_capability.push(i),
         }
     }
+    // One entry per Home stack; a carried stack joins the Home stack it merges into
+    // (the engine's rules, `stackable`), else an earlier carried stack it stacks with,
+    // else it is an entry of its own and needs a slot (PR #1459 rereview).
     let mut ranked: Vec<(usize, Capability, i32)> = Vec::new();
     for &(i, capability) in &supply {
         let k = &kit[i];
-        let pack_item = item_of(st, k);
-        if k.place == Place::Pack && kit.iter().any(|h| h.place == Place::Home && h.kind == k.kind
-            && group_of(h.home_role) == Some(Group::Supply)
-            && home_merge(&item_of(st, h), &pack_item, i32::from(k.qty))) {
-            continue;
-        }
-        let members: Vec<usize> = if k.place == Place::Pack {
-            supply.iter().filter(|&&(j, _)| kit[j].place == Place::Pack && kit[j].kind == k.kind).map(|&(j, _)| j).collect()
-        } else { vec![i] };
-        if k.place == Place::Pack && members[0] != i { continue; }
-        let copies: i32 = members.iter().map(|&j| copies_of(&item_of(st, &kit[j]))).sum();
+        if k.place != Place::Home { continue; }
         let item = item_of(st, k);
         entries.push(Entry {
-            members, group: Group::Supply, key: key_of(&item), incumbent: k.place == Place::Home,
+            members: vec![i], group: Group::Supply, key: key_of(&item), incumbent: true,
             pinned: k.just_bought || k.keep_last_book || k.unknown
-                || k.place == Place::Home && crate::borg_town_live::home_moved(st, &item, true),
+                || crate::borg_town_live::home_moved(st, &item, true),
             weight: k.weight, slot: k.slot, score: 0, item: None,
         });
-        ranked.push((entries.len() - 1, capability, copies));
+        ranked.push((entries.len() - 1, capability, copies_of(&item)));
     }
-    // Merge the carried stacks of a kind that Home holds into its entry.
-    for &(i, _) in &supply {
+    for &(i, capability) in &supply {
         let k = &kit[i];
         if k.place != Place::Pack { continue; }
         let pack_item = item_of(st, k);
-        if let Some(entry) = entries.iter_mut().find(|e| e.incumbent && kit[e.members[0]].kind == k.kind
-            && home_merge(&item_of(st, &kit[e.members[0]]), &pack_item, i32::from(k.qty)))
-        {
-            entry.members.push(i);
+        let target = (0..entries.len()).find(|&e| {
+            let first = &kit[entries[e].members[0]];
+            let held = item_of(st, first);
+            if entries[e].incumbent { home_merge(&held, &pack_item, i32::from(k.qty)) }
+            else { stackable(&held, &pack_item) }
+        });
+        match target {
+            Some(e) => {
+                entries[e].members.push(i);
+                if !entries[e].incumbent {
+                    if let Some(r) = ranked.iter_mut().find(|r| r.0 == e) { r.2 += copies_of(&pack_item); }
+                }
+            }
+            None => {
+                entries.push(Entry {
+                    members: vec![i], group: Group::Supply, key: key_of(&pack_item), incumbent: false,
+                    pinned: k.just_bought || k.keep_last_book || k.unknown,
+                    weight: k.weight, slot: k.slot, score: 0, item: None,
+                });
+                ranked.push((entries.len() - 1, capability, copies_of(&pack_item)));
+            }
         }
     }
     for capability in Capability::ALL {
@@ -670,22 +679,31 @@ pub(crate) fn gear_fits(st: &BorgState) -> bool {
     gear < budget.gear
 }
 
-/// The inscription an object stacks by: what follows the `{` of its description.
+/// The inscription an object carries: what follows the `{` of its description.
 fn inscription(item: &borg_item) -> Vec<u8> {
     let desc: Vec<u8> = item.desc.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
     desc.iter().position(|&c| c == b'{').map_or(Vec::new(), |at| desc[at..].to_vec())
 }
 
+/// `object_stackable` (obj-pile.c): the same kind and variant, charges not compared
+/// for staves and wands (their charges add), and compatible inscriptions: either
+/// has none or they are equal.
+pub(crate) fn stackable(a: &borg_item, b: &borg_item) -> bool {
+    let device = matches!(u32::from(a.tval), TV_STAFF | TV_WAND | TV_ROD);
+    let same = if device { a.kind == b.kind } else { crate::borg_town_home::same_variant(a, b) };
+    let (x, y) = (inscription(a), inscription(b));
+    same && (x.is_empty() || y.is_empty() || x == y)
+}
+
 /// PR #1459 review: whether `qty` copies of `item` merge into the Home stack
-/// `home` as `object_similar` would let them: the same variant, the same
-/// inscription, and room under the stack limit for the whole quantity.
+/// `home` as the engine would: `stackable`, and room under the stack limit for the
+/// whole quantity.
 pub(crate) fn home_merge(home: &borg_item, item: &borg_item, qty: i32) -> bool {
     merge_within(home, item, qty, engine::kb_info()[usize::from(item.tval)].max_stack)
 }
 
 fn merge_within(home: &borg_item, item: &borg_item, qty: i32, limit: i32) -> bool {
-    home.iqty > 0 && crate::borg_town_home::same_variant(home, item) && inscription(home) == inscription(item)
-        && i32::from(home.iqty) + qty <= limit
+    home.iqty > 0 && stackable(home, item) && i32::from(home.iqty) + qty <= limit
 }
 
 /// #1442: whether a supply stack can be put at Home without a ninth stack: it
@@ -979,9 +997,32 @@ mod tests {
         assert!(!merge_within(&home, &pack, 11, 40), "more than the stack limit of 40 leaves: a second stack");
         let tag = |item: &mut borg_item, text: &[u8]| for (d, &c) in item.desc.iter_mut().zip(text) { *d = c as core::ffi::c_char; };
         tag(&mut pack, b"a Scroll {@r1}");
-        assert!(!merge_within(&home, &pack, 5, 40), "a different inscription does not stack");
+        assert!(merge_within(&home, &pack, 5, 40), "a stack with no inscription stacks with an inscribed one");
+        tag(&mut home, b"a Scroll {@r2}");
+        assert!(!merge_within(&home, &pack, 5, 40), "two different inscriptions do not stack");
         tag(&mut home, b"a Scroll {@r1}");
         assert!(merge_within(&home, &pack, 5, 40));
+    }
+
+    /// Staves and wands stack whatever their charges; plain gear compares its variant.
+    #[test]
+    fn devices_stack_whatever_their_charges() {
+        let mut a = crate::borg_item::blank_item();
+        a.tval = TV_STAFF as u8;
+        a.kind = 12;
+        a.iqty = 1;
+        a.pval = 3;
+        let mut b = a;
+        b.pval = 9;
+        assert!(stackable(&a, &b));
+        b.kind = 13;
+        assert!(!stackable(&a, &b));
+        let mut scroll = crate::borg_item::blank_item();
+        scroll.tval = TV_SCROLL as u8;
+        scroll.kind = 5;
+        let mut other = scroll;
+        other.to_a = 1;
+        assert!(!stackable(&scroll, &other), "a different variant is a different stack");
     }
 
     #[test]

@@ -852,10 +852,13 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
         let mut chosen_from = out.clone();
         for (k, d) in kit.iter().zip(chosen_from.dispositions.iter_mut()) {
             let reverses = match (k.place, *d) {
-                (Place::Pack, Disposition::Store) => crate::borg_town_live::home_moved(st, &st.items.items[usize::from(k.slot)], false),
+                // PR #1459 rereview: no Home store or withdrawal once the visit's budget is spent.
+                (Place::Pack, Disposition::Store) => crate::borg_town_live::home_moved(st, &st.items.items[usize::from(k.slot)], false)
+                    || !crate::borg_town_home_budget::moves_left(st),
                 (Place::Home, Disposition::Take | Disposition::Sell | Disposition::Drop) =>
                     crate::borg_town_recall_loadout::retained_at_home(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)])
-                    || *d == Disposition::Take && crate::borg_town_live::home_moved(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)], true),
+                    || *d == Disposition::Take && (crate::borg_town_live::home_moved(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)], true)
+                        || !crate::borg_town_home_budget::moves_left(st)),
                 _ => false,
             };
             if reverses { *d = Disposition::Keep; }
