@@ -85,10 +85,14 @@ who decided 6? Put them to 3, they seem to be always too many".
   `scripts/check-param-citations.py`, and `scripts/tests`. Locally,
   `tools/tests` fails to import: the sibling borg-cemetery checkout is not at
   `death-tools-pin.txt`. That is an environment problem; CI runs these tests.
-- Smoke suite on the shipped core (borg-rs, the default): 4/4 runs identical
-  to `harness/reference/smoke-borg-rs`, so no re-record. The suite's
-  death-tools check needed `BORG_CEMETERY_DIR` set to a borg-cemetery checkout
-  at `death-tools-pin.txt`, because the sibling checkout here had moved past it.
+- Smoke suite on the shipped core (borg-rs, the default), **at `7ed17da5`, the
+  two #1550 fixes only, before the Phase Door reserve change**: 4/4 runs
+  identical to the reference of that time, so that commit needed no re-record.
+  The reserve change that followed moved the Priest's game, and
+  `smoke-borg-rs` was re-recorded at `bdcd57aa` (see *Owner follow-up*
+  below; the current reference is that one). The suite's death-tools check
+  needed `BORG_CEMETERY_DIR` set to a borg-cemetery checkout at
+  `death-tools-pin.txt`, because the sibling checkout here had moved past it.
 
 Not checked: a native game or a replay that reaches a Black Market curing
 device, or a rich Borg at the multi-cure gate. The smoke games reach neither.
