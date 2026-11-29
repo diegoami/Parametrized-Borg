@@ -1408,13 +1408,17 @@ pub fn borg_goto_dir(st: &BorgState, y1: i32, x1: i32, y2: i32, x2: i32) -> i32 
 
 /// check to make sure there are no monsters around that should prevent resting
 pub fn borg_check_rest(st: &mut BorgState, y: i32, x: i32) -> bool {
-    let mut borg_in_vault = false;
-
-    /* never rest to recover SP (if HP at max) if you only recover */
-    /* sp in combat */
     if st.borg.tr(BI_CURHP) == st.borg.tr(BI_MAXHP) && engine::player_has(PF_COMBAT_REGEN) {
         return false;
     }
+    borg_rest_safe(st, y, x)
+}
+
+/// Shared safety checks for ordinary rests and recovery from timed conditions.
+/// Complete rest can clear those conditions even with full HP and combat
+/// regeneration (player-util.c:player_resting_complete_special).
+pub(crate) fn borg_rest_safe(st: &mut BorgState, y: i32, x: i32) -> bool {
+    let mut borg_in_vault = false;
 
     /* Do not rest recently after killing a multiplier */
     /* This will avoid the problem of resting next to */
