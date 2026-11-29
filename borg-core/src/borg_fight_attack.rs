@@ -4263,11 +4263,12 @@ fn leap_outcome(
             let next = loc { x: landing.x + dx, y: landing.y + dy };
             let ag = observed_grid(next);
             let feat = u32::from(ag.feat);
-            if feat == FEAT_NONE {
+            // The engine steps onto stores (terrain.txt marks them PASSABLE).
+            // Decline that route rather than predicting a detour through a different grid.
+            if feat == FEAT_NONE || (FEAT_STORE_GENERAL..=FEAT_HOME).contains(&feat) {
                 return None;
             }
-            // PASSABLE terrain in terrain.txt includes store entrances.
-            if !borg_cave_floor_grid(&ag) && !(FEAT_STORE_GENERAL..=FEAT_HOME).contains(&feat) {
+            if !borg_cave_floor_grid(&ag) {
                 continue;
             }
             if ag.kill != 0 {
@@ -4275,7 +4276,7 @@ fn leap_outcome(
                 return Some((landing, 0));
             }
             if ag.info & (BORG_OKAY | BORG_VIEW) != (BORG_OKAY | BORG_VIEW)
-                || ag.trap || feat == FEAT_LAVA || (FEAT_STORE_GENERAL..=FEAT_HOME).contains(&feat)
+                || ag.trap || feat == FEAT_LAVA
             {
                 return None;
             }
@@ -4291,8 +4292,17 @@ fn leap_outcome(
     Some((landing, (base * moves + 2) / 4))
 }
 
+fn leap_damage_floor(hp: i32, focused: bool) -> Option<i32> {
+    // Focused damage is expressed in thousandths of an HP.
+    (hp > 0).then_some(if focused { hp * 1000 } else { hp })
+}
+
 /// trying the Leap into Battle spell (`borg_attack_aux_leap_into_battle`)
 fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
+    let focused = st.fight_attack.focused_target.is_some();
+    let Some(min_damage) = leap_damage_floor(param(Param::attack_leap_min_damage), focused) else {
+        return 0;
+    };
     let mut b_i: i32 = -1;
     let mut b_d: i32 = -1;
 
@@ -4301,12 +4311,11 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
         return 0;
     }
 
-    /* Too afraid to attack, or unable to identify the intended monster. */
+    // Fear precludes melee. Hallucination prevents reliable monster
+    // targeting (target.c:target_able:110-115).
     if tr(st, BI_ISAFRAID) != 0 || tr(st, BI_CRSFEAR) != 0 || tr(st, BI_ISIMAGE) != 0 {
         return 0;
     }
-
-    let min_score = param(Param::attack_leap_min_target_score);
 
     /* Examine possible destinations */
     let mut i = 0;
@@ -4314,9 +4323,11 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
         let (y, x) = st.flow.temp_at(i as usize);
         i += 1;
 
-        /* Require up to distance 4 */
-        let m_dist = dist_to(st, x, y);
-        if m_dist > param(Param::attack_leap_max_distance) {
+        // Free targeting requires an interior grid (target.c:target_okay:139,
+        // target_set_location:180-190).
+        if dist_to(st, x, y) > param(Param::attack_leap_max_distance)
+            || !engine::square_in_bounds_fully(x, y)
+        {
             continue;
         }
 
@@ -4341,18 +4352,12 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
             continue;
         }
 
-        // Apply the configured floor to the same ordinary damage score in
-        // both planners. target_closest is message feedback, never a score.
-        let ordinary_damage = thrust_damage_with(st, k, blows, blows, None);
-        if ordinary_damage < min_score {
-            continue;
-        }
-        let d = if st.fight_attack.focused_target.is_some() {
+        let d = if focused {
             thrust_damage(st, k, blows)
         } else {
-            ordinary_damage
+            thrust_damage_with(st, k, blows, blows, None)
         };
-        if d <= 0 {
+        if d < min_damage {
             continue;
         }
 
@@ -4416,9 +4421,10 @@ fn borg_attack_aux_leap_into_battle(st: &mut BorgState) -> i32 {
     m.push(b'\'');
     borg_note_bytes(st, &m);
 
-    // MOVE_ATTACK reads a target grid and checks the monster there. Free
-    // targeting keeps that grid even when a projectile could not reach it
-    // (target.c:target_able, target_set_location).
+    // Free targeting keeps the intended grid. Interesting mode can snap to
+    // a different, projectable monster (ui-target.c:target_set_interactive:
+    // 1448-1495; target.c:target_able:110-115). MOVE_ATTACK then checks for
+    // an obvious monster on the chosen grid.
     let _ = borg_target(st, g, false);
     let _ = borg_spell(st, LEAP_INTO_BATTLE);
 
@@ -6034,6 +6040,24 @@ mod focused_tests {
         assert_eq!(leap_outcome(start, target, 25, |step| {
             leap_grid(if step == blocked { FEAT_NONE } else { FEAT_FLOOR })
         }), None);
+    }
+
+    #[test]
+    fn leap_declines_store_entrances() {
+        let start = loc { x: 10, y: 10 };
+        let target = loc { x: 12, ..start };
+        assert_eq!(leap_outcome(start, target, 25, |step| {
+            leap_grid(if step == (loc { x: 11, y: 10 }) { FEAT_HOME } else { FEAT_FLOOR })
+        }), None);
+    }
+
+    #[test]
+    fn leap_damage_floor_disables_both_planners_at_zero() {
+        assert_eq!(param(Param::attack_leap_min_damage), 0);
+        assert_eq!(leap_damage_floor(0, false), None);
+        assert_eq!(leap_damage_floor(0, true), None);
+        assert_eq!(leap_damage_floor(10, false), Some(10));
+        assert_eq!(leap_damage_floor(10, true), Some(10_000));
     }
 
     #[test]

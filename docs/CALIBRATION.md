@@ -583,7 +583,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6250` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6274` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -612,7 +612,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6267` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6291` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -5820,7 +5820,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:6540` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:6564` |
 
 ## C Borg dive gates (#768)
 
@@ -10195,3 +10195,13 @@ The smoke suite plays the same games at the shipped value.
 | `wear_ranked_power_check` | 0 | 1 | flag | 0–1 | `borg_item_wear.rs:947` |
 
 [Handover](handover/2026-11-29-1505-weight-swap-loop.md)
+
+## Blackguard Leap into Battle (#1517)
+
+`attack_leap_min_damage` defaults to 0 in code and in the shipped
+`harness/pborg.yaml`, which disables the spell. A positive value sets the
+minimum predicted damage in HP. The ordinary planner uses its HP estimate
+and the focused planner converts the floor to millihitpoints for its
+expected damage. Both compute landing and blow count from the same route.
+The historical Phase P2 table above records the old message-feedback
+parameter at its original snapshot.
