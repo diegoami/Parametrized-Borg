@@ -968,6 +968,10 @@ borg_param_caution_rising_skip_held_stairs: 1
 
 ### Combat ###
 
+# Score the four necromancer attacks with their native targeting, mana,
+# healing and landing rules. Set to 0 to replay the earlier scoring.
+borg_param_attack_necromancer_spell_scoring: 1
+
 # Drink a Potion of Speed before a fight the Borg has committed to, when the
 # danger of the monsters that can move is above this many tenths of its
 # avoidance (#469). Lower drinks sooner and uses more potions; 0 = never
@@ -1202,6 +1206,11 @@ borg_param_explore_bfs_leave_when_done: 1
 # too once it finds nothing it may reach, before the secret-door search.
 # Shipped 1 (owner, 2026-11-23: "merge it but with all settings on").
 borg_param_explore_c_leave_when_done: 1
+# Get out of breadth-first and mixed exploration for the rest of the level
+# when the Borg was teleported (its own teleport, a trap, an unexplained jump;
+# not Phase Door), or when up staircases are known and none is reachable over
+# known grids: C's exploration runs then. Shipped 1 (RULES 28); 0 = stay in it.
+borg_param_explore_stair_exit_stranded: 1
 # #1189, #1227: stair-anchored and legacy exploration aim only at unknown
 # grids, rubble and closed doors. GOAL_DARK refuses to dig walls and seams,
 # and repeatedly routing to them can trap the Borg in a loop. Shipped 1.
@@ -1349,6 +1358,7 @@ borg_param_light_spare_lanterns: 1
 # Dark-entry detection (#796): opt in below the spell level gate while retaining response SP.
 borg_param_light_hallway_repeat_guard: 1
 borg_param_light_detect_dark_entry: 0
+borg_param_light_detect_life: 1
 borg_param_light_detect_dark_entry_reserve_sp: 2
 
 # No detection prayer by panel at low level (#685, owner 2026-11-19): below
@@ -1954,6 +1964,9 @@ borg_param_escape_fox_form_stand_speed: 10
 borg_param_escape_fox_form_town: 1
 borg_param_escape_fox_form_town_max_level: 20
 borg_param_escape_fox_form_town_min_steps: 10
+
+# Use Bat Form for safe Necromancer scouting and staircase retreats.
+borg_param_escape_bat_form: 1
 
 # #694 (owner: "make the druid learn this spell first"): the rating Fox Form
 # is studied by. C rates it 5, below the 50 a spell needs unless the Borg is
