@@ -1,7 +1,8 @@
 """#1507: the Wand of Dragon's Breath and the Scroll of Dispel Undead, in a game.
 
-Both are behind switches that ship 0 (attack_dragons_breath_wand,
-attack_dispel_undead_scroll): with a switch at 0 the ware is never used; at 1
+Both are behind switches (attack_dragons_breath_wand,
+attack_dispel_undead_scroll), shipped 1 since the owner's word of 2026-11-29; the
+tests set them explicitly. With a switch at 0 the ware is never used; at 1
 the wand is aimed and its effect menu answered with the element's letter, and
 the scroll is read only with an undead in view.
 """
@@ -73,7 +74,7 @@ class AttackWaresTest(unittest.TestCase):
         self.assertTrue("charges remaining" in messages or "failed to use the wand" in messages, messages[-400:])
 
     def test_the_wand_is_left_alone_with_the_switch_off(self):
-        messages, _ = self.launch(DRAGONS_BREATH, 3, "kobold", 8, {})
+        messages, _ = self.launch(DRAGONS_BREATH, 3, "kobold", 8, {"attack_dragons_breath_wand": 0})
         self.assertNotIn("Dragon's Breath", messages)
 
     def test_the_scroll_is_read_at_an_undead_only(self):
@@ -83,7 +84,7 @@ class AttackWaresTest(unittest.TestCase):
         self.assertIn("The zombified kobold dissolves!", messages)
         messages, _ = self.launch(DISPEL_UNDEAD, 0, "kobold", 5, params)
         self.assertNotIn("Reading Scrolls of Dispel Undead", messages)
-        messages, _ = self.launch(DISPEL_UNDEAD, 0, "zombified_kobold", 5, {})
+        messages, _ = self.launch(DISPEL_UNDEAD, 0, "zombified_kobold", 5, {"attack_dispel_undead_scroll": 0})
         self.assertNotIn("Reading Scrolls of Dispel Undead", messages)
 
 
