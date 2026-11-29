@@ -583,7 +583,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6146` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6149` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -612,7 +612,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6163` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6166` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -1190,7 +1190,7 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1721` |
 | `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2647` |
 | `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2647` |
-| `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1155` |
+| `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1178` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1631` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1657` |
 
@@ -5820,7 +5820,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:6436` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:6439` |
 
 ## C Borg dive gates (#768)
 
@@ -7604,7 +7604,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:4460` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:4461` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1651` |
 
 ## Grouped monster messages (#915)
@@ -8013,7 +8013,7 @@ These are P9 candidates. The shipped settings are neutral during P8.
 |---|---|---|---|---|
 | `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:326` |
 | `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:327` |
-| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:4651` |
+| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:4656` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1307` |
 | `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:4290` |
 | `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1686` |
