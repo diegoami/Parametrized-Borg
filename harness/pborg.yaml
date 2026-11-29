@@ -2386,6 +2386,14 @@ borg_param_swap_digger_tunnel: 1
 # wielded digger off to bare hands. 0 keeps the inherited choices.
 borg_param_wear_digger_keeps_weapon: 1
 
+# #1464: one digging tool is enough. Of the diggers worn or carried only the
+# best stays: the most digging power (DIG_1/2/3 level plus the tunnelling
+# modifier), then the lighter, then the better combat bonuses. The others
+# are released like any spare. A digger at Home is no alternative and the
+# only usable digger stays. 0 keeps the inherited comparison, which kept a
+# weaker shovel unless two better ones were carried. A hypothesis.
+borg_param_digger_keep_best: 1
+
 # Open chests whose trap difficulty is within this of its disarming skill.
 # Higher opens riskier chests.
 # Impact: set to 14, 0 of 6 test games play differently.
