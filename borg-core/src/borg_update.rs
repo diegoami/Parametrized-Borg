@@ -2212,10 +2212,13 @@ fn created_traps_here(st: &mut BorgState) {
 fn new_level(st: &mut BorgState) {
     st.update.alter_door_attack = None;
     st.light.detected_entries.clear();
+    st.light.detect_life_attempts.clear();
+    st.light.detect_life_last_attempt = None;
     st.light.room_lighting = Default::default();
     let b = &mut st.borg;
     // Restart the clock
     b.time.level = b.time.now;
+    b.bat_form_attempt = None;
     b.time.morgoth = 0;
     b.time.antisummon = 0;
 

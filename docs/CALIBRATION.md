@@ -305,12 +305,12 @@ grids only: a Borg beside an unexplored room counts the room as safe.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `escape_phase_unknown_scary` | 0 | flag | 0–1 | `borg_escape.rs:1488` |
+| `escape_phase_unknown_scary` | 0 | flag | 0–1 | `borg_escape.rs:1493` |
 | `escape_phase_unknown_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1492` |
-| `escape_phase_newcomer_wait` | 0 | flag | 0–1 | `borg_escape.rs:1294` |
+| `escape_phase_newcomer_wait` | 0 | flag | 0–1 | `borg_escape.rs:1299` |
 | `escape_phase_newcomer_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1298` |
 | `escape_phase_unknown_tolerance` | 75 | count | 0–1000 | `borg_escape.rs:930` |
-| `escape_phase_newcomer_turn_percent` | 100 | percent of current HP | 0–1000 | `borg_escape.rs:1295` |
+| `escape_phase_newcomer_turn_percent` | 100 | percent of current HP | 0–1000 | `borg_escape.rs:1331` |
 
 - `escape_phase_unknown_scary` = 1: in the Phase Door landing check (every
   site that asks `caution_phase`), a sampled grid never seen (`FEAT_NONE`)
@@ -1055,7 +1055,7 @@ profile uses 1. Necromancers discard the scrolls at either setting.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_scroll_idle_spend` | 0 | flag | 0–1 | `borg_light.rs:371` |
+| `light_scroll_idle_spend` | 0 | flag | 0–1 | `borg_light.rs:373` |
 
 ## Ranger Phase Door reserve regression (#797)
 
@@ -1188,8 +1188,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:1710` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1712` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2647` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2647` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2651` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2651` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1220` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1748` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1729` |
@@ -1512,10 +1512,10 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2651` |
-| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2652` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2653` |
-| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2654` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2658` |
+| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2659` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2660` |
+| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2661` |
 | `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2655` |
 | `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2656` |
 | `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2657` |
@@ -2038,7 +2038,7 @@ The registry now holds **2200** parameters (2199 after #625; one added).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_detect_evil_spell_min_level` | 0 | level | 0–51 | `borg_light.rs:593` |
+| `light_detect_evil_spell_min_level` | 0 | level | 0–51 | `borg_light.rs:678` |
 
 ## The Phase Door rule's fight counts mana and fail rates (#625)
 
@@ -2068,7 +2068,7 @@ the mana, and that its spells are likely enough to work.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `escape_phase_lost_mana` | 1 | flag | 0–1 | `borg_escape.rs:1009` |
+| `escape_phase_lost_mana` | 1 | flag | 0–1 | `borg_escape.rs:1020` |
 
 
 ## Throws on melee's footing (#568)
@@ -2838,8 +2838,8 @@ boost (Speed included). docs/PHASE-DOOR.md maps the 16 Phase Door sites.
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `escape_phase_adjacent_rule` | 0 | flag | 0–1 | `borg_escape.rs:902` |
-| `escape_phase_lost_test` | 1 | choice | 0–2 | `borg_escape.rs:1009` |
-| `escape_phase_lost_danger_percent` | 100 | percent of HP | 0–1000 | `borg_escape.rs:1010` |
+| `escape_phase_lost_test` | 1 | choice | 0–2 | `borg_escape.rs:1014` |
+| `escape_phase_lost_danger_percent` | 100 | percent of HP | 0–1000 | `borg_escape.rs:1015` |
 
 ## Town less scary (#622)
 
@@ -3389,7 +3389,7 @@ digger 500 gold.
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:1963` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1370` |
 | `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1524` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:4388` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:4390` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -4315,10 +4315,10 @@ the vendored mechanics model:
 | `escape_landing_trials` | 100 | count | 1–1000 | `borg_escape.rs:393` |
 | `escape_unknown_landing_max_hp` | 30 | hp | 0–10000 | `borg_escape.rs:419` |
 | `escape_unknown_teleport_level_turns` | 2000 | turns | 0–100000 | `borg_escape.rs:1605` |
-| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1834` |
+| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1839` |
 | `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1855` |
 | `escape_dimension_door_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1898` |
-| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1934` |
+| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1939` |
 | `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:1973` |
 | `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:1976` |
 | `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:1977` |
@@ -7537,7 +7537,7 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1597` |
 | `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:1714` |
 | `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:1715` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:4429` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:4431` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7611,7 +7611,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:4607` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:4609` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1953` |
 
 ## Grouped monster messages (#915)
@@ -7892,7 +7892,7 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2240` |
+| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2242` |
 | `town_wealth_healing_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1857` |
 | `town_wealth_healing_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2123` |
 | `town_wealth_healing_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:1857` |
@@ -7924,7 +7924,7 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 | `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:1675` |
 | `town_device_detect` | 5 | charges | 1–99 | `borg_town_capability.rs:1676` |
 | `town_device_control` | 5 | charges | 1–99 | `borg_town_capability.rs:1676` |
-| `town_device_escape_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1671` |
+| `town_device_escape_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1899` |
 
 ## Black Market access and town reserves (#1103)
 
@@ -8200,6 +8200,40 @@ registry now holds **2524** parameters, 2523 on track-p `0e43d00f`.
 |---|---:|---|---|---|
 | `explore_stepable_goals` | 0 | flag | 0–1 | `borg_flow_dark.rs:120` |
 
+## Out of the stair-anchored exploration and the leashes when stranded
+
+The owner's issue: "Get out of breadth first search or mixed search if
+teleported or the stairs to go up is unreachable", and, added to it, "also
+get out of any leash". Breadth-first and mixed exploration (#1085, #1098)
+and C's leashes all measure from the known up staircases, so a Borg that a
+trap or a Teleportation threw across the level, or that has no walk over
+known terrain to any up staircase it knows, is held to a point it cannot
+use. (Without a route to any staircase the stair-anchored orders already
+fell back to C's methods; this adds the up staircases alone, and the
+leashes.)
+
+At `explore_stair_exit_stranded = 1` (compiled 0, **shipped 1**), the Borg
+is *stranded* (`borg_leash::stranded`), in the dungeon, when
+- a teleport has happened on this level, for the rest of it: its own
+  Teleportation, Teleport Self, Portal or Shadow Shift, a teleport trap, or
+  a jump of `flow_leash_recall_min_jump` grids or more with no cause the
+  Borg knows. Phase Door and Dimension Door never count; or
+- up staircases are known and the Borg has no walking route over known
+  grids to any of them (checked at each update, shared with the leash's step
+  map), for as long as that holds.
+
+While stranded, breadth-first and mixed exploration plan nothing (C's
+methods explore), and no leash applies: the exploration leash
+(`borg_get_leash` reads 250, `borg_flow_far_from_stairs_dist` and
+`borg_leash::beyond` are never beyond), the pick-up and kill "far while
+near" filters, C's door-search leash, and the return leash ("Return to
+Stair"; a walk back this leash started ends at once). At 0 nothing changes.
+It does not read Recall: that is `flow_leash_teleported_recall`.
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `explore_stair_exit_stranded` | 0 | flag | 0–1 | `borg_leash.rs:206` |
+
 ## More food and light while breadth-first exploration applies (#1110)
 
 The owner (2026-11-23), after #1085 shipped breadth-first exploration on: "I
@@ -8254,15 +8288,15 @@ engine's light, every step checked, the unplaced door sound).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `stair_scum` | 0 | flag | 0–1 | `borg_stair_scum.rs:154` |
-| `stair_scum_max_hp` | 25 | HP | 1–1000 | `borg_stair_scum.rs:161` |
-| `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:161` |
+| `stair_scum` | 0 | flag | 0–1 | `borg_stair_scum.rs:159` |
+| `stair_scum_max_hp` | 25 | HP | 1–1000 | `borg_stair_scum.rs:166` |
+| `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:166` |
 | `stair_scum_speed_ratio` | 2 | actions per player action | 1–10 | `borg_stair_scum.rs:559` |
 | `stair_scum_contact_damage` | 4 | HP per attack | 1–1000 | `borg_stair_scum.rs:563` |
-| `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:541` |
-| `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:542` |
-| `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:544` |
-| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:931` |
+| `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:575` |
+| `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:576` |
+| `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:578` |
+| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:973` |
 
 **When.** In the dungeon, max HP below `stair_scum_max_hp` (the class's value)
 plus `stair_scum_max_hp_race_delta` (the race's: the race suffix `__<race>`
@@ -8444,10 +8478,10 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2680` |
-| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2681` |
-| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2682` |
-| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2683` |
+| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2687` |
+| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2688` |
+| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2689` |
+| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2690` |
 | `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2684` |
 | `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2685` |
 
@@ -8723,19 +8757,19 @@ the ten below).
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
 | `explore_bfs_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1258` |
-| `explore_c_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1526` |
-| `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1309` |
-| `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1387` |
-| `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1388` |
-| `explore_mix_sight` | 5 | grids | 0–250 | `borg_flow_dark.rs:1465` |
-| `explore_mix_speed_ratio` | 2 | ratio | 2–10 | `borg_flow_dark.rs:1467` |
+| `explore_c_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1535` |
+| `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1318` |
+| `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1396` |
+| `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1397` |
+| `explore_mix_sight` | 5 | grids | 0–250 | `borg_flow_dark.rs:1474` |
+| `explore_mix_speed_ratio` | 2 | ratio | 2–10 | `borg_flow_dark.rs:1476` |
 | `explore_mix_contact_damage` | 5 | hp per turn | 1–1000 | `borg_flow_dark.rs:1469` |
-| `explore_mix_max_radius` | 30 | steps | 1–250 | `borg_flow_dark.rs:1389` |
-| `explore_mix_max_clevel` | 50 | level | 1–50 | `borg_flow_dark.rs:1313` |
-| `explore_mix_depth_adjusted_level` | 0 | flag | 0–1 | `borg_flow_dark.rs:1320` |
-| `explore_mix_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1387` |
-| `explore_mix_step_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1388` |
-| `explore_mix_max_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1389` |
+| `explore_mix_max_radius` | 30 | steps | 1–250 | `borg_flow_dark.rs:1398` |
+| `explore_mix_max_clevel` | 50 | level | 1–50 | `borg_flow_dark.rs:1322` |
+| `explore_mix_depth_adjusted_level` | 0 | flag | 0–1 | `borg_flow_dark.rs:1329` |
+| `explore_mix_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1396` |
+| `explore_mix_step_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1397` |
+| `explore_mix_max_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1398` |
 
 ## An overweight Mage's torches, cursed spares and stat curse (#1151)
 
@@ -9241,7 +9275,7 @@ borg-cemetery#132:
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1250` |
+| `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1315` |
 | `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1251` |
 
 ## Quiver surplus in town (#1168, #1272)
@@ -9336,7 +9370,7 @@ one at that point. Not measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1012` |
+| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1059` |
 
 ### Recall-first trial
 
@@ -9570,7 +9604,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2501` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2535` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:264` |
 
