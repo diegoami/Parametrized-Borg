@@ -360,6 +360,11 @@ borg_param_town_prepared_dear_after_recall: 1
 # the dear rows, and a shortage is noted when shopping ends; the Alchemist
 # stocks Cure Critical Wounds as normal (not guaranteed) stock.
 borg_param_town_ccw_gate_floor: 1
+# #1433 (owner, 2026-11-29: "buy toward the next gate from DL5"; a hypothesis
+# until borg-zoo measures it): the floor above starts at this trip depth, not at
+# the gate's own DL10, so the three Cure Critical Wounds are bought before the
+# gate is due. 0 = from DL10 (#1438).
+borg_param_town_ccw_gate_floor_from_depth: 5
 
 # Variety starts below the first level (#863, owner: "it is important that in
 # the first level we have the staples"): the staples' decay and the remedies
@@ -2524,6 +2529,7 @@ borg_param_prepared_deep_clevel_offset__mage: 10
 borg_param_prepared_deep_min_clevel__mage: 0
 borg_param_prepared_deep_max_clevel__mage: 40
 borg_param_town_staple_csw__mage: 5
+borg_param_town_staple_ccw__mage: 3
 borg_param_explore_bfs_max_hp__mage: 32
 borg_param_explore_bfs_hp_per_level__mage: 1
 borg_param_town_quiver_trim_reserve__mage: 30
@@ -2545,6 +2551,7 @@ borg_param_prepared_deep_min_clevel__druid: 0
 borg_param_prepared_deep_max_clevel__druid: 48
 borg_param_town_staple_clw__druid: 5
 borg_param_town_staple_csw__druid: 5
+borg_param_town_staple_ccw__druid: 3
 borg_param_town_staple_oil__druid: 9
 borg_param_explore_bfs_max_hp__druid: 33
 borg_param_explore_mix_max_clevel__druid: 7
@@ -2567,6 +2574,7 @@ borg_param_prepared_deep_clevel_offset__priest: 15
 borg_param_prepared_deep_min_clevel__priest: 0
 borg_param_prepared_deep_max_clevel__priest: 48
 borg_param_town_staple_csw__priest: 5
+borg_param_town_staple_ccw__priest: 3
 borg_param_town_staple_oil__priest: 8
 borg_param_town_phase_reserve__priest: 8
 borg_param_explore_mix_max_clevel__priest: 9
@@ -2590,6 +2598,7 @@ borg_param_prepared_deep_min_clevel__necromancer: 0
 borg_param_prepared_deep_max_clevel__necromancer: 40
 borg_param_town_staple_clw__necromancer: 5
 borg_param_town_staple_csw__necromancer: 5
+borg_param_town_staple_ccw__necromancer: 3
 borg_param_town_staple_oil__necromancer: 14
 borg_param_explore_mix_max_clevel__necromancer: 9
 borg_param_town_quiver_trim_reserve__necromancer: 35
