@@ -832,7 +832,7 @@ fn deeper_requirements(
 /// (`PreparedState::use_teleports`, or `use_teleport_or_level` for the DL36
 /// floor), none while a known teleport block holds: the escape routines refuse
 /// every one of them then (`escape_teleport_block`, #829).
-fn teleport_uses(st: &BorgState, value: &impl Fn(Param) -> i32, or_level: bool) -> i32 {
+pub(crate) fn teleport_uses(st: &BorgState, value: &impl Fn(Param) -> i32, or_level: bool) -> i32 {
     if crate::borg_escape::teleport_blocked_now(st, value(Param::escape_teleport_block) != 0) {
         return 0;
     }
