@@ -7540,25 +7540,12 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 
 ## A monster at 0 HP is alive (#975)
 
-The registry now holds **2388** parameters (2387 on track-p `2415bedf`
-before it; one added). The engine kills a monster only when its hit points
-fall below 0 (`mon_take_hit`, `engine/angband/src/mon-util.c:1300`), so a
-monster hit down to exactly 0 lives. #546's floor (`kill_live_min_power`,
-shipped 1) applies only to `hp > 0`, so such a monster is estimated at 0 HP.
-The ranged and melee overkill caps (`borg_fight_attack.rs:694`, `:1629`)
-then score every attack on it 0, and the Borg stops shooting: a 2-HP grey
-mold hit for 2 by an arrow (Hobbit Ranger 282602274, turn 5444) was not
-shot again, `borg_flow_old` stepped next to it and its spores killed the
-Ranger. With `kill_live_zero_hp = 1` the floor also covers hp 0; the flag
-needs `kill_live_min_power` above 0 (it ships at 1), and with the floor at 0
-it changes nothing. The
-focused fight planner (#759) already counts hp + 1 (`observed_kill_hp`).
-Compiled 0; `harness/borg.txt` ships 1 since #1034 (owner, 2026-11-22: "the
-flag should be turned on"); borg-zoo#670 measures it.
-
-| parameter | default | unit | range | source |
-|---|---|---|---|---|
-| `kill_live_zero_hp` | 0 | flag | 0–1 | `borg_flow_kill.rs:403` |
+Angband kills a monster only below zero HP (`mon_take_hit`,
+`engine/angband/src/mon-util.c:1300`). Apply `kill_live_min_power` to
+every living monster, including one hit down to exactly zero. A floor of 0
+disables the correction. Without a positive estimate the overkill caps can
+score every attack at zero, as happened with the grey mold in Ranger
+282602274. The separate zero-HP switch was retired in #1491.
 
 ## The emergency attack spell beyond the current mana (#980)
 

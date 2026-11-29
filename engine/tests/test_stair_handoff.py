@@ -65,8 +65,6 @@ PINNED_TOWN_SETTINGS = [
     # #901: the confused attack by direction and the point-blank oil, shipped
     # after the incident.
     ("attack_confused_by_direction", 0), ("attack_throw_point_blank_divisor", 0),
-    # #1034 enabled the HP floor at 0 HP after these incidents were recorded.
-    ("kill_live_zero_hp", 0),
     # #1211 shipped the recovery-loop switches after these incidents: the
     # prep-buff hold and the full-HP mana rest move the long runs' turns.
     ("defend_prep_mana_starved", 0), ("recover_mana_rest_full_hp", 0),
