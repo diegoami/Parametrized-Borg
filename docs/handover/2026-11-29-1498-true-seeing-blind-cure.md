@@ -7,24 +7,27 @@ check ran on the reborn core. Base: track-p `56e80c33`. Branch:
 
 ### What was done
 
-`caution_blind_true_seeing` (compiled **0**, range 0 to 1): with 1, a blind
-Borg drinks a Potion of True Seeing. `borg_caution` asks it (`borg_true_seeing_cure`)
-**after the stair logic** (the up and down takes), so a staircase that logic
-takes is taken first, and after `borg_heal`, whose blind chain (the
-fast-recovery mushroom, Cure Light, Serious and Critical, the staffs and
-Healing) is unchanged. It keeps that chain's two exceptions (a usable staff of
-Teleportation in extreme danger; a Warrior with ESP above its HP divisor) but
-not its 85% roll. At 0 play is unchanged, and `harness/pborg.yaml` sets
-nothing (owner, 2026-11-29: "flag stay"), so `smoke-borg-rs` is not
-re-recorded. The registry has 2722 parameters.
+`caution_blind_true_seeing` (compiled **0**, range 0 to 1): with 1, a Potion of
+True Seeing is the **last item of the blind-cure chain** of `borg_heal` (after
+the fast-recovery mushroom, Cure Light, Serious and Critical, the staffs and
+Healing; that chain is unchanged). When the chain ran (its
+`caution_blind_cure_chance` roll passed, no extreme-danger Teleportation staff,
+no ESP Warrior) and used no cure, it sets `blind_cures_dry` to the think's
+`time.now` (a new `borg.rs` field). `borg_caution` then asks
+`borg_true_seeing_cure` **after the stair logic**, only in that think. A failed
+roll, a carried cure or `caution_blind_cure_chance` 0 therefore never reach
+True Seeing. At 0 play is unchanged, and `harness/pborg.yaml` sets nothing
+(owner, 2026-11-29: "flag stay"), so `smoke-borg-rs` is not re-recorded. The
+registry has 2722 parameters.
 
 Review of #1499: a first version drank it inside the blind chain, ahead of the
 stair logic, so a blind Borg on a staircase could spend its turn on a potion
 that restores no HP. A second version guarded that with a copy of the stair
-conditions, which does not match the real logic: the take needs `stair_less`
+conditions, which does not match the real logic (the take needs `stair_less`
 or `stair_more`, set later in the same call, and the down take has its own
-gates (`more_refused`, a fresh selection). The placement after the stair logic
-needs no copy.
+gates). A third asked it after the stair logic but skipped the chain's roll
+and its position, so it could win over a carried cure and ignored
+`caution_blind_cure_chance`; the marker fixes that.
 
 The engine gives True Seeing `effect:CURE:BLIND` and `TIMED_INC:SINVIS`
 (`object.txt`, potion `True Seeing`). The Borg used it only as Detect
@@ -44,17 +47,16 @@ Seeing. After its 11 healing potions were spent, the priest blinded it at
 turn 770906 and it stayed blind for the last 100 game turns. The full report
 is borg-cemetery `runs/2026-11-29-home-budget-ironfist-warrior/README.md`.
 
-Counterfactual, one game: the same change applied to the specimen `1c9f3ed9`
-(not to track-p; the cure placed after the stair logic as in this branch), the
-game replayed from birth with the death's own `pborg.yaml` plus
+Counterfactual, one game: an earlier version of the change (the cure after the
+stair logic, without the dry marker) applied to the specimen `1c9f3ed9` (not to
+track-p), the game replayed from birth with the death's own `pborg.yaml` plus
 `borg_param_caution_blind_true_seeing: 1`. It is the same game until turn
-770911, where the Borg's note is `# Quaffing Potions of True Seeing.` /
-`# Fixing Blindness (True Seeing).` (the original had `Phase rule ... allows a
-Phase Door` there). With the flag on it was alive at the 900,000-turn stop:
-CL19, max DL8, HP 215/215. This is one seed on a patched copy of an older
-commit, so it shows the flag fires and that this game survives, not a rate.
-(An earlier version of the change, with the cure inside the blind chain,
-diverged at the same turn and also survived to 900,000, at max DL9.)
+770911, where the Borg's note is `# Quaffing Potions of True Seeing.` and the
+original had `Phase rule ... allows a Phase Door`. It was alive at the
+900,000-turn stop: CL19, max DL8, HP 215/215. **Not re-run on this head**:
+with the marker the cure needs the chain's roll to pass, so the game may differ.
+It is one seed on a patched copy of an older commit, so it shows the flag
+fires and that this game survived, not a rate.
 
 ### What is left and owner decisions
 
@@ -63,7 +65,7 @@ diverged at the same turn and also survived to 900,000, at max DL9.)
   (`scripts/rerecord-smoke-borg-rs.sh`), or measure it in the zoo first. Not
   run here: no zoo request, and no smoke comparison with the flag on.
 - The placement is tested by source order (the cure is asked after both stair
-  takes and is not in the heal chain); no game state with a staircase and a
+  takes, is not in the heal chain, and needs the chain's dry marker); no game state with a staircase and a
   blind Borg was built.
 - Order inside the chain: True Seeing last keeps today's play whenever any
   other cure is held. Trying it first would spare the healing potions but
