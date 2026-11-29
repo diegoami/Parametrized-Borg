@@ -1,5 +1,7 @@
+import argparse
 import datetime
 import importlib.util
+import re
 import unittest
 from pathlib import Path
 
@@ -10,10 +12,55 @@ spec.loader.exec_module(cc)
 T0 = datetime.datetime(2026, 11, 28, 12, 0, tzinfo=datetime.timezone.utc)
 
 
+def at(seconds):
+    return T0 + datetime.timedelta(seconds=seconds)
+
+
 def job(created, waited, ran):
-    c = T0 + datetime.timedelta(seconds=created)
+    c = at(created)
     s = c + datetime.timedelta(seconds=waited)
     return {'created': c, 'started': s, 'completed': s + datetime.timedelta(seconds=ran), 'name': 'j', 'run': 1, 'branch': 'x'}
+
+
+class FakeApi:
+    """The runs listing as GitHub serves it: total_count is true, but at most `hard_cap` rows can be
+    paged through and the rest come back as empty pages with HTTP 200."""
+
+    def __init__(self, created_seconds, hard_cap=1000, lie_about_total=0):
+        self.runs = [{'id': i + 1, 'created_at': cc.stamp(at(s)), 'head_branch': 'b'} for i, s in enumerate(created_seconds)]
+        self.hard_cap, self.lie = hard_cap, lie_about_total
+        self.queries = 0
+
+    def __call__(self, path):
+        self.queries += 1
+        m = re.search(r'per_page=(\d+)&page=(\d+)&created=(.+)$', path)
+        per_page, page, window = int(m.group(1)), int(m.group(2)), m.group(3).replace('%3A', ':')
+        lo, hi = (cc.parse_time(x) for x in window.split('..'))
+        inside = [r for r in self.runs if lo <= cc.parse_time(r['created_at']) <= hi]
+        rows = inside[:self.hard_cap][(page - 1) * per_page: page * per_page]
+        return {'total_count': len(inside) - self.lie, 'workflow_runs': rows}
+
+
+class CollectionTest(unittest.TestCase):
+    def test_a_range_over_the_api_cap_is_split_and_every_run_collected(self):
+        api = FakeApi(range(0, 5000, 10), hard_cap=60)           # 500 runs, only 60 retrievable per query
+        runs = cc.list_runs('o/r', 'w.yml', at(0), at(5000), api, cap=50)
+        self.assertEqual(len(runs), 500)
+        self.assertGreater(api.queries, 10)
+
+    def test_a_query_that_would_lose_runs_stops_instead_of_reporting(self):
+        api = FakeApi(range(0, 500, 5), hard_cap=60)             # 100 runs, 60 retrievable, no splitting asked
+        with self.assertRaises(SystemExit) as got:
+            cc.list_runs('o/r', 'w.yml', at(0), at(500), api, cap=1000)
+        self.assertIn('GitHub reports 100 runs, 60 collected', str(got.exception))
+
+    def test_collect_checks_coverage_against_the_whole_range(self):
+        api = FakeApi(range(0, 300, 10))
+        api.jobs = lambda run: []
+        fetch = lambda path: ({'jobs': []} if '/jobs' in path else api(path))  # noqa: E731
+        jobs, coverage = cc.collect('o/r', 'w.yml', at(0) + cc.LOOKBACK, at(1000) + cc.LOOKBACK, fetch)
+        self.assertEqual(jobs, [])
+        self.assertEqual(coverage['runs'], coverage['expected'])
 
 
 class ContentionTest(unittest.TestCase):
@@ -23,49 +70,65 @@ class ContentionTest(unittest.TestCase):
         self.assertIsNone(cc.percentile([], 0.5))
         self.assertEqual(cc.describe([]), {'jobs': 0})
 
+    def test_wait_samples_are_the_jobs_created_in_the_window(self):
+        jobs = [job(-100, 5, 10), job(10, 7, 10), job(1000, 9, 10)]
+        self.assertEqual([cc.wait(j) for j in cc.created_in(jobs, at(0), at(500))], [7])
+
+    def test_a_job_from_before_the_window_still_occupies_a_runner_in_it(self):
+        carry = job(-3600, 0, 7200)                      # created an hour before, runs until an hour after the start
+        inside = [job(10, 0, 100), job(20, 0, 100)]
+        self.assertEqual(cc.peak_running([carry] + inside, at(0), at(500)), 3)
+        self.assertEqual(cc.peak_running(inside, at(0), at(500)), 2)
+        self.assertEqual(cc.peak_running([carry], at(0), at(500)), 1)       # present at the start, no event inside
+        self.assertEqual(cc.peak_running([carry] + inside, at(8000), at(9000)), 0)   # nothing left by then
+        self.assertEqual(cc.peak_running([], at(0), at(1)), 0)
+
+    def test_the_peak_outside_the_window_does_not_count(self):
+        burst = [job(-500, 0, 100) for _ in range(5)]
+        self.assertEqual(cc.peak_running(burst, at(0), at(100)), 0)
+
     def test_busy_counts_queued_and_running_jobs(self):
         ours = [job(0, 5, 100), job(10, 0, 20)]
-        self.assertEqual(cc.busy_at(T0 + datetime.timedelta(seconds=3), ours), 1)   # first one still queued
-        self.assertEqual(cc.busy_at(T0 + datetime.timedelta(seconds=15), ours), 2)
-        self.assertEqual(cc.busy_at(T0 + datetime.timedelta(seconds=500), ours), 0)
+        self.assertEqual(cc.busy_at(at(3), ours), 1)
+        self.assertEqual(cc.busy_at(at(15), ours), 2)
+        self.assertEqual(cc.busy_at(at(500), ours), 0)
 
-    def test_zoo_waits_are_split_by_whether_our_ci_was_in_flight(self):
-        ours = [job(0, 2, 60)]
-        zoo = [job(30, 120, 10), job(40, 90, 10), job(1000, 1, 10)]
-        result = cc.contention(ours, zoo)
-        self.assertEqual(result['zoo_while_reborn_in_flight']['jobs'], 2)
-        self.assertEqual(result['zoo_while_reborn_in_flight']['median_s'], 105.0)
+    def test_occupancy_when_delayed_includes_carry_in_jobs(self):
+        carry_zoo = [job(-5000, 0, 10000) for _ in range(3)]
+        delayed = job(10, 100, 10)
+        got = cc.running_when_delayed([job(-100, 0, 1000)], carry_zoo + [delayed], [delayed])
+        self.assertEqual((got['jobs'], got['both_median'], got['zoo_median']), (1, 4, 3))
+
+    def test_a_default_report_assumes_no_cap(self):
+        ours, zoo = [job(0, 2, 60)], [job(30, 120, 10), job(1000, 1, 10)]
+        result = cc.contention(ours, zoo, at(-10), at(2000))
+        self.assertNotIn('assumed_cap_scenario', result)
+        self.assertNotIn('ASSUMED', cc.render(result))
+        self.assertEqual(result['zoo_while_reborn_in_flight']['jobs'], 1)
         self.assertEqual(result['zoo_otherwise']['median_s'], 1.0)
-        self.assertEqual(result['peak_reborn_jobs_in_flight'], 1)
-        self.assertIn('median 105.0 s', cc.render(result, 'the last 7 days'))
 
-    def test_delays_are_attributed_to_who_held_the_slots(self):
-        # 3 slots: the zoo runs 3 long jobs (a), then a 4th zoo job waits behind its own; a 5th waits
-        # when 1 zoo + 2 of ours hold the slots (b); a 6th waits with nothing of either side to blame (c)
-        zoo_running = [job(0, 0, 1000) for _ in range(3)]
-        behind_itself = job(10, 100, 10)
-        zoo_b = [job(2000, 0, 1000), job(2005, 90, 10)]
+    def test_a_scenario_is_labelled_and_attributes_delays(self):
+        # 3 slots: the zoo holds 3 (a), a 4th zoo job waits behind its own; a 5th waits with 1 zoo + 2 of
+        # ours running (b); a 6th waits with nothing of either side to blame (c)
+        zoo = [job(0, 0, 1000) for _ in range(3)] + [job(10, 100, 10), job(2000, 0, 1000), job(2005, 90, 10), job(5000, 60, 10)]
         ours = [job(1990, 0, 1000), job(1991, 0, 1000)]
-        lonely = job(5000, 60, 10)
-        got = cc.attribute_delays(ours, zoo_running + [behind_itself] + zoo_b + [lonely], slots=3)
-        self.assertEqual(got['self']['jobs'], 1)
-        self.assertEqual(got['reborn']['jobs'], 1)
-        self.assertEqual(got['other']['jobs'], 1)
-        self.assertEqual(got['reborn']['total_wait_h'], 0.03)
-
-    def test_peak_running_counts_overlap_not_queueing(self):
-        jobs = [job(0, 10, 100), job(5, 10, 100), job(200, 0, 10)]   # run [10,110), [15,115), [200,210)
-        self.assertEqual(cc.peak_running(jobs), 2)
-        self.assertEqual(cc.peak_running([]), 0)
-
-    def test_running_when_delayed_separates_capacity_from_other_queueing(self):
-        zoo = [job(0, 0, 1000), job(10, 100, 10)]        # the second waits while only 1 job runs
-        got = cc.running_when_delayed([], zoo)
-        self.assertEqual((got['jobs'], got['both_median'], got['zoo_median']), (1, 1, 1))
+        result = cc.contention(ours, zoo, at(-1), at(6000), slots=3)
+        delays = result['assumed_cap_scenario']['delays']
+        self.assertEqual((delays['zoo']['jobs'], delays['reborn']['jobs'], delays['neither']['jobs']), (1, 1, 1))
+        self.assertEqual(delays['reborn']['total_wait_h'], 0.03)
+        text = cc.render(result)
+        self.assertIn('ASSUMED-CAP SCENARIO, not a finding', text)
 
     def test_no_zoo_jobs_is_reported_not_an_error(self):
-        result = cc.contention([job(0, 1, 5)], [])
-        self.assertIn('none', cc.render(result, 'the last 7 days'))
+        result = cc.contention([job(0, 1, 5)], [], at(-1), at(100))
+        self.assertIn('none', cc.render(result))
+
+    def test_the_window_is_whole_days_or_the_last_n_days(self):
+        args = argparse.Namespace(since='2026-11-23', until='2026-11-25', days=7)
+        lo, hi = cc.window_of(args)
+        self.assertEqual((cc.stamp(lo), cc.stamp(hi)), ('2026-11-23T00:00:00Z', '2026-11-25T23:59:59Z'))
+        lo, hi = cc.window_of(argparse.Namespace(since=None, until=None, days=7), now=at(0))
+        self.assertEqual(hi - lo, datetime.timedelta(days=7))
 
 
 if __name__ == '__main__':

@@ -1,21 +1,34 @@
 #!/usr/bin/env python3
 """Runner contention between borg-reborn-rs's CI and borg-zoo's runs (#1437).
 
-Both repositories share the owner's 20 concurrent Actions job slots. A job
-waits for a runner from `created_at` to `started_at`; this reads those times
-for borg-reborn-rs's `ci.yml` runs and borg-zoo's `compare.yml` runs over the last --days days (or a --since/--until window), and
-reports for each side the wait (median, 90th percentile, longest), and how the
-zoo's waits differ when a borg-reborn-rs CI job was queued or running at the
-moment the zoo job was created.
+Both repositories share the owner's concurrent Actions job slots. A job waits
+for a runner from `created_at` to `started_at`. This reads those times for
+borg-reborn-rs's `ci.yml` runs and borg-zoo's `compare.yml` runs and reports,
+for a window of time:
 
-    python3 scripts/ci-contention.py [--days 7 | --since 2026-11-26 [--until 2026-11-27]] [--json]
+- the wait (median, 90th percentile, longest) of the jobs *created in* the
+  window, for each side;
+- the occupancy: the most jobs running at once in the window (both sides, and
+  the zoo's), counting jobs of runs created before the window that were still
+  running when it began (carry-in);
+- how many jobs were running when a delayed (over 30 s) zoo job was created,
+  both sides and the zoo's alone;
+- only with --slots N, and labelled as an assumed-cap scenario: the delayed
+  zoo jobs split by whether the zoo's own jobs, or ours on top of them, filled
+  N slots at that moment. The cap is not known (36 jobs have run at once, not
+  20), so no default is assumed.
 
-Read only; needs the gh CLI (public repositories). Decision rule (#1437):
-if zoo jobs created while our CI ran wait clearly longer (say a median above
-a minute, or a 90th percentile above five) than the zoo's other jobs, put
-push runs on track-p into one cancelling concurrency group (the change is
-written in docs/handover/2026-11-28-1437-ci-contention.md); otherwise leave
-ci.yml alone.
+    python3 scripts/ci-contention.py [--days 7 | --since 2026-11-26 [--until 2026-11-27]]
+                                     [--slots N] [--json]
+
+The window is [--since 00:00 UTC, end of --until), or the last --days days.
+The runs listing returns at most 1,000 runs per query, so the window is split
+into smaller time ranges until each fits, and the number of runs collected
+must equal the number GitHub reports for the whole window, or the script
+stops without a report.
+
+Read only; needs the gh CLI (public repositories). Decision rule (#1437): see
+docs/handover/2026-11-28-1437-ci-contention.md.
 """
 import argparse
 import datetime
@@ -27,10 +40,18 @@ from concurrent.futures import ThreadPoolExecutor
 
 REBORN = ('diegoami/borg-reborn-rs', 'ci.yml')
 ZOO = ('diegoami/borg-zoo', 'compare.yml')
+LOOKBACK = datetime.timedelta(hours=24)   # runs created this long before the window can still hold runners in it
+CAP = 1000                                # GitHub's limit on the runs one query can return
+SAFE = 900                                # split a range that reports more than this many runs
+THRESHOLD = 30.0                          # seconds of wait that count as delayed
 
 
 def parse_time(text):
     return datetime.datetime.fromisoformat(text.replace('Z', '+00:00')) if text else None
+
+
+def stamp(moment):
+    return moment.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
 def gh(path):
@@ -40,36 +61,65 @@ def gh(path):
     return json.loads(done.stdout)
 
 
-def runs_since(repo, workflow, since, until=None):
-    out, page = [], 1
-    window = f'%3E%3D{since.strftime("%Y-%m-%d")}' if until is None else \
-        f'{since.strftime("%Y-%m-%d")}..{until.strftime("%Y-%m-%d")}'
+def runs_url(repo, workflow, lo, hi, page, per_page):
+    window = f'{stamp(lo)}..{stamp(hi)}'.replace(':', '%3A')
+    return f'repos/{repo}/actions/workflows/{workflow}/runs?per_page={per_page}&page={page}&created={window}'
+
+
+def count_runs(repo, workflow, lo, hi, fetch=gh):
+    """How many runs GitHub says were created in [lo, hi] (both inclusive)."""
+    return fetch(runs_url(repo, workflow, lo, hi, 1, 1)).get('total_count', 0)
+
+
+def list_runs(repo, workflow, lo, hi, fetch=gh, cap=SAFE):
+    """Every run created in [lo, hi], by splitting the range until each query reports at most `cap`
+    runs (the API returns no more than 1,000 per query, and silently nothing past that), then
+    paging each. {run id: run}."""
+    total = count_runs(repo, workflow, lo, hi, fetch)
+    if total == 0:
+        return {}
+    if total > cap:
+        if hi - lo <= datetime.timedelta(seconds=1):
+            raise SystemExit(f'{total} runs in one second ({stamp(lo)}): cannot split further')
+        mid = lo + (hi - lo) / 2
+        mid = mid.replace(microsecond=0)
+        first = list_runs(repo, workflow, lo, mid, fetch, cap)
+        second = list_runs(repo, workflow, mid + datetime.timedelta(seconds=1), hi, fetch, cap)
+        return {**first, **second}
+    out, page = {}, 1
     while True:
-        data = gh(f'repos/{repo}/actions/workflows/{workflow}/runs?per_page=100&page={page}&created={window}')
-        batch = data.get('workflow_runs', [])
+        batch = fetch(runs_url(repo, workflow, lo, hi, page, 100)).get('workflow_runs', [])
+        out.update({run['id']: run for run in batch})
+        if len(batch) < 100:
+            break
+        page += 1
+    if len(out) != total:
+        raise SystemExit(f'{repo} {workflow} {stamp(lo)}..{stamp(hi)}: GitHub reports {total} runs, {len(out)} collected')
+    return out
+
+
+def jobs_of(repo, run_id, fetch=gh):
+    out, page = [], 1
+    while True:
+        batch = fetch(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100&page={page}').get('jobs', [])
         out += batch
         if len(batch) < 100:
             return out
         page += 1
 
 
-def jobs_of(repo, run_id):
-    out, page = [], 1
-    while True:
-        data = gh(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100&page={page}')
-        batch = data.get('jobs', [])
-        out += batch
-        if len(batch) < 100:
-            return out
-        page += 1
-
-
-def collect(repo, workflow, since, until=None):
-    """[{created, started, completed, name, run, branch}] of the jobs that ran on a runner."""
-    jobs = []
-    runs = runs_since(repo, workflow, since, until)
+def collect(repo, workflow, lo, hi, fetch=gh):
+    """[{created, started, completed, name, run, branch}] of the jobs that held a runner, of every run created
+    in [lo - LOOKBACK, hi]. Verified complete: the runs collected equal GitHub's count for the whole range."""
+    start = lo - LOOKBACK
+    runs = list_runs(repo, workflow, start, hi, fetch)
+    expected = count_runs(repo, workflow, start, hi, fetch)
+    if len(runs) != expected:
+        raise SystemExit(f'{repo} {workflow}: GitHub reports {expected} runs for {stamp(start)}..{stamp(hi)}, '
+                         f'{len(runs)} collected; the window is not covered')
     with ThreadPoolExecutor(8) as pool:
-        listed = list(pool.map(lambda run: (run, jobs_of(repo, run['id'])), runs))
+        listed = list(pool.map(lambda run: (run, jobs_of(repo, run['id'], fetch)), runs.values()))
+    jobs = []
     for run, run_jobs in listed:
         for job in run_jobs:
             created, started = parse_time(job.get('created_at')), parse_time(job.get('started_at'))
@@ -77,11 +127,16 @@ def collect(repo, workflow, since, until=None):
                 continue  # never took a runner
             jobs.append({'created': created, 'started': started, 'completed': parse_time(job.get('completed_at')),
                          'name': job['name'], 'run': run['id'], 'branch': run.get('head_branch')})
-    return jobs
+    return jobs, {'runs': len(runs), 'expected': expected}
 
 
 def wait(job):
     return max(0.0, (job['started'] - job['created']).total_seconds())
+
+
+def created_in(jobs, lo, hi):
+    """The jobs created in [lo, hi): the wait samples of the window."""
+    return [j for j in jobs if lo <= j['created'] < hi]
 
 
 def busy_at(moment, jobs):
@@ -94,44 +149,21 @@ def running_at(moment, jobs):
     return sum(1 for j in jobs if j['started'] <= moment and (j['completed'] is None or moment < j['completed']))
 
 
-def peak_running(jobs):
-    """The most jobs of `jobs` that held a runner at once (a sweep over their start and end times)."""
+def peak_running(jobs, lo=None, hi=None):
+    """The most jobs of `jobs` that held a runner at once, within [lo, hi) when given: a job that
+    began before `lo` and still runs counts from `lo`."""
     edges = sorted([(j['started'], 1) for j in jobs] + [(j['completed'], -1) for j in jobs if j['completed']],
                    key=lambda e: (e[0], e[1]))
-    now = peak = 0
-    for _, step in edges:
-        now += step
-        peak = max(peak, now)
+    level = peak = 0
+    for moment, step in edges:
+        if hi is not None and moment >= hi:
+            break
+        level += step
+        if lo is None or moment >= lo:
+            peak = max(peak, level)
+    if lo is not None:
+        peak = max(peak, running_at(lo, jobs))
     return peak
-
-
-def attribute_delays(reborn, zoo, slots=20, threshold=30.0):
-    """Why the zoo's delayed jobs waited, from the runners each side held when the job was created:
-    'self' the zoo's own running jobs filled every slot; 'reborn' the zoo alone would have fitted but
-    its jobs plus borg-reborn-rs's did not; 'other' neither side filled them (other workflows or
-    repositories of the account hold the rest, which this does not see)."""
-    out = {'self': [], 'reborn': [], 'other': []}
-    for job in zoo:
-        if wait(job) <= threshold:
-            continue
-        mine, ours = running_at(job['created'], zoo), running_at(job['created'], reborn)
-        out['self' if mine >= slots else 'reborn' if mine + ours >= slots else 'other'].append(wait(job))
-    return {k: {'jobs': len(v), 'total_wait_h': round(sum(v) / 3600, 2)} for k, v in out.items()}
-
-
-def running_when_delayed(reborn, zoo, threshold=30.0):
-    """For the zoo jobs that waited over `threshold` s: how many jobs (both sides, and the zoo's alone)
-    held runners when each was created. Near the observed peak means runners ran out; far below it
-    means something else queued them (compare.yml's matrix max-parallel, default 20 per run)."""
-    both, alone = [], []
-    for job in zoo:
-        if wait(job) > threshold:
-            mine = running_at(job['created'], zoo)
-            alone.append(mine)
-            both.append(mine + running_at(job['created'], reborn))
-    return {'jobs': len(both),
-            'both_median': percentile(both, 0.5), 'both_p90': percentile(both, 0.9),
-            'zoo_median': percentile(alone, 0.5), 'zoo_p90': percentile(alone, 0.9)}
 
 
 def percentile(values, q):
@@ -148,36 +180,80 @@ def describe(waits):
             'p90_s': round(percentile(waits, 0.9), 1), 'max_s': round(max(waits), 1)}
 
 
-def contention(reborn, zoo, slots=20):
-    """The waits of each side, and of the zoo's jobs split by whether a borg-reborn-rs job was in flight."""
-    during = [wait(j) for j in zoo if busy_at(j['created'], reborn)]
-    apart = [wait(j) for j in zoo if not busy_at(j['created'], reborn)]
-    return {'reborn_ci': describe([wait(j) for j in reborn]), 'zoo': describe([wait(j) for j in zoo]),
-            'zoo_while_reborn_in_flight': describe(during), 'zoo_otherwise': describe(apart),
-            'peak_reborn_jobs_in_flight': max((busy_at(j['created'], reborn) for j in reborn), default=0),
-            'peak_running_both': peak_running(reborn + zoo), 'peak_running_zoo': peak_running(zoo),
-            'zoo_delays_over_30s_by_cause': attribute_delays(reborn, zoo, slots),
-            'running_when_zoo_delayed': running_when_delayed(reborn, zoo)}
+def running_when_delayed(reborn, zoo, zoo_samples, threshold=THRESHOLD):
+    """For the zoo jobs of the window that waited over `threshold` s: how many jobs (both sides, and the
+    zoo's alone) held runners when each was created. `reborn` and `zoo` are every job, carry-in included."""
+    both, alone = [], []
+    for job in zoo_samples:
+        if wait(job) > threshold:
+            mine = running_at(job['created'], zoo)
+            alone.append(mine)
+            both.append(mine + running_at(job['created'], reborn))
+    return {'jobs': len(both),
+            'both_median': percentile(both, 0.5), 'both_p90': percentile(both, 0.9),
+            'zoo_median': percentile(alone, 0.5), 'zoo_p90': percentile(alone, 0.9)}
 
 
-def render(result, window):
-    lines = [f'Runner waits over {window} (created_at to started_at)', '']
+def attribute_delays(reborn, zoo, zoo_samples, slots, threshold=THRESHOLD):
+    """ASSUMING `slots` concurrent slots: why each delayed zoo job of the window waited, from the runners
+    each side held when it was created. 'zoo' the zoo's own running jobs filled every slot; 'reborn' the
+    zoo alone would have fitted but its jobs plus ours did not; 'neither' neither side filled them (the
+    wait has another cause: a matrix max-parallel, other workflows or repositories). A scenario, not a
+    finding: the real cap is unknown."""
+    out = {'zoo': [], 'reborn': [], 'neither': []}
+    for job in zoo_samples:
+        if wait(job) <= threshold:
+            continue
+        mine, ours = running_at(job['created'], zoo), running_at(job['created'], reborn)
+        out['zoo' if mine >= slots else 'reborn' if mine + ours >= slots else 'neither'].append(wait(job))
+    return {k: {'jobs': len(v), 'total_wait_h': round(sum(v) / 3600, 2)} for k, v in out.items()}
+
+
+def contention(reborn, zoo, lo, hi, slots=None):
+    """`reborn` and `zoo` are every job collected (runs from LOOKBACK before the window included); the wait
+    samples are the jobs created in [lo, hi)."""
+    r_in, z_in = created_in(reborn, lo, hi), created_in(zoo, lo, hi)
+    during = [wait(j) for j in z_in if busy_at(j['created'], reborn)]
+    apart = [wait(j) for j in z_in if not busy_at(j['created'], reborn)]
+    result = {'window': [stamp(lo), stamp(hi)],
+              'reborn_ci': describe([wait(j) for j in r_in]), 'zoo': describe([wait(j) for j in z_in]),
+              'zoo_while_reborn_in_flight': describe(during), 'zoo_otherwise': describe(apart),
+              'peak_running_both': peak_running(reborn + zoo, lo, hi), 'peak_running_zoo': peak_running(zoo, lo, hi),
+              'running_when_zoo_delayed': running_when_delayed(reborn, zoo, z_in)}
+    if slots is not None:
+        result['assumed_cap_scenario'] = {'slots': slots, 'delays': attribute_delays(reborn, zoo, z_in, slots)}
+    return result
+
+
+def render(result, coverage=None):
+    lines = [f'Runner contention, jobs created {result["window"][0]} to {result["window"][1]} (wait = created_at to started_at)', '']
+    if coverage:
+        lines += [f'runs collected (from {LOOKBACK} before the window, so carry-in jobs count): '
+                  + ', '.join(f'{name} {c["runs"]} of {c["expected"]}' for name, c in coverage.items()), '']
     for key, label in (('reborn_ci', 'borg-reborn-rs ci.yml jobs'), ('zoo', 'borg-zoo compare.yml jobs'),
                        ('zoo_while_reborn_in_flight', '  zoo jobs created while a borg-reborn-rs CI job was in flight'),
                        ('zoo_otherwise', '  zoo jobs created otherwise')):
         d = result[key]
         lines.append(f'{label}: ' + ('none' if not d['jobs'] else
                                      f'{d["jobs"]} jobs, median {d["median_s"]} s, p90 {d["p90_s"]} s, max {d["max_s"]} s'))
-    lines.append(f'most borg-reborn-rs CI jobs in flight at the creation of one of ours: {result["peak_reborn_jobs_in_flight"]}')
-    lines.append(f'most jobs running at once: {result["peak_running_both"]} (the zoo\'s alone: {result["peak_running_zoo"]}); '
-                 'more than the assumed slot count means the assumption is wrong')
-    lines.append('zoo jobs that waited over 30 s, by what held the slots when they were created:')
+    lines.append(f'most jobs running at once in the window: {result["peak_running_both"]} (the zoo\'s alone: {result["peak_running_zoo"]}); '
+                 'a lower bound of the slot count, counting these two workflows only')
     d = result['running_when_zoo_delayed']
-    lines.append(f'jobs running when a delayed zoo job was created: both sides median {d["both_median"]}, p90 {d["both_p90"]}; '
-                 f'the zoo alone median {d["zoo_median"]}, p90 {d["zoo_p90"]} ({d["jobs"]} jobs)')
-    for cause, d in result['zoo_delays_over_30s_by_cause'].items():
-        lines.append(f'  {cause}: {d["jobs"]} jobs, {d["total_wait_h"]} job-hours waited')
+    lines.append(f'jobs running when a delayed (over {THRESHOLD:.0f} s) zoo job was created: both sides median {d["both_median"]}, '
+                 f'p90 {d["both_p90"]}; the zoo alone median {d["zoo_median"]}, p90 {d["zoo_p90"]} ({d["jobs"]} jobs)')
+    if 'assumed_cap_scenario' in result:
+        s = result['assumed_cap_scenario']
+        lines += ['', f'ASSUMED-CAP SCENARIO, not a finding: if there were {s["slots"]} slots, the delayed zoo jobs waited because',
+                  *(f'  {cause}: {d["jobs"]} jobs, {d["total_wait_h"]} job-hours waited' for cause, d in s['delays'].items())]
     return '\n'.join(lines)
+
+
+def window_of(args, now=None):
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    day = lambda text: datetime.datetime.fromisoformat(text).replace(tzinfo=datetime.timezone.utc)  # noqa: E731
+    if args.since:
+        return day(args.since), day(args.until or args.since) + datetime.timedelta(days=1) - datetime.timedelta(seconds=1)
+    return now - datetime.timedelta(days=args.days), now
 
 
 def main(argv=None):
@@ -186,17 +262,15 @@ def main(argv=None):
     p.add_argument('--since', help='first day, YYYY-MM-DD (instead of --days)')
     p.add_argument('--until', help='last day, YYYY-MM-DD (with --since)')
     p.add_argument('--json', action='store_true')
-    p.add_argument('--slots', type=int, default=20, help='concurrent job slots to assume (check the peak it reports)')
+    p.add_argument('--slots', type=int, default=None,
+                   help='also show the delays attributed under an ASSUMED cap of N slots (a scenario; none by default)')
     args = p.parse_args(argv)
-    day = lambda text: datetime.datetime.fromisoformat(text).replace(tzinfo=datetime.timezone.utc)  # noqa: E731
-    if args.since:
-        since, until = day(args.since), day(args.until or args.since)
-        label = f'{args.since}..{args.until or args.since}'
-    else:
-        since, until = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=args.days), None
-        label = f'the last {args.days} days'
-    result = contention(collect(*REBORN, since, until), collect(*ZOO, since, until), args.slots)
-    print(json.dumps(result, indent=2) if args.json else render(result, label))
+    lo, hi = window_of(args)
+    r_jobs, r_cov = collect(*REBORN, lo, hi)
+    z_jobs, z_cov = collect(*ZOO, lo, hi)
+    result = contention(r_jobs, z_jobs, lo, hi, args.slots)
+    coverage = {'borg-reborn-rs ci.yml': r_cov, 'borg-zoo compare.yml': z_cov}
+    print(json.dumps({**result, 'coverage': coverage}, indent=2) if args.json else render(result, coverage))
     return 0
 
 
