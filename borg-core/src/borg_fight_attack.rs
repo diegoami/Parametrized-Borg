@@ -2447,6 +2447,13 @@ fn choose_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_
     }
 }
 
+/// `diff >= (degrees + 6) / 4`: a grid whose angular difference from the arc's
+/// centre line is this much is outside an arc of `degrees` (see
+/// `borg_launch_arc_at_location`).
+fn outside_arc(diff: i32, degrees: i32) -> bool {
+    diff >= (degrees + 6) / 4
+}
+
 /// Determine the "reward" of launching an arc/spray/cone at a location
 /// (`borg_launch_arc_at_location`).
 ///
@@ -2604,7 +2611,7 @@ fn borg_launch_arc_at_location(
 
             /* If difference is greater then that allowed, skip it,
              * unless it's on the target path */
-            if diff >= (degrees + 6) / 4 {
+            if outside_arc(diff, degrees) {
                 continue;
             }
 
@@ -2695,6 +2702,48 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
 
     /* Result */
     b_n
+}
+
+/// borg-reborn-rs (#1507, review of #1519): whether a monster's grid is hit by
+/// a line-of-sight effect read at the Borg's grid: the Borg sees the grid
+/// (`BORG_VIEW`) and a line runs to it (`borg_los`). A remembered monster round
+/// a corner is neither.
+fn in_reader_los(info: u16, line: bool) -> bool {
+    info & BORG_VIEW != 0 && line
+}
+
+/// borg-reborn-rs (#1507, review of #1519): the score of a line-of-sight effect
+/// (`PROJECT_LOS`: `effect_handler_PROJECT_LOS` hurts every monster the player
+/// can see from where it stands) of `dam` damage of `typ`, from the Borg's own
+/// grid: the monsters among the candidate grids (`st.flow.temp`) in its line of
+/// sight and within `max`, each rated by `borg_launch_bolt_aux_hack` at full
+/// damage. Unlike `borg_launch_bolt` at radius 10 it does not count a monster
+/// that is near a chosen aim grid but not in view. It needs no aim.
+fn borg_launch_los(st: &mut BorgState, dam: i32, typ: i32, max: i32) -> i32 {
+    let (y1, x1) = (st.borg.c.y, st.borg.c.x);
+    let mut unseen = Vec::new();
+    st.fight_attack.dmg_acc = 0;
+    st.fight_attack.kill_acc = 0.0;
+    st.fight_attack.unseen_blast_slack = 0;
+    let mut n = 0;
+    let mut i = 0;
+    while i < i32::from(st.flow.temp_n) {
+        let (y, x) = st.flow.temp_at(i as usize);
+        i += 1;
+        if dist_to(st, x, y) > max {
+            continue;
+        }
+        let ag = grid(st, x, y);
+        if ag.kill == 0 || !in_reader_los(ag.info, borg_los(st, y1, x1, y, x)) {
+            continue;
+        }
+        n += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), dam, typ, 0, &mut unseen);
+    }
+    if n > 0 {
+        st.fight_attack.dmg_best = st.fight_attack.dmg_acc;
+        st.fight_attack.kill_best = st.fight_attack.kill_acc;
+    }
+    n
 }
 
 /// Simulate/Apply the optimal result of launching a missile
@@ -3922,6 +3971,14 @@ fn select_effect(st: &mut BorgState, selection: i32) {
 /// Simulate/Apply the optimal result of using a "normal" attack wand
 /// (`borg_attack_aux_wand_bolt`).
 fn borg_attack_aux_wand_bolt(st: &mut BorgState, sval: i32, rad: i32, dam: i32, typ: i32, selection: i32) -> i32 {
+    borg_attack_aux_wand_shaped(st, sval, rad, dam, typ, selection, false)
+}
+
+/// `borg_attack_aux_wand_bolt`, or with `arc` the wand of an arc (borg-reborn-rs,
+/// #1507: the Wand of Dragon's Breath): `rad` is then the arc's degrees and the
+/// choice is `borg_launch_arc`'s, scored from the Borg's grid along the cone as
+/// the engine projects it (`effect_handler_ARC`), not as a ball round the aim.
+fn borg_attack_aux_wand_shaped(st: &mut BorgState, sval: i32, rad: i32, dam: i32, typ: i32, selection: i32, arc: bool) -> i32 {
     /* No firing while blind, confused, or hallucinating */
     // borg-reborn-rs (#867): confused, by direction at an adjacent monster.
     if cant_use_item_attack(st) {
@@ -3971,7 +4028,11 @@ fn borg_attack_aux_wand_bolt(st: &mut BorgState, sval: i32, rad: i32, dam: i32, 
     /* Choose optimal location */
     st.fight_attack.town_wand = town;
     mark_confused_aim(st);
-    let mut b_n = borg_launch_bolt(st, rad, dam, typ, max_range(), 0);
+    let mut b_n = if arc {
+        borg_launch_arc(st, rad, dam, typ, max_range())
+    } else {
+        borg_launch_bolt(st, rad, dam, typ, max_range(), 0)
+    };
     st.fight_attack.town_wand = false;
 
     /* Penalize charge usage */
@@ -4023,15 +4084,20 @@ fn borg_attack_aux_wand_bolt(st: &mut BorgState, sval: i32, rad: i32, dam: i32, 
 /// the player choosing at the effect menu) as the attack of one element:
 /// `selection` is the entry's place in the menu (`select_effect`: the menu
 /// letters start at `b`, the entry `a` being "one of the following at
-/// random"). Radius 3 as for the Wands of Dragon's Flame and Frost. 0, with
-/// no keys and no random draw, with the switch off or without the wand.
+/// random"). An arc of 30 degrees from the Borg (`borg_launch_arc`), not a
+/// ball. 0, with no keys and no random draw, with the switch off or without
+/// the wand.
 fn borg_attack_aux_dragons_breath(st: &mut BorgState, typ: u32, selection: i32) -> i32 {
     let sval = st.item_val.sv_wand_dragons_breath;
     if param(Param::attack_dragons_breath_wand) == 0 || sval < 0 || borg_slot(st, TV_WAND as i32, sval) < 0 {
         return 0;
     }
-    borg_attack_aux_wand_bolt(st, sval, 3, DRAGONS_BREATH_DAMAGE, typ as i32, selection)
+    borg_attack_aux_wand_shaped(st, sval, DRAGONS_BREATH_DEGREES, DRAGONS_BREATH_DAMAGE, typ as i32, selection, true)
 }
+
+/// borg-reborn-rs (#1507): the arc of each element of the Wand of Dragon's
+/// Breath, in degrees (object.txt `effect:ARC:<element>:0:30`).
+const DRAGONS_BREATH_DEGREES: i32 = 30;
 
 /// borg-reborn-rs (#1507): the damage of each arc of the Wand of Dragon's
 /// Breath (object.txt `dice:160`).
@@ -4062,8 +4128,9 @@ fn borg_attack_aux_dispel_undead_scroll(st: &mut BorgState) -> i32 {
         return 0;
     }
 
-    /* Choose optimal location: a line-of-sight effect, radius 10 as the staffs */
-    let b_n = borg_launch_bolt(st, 10, DISPEL_UNDEAD_SCROLL_DAMAGE, BORG_ATTACK_DISP_UNDEAD as i32, max_range(), 0);
+    /* Every undead in the reader's line of sight, scored from the Borg's grid
+     * (`effect_handler_PROJECT_LOS`), not those round an aim grid */
+    let b_n = borg_launch_los(st, DISPEL_UNDEAD_SCROLL_DAMAGE, BORG_ATTACK_DISP_UNDEAD as i32, max_range());
 
     /* One scroll of a stack per read */
     note_device_cost(st, 0, Some(i32::from(st.items.items[borg_slot(st, crate::headers::list_tvals_h::TV_SCROLL as i32, sval) as usize].iqty)));
@@ -7162,6 +7229,40 @@ mod extra_attack_tests {
         assert_eq!(&with[plain.len()..], &(first..BF_MAX as i32).collect::<Vec<_>>()[..], "then the new ones");
         assert!(attack_kind_range(first, true).ends_with(&[BF_SCROLL_DISPEL_UNDEAD as i32]));
         assert_eq!(attack_kind_range(first, true).len(), BF_MAX as usize, "randarts and a switch: every kind once");
+    }
+
+    /// #1507, review of #1519: the Wand of Dragon's Breath is scored as the
+    /// arc the engine projects (30 degrees from the Borg, `borg_launch_arc`),
+    /// and the arc's own test keeps a monster just outside it out of the score.
+    #[test]
+    fn the_dragons_breath_is_an_arc_of_the_datas_degrees() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let wand = object.split("name:Dragon's Breath\ntype:wand").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert_eq!(wand.matches("effect:ARC:").count(), 5);
+        assert_eq!(wand.matches(&format!(":0:{DRAGONS_BREATH_DEGREES}\n")).count(), 5, "ARC radius 0, 30 degrees");
+        // 30 degrees admit a grid up to 8 (of the table's half-angle units)
+        // from the centre line: one target inside, one just outside.
+        assert!(!outside_arc(0, DRAGONS_BREATH_DEGREES), "on the centre line");
+        assert!(!outside_arc(8, DRAGONS_BREATH_DEGREES), "just inside");
+        assert!(outside_arc(9, DRAGONS_BREATH_DEGREES), "just outside");
+        // Not a ball round the aim: a monster beside the aimed one that the arc
+        // excludes is not counted, which a radius-3 blast would have done.
+        assert!(outside_arc(9, DRAGONS_BREATH_DEGREES) && !outside_arc(8, 30));
+    }
+
+    /// #1507, review of #1519: a line-of-sight effect hurts what the reader
+    /// sees. A remembered undead round a corner (no `BORG_VIEW`, or no line)
+    /// is not in it, so a scroll with only that target scores nothing.
+    #[test]
+    fn the_scroll_counts_only_what_the_reader_sees() {
+        assert!(in_reader_los(BORG_VIEW, true), "in view, with a line");
+        assert!(!in_reader_los(0, true), "remembered, not in view: the corner");
+        assert!(!in_reader_los(BORG_VIEW, false), "in view of the map but no line from here");
+        assert!(!in_reader_los(0, false));
+        // The corner case as the scorer takes it: the sum over the candidate
+        // grids that pass the test is zero when none does.
+        let around_the_corner = [(0u16, true), (0, false)];
+        assert_eq!(around_the_corner.iter().filter(|&&(info, line)| in_reader_los(info, line)).count(), 0);
     }
 
     /// #1507: the five menu entries of the Wand of Dragon's Breath are the
