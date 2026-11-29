@@ -319,6 +319,14 @@ borg_param_town_prepared_neutralize: 2
 borg_param_town_prepared_neutralize_percent: 40
 borg_param_town_prepared_ccw: 2
 borg_param_town_prepared_ccw_percent: 112
+# No ceiling on Cure Critical Wounds (owner, 2026-11-29: it should "work as
+# Word of Recall"; a hypothesis until borg-zoo measures it): past the row's
+# copies each potion is worth less than the last, never nothing, up to this
+# percent of the row's whole requirement (50: the first potion past it is worth
+# about a third of one inside it, and a Borg with gold to spare keeps buying,
+# after the copies of the row, the staples and Recall). Only where the row is
+# paid (town_prepared_dear_after_recall). 0 = the ceiling of #1134.
+borg_param_town_prepared_ccw_tail_percent: 50
 borg_param_town_prepared_dear_after_recall: 1
 # #1438 (owner: buy more Cure Critical Wounds, enough for the departure gate):
 # 1 = the copies the next depth band's gate wants (prepared_dl10_min_cure_critical,

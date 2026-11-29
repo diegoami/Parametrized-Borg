@@ -488,6 +488,12 @@ fn coverage(row: &[i64; 5], amount: i64) -> i64 {
             let extra = amount - target;
             return reserved + (row[1] / 4).saturating_mul(extra) / (target + extra);
         }
+        // borg-reborn-rs (owner, 2026-11-29: Cure Critical Wounds "works as
+        // Word of Recall"): copies past the row's requirement are worth
+        // something, each less than the last, never a ceiling.
+        if row[0] == PREP_CCW as i64 {
+            return reserved + prepared_tail(row[1], target, amount, param(Param::town_prepared_ccw_tail_percent));
+        }
         return reserved;
     }
     row[1].saturating_mul(amount) / amount.saturating_add(row[2].max(1))
@@ -2523,6 +2529,26 @@ mod tests {
         assert_eq!(m.gain(&[(PREP_NEUTRALIZE, 3 * UNIT)]) - m.gain(&[(PREP_NEUTRALIZE, 2 * UNIT)]), 0, "the 3rd past 2 copies is worth nothing");
     }
 
+    /// Owner, 2026-11-29: Cure Critical Wounds "works as Word of Recall": past
+    /// the row's copies each potion is worth less than the last and never
+    /// nothing, and 0 is the ceiling #1134 left.
+    #[test]
+    fn the_ccw_tail_values_every_copy_less_than_the_last() {
+        let (w, target) = (112 * UNIT, 2 * UNIT);
+        assert_eq!(prepared_tail(w, target, 3 * UNIT, 0), 0, "0: the ceiling");
+        assert_eq!(prepared_tail(w, target, 2 * UNIT, 50), 0, "nothing at the requirement itself");
+        let tail = |copies: i64, percent: i32| prepared_tail(w, target, (2 + copies) * UNIT, percent);
+        let gains: Vec<i64> = (1..=4).map(|n| tail(n, 50) - tail(n - 1, 50)).collect();
+        assert!(gains[0] > 0 && gains.windows(2).all(|g| g[1] < g[0] && g[1] > 0), "each less, never nothing: {gains:?}");
+        assert!(gains[0] < w / 2 / 2, "a copy past the requirement is worth less than one inside it: {gains:?}");
+        assert!(tail(1, 100) > tail(1, 50), "a larger percent values the tail more");
+        assert!(tail(4, 50) < scale_percent(w, 50), "the tail saturates below its percent of the row");
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        let (rw, rd) = prepared_row(50 * UNIT, 112, 2);
+        m.curves[PREP_CCW] = [PREP_CCW as i64, rw, rd, 0, 0];
+        assert_eq!(m.gain(&[(PREP_CCW, 3 * UNIT)]) - m.gain(&[(PREP_CCW, 2 * UNIT)]), 0, "the shipped-off tail leaves the ceiling as #1134 had it");
+    }
+
     /// #1438: the Cure Critical Wounds the DL10 gate wants are a requirement of
     /// the row, not a luxury: the third copy is worth something at a floor of 3
     /// and nothing at 2 copies; the floor ends with the level limit, and below DL10.
@@ -3470,6 +3496,18 @@ fn dear_rows_paid(after_recall: bool, gold: i64, recall_floor: i64, carried: i64
 /// copies is worth `percent` of the trip weight, a copy past them nothing, so
 /// a cheap remedy (an 8 gold Potion of Boldness) is bought to its target and
 /// no further (the diminishing curve it replaced let it pile up to 8).
+/// borg-reborn-rs (owner, 2026-11-29): the value of the copies of a prepared row
+/// past its `target` (the requirement, in UNITs), given the row's `weight` (the
+/// whole requirement's value) and `tail_percent` of it as the most the tail can
+/// add. Saturating, as the extra light's: the first copy past the target is worth
+/// the most, each next less, and none is ever worth nothing. 0 = no tail, the
+/// requirement alone (#1134: "a copy past them nothing").
+fn prepared_tail(weight: i64, target: i64, amount: i64, tail_percent: i32) -> i64 {
+    if tail_percent <= 0 || target <= 0 || amount <= target { return 0; }
+    let extra = amount - target;
+    scale_percent(weight, tail_percent).saturating_mul(extra) / (target + extra)
+}
+
 fn prepared_row(trip_weight: i64, percent: i32, copies: i32) -> (i64, i64) {
     let copies = i64::from(copies.max(1));
     (scale_percent(trip_weight, percent) * copies, -copies * UNIT)
