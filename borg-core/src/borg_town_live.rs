@@ -187,6 +187,13 @@ pub(crate) fn home_buy_available(st: &BorgState) -> bool {
     !st.think.town_live.reserve_bought || crate::borg_town_gate_reserve::active(st)
 }
 
+/// Rereview of #1479: the copies of `kind` a Home purchase this visit has just
+/// carried out and the stash step is about to store (`stash_qty`), if any.
+pub(crate) fn pending_stash(st: &BorgState, kind: u32) -> Option<i32> {
+    let live = &st.think.town_live;
+    (live.stash == Some(kind)).then(|| live.stash_qty.max(1))
+}
+
 pub(crate) fn home_kind_cleared(st: &BorgState, kind: u32) -> bool {
     st.think.town_live.cleared_kinds.contains(&kind)
 }
