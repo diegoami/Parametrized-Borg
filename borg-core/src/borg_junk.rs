@@ -1679,6 +1679,35 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
             return true;
         }
     }
+    // borg-reborn-rs (#1556): while the kit lacks a fundamental supply (Cure
+    // Critical Wounds, a first cure, the Phase Door or Recall reserve, the light
+    // reserve), the slot a full pack gives up comes from a stack whose every
+    // capability another carried stack also supplies (a Staff of Curing beside a
+    // Rod of Curing), the one with the least loss, before the power-ranked scan,
+    // so the room is there for that supply. Same safe-drop conditions as above.
+    if crate::borg_town_utility::make_way_enabled() && !desperate && st.borg.goal.recalling == 0
+        && !engine::player_is_shapechanged()
+        && danger_here(st) <= st.borg.tr(BI_CURHP) / 20
+    {
+        let model = crate::borg_town_capability::carried_supplies(st);
+        let occupied: Vec<usize> = (0..pack_size() as usize).filter(|&i| st.items.items[i].iqty > 0).collect();
+        let eligible: Vec<(usize, i64)> = occupied.iter().copied().filter(|&i| {
+            let item = &st.items.items[i];
+            item.aware && item.art_idx == 0 && !is_swap(st, i as i32)
+                && !engine::obj_kind_can_browse(item.kind as usize)
+                && !borg_item_note_needs_id(st, item)
+                && !crate::borg_spare_gear::inspection_pending(st, item)
+                && !model.keeps_exploration_supply(i, item.iqty)
+                && !crate::borg_light::keep_fuel_stack(st, i)
+                && !crate::borg_ranged::keep_stack(st, i)
+                && !keeps_restore_life(st, i, true, false)
+        }).map(|i| (i, i64::from(st.items.items[i].iqty))).collect();
+        if let Some(slot) = model.redundant_pack_stack(&eligible, &occupied) {
+            note_desc(st, "# Dropping a stack another carried stack covers, to make room for a missing supply ", slot as i32, ".");
+            drop_ignored_pack_stack(st, slot as i32);
+            return true;
+        }
+    }
     let reserves = protect_supplies.then(|| crate::borg_town_capability::carried_supplies(st));
 
     /* Scan the inventory */

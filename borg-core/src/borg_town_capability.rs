@@ -20,12 +20,12 @@ pub const PACK: i64 = 8;
 pub const HOME: i64 = 9;
 const LIGHT: usize = 0;
 const FOOD: usize = 1;
-const HEAL: usize = 2;
-const POISON: usize = 3;
-const PHASE: usize = 4;
-const RECALL: usize = 5;
+pub(crate) const HEAL: usize = 2;
+pub(crate) const POISON: usize = 3;
+pub(crate) const PHASE: usize = 4;
+pub(crate) const RECALL: usize = 5;
 const ATTACK: usize = 6;
-const TELEPORT: usize = 7;
+pub(crate) const TELEPORT: usize = 7;
 const LEVEL: usize = 8;
 const OTHER: usize = 9;
 const DIG: usize = 10;
@@ -46,8 +46,8 @@ const EXPERIENCE: usize = 24;
 const CURSE: usize = 25;
 const ENCHANT: usize = 26;
 const RECHARGE: usize = 27;
-const CONFUSION: usize = 28;
-const BLIND: usize = 29;
+pub(crate) const CONFUSION: usize = 28;
+pub(crate) const BLIND: usize = 29;
 const FEAR: usize = 30;
 const GLYPH: usize = 31;
 const STATS: usize = 32;
@@ -91,7 +91,7 @@ const RANGED_RESERVE: usize = 62;
 /// borg-reborn-rs (#859, owner): with `town_recall_curve_scale_percent` on,
 /// the first `town_recall_reserve` Words of Recall as a requirement on top of
 /// the RECALL curve, as PHASE_RESERVE is on top of PHASE.
-const RECALL_RESERVE: usize = 63;
+pub(crate) const RECALL_RESERVE: usize = 63;
 /// borg-reborn-rs (#863, owner: "being prepared to a variety of situations"):
 /// with `town_prepared_percent` on, one small diminishing row per situation's
 /// remedy, fed one unit per copy by whatever supplies the situation's
@@ -136,6 +136,12 @@ const FIRST_CURE: usize = RESTORE_LIFE_RESERVE + 1;
 // after it would drop out of the off model. The device rows (#895) follow it and
 // exist only with `town_device_percent`, padded like the first-cure row.
 
+/// borg-reborn-rs (#1556, owner: "free pack slots from overlapping supplies to
+/// cover missing fundamental needs"): the requirement rows a pack slot is freed
+/// for, when they are short and a source of them needs a slot: the prepared Cure
+/// Critical Wounds row, the first cures, the Phase Door and Recall reserves and
+/// the light reserve. Each is read only while it has weight and a target.
+const FUNDAMENTAL: [usize; 5] = [PREP_CCW, FIRST_CURE, PHASE_RESERVE, RECALL_RESERVE, LIGHT];
 /// The healing potions' rows.
 const HEAL_KINDS: [usize; 3] = [STAPLE_CLW, STAPLE_CSW, STAPLE_CCW];
 /// borg-reborn-rs (#895, owner: "we are going to need space for other
@@ -155,7 +161,7 @@ const DEV_CONTROL: usize = DEV_DETECT + 1;
 /// `town_prepared_ccw` above 0, a prepared row of its own fed one copy per
 /// Potion of Cure Critical Wounds. Held only while it (or a row after it) is
 /// on, so the model keeps its shape (and the play) with it off.
-const PREP_CCW: usize = DEV_CONTROL + 1;
+pub(crate) const PREP_CCW: usize = DEV_CONTROL + 1;
 /// borg-reborn-rs (#1137, owner: "40 just Neutralize Poison"): with
 /// `town_prepared_neutralize` above 0, a prepared row of its own fed one copy
 /// per Potion of Neutralize Poison, so its percent raises that potion alone,
@@ -585,6 +591,53 @@ impl Model {
     /// purse added (`wealth_extra_units`).
     pub(crate) fn hard_target(&self, id: usize) -> i64 {
         self.curves.get(id).map_or(0, |r| (-r[2] - self.wealth_extra_units(id)).max(0))
+    }
+    /// borg-reborn-rs (#1556): the fundamental requirement rows (`FUNDAMENTAL`)
+    /// the pack holds less of than their hard target, lowest id first.
+    pub(crate) fn short_fundamentals(&self) -> Vec<usize> {
+        let mut short: Vec<usize> = FUNDAMENTAL.iter().copied().filter(|&id| self.curves.get(id)
+            .is_some_and(|r| r[1] > 0 && r[2] < 0 && r[3] < self.hard_target(id))).collect();
+        short.sort_unstable();
+        short
+    }
+    /// borg-reborn-rs (#1556): the copies of the source at `scope`/`slot` (a
+    /// shop ware, a pack or a Home stack) that fill the short rows it supplies,
+    /// at most `most`; 0 when it supplies none of them.
+    pub(crate) fn fundamental_copies(&self, scope: i64, slot: i64, short: &[usize], most: i64) -> i64 {
+        self.units(scope, slot, 1).into_iter().filter(|&(id, n)| n > 0 && short.contains(&id))
+            .map(|(id, n)| {
+                let missing = (self.hard_target(id) - self.curves[id][3]).max(0);
+                (missing + n - 1) / n
+            }).max().unwrap_or(0).min(most.max(0))
+    }
+    /// borg-reborn-rs (#1556): the capabilities a stack supplies: positive units on
+    /// a row with weight. A row worth nothing (the recharge marker of a staff, a
+    /// condition-present curve while the condition is absent) is no capability.
+    pub(crate) fn capabilities(&self, scope: i64, slot: i64) -> BTreeSet<usize> {
+        self.units(scope, slot, 1).into_iter()
+            .filter(|&(id, n)| n > 0 && self.curves.get(id).is_some_and(|r| r[1] > 0))
+            .map(|(id, _)| id).collect()
+    }
+    /// borg-reborn-rs (#1556): the dungeon's make way. While a fundamental row is
+    /// short, of the pack stacks `eligible` (slot, copies) may give up, the one
+    /// whose every capability another occupied pack slot (`occupied`) also
+    /// supplies, that supplies none of the short rows, with the least loss; ties
+    /// to the lower slot. None when nothing is short or no stack is covered.
+    pub(crate) fn redundant_pack_stack(&self, eligible: &[(usize, i64)], occupied: &[usize]) -> Option<usize> {
+        let short = self.short_fundamentals();
+        if short.is_empty() { return None; }
+        eligible.iter().filter_map(|&(slot, qty)| {
+            let caps = self.capabilities(PACK, slot as i64);
+            if caps.is_empty() || caps.iter().any(|id| short.contains(id)) { return None; }
+            let covered = caps.iter().all(|cap| occupied.iter().any(|&other| other != slot
+                && self.capabilities(PACK, other as i64).contains(cap)));
+            covered.then(|| (self.loss_of(PACK, slot as i64, qty), slot))
+        }).min().map(|(_, slot)| slot)
+    }
+    /// borg-reborn-rs (#1556): what the pack loses without `qty` copies of the
+    /// stack at `scope`/`slot` (`keep`, without a `KitItem`).
+    pub(crate) fn loss_of(&self, scope: i64, slot: i64, qty: i64) -> i64 {
+        -self.gain(&self.units(scope, slot, -qty))
     }
     /// The percent the weight of gear is raised by (`WEALTH_POLICY`); 0 when the
     /// model has no such row.

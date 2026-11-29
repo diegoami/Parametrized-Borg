@@ -1616,10 +1616,14 @@ mod tests {
     #[test]
     fn the_storing_settings_travel_with_a_v14_record() {
         use crate::borg_town_utility::{Room, Storing};
-        let storing = Storing { only_overweight: false, room: Room { weight: 50, slots: 2 }, keep_min: 3, recall_reserve: 2, recall_floor: 200, home_stack_limit: 2, slot_groups: false };
+        let storing = Storing { only_overweight: false, room: Room { weight: 50, slots: 2 }, keep_min: 3, recall_reserve: 2, recall_floor: 200, home_stack_limit: 2, slot_groups: false, make_way: false };
         assert_eq!(Storing::from_array(storing.to_array()), storing);
         // #1435: the slot groups ride in bit 1 of the overweight slot.
         let grouped = Storing { only_overweight: true, slot_groups: true, ..storing };
+        // #1556: the make-way switch travels in bit 2 of the same slot.
+        let way = Storing { make_way: true, ..grouped };
+        assert_eq!(way.to_array()[3], 7);
+        assert_eq!(Storing::from_array(way.to_array()), way);
         assert_eq!(grouped.to_array()[3], 3);
         assert_eq!(Storing::from_array(grouped.to_array()), grouped);
         let stock = stock();
