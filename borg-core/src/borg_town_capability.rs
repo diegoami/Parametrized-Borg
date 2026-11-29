@@ -1794,8 +1794,8 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // The extras the plan really added, in units, for the retention rules
     // (`Model::hard_target`): [escape, healing, cures].
     let mut applied = [i64::from(wealth_escape) * UNIT, 0, 0];
-    let phase_reserve = i64::from(param(Param::town_phase_reserve).max(crate::borg_kit::start_phase_reserve())).max(0)
-        + i64::from(wealth_escape);
+    let phase_base = i64::from(param(Param::town_phase_reserve).max(crate::borg_kit::start_phase_reserve())).max(0);
+    let phase_reserve = phase_base + i64::from(wealth_escape);
     if phase_reserve > 0 {
         curve(PHASE_RESERVE, scale_percent(risk(BORG_TOWN_W_ESCAPE), param(Param::town_phase_reserve_percent)) * phase_reserve,
             -(phase_reserve * UNIT));
@@ -2139,7 +2139,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
                 c.qty > 0 && c.price > 0
                     && crate::borg_town_budget::is_recall_scroll(st, c.tval, c.sval)
             });
-        if csw_staples_covered(&model, required_fuel, food_floor, phase_reserve) && !recall_due {
+        // #1550 (owner, 2026-11-29: "yes add it too"): the base Phase Door reserve,
+        // not the purse's extra copies, as the multi-cure gate (`phase_covered`).
+        if csw_staples_covered(&model, required_fuel, food_floor, phase_base) && !recall_due {
             add_csw_reserve(&mut model, stock, st.item_val.sv_potion_cure_serious, csw_weight);
         }
     }
@@ -2433,9 +2435,10 @@ fn multicure_extra(out: &[(usize, i64)]) -> i64 {
 
 /// borg-reborn-rs (#1550): the Phase Door reserve's own target (without the purse's
 /// extra copies, `hard_target`) is carried, and at least one scroll, as
-/// `csw_staples_covered` asks of a reserve that is off. With the shipped settings a
-/// rich Borg's reserve of three is raised to six by `town_wealth_escape_copies`;
-/// those optional spares do not hold back the multi-cure bonus.
+/// `csw_staples_covered` asks of a reserve that is off. With `town_wealth_escape_copies`
+/// a rich Borg's reserve of three can be raised (to six at 3, the value it shipped
+/// before #1550); those optional spares do not hold back the multi-cure bonus. The
+/// Cure Serious Wounds reserve's gate reads the same base (`phase_base`).
 fn phase_covered(model: &Model) -> bool {
     model.curves[PHASE][3] >= model.hard_target(PHASE_RESERVE).max(UNIT)
 }
