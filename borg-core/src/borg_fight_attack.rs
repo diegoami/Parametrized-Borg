@@ -92,6 +92,13 @@ pub struct FightAttackState {
     /// borg-reborn-rs (#889): whether the attack rated now projects a ball
     /// (not a dragon's breath cone), so a ball's slack and `blast_aims` apply.
     pub(crate) ball_shape: bool,
+    /// borg-reborn-rs (#1507, review of #1519): the arc rated now is the
+    /// engine's own `ARC` (the Wand of Dragon's Breath): its centre line runs
+    /// to the target (not the grid before it), its damage by distance is
+    /// `project.c`'s (the source diameter of `effect_handler_ARC`), and a
+    /// confused Borg aims it by direction at an adjacent monster. Off for the
+    /// dragon armour's and the spells' arcs, which keep the C Borg's scoring.
+    pub(crate) arc_engine: bool,
     /// borg-reborn-rs (#889, review of #1128 F3): Light Room cast at a
     /// believed record, by kill index, with the record's `when` at the time
     /// (once per sighting).
@@ -175,6 +182,7 @@ impl Default for FightAttackState {
             unseen_blast_slack: 0,
             blast_aims: Vec::new(),
             ball_shape: false,
+            arc_engine: false,
             unseen_reveals: std::collections::BTreeMap::new(),
             successful_target: 0,
             target_closest: 0,
@@ -2447,6 +2455,38 @@ fn choose_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_
     }
 }
 
+/// borg-reborn-rs (#1507, review of #1519): the index into the path of the
+/// arc's centre line. `dist` is where the path loop stopped: the C Borg takes
+/// the grid before it; with `engine_arc` and a path that `reached` the target,
+/// the target itself (an adjacent target is path index 1, and the grid before
+/// it is the Borg's own). A path that ended on a wall or the range keeps the
+/// grid before; one that ran past 20 is capped at 20.
+fn arc_centre_index(dist: i32, reached: bool, engine_arc: bool) -> i32 {
+    if dist >= 21 {
+        20
+    } else if engine_arc && reached {
+        dist
+    } else {
+        dist - 1
+    }
+}
+
+/// borg-reborn-rs (#1507, review of #1519): the damage of an `ARC` of `dam` at
+/// `r` grids from the Borg, as `project()` stores it (`project.c`, "Calculate
+/// and store the actual damage at each distance"): full at the origin; else
+/// the source diameter (`effect_handler_ARC`: 4, scaled by 60 over the degrees
+/// below 60 degrees, at most 25; the arc is at least 20 degrees) times the
+/// damage over `r + 1`, at most the damage. The C Borg's `dam / (r + 1)`
+/// is 40 at 3 grids for a 30-degree 160-damage arc, where the engine gives 160.
+fn engine_arc_damage(dam: i32, degrees: i32, r: i32) -> i32 {
+    if r <= 0 {
+        return dam;
+    }
+    let degrees = degrees.max(20);
+    let diameter = if degrees < 60 { (4 * 60 / degrees).min(25) } else { 4 };
+    (diameter * dam / (r + 1)).min(dam)
+}
+
 /// `diff >= (degrees + 6) / 4`: a grid whose angular difference from the arc's
 /// centre line is this much is outside an arc of `degrees` (see
 /// `borg_launch_arc_at_location`).
@@ -2505,6 +2545,7 @@ fn borg_launch_arc_at_location(
 
     /* Simulate the spell/missile path */
     let mut dist = 1;
+    let mut reached = false;
     while dist < max {
         /* Calculate the new location */
         borg_inc_motion(&mut y, &mut x, y1, x1, y2, x2);
@@ -2529,6 +2570,7 @@ fn borg_launch_arc_at_location(
         /* Check for arrival at "final target" */
         /* except beams, which keep going. */
         if x == x2 && y == y2 {
+            reached = true;
             break;
         }
 
@@ -2559,11 +2601,12 @@ fn borg_launch_arc_at_location(
         dist += 1;
     }
 
-    if dist < 21 {
-        dist -= 1;
-    } else {
-        dist = 20;
-    }
+    // borg-reborn-rs (#1507, review of #1519): the C Borg steps back one grid
+    // from where the path ended, which for an adjacent target is its own grid
+    // (no direction at all). The engine's arc runs to the target.
+    dist = arc_centre_index(dist, reached, st.fight_attack.arc_engine);
+    // The grids the path stored, 1 to `dist` (the engine's `on_path`).
+    let path_end = dist.max(0) as usize;
 
     /* Use angle comparison to delineate an arc. */
 
@@ -2611,13 +2654,18 @@ fn borg_launch_arc_at_location(
 
             /* If difference is greater then that allowed, skip it,
              * unless it's on the target path */
-            if outside_arc(diff, degrees) {
+            // The engine accepts a grid on the projection path whatever its
+            // angle (project.c: "unless it's on the target path").
+            let on_path = st.fight_attack.arc_engine
+                && path_grids[1..=path_end.min(255)].iter().any(|g| g.x == rx && g.y == ry);
+            if outside_arc(diff, degrees) && !on_path {
                 continue;
             }
 
             if ag.kill != 0 {
                 /* Collect damage, lowered by distance */
-                n += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), dam / (r + 1), typ, 0, unseen);
+                let at = if st.fight_attack.arc_engine { engine_arc_damage(dam, degrees, r) } else { dam / (r + 1) };
+                n += borg_launch_bolt_aux_hack(st, i32::from(ag.kill), at, typ, 0, unseen);
             }
 
             let ag = grid(st, rx, ry);
@@ -2629,6 +2677,12 @@ fn borg_launch_arc_at_location(
 
     /* Result */
     n
+}
+
+/// borg-reborn-rs (#1507): whether a target `d` grids away may be aimed at: any
+/// while the Borg aims freely, only the adjacent monster when confused.
+fn arc_aim_allowed(confused_aim: bool, d: i32) -> bool {
+    !confused_aim || d == 1
 }
 
 /// Simulate/Apply the optimal result of launching an arc/cone/spray
@@ -2645,6 +2699,11 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
         max = 20;
     }
 
+    // borg-reborn-rs (#1507, review of #1519): the engine's arc, aimed by a
+    // confused Borg (`attack_confused_by_direction`), goes by direction at the
+    // adjacent monster, as `choose_bolt` does: the score assumed it.
+    let confused_aim = st.fight_attack.arc_engine && st.fight_attack.confused_aim && confused_by_direction(st);
+
     /* Examine possible destinations */
     let mut i = 0;
     while i < i32::from(st.flow.temp_n) {
@@ -2656,6 +2715,11 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
 
         /* Skip places that are out of range */
         if d > max {
+            continue;
+        }
+
+        /* Confused: only the adjacent monster, by its direction */
+        if !arc_aim_allowed(confused_aim, d) {
             continue;
         }
 
@@ -2698,7 +2762,7 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
     }
 
     let (y, x) = st.flow.temp_at(b_i as usize);
-    ProjectedAttack { score: b_n, aim: Some(loc { x, y }), confused_aim: false, unseen: best_unseen }.target(st, false);
+    ProjectedAttack { score: b_n, aim: Some(loc { x, y }), confused_aim, unseen: best_unseen }.target(st, false);
 
     /* Result */
     b_n
@@ -4029,7 +4093,10 @@ fn borg_attack_aux_wand_shaped(st: &mut BorgState, sval: i32, rad: i32, dam: i32
     st.fight_attack.town_wand = town;
     mark_confused_aim(st);
     let mut b_n = if arc {
-        borg_launch_arc(st, rad, dam, typ, max_range())
+        st.fight_attack.arc_engine = true;
+        let n = borg_launch_arc(st, rad, dam, typ, max_range());
+        st.fight_attack.arc_engine = false;
+        n
     } else {
         borg_launch_bolt(st, rad, dam, typ, max_range(), 0)
     };
@@ -7248,6 +7315,46 @@ mod extra_attack_tests {
         // Not a ball round the aim: a monster beside the aimed one that the arc
         // excludes is not counted, which a radius-3 blast would have done.
         assert!(outside_arc(9, DRAGONS_BREATH_DEGREES) && !outside_arc(8, 30));
+    }
+
+    /// #1507, review of #1519: the three scoring errors of the arc.
+    #[test]
+    fn the_arc_is_scored_as_the_engine_projects_it() {
+        // Adjacent target (path index 1): the centre line runs to it; the C
+        // Borg's step back is the Borg's own grid.
+        assert_eq!(arc_centre_index(1, true, true), 1, "the target itself");
+        assert_eq!(arc_centre_index(1, true, false), 0, "the C Borg: its own grid");
+        assert_eq!(arc_centre_index(4, true, true), 4);
+        assert_eq!(arc_centre_index(4, false, true), 3, "a path that hit a wall keeps the grid before");
+        assert_eq!(arc_centre_index(25, true, true), 20, "capped at 20");
+        // Damage at range: 30 degrees give a source diameter of 8, so 160 is
+        // full to 7 grids; the C Borg's dam / (r + 1) said 40 at 3 grids.
+        assert_eq!(engine_arc_damage(160, 30, 0), 160);
+        assert_eq!(engine_arc_damage(160, 30, 3), 160, "not 40");
+        assert_eq!(engine_arc_damage(160, 30, 7), 160);
+        assert_eq!(engine_arc_damage(160, 30, 8), 142, "then it falls: 8 * 160 / 9");
+        assert!(engine_arc_damage(160, 30, 3) > 160 / (3 + 1));
+        assert_eq!(engine_arc_damage(160, 90, 3), 4 * 160 / 4, "wide arcs: diameter 4");
+        // A confused Borg aims by direction, at the adjacent monster only.
+        assert!(arc_aim_allowed(false, 5) && arc_aim_allowed(true, 1));
+        assert!(!arc_aim_allowed(true, 2), "confused: not beyond the adjacent grid");
+    }
+
+    /// #1507, review of #1519: a confused Borg facing an adjacent monster
+    /// sends the direction of the arc, not the target key. The winning
+    /// attack carries `confused_aim` (as `borg_launch_arc` now builds it);
+    /// `target` records `borg_extract_dir` toward the aim and `aim_key` answers
+    /// with `aim_answer` (`target` itself needs the engine to link).
+    #[test]
+    fn a_confused_arc_queues_its_direction_not_the_target_key() {
+        // The adjacent monster is east of the Borg at (10, 10).
+        let dir = borg_extract_dir(10, 10, 10, 11);
+        assert_eq!(dir, 6, "east");
+        assert_eq!(aim_answer(dir, -1), (i2d(6), 0), "the direction key, no target to track");
+        assert_eq!(aim_answer(0, -1), (key(b'5'), -1), "not confused: the target key");
+        for (dy, dx, want) in [(-1, 0, 8), (1, 0, 2), (0, -1, 4), (-1, 1, 9), (-1, -1, 7), (1, 1, 3), (1, -1, 1)] {
+            assert_eq!(borg_extract_dir(10, 10, 10 + dy, 10 + dx), want);
+        }
     }
 
     /// #1507, review of #1519: a line-of-sight effect hurts what the reader
