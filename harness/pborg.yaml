@@ -940,6 +940,10 @@ borg_param_caution_rising_skip_held_stairs: 1
 
 ### Combat ###
 
+# Score the four necromancer attacks with their native targeting, mana,
+# healing and landing rules. Set to 0 to replay the earlier scoring.
+borg_param_attack_necromancer_spell_scoring: 1
+
 # Drink a Potion of Speed before a fight the Borg has committed to, when the
 # danger of the monsters that can move is above this many tenths of its
 # avoidance (#469). Lower drinks sooner and uses more potions; 0 = never
