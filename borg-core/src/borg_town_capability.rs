@@ -445,13 +445,28 @@ pub(crate) const HUNGRY_PERCENT: i64 = 15;
 /// rows', Home = the device, healing and single-need rows'. Absent (an older
 /// record, or every tail off): all 0.
 pub(crate) const TAIL_POLICY: usize = CSW_RESERVE + 1;
-const _: () = assert!(TAIL_POLICY + 1 == NAMES.len());
+/// borg-reborn-rs (#1504, owner, 2026-11-29: "increase the value of multi cure
+/// devices"): a ware that answers several afflictions (poison, confusion,
+/// blindness, fear, cuts, stun) supplies one unit of this row for each one
+/// after the first, so its value is more than the sum of its rows. A requirement
+/// of `MULTICURE_TARGET` units worth `town_multicure_percent` of the trip weight
+/// each, so it has a ceiling, and it is paid only once the dear rows are
+/// (`town_prepared_dear_after_recall`): after Recall and the staples. It is
+/// after the policy row, so a record scored before it keeps every row where it
+/// was; held only while `town_multicure_percent` is above 0.
+pub(crate) const MULTI_CURE: usize = TAIL_POLICY + 1;
+const _: () = assert!(MULTI_CURE + 1 == NAMES.len());
+/// The most extra afflictions the bonus pays for: a Staff or Rod of Curing
+/// (blindness, cuts, poison, stun, confusion) answers five, four after the first.
+const MULTICURE_TARGET: i64 = 4;
+/// The afflictions a ware can answer that count toward `MULTI_CURE`.
+const AFFLICTIONS: [usize; 6] = [POISON, CONFUSION, BLIND, FEAR, CUT, STUN];
 /// Added to the policy row's demand by a plan scored after #1433 (owner,
 /// 2026-11-29): Detect Invisible takes no tail past its minimum. A row without it
 /// (a plan recorded before) scores Detect Invisible with the shared tail, as
 /// then, so a replay does not change an old plan's values.
 pub(crate) const INVISIBLE_UNTAILED: i64 = 1 << 40;
-pub const NAMES: [&str; 87] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
+pub const NAMES: [&str; 88] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
     "ranged damage", "teleport", "level escape", "teleport other", "digging", "trap/door detection",
     "monster detection", "invisible detection", "mapping", "illumination", "speed", "resist fire",
     "resist cold", "resist poison", "resist acid", "resist electricity", "combat buff", "mana",
@@ -461,7 +476,7 @@ pub const NAMES: [&str; 87] = ["light turns", "nutrition", "healing HP", "poison
     "banishment", "destruction", "wound/stun cure", "identify runes", "gain experience", "recharge target", "equipment opportunity", "cut reduction", "stun reduction", "monster control", "Ranger usable shots", "healing reserve", "thrown oil", "extra shots", "phase reserve", "ranged reserve", "recall reserve",
     "prepared: poison cure", "prepared: remove curse", "prepared: detect invisible", "prepared: confusion cure", "prepared: fear cure", "staple: Cure Light Wounds", "staple: Cure Serious Wounds", "staple: Cure Critical Wounds", "staple: Phase Door", "staple: oil", "staple: food", "staple: light", "restore life reserve", "first cure",
     "device: attack charges", "device: escape charges", "device: detection charges", "device: control charges",
-    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy"];
+    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus"];
 
 /// Curves: [capability, weight in utility thousandths, demand, carried, Home].
 /// Supplies: [scope (shop 0..7, pack 8, Home 9), slot, capability, units/copy].
@@ -1350,6 +1365,14 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
             for row in rows { out.push((row, charges)); }
         }
     }
+    // borg-reborn-rs (#1504): a device or mushroom that answers several
+    // afflictions is worth a bonus for each after the first (`MULTI_CURE`). A
+    // potion is not counted: Cure Critical Wounds has rows of its own, which
+    // this bonus must not outbid.
+    if multicure_on() && matches!(tval, TV_WAND | TV_ROD | TV_STAFF | TV_MUSHROOM) {
+        let extra = multicure_extra(&out);
+        if extra > 0 { out.push((MULTI_CURE, extra * UNIT)); }
+    }
     out.retain(|&(_, units)| units > 0);
     if restore_reserve { out.push((RESTORE_STAT_RESERVE, UNIT)); }
     // borg-reborn-rs (#859): a Recall supply also counts toward the reserve.
@@ -1607,7 +1630,8 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let mut curves = curves;
     // borg-reborn-rs (#895): the same with the device rows (`town_device_percent`).
     // Preserve the existing row counts when the restore-stat reserve is off.
-    let full = if restore_stat { RESTORE_STAT_RESERVE + 1 }
+    let full = if multicure_on() { MULTI_CURE + 1 }
+        else if restore_stat { RESTORE_STAT_RESERVE + 1 }
         else if prepared_ccw_on(st) || prepared_neutralize_on(st) { PREP_NEUTRALIZE + 1 }
         else if first_cure > 0 || devices { DEV_CONTROL + 1 } else { 0 };
     while curves.len() < full { curves.push([curves.len() as i64, 0, UNIT, 0, 0]); }
@@ -2032,12 +2056,40 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         Some(if dear_now { i64::from(param(Param::town_prepared_ccw)).max(0) } else { 0 })
     } else { None };
     if tails.iter().any(|&p| p > 0) || ccw_hard.is_some() {
-        while model.curves.len() < TAIL_POLICY { model.curves.push([model.curves.len() as i64, 0, UNIT, 0, 0]); }
-        model.curves.push([TAIL_POLICY as i64, i64::from(tails[0]), ccw_hard.map_or(UNIT, |h| UNIT + 1 + h) + INVISIBLE_UNTAILED,
+        set_row(&mut model, [TAIL_POLICY as i64, i64::from(tails[0]), ccw_hard.map_or(UNIT, |h| UNIT + 1 + h) + INVISIBLE_UNTAILED,
             i64::from(tails[1]), i64::from(tails[2])]);
+    }
+    // borg-reborn-rs (#1504): the multi-cure bonus, worth nothing until the dear
+    // rows are paid, so Recall, the staples and Cure Critical Wounds come first.
+    // The weight is in the model, so a recorded plan replays as scored.
+    if multicure_on() {
+        let weight = if dear_now {
+            scale_percent(cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), param(Param::town_multicure_percent)) * MULTICURE_TARGET
+        } else { 0 };
+        model.curves[MULTI_CURE][1] = weight;
+        model.curves[MULTI_CURE][2] = -MULTICURE_TARGET * UNIT;
     }
     debug_assert!(model.valid());
     model
+}
+
+/// Put `row` at its own index: pad a model that stops short of it with the
+/// default rows, or overwrite the default row a longer model already holds (one
+/// with the multi-cure row has every row up to it).
+fn set_row(model: &mut Model, row: [i64; 5]) {
+    let at = row[0] as usize;
+    while model.curves.len() < at { model.curves.push([model.curves.len() as i64, 0, UNIT, 0, 0]); }
+    if model.curves.len() == at { model.curves.push(row); } else { model.curves[at] = row; }
+}
+
+/// borg-reborn-rs (#1504): whether the multi-cure row exists.
+fn multicure_on() -> bool { param(Param::town_multicure_percent) > 0 }
+
+/// The afflictions past the first that a ware's supplies answer, at most
+/// `MULTICURE_TARGET`.
+fn multicure_extra(out: &[(usize, i64)]) -> i64 {
+    let answered = AFFLICTIONS.iter().filter(|&&cap| out.iter().any(|&(id, units)| id == cap && units > 0)).count() as i64;
+    (answered - 1).clamp(0, MULTICURE_TARGET)
 }
 
 fn csw_staples_covered(model: &Model, light_goal: i64, food_floor: i64, phase_reserve: i64) -> bool {
@@ -2049,10 +2101,7 @@ fn csw_staples_covered(model: &Model, light_goal: i64, food_floor: i64, phase_re
 /// Credit full cures in the pack, and give a shopping bonus to CSW alone.
 fn add_csw_reserve(model: &mut Model, stock: &Stock, csw_sval: i32, weight: i64) {
     let carried: i64 = model.curves[CONFUSION][3];
-    while model.curves.len() < CSW_RESERVE {
-        model.curves.push([model.curves.len() as i64, 0, UNIT, 0, 0]);
-    }
-    model.curves.push([CSW_RESERVE as i64, weight, -2 * UNIT, carried, 0]);
+    set_row(model, [CSW_RESERVE as i64, weight, -2 * UNIT, carried, 0]);
     let pack_cures: Vec<_> = model.supplies.iter()
         .filter(|row| row[0] == PACK && row[2] == CONFUSION as i64)
         .map(|row| [PACK, row[1], CSW_RESERVE as i64, row[3]])
@@ -2756,6 +2805,56 @@ mod tests {
             else { assert!(fourth(&m) > 0 && fourth(&m) < third, "after: something, less than the third: {} {third}", fourth(&m)); }
         }
         assert!(third > 0, "the floor's first three copies are funded either way");
+    }
+
+    /// #1504 (owner, 2026-11-29: "increase the value of multi cure devices"): a
+    /// ware's bonus is one unit for each affliction it answers after the first,
+    /// at most four, and a ware that answers one affliction gets none.
+    #[test]
+    fn a_multi_cure_ware_is_counted_by_the_afflictions_past_the_first() {
+        let sup = |caps: &[usize]| -> Vec<(usize, i64)> { caps.iter().map(|&c| (c, UNIT)).collect() };
+        assert_eq!(multicure_extra(&sup(&[])), 0, "nothing");
+        assert_eq!(multicure_extra(&sup(&[POISON, PREP_POISON])), 0, "one affliction and its prepared row");
+        assert_eq!(multicure_extra(&sup(&[POISON, CONFUSION])), 1);
+        assert_eq!(multicure_extra(&sup(&[POISON, CONFUSION, BLIND, CUT, STUN, PREP_POISON, PREP_CONFUSION])), 4, "a Staff of Curing");
+        assert_eq!(multicure_extra(&sup(&[POISON, CONFUSION, BLIND, CUT, STUN, FEAR])), 4, "at most the target");
+        assert_eq!(multicure_extra(&[(POISON, 0), (CONFUSION, UNIT)]), 0, "a zero supply is not an answer");
+        assert_eq!(multicure_extra(&sup(&[HEAL, WOUNDS, PHASE])), 0, "healing is not an affliction here");
+    }
+
+    /// #1504: the bonus row is a requirement with a ceiling, after the policy row
+    /// so a record scored before it keeps every row where it was, and a model
+    /// without it (every older record) is still valid.
+    #[test]
+    fn the_multi_cure_bonus_has_a_ceiling_and_its_own_place() {
+        assert_eq!(MULTI_CURE, TAIL_POLICY + 1, "after the policy row");
+        assert_eq!(NAMES[TAIL_POLICY], "tail policy");
+        assert_eq!(NAMES[MULTI_CURE], "multi-cure bonus");
+        let mut m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+        m.curves[MULTI_CURE] = [MULTI_CURE as i64, 400, -MULTICURE_TARGET * UNIT, 0, 0];
+        let extras = |m: &Model, n: i64| m.gain(&[(MULTI_CURE, n * UNIT)]);
+        assert_eq!((extras(&m, 1), extras(&m, 2), extras(&m, 4)), (100, 200, 400), "each extra affliction the same");
+        assert_eq!(extras(&m, 8), 400, "a ceiling: a second device adds nothing past the target");
+        m.curves[MULTI_CURE][1] = 0;
+        assert_eq!(extras(&m, 4), 0, "weight 0 while the dear rows are not paid");
+        assert!(m.valid());
+        m.curves.truncate(TAIL_POLICY + 1);
+        assert!(m.valid(), "an older record has no bonus row");
+        assert_eq!(m.tails(), [0; 4]);
+    }
+
+    /// #1504: `set_row` pads a short model and overwrites the default row of a
+    /// longer one, so the Cure Serious Wounds reserve and the policy row land at
+    /// their own index whether or not the bonus row made the model longer.
+    #[test]
+    fn a_row_lands_at_its_own_index_in_a_short_or_a_long_model() {
+        for len in [CSW_RESERVE - 3, CSW_RESERVE, MULTI_CURE + 1] {
+            let mut m = Model { available: Vec::new(), packing: None, curves: (0..len).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies: Vec::new() };
+            set_row(&mut m, [CSW_RESERVE as i64, 5, -2 * UNIT, 7, 0]);
+            assert_eq!(m.curves[CSW_RESERVE], [CSW_RESERVE as i64, 5, -2 * UNIT, 7, 0], "length {len}");
+            assert!(m.curves.iter().enumerate().all(|(i, r)| r[0] == i as i64), "length {len}: every row at its index");
+            assert_eq!(m.curves.len(), len.max(CSW_RESERVE + 1));
+        }
     }
 
     /// #1503 (owner, 2026-11-29: "too many poison potions now ... buy a little

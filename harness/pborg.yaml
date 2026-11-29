@@ -409,6 +409,20 @@ borg_param_town_device_detect: 5
 borg_param_town_device_control: 5
 borg_param_town_device_escape_min_gold: 3000
 
+# The multi-cure bonus (#1504, owner, 2026-11-29: "increase the value of multi
+# cure devices"; buy the cures a Black Market has "if available and
+# affordable"; a hypothesis until borg-zoo measures it). A Wand, Rod or Staff or
+# a Mushroom that answers several afflictions (poison, confusion, blindness,
+# fear, cuts, stun) is worth this percent of the trip weight for each one after
+# the first, at most four (a Staff or Rod of Curing answers five), on top of the
+# rows it already fills. 24: three copies of a shared prepared row (8) for each
+# extra affliction, so a Rod of Curing is worth about as much as a Cure Critical
+# Wounds row copy, to be bought with spare gold only: it counts once the dear
+# rows are paid (town_prepared_dear_after_recall), after Recall, the staples and
+# Cure Critical Wounds. A potion is not counted. The Black Market's budget
+# (borg_black_market_max_percentage, 500 kept back) is unchanged. 0 = off.
+borg_param_town_multicure_percent: 24
+
 # P9 candidate settings (#1103), all neutral during P8. Candidate market
 # threshold: 6000 less 100 gold per character level, with a minimum of zero.
 # Urgent needs keep access under the configured Black Market spending cap.

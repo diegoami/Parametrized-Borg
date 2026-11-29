@@ -61,6 +61,9 @@ PINNED_TOWN_SETTINGS = [
     # 2026-11-29: the tails past each row's minimum (CCW, the prepared remedies,
     # devices, healing potions and the single needs) postdate these routes.
     ("town_prepared_ccw_tail_percent", 0), ("town_prepared_tail_percent", 0), ("town_requirement_tail_percent", 0),
+    # #1504 (owner, 2026-11-29): the multi-cure bonus for devices and mushrooms
+    # postdates these routes.
+    ("town_multicure_percent", 0),
     # #1433: the Cure Critical Wounds are bought toward the DL10 gate from DL5.
     ("town_ccw_gate_floor_from_depth", 0),
     # #1433 (owner, 2026-11-29): a little less Phase Door (knee 12 to 10, scale 175
