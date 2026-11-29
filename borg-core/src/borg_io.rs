@@ -51,6 +51,11 @@ pub struct IoState {
 
 // borg-reborn-rs (#222): observing the queue never consumes a key.
 impl IoState {
+    #[cfg(test)]
+    pub(crate) fn init_test_key_queue(&mut self) {
+        self.key_queue = vec![0; KEY_SIZE];
+    }
+
     pub(crate) fn queued_keys(&self) -> Vec<keycode_t> {
         let mut keys = Vec::new();
         if self.key_queue.is_empty() { return keys; }

@@ -2126,7 +2126,26 @@ fn druid_blast_score(st: &mut BorgState, cy: i32, cx: i32, blast: DruidBlast) ->
 
 #[cfg(test)]
 mod druid_blast_tests {
-    use super::DruidBlast;
+    use super::{finish_attack_spell, BorgState, DruidBlast};
+    use crate::borg_io::borg_keypress;
+
+    #[test]
+    fn only_aimed_spells_append_one_target_key() {
+        for aimed in [false, true] {
+            let mut st = BorgState::default();
+            st.io.init_test_key_queue();
+            st.fight_attack.successful_target = 3;
+
+            for k in b"mab" {
+                borg_keypress(&mut st, u32::from(*k));
+            }
+            finish_attack_spell(&mut st, aimed);
+
+            let expected: &[u8] = if aimed { b"mab5" } else { b"mab" };
+            assert_eq!(st.io.queued_keys(), expected.iter().copied().map(u32::from).collect::<Vec<_>>());
+            assert_eq!(st.fight_attack.successful_target, if aimed { -1 } else { 3 });
+        }
+    }
 
     #[test]
     fn lightning_resolves_two_elements_at_one_center() {
@@ -2164,13 +2183,13 @@ mod druid_blast_tests {
 /// and "balls" have a "rad" of "2" or "3", depending on "blast radius".
 ///  dispel spells have a rad  of 10
 pub fn borg_launch_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_location: i32) -> i32 {
-    best_bolt_target(st, rad, dam, typ, max, |st, y, x| {
+    best_bolt_target(st, rad, dam, typ, max, 1, |st, y, x| {
         borg_launch_bolt_at_location(st, y, x, rad, dam, typ, max, ammo_location)
     })
 }
 
 fn best_bolt_target(
-    st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32,
+    st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, offset_radius: i32,
     score: impl Fn(&mut BorgState, i32, i32) -> i32,
 ) -> i32 {
     let mut b_i: i32 = -1;
@@ -2197,12 +2216,16 @@ fn best_bolt_target(
     while i < i32::from(st.flow.temp_n) {
         let (ty, tx) = st.flow.temp_at(i as usize);
 
-        /* Consider each adjacent spot to and on top of the monster */
-        for o_x in -1..=1 {
-            for o_y in -1..=1 {
+        /* Consider centers around and on top of the monster. */
+        for o_x in -offset_radius..=offset_radius {
+            for o_y in -offset_radius..=offset_radius {
                 /* Acquire location */
                 let x = tx + o_x;
                 let y = ty + o_y;
+
+                if borg_distance(ty, tx, y, x) > offset_radius {
+                    continue;
+                }
 
                 /* Reset Teleport Other variables */
                 st.fight_attack.tp_other_n = 0;
@@ -3170,14 +3193,20 @@ fn score_attack_spell(
         return b_n;
     }
 
-    /* Cast the spell */
-    if borg_spell(st, spell) && aimed {
-        borg_keypress(st, key(b'5'));
-        st.fight_attack.successful_target = -1;
-    }
+    let _ = borg_spell(st, spell);
+    finish_attack_spell(st, aimed);
 
     /* Value */
     b_n
+}
+
+// Target tracking describes aimed shots. A caster-centered spell neither
+// answers a direction prompt nor updates that target's tracking state.
+fn finish_attack_spell(st: &mut BorgState, aimed: bool) {
+    if aimed {
+        borg_keypress(st, key(b'5'));
+        st.fight_attack.successful_target = -1;
+    }
 }
 
 /// The same as `borg_attack_aux_spell_bolt` only in an emergency case:
@@ -4499,9 +4528,11 @@ pub fn borg_calculate_attack_effectiveness(st: &mut BorgState, attack_type: i32)
         BF_SPELL_THRUST_AWAY => bolt(st, THRUST_AWAY, 0, cl * (8 + 1) / 2, BORG_ATTACK_FORCE, (cl / 10) + 1),
 
         BF_SPELL_LIGHTNING_STRIKE => score_attack_spell(st, LIGHTNING_STRIKE, true, |st| {
-            best_bolt_target(st, 3, cl + 5, BORG_ATTACK_SOUND as i32, mr, |st, y, x| {
+            let blast = DruidBlast::Lightning(cl);
+            let radius = blast.radius();
+            best_bolt_target(st, radius, cl + 5, BORG_ATTACK_SOUND as i32, mr, radius, |st, y, x| {
                 if borg_offset_projectable(st, st.borg.c.y, st.borg.c.x, y, x) {
-                    druid_blast_score(st, y, x, DruidBlast::Lightning(cl))
+                    druid_blast_score(st, y, x, blast)
                 } else {
                     0
                 }
