@@ -3149,7 +3149,7 @@ eye it had left at 1/9 HP and walked next to it: the HP estimate truncated to
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `kill_live_min_power` | 0 | hp | 0–10 | `borg_flow_kill.rs` (`set_health`/`live_power`: a monster with hp above 0 is estimated at least this many HP; the attack overkill caps use the estimate) |
+| `kill_live_min_power` | 0 | hp | 0–10 | `borg_flow_kill.rs` (`set_health`/`live_power`: a monster with zero or positive HP is estimated at least this many HP; the attack overkill caps use the estimate) |
 
 ## Fleeing: stairs, range, no pointless Phase Door (#539)
 
