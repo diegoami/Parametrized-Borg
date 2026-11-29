@@ -1,5 +1,6 @@
-## Necromancer attack scoring (#1514, #1515, #1516)
+## P8 Necromancer attack scoring (#1514, #1515, #1516)
 
+The owner classified the three issues as P8 bug fixes and chose to ship them together with scoring enabled.
 The shipped `borg_param_attack_necromancer_spell_scoring` setting is 1.
 Set it to 0 to replay the previous decisions on `track-p`.
 
@@ -20,3 +21,5 @@ The rules come from Angband's `lib/gamedata/class.txt`, `src/target.c`,
 The native `NecromancerAttackTest` exercises the shipped setting and the
 comparison setting through the initialized engine. The default smoke roster
 exercises other classes. Effects on survival have not been measured.
+
+The implementation and acceptance tests are complete. The remaining integration step is owner approval to merge PR #1530 into `track-p`. The owner can request a Necromancer survival comparison in borg-zoo using the two switch settings.
