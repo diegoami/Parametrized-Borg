@@ -4050,8 +4050,10 @@ fn borg_attack_aux_dispel_undead_scroll(st: &mut BorgState) -> i32 {
         return 0;
     }
 
-    /* No reading while blind, confused, or hallucinating */
-    if cant_aim(st) {
+    /* No reading while blind, confused, or hallucinating, in the dark or
+     * amnesiac: `borg_read_scroll` would queue nothing, and the attack would
+     * still count as made (review of #1519) */
+    if !dispel_scroll_readable(cant_aim(st), crate::borg_item_use::can_read_now(st)) {
         return 0;
     }
 
@@ -4077,6 +4079,13 @@ fn borg_attack_aux_dispel_undead_scroll(st: &mut BorgState) -> i32 {
 
     /* Value */
     b_n
+}
+
+/// borg-reborn-rs (#1507): whether the Scroll of Dispel Undead can be rated:
+/// the Borg can aim (not blind, confused or hallucinating) and the engine lets
+/// it read (`can_read_now`: light, no amnesia).
+fn dispel_scroll_readable(cant_aim: bool, can_read: bool) -> bool {
+    !cant_aim && can_read
 }
 
 /// borg-reborn-rs (#1507): the damage of a Scroll of Dispel Undead (object.txt
@@ -7170,5 +7179,26 @@ mod extra_attack_tests {
         let scroll = object.split("name:Dispel Undead\ntype:scroll").nth(1).unwrap().split("\n\n").next().unwrap();
         assert!(scroll.contains("effect:PROJECT_LOS:DISP_UNDEAD:0:1\ndice:60"));
         assert_eq!(DISPEL_UNDEAD_SCROLL_DAMAGE, 60);
+    }
+}
+
+#[cfg(test)]
+mod dispel_scroll_gate_tests {
+    use super::dispel_scroll_readable;
+    use crate::borg_item_use::can_read_with;
+
+    /// Review of #1519: in the dark or amnesiac the scroll cannot be read, so
+    /// it is not rated, and another attack wins.
+    #[test]
+    fn the_scroll_is_rated_only_when_it_can_be_read() {
+        let rated = |cant_aim, no_light, blind, confused, forget| {
+            dispel_scroll_readable(cant_aim, can_read_with(no_light, blind, confused, forget))
+        };
+        assert!(rated(false, false, false, false, false), "sighted, lit, clear-headed");
+        assert!(!rated(false, true, false, false, false), "no light");
+        assert!(!rated(false, false, false, false, true), "amnesia (BI_ISFORGET)");
+        assert!(!rated(false, false, true, false, false), "blind");
+        assert!(!rated(false, false, false, true, false), "confused");
+        assert!(!rated(true, false, false, false, false), "hallucinating");
     }
 }

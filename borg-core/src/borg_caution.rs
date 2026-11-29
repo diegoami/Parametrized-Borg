@@ -147,10 +147,11 @@ const EMERGENCY_HEAL: i32 = 200;
 /// borg-reborn-rs (#1509, `item_use_emergency_mushroom`): whether the
 /// Emergency mushroom is eaten as step one of `borg_heal`: the switch is on,
 /// the Borg is not already hallucinating (the mushroom adds `TIMED_INC:IMAGE`
-/// for 25+5d5 turns) and the danger is below the HP it has plus the 200 it
-/// heals (as the step's own `danger < curhp + heal`).
-fn emergency_mushroom_wanted(on: bool, hallucinating: bool, danger: i32, curhp: i32) -> bool {
-    on && !hallucinating && danger < curhp + EMERGENCY_HEAL
+/// for 25+5d5 turns) and the danger is below the HP the Borg can reach: the
+/// HP it has plus the 200 it heals, at most its maximum (review of #1519: at
+/// 60 of 100 HP, danger 150 is not outlived by a heal that stops at 100).
+fn emergency_mushroom_wanted(on: bool, hallucinating: bool, danger: i32, curhp: i32, maxhp: i32) -> bool {
+    on && !hallucinating && danger < maxhp.min(curhp + EMERGENCY_HEAL)
 }
 
 /// `*_heal = (hp_down * pct / 100)`, at least `min`.
@@ -715,6 +716,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
                     st.borg.tr(BI_ISIMAGE) != 0,
                     danger,
                     st.borg.tr(BI_CURHP),
+                    st.borg.tr(BI_MAXHP),
                 )
                 && borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_emergency)))
     {
@@ -2089,14 +2091,18 @@ pub(crate) fn confusion_cure_carried(st: &mut BorgState) -> bool {
     // possibly an empty pile, with `inventory_staff_charged_stack` 0).
     // borg-reborn-rs (#1510): the Staff of Cure Light Wounds is in the chain
     // under the same `caution_confused_clw_cure` switch as the potion.
-    let mut staves = vec![st.item_val.sv_staff_healing];
-    if confusion_clw_cure() && p(Param::item_use_cure_light_staff) != 0 {
-        staves.push(st.item_val.sv_staff_cure_light);
-    }
-    staves.into_iter().any(|sval| {
-        let staff = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, sval);
-        staff != -1 && st.items.items[staff as usize].pval != 0
-    })
+    confusion_staff_carried(st, confusion_clw_cure() && p(Param::item_use_cure_light_staff) != 0)
+}
+
+/// `confusion_cure_carried`'s staves: a charged Staff of Healing, and with
+/// `cure_light` a Staff of Cure Light Wounds that `device_would_fire`: a
+/// confused Borg's device skill is cut by a quarter, and a staff the chain
+/// then declines is no cure to hold the stair walk for (review of #1519).
+fn confusion_staff_carried(st: &mut BorgState, cure_light: bool) -> bool {
+    let staff = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, st.item_val.sv_staff_healing);
+    (staff != -1 && st.items.items[staff as usize].pval != 0)
+        || (cure_light
+            && crate::borg_item_use::device_would_fire(st, TV_STAFF as u32, st.item_val.sv_staff_cure_light))
 }
 
 /// borg-reborn-rs (#867, owner: "I threw flasks at the patch immediately"):
@@ -9569,9 +9575,42 @@ mod emergency_mushroom_tests {
 
     #[test]
     fn it_is_eaten_only_on_the_switch_unhallucinated_and_within_its_heal() {
-        assert!(emergency_mushroom_wanted(true, false, 250, 60), "250 < 60 + 200");
-        assert!(!emergency_mushroom_wanted(true, false, 260, 60), "the heal does not outlive the danger");
-        assert!(!emergency_mushroom_wanted(false, false, 10, 60), "switch off");
-        assert!(!emergency_mushroom_wanted(true, true, 10, 60), "already hallucinating");
+        assert!(emergency_mushroom_wanted(true, false, 250, 60, 400), "250 < 60 + 200");
+        assert!(!emergency_mushroom_wanted(true, false, 260, 60, 400), "the heal does not outlive the danger");
+        assert!(!emergency_mushroom_wanted(false, false, 10, 60, 400), "switch off");
+        assert!(!emergency_mushroom_wanted(true, true, 10, 60, 400), "already hallucinating");
+        // Review of #1519: 60/100 HP, danger 150. The heal stops at 100.
+        assert!(!emergency_mushroom_wanted(true, false, 150, 60, 100), "danger above the maximum HP");
+        assert!(emergency_mushroom_wanted(true, false, 99, 60, 100), "below the maximum HP");
+        assert!(!emergency_mushroom_wanted(true, false, 100, 60, 100), "strictly below");
+    }
+}
+
+#[cfg(test)]
+mod confusion_staff_tests {
+    use super::*;
+    use crate::borg_headers::borg_trait_h::{BI_DEV, BI_MAX};
+
+    /// Review of #1519: `confusion_staff_carried` asks `device_would_fire`,
+    /// whose failure test is `staff_use_ok`. A confused Borg's device skill is
+    /// cut by a quarter, so a staff it could use at rest can be one it would
+    /// decline, and then it is no cure to hold the stair walk for. (The slot
+    /// lookup needs the engine; the failure test is checked here.)
+    #[test]
+    fn a_confused_borg_can_decline_a_staff_it_could_use_at_rest() {
+        let max = p(Param::item_use_staff_use_max_failure);
+        let at = |dev: i32, confused: bool| {
+            let mut st = BorgState::default();
+            st.borg.trait_ = vec![0; BI_MAX as usize];
+            st.borg.trait_[BI_DEV as usize] = dev;
+            st.borg.trait_[BI_ISCONFUSED as usize] = i32::from(confused);
+            crate::borg_item_use::staff_use_ok(&st, 80, max)
+        };
+        let dev = (1..200).find(|&d| at(d, false) && !at(d, true));
+        assert!(dev.is_some(), "some skill fires at rest and not confused (max failure {max})");
+        assert!(at(200, true), "a skilled Borg uses it confused too");
+        assert!(!at(1, false), "a hopeless skill never does");
+        let dev = dev.unwrap();
+        assert!(at(dev, false) && !at(dev, true), "skill {dev}: usable at rest, declined confused");
     }
 }
