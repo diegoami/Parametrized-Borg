@@ -360,7 +360,7 @@ fn return_distances(any: bool, return_any: bool, up: i32, steps: Option<i32>) ->
 }
 
 /// The longest walk back the stair flows can plan and commit: they spread
-/// to 250 steps (`stair_kinds`, `borg_flow_spread_stairs(st, 250, ..)`) and
+/// to 250 steps (`stair_kinds`, `borg_flow_spread(st, 250, ..)`) and
 /// `flow_commit` refuses a cost of 250 or more (borg_flow.rs).
 const RETURN_PLAN_LIMIT: i32 = 249;
 

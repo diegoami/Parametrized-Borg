@@ -622,8 +622,7 @@ fn thrust_damage_with(st: &BorgState, i: i32, spell_blows: i32, focused_kind: Op
     let r_ptr = engine::race(usize::from(r));
 
     /* Damage */
-    // borg-reborn-rs (#713): no blow at an immobile creature kept at range
-    // (`caution_ranged_vs_immobile` 2, 3): it is left, or attacked from afar.
+    // Ranged-only and walk-away targets are kept at range.
     if crate::borg_caution::kept_at_range(st, usize::from(r)) {
         return 0;
     }

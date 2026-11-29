@@ -1084,7 +1084,7 @@ fn stair_frame(st: &mut BorgState, scum: Option<&Scum>) -> Option<StairFrame> {
         let (y, x) = st.stairs.more.at(i as usize);
         crate::borg_flow::borg_flow_enqueue_grid(st, y, x);
     }
-    crate::borg_flow::borg_flow_spread_stairs(st, 250, false, true, false, -1, false);
+    crate::borg_flow::borg_flow_spread(st, 250, false, true, false, -1, false);
     let rings = st.flow.data_cost.clone();
 
     /* No route from the Borg to a staircase: C's methods */
