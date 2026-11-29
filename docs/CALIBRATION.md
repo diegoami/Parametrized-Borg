@@ -8200,6 +8200,40 @@ registry now holds **2524** parameters, 2523 on track-p `0e43d00f`.
 |---|---:|---|---|---|
 | `explore_stepable_goals` | 0 | flag | 0–1 | `borg_flow_dark.rs:120` |
 
+## Out of the stair-anchored exploration and the leashes when stranded
+
+The owner's issue: "Get out of breadth first search or mixed search if
+teleported or the stairs to go up is unreachable", and, added to it, "also
+get out of any leash". Breadth-first and mixed exploration (#1085, #1098)
+and C's leashes all measure from the known up staircases, so a Borg that a
+trap or a Teleportation threw across the level, or that has no walk over
+known terrain to any up staircase it knows, is held to a point it cannot
+use. (Without a route to any staircase the stair-anchored orders already
+fell back to C's methods; this adds the up staircases alone, and the
+leashes.)
+
+At `explore_stair_exit_stranded = 1` (compiled 0, **shipped 1**), the Borg
+is *stranded* (`borg_leash::stranded`), in the dungeon, when
+- a teleport has happened on this level, for the rest of it: its own
+  Teleportation, Teleport Self, Portal or Shadow Shift, a teleport trap, or
+  a jump of `flow_leash_recall_min_jump` grids or more with no cause the
+  Borg knows. Phase Door and Dimension Door never count; or
+- up staircases are known and the Borg has no walking route over known
+  grids to any of them (checked at each update, shared with the leash's step
+  map), for as long as that holds.
+
+While stranded, breadth-first and mixed exploration plan nothing (C's
+methods explore), and no leash applies: the exploration leash
+(`borg_get_leash` reads 250, `borg_flow_far_from_stairs_dist` and
+`borg_leash::beyond` are never beyond), the pick-up and kill "far while
+near" filters, C's door-search leash, and the return leash ("Return to
+Stair"; a walk back this leash started ends at once). At 0 nothing changes.
+It does not read Recall: that is `flow_leash_teleported_recall`.
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `explore_stair_exit_stranded` | 0 | flag | 0–1 | `borg_leash.rs:206` |
+
 ## More food and light while breadth-first exploration applies (#1110)
 
 The owner (2026-11-23), after #1085 shipped breadth-first exploration on: "I
@@ -8254,15 +8288,15 @@ engine's light, every step checked, the unplaced door sound).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `stair_scum` | 0 | flag | 0–1 | `borg_stair_scum.rs:154` |
-| `stair_scum_max_hp` | 25 | HP | 1–1000 | `borg_stair_scum.rs:161` |
-| `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:161` |
+| `stair_scum` | 0 | flag | 0–1 | `borg_stair_scum.rs:159` |
+| `stair_scum_max_hp` | 25 | HP | 1–1000 | `borg_stair_scum.rs:166` |
+| `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:166` |
 | `stair_scum_speed_ratio` | 2 | actions per player action | 1–10 | `borg_stair_scum.rs:559` |
 | `stair_scum_contact_damage` | 4 | HP per attack | 1–1000 | `borg_stair_scum.rs:563` |
-| `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:541` |
-| `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:542` |
-| `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:544` |
-| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:931` |
+| `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:570` |
+| `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:571` |
+| `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:573` |
+| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:960` |
 
 **When.** In the dungeon, max HP below `stair_scum_max_hp` (the class's value)
 plus `stair_scum_max_hp_race_delta` (the race's: the race suffix `__<race>`
@@ -8723,19 +8757,19 @@ the ten below).
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
 | `explore_bfs_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1258` |
-| `explore_c_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1526` |
-| `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1309` |
-| `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1387` |
-| `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1388` |
-| `explore_mix_sight` | 5 | grids | 0–250 | `borg_flow_dark.rs:1465` |
-| `explore_mix_speed_ratio` | 2 | ratio | 2–10 | `borg_flow_dark.rs:1467` |
+| `explore_c_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1535` |
+| `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1318` |
+| `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1396` |
+| `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1397` |
+| `explore_mix_sight` | 5 | grids | 0–250 | `borg_flow_dark.rs:1474` |
+| `explore_mix_speed_ratio` | 2 | ratio | 2–10 | `borg_flow_dark.rs:1476` |
 | `explore_mix_contact_damage` | 5 | hp per turn | 1–1000 | `borg_flow_dark.rs:1469` |
-| `explore_mix_max_radius` | 30 | steps | 1–250 | `borg_flow_dark.rs:1389` |
-| `explore_mix_max_clevel` | 50 | level | 1–50 | `borg_flow_dark.rs:1313` |
-| `explore_mix_depth_adjusted_level` | 0 | flag | 0–1 | `borg_flow_dark.rs:1320` |
-| `explore_mix_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1387` |
-| `explore_mix_step_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1388` |
-| `explore_mix_max_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1389` |
+| `explore_mix_max_radius` | 30 | steps | 1–250 | `borg_flow_dark.rs:1398` |
+| `explore_mix_max_clevel` | 50 | level | 1–50 | `borg_flow_dark.rs:1322` |
+| `explore_mix_depth_adjusted_level` | 0 | flag | 0–1 | `borg_flow_dark.rs:1329` |
+| `explore_mix_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1396` |
+| `explore_mix_step_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1397` |
+| `explore_mix_max_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1398` |
 
 ## An overweight Mage's torches, cursed spares and stat curse (#1151)
 
