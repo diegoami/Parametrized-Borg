@@ -117,6 +117,10 @@ This is the complete symbolic mapping compiled in attack_preference.rs. It is
 checked against the current header declarations, including count, names and IDs.
 The code uses no numeric ranges or runtime prefix classification. Without randarts,
 the original loop remains `0..BF_ACT_STARLIGHT` (129 exclusive), unchanged.
+The six kinds after the random-artifact activations (ids 170 to 175, #1507: the
+five elements of the Wand of Dragon's Breath and the Scroll of Dispel Undead)
+are rated only while `attack_dragons_breath_wand` or
+`attack_dispel_undead_scroll` is 1, after the others, so that no earlier id moves.
 
 | BF symbol | Family |
 | --- | --- |
@@ -213,6 +217,12 @@ the original loop remains `0..BF_ACT_STARLIGHT` (129 exclusive), unchanged.
 | `BF_WAND_WONDER` | device |
 | `BF_WAND_DRAGON_COLD` | device |
 | `BF_WAND_DRAGON_FIRE` | device |
+| `BF_WAND_DRAGONS_BREATH_ACID` | device |
+| `BF_WAND_DRAGONS_BREATH_ELEC` | device |
+| `BF_WAND_DRAGONS_BREATH_FIRE` | device |
+| `BF_WAND_DRAGONS_BREATH_COLD` | device |
+| `BF_WAND_DRAGONS_BREATH_POIS` | device |
+| `BF_SCROLL_DISPEL_UNDEAD` | device |
 | `BF_RING_ACID` | activation |
 | `BF_RING_FIRE` | activation |
 | `BF_RING_ICE` | activation |

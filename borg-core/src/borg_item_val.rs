@@ -153,6 +153,8 @@ pub struct ItemValState {
     pub sv_rod_slow_monster: i32,
     pub sv_rod_sleep_monster: i32,
     pub sv_rod_curing: i32,
+    /// borg-reborn-rs (#1508): the Rod of Restoration.
+    pub sv_rod_restoration: i32,
     pub sv_staff_teleportation: i32,
     pub sv_staff_destruction: i32,
     pub sv_staff_speed: i32,
@@ -160,6 +162,8 @@ pub struct ItemValState {
     pub sv_staff_the_magi: i32,
     pub sv_staff_power: i32,
     pub sv_staff_curing: i32,
+    /// borg-reborn-rs (#1510): the Staff of Cure Light Wounds.
+    pub sv_staff_cure_light: i32,
     pub sv_staff_holiness: i32,
     pub kv_staff_holiness: i32,
     pub sv_staff_sleep_monsters: i32,
@@ -195,6 +199,8 @@ pub struct ItemValState {
     pub sv_wand_elec_ball: i32,
     pub sv_wand_dragon_cold: i32,
     pub sv_wand_dragon_fire: i32,
+    /// borg-reborn-rs (#1507): the Wand of Dragon's Breath.
+    pub sv_wand_dragons_breath: i32,
     pub sv_wand_drain_life: i32,
     pub sv_dagger: i32,
     pub sv_sling: i32,
@@ -394,6 +400,7 @@ pub fn borg_init_item_val(st: &mut BorgState) {
     st.item_val.sv_rod_slow_monster = borg_lookup_sval_fail(st, tval, "Slow Monster");
     st.item_val.sv_rod_sleep_monster = borg_lookup_sval_fail(st, tval, "Hold Monster");
     st.item_val.sv_rod_curing = borg_lookup_sval_fail(st, tval, "Curing");
+    st.item_val.sv_rod_restoration = borg_lookup_sval_fail(st, tval, "Restoration");
 
     tval = engine::tval_find_idx("staff");
     st.item_val.sv_staff_teleportation = borg_lookup_sval_fail(st, tval, "Teleportation");
@@ -405,6 +412,7 @@ pub fn borg_init_item_val(st: &mut BorgState) {
     st.item_val.sv_staff_holiness = borg_lookup_sval_fail(st, tval, "Holiness");
     st.item_val.kv_staff_holiness = borg_lookup_kind(st, tval, st.item_val.sv_staff_holiness);
     st.item_val.sv_staff_curing = borg_lookup_sval_fail(st, tval, "Curing");
+    st.item_val.sv_staff_cure_light = borg_lookup_sval_fail(st, tval, "Cure Light Wounds");
     st.item_val.sv_staff_sleep_monsters = borg_lookup_sval_fail(st, tval, "Sleep Monsters");
     st.item_val.sv_staff_slow_monsters = borg_lookup_sval_fail(st, tval, "Slow Monsters");
     st.item_val.sv_staff_detect_invis = borg_lookup_sval_fail(st, tval, "Detect Invisible");
@@ -440,6 +448,7 @@ pub fn borg_init_item_val(st: &mut BorgState) {
     st.item_val.sv_wand_elec_ball = borg_lookup_sval_fail(st, tval, "Lightning Balls");
     st.item_val.sv_wand_dragon_cold = borg_lookup_sval_fail(st, tval, "Dragon's Frost");
     st.item_val.sv_wand_dragon_fire = borg_lookup_sval_fail(st, tval, "Dragon's Flame");
+    st.item_val.sv_wand_dragons_breath = borg_lookup_sval_fail(st, tval, "Dragon's Breath");
     st.item_val.sv_wand_drain_life = borg_lookup_sval_fail(st, tval, "Drain Life");
 
     tval = engine::tval_find_idx("sword");

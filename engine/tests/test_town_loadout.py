@@ -43,6 +43,9 @@ class TownLoadoutTest(unittest.TestCase):
                 BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1",
                 BORG_PARAM_CAUTION_SCARY_NAMED_MONSTERS="0",
                 BORG_PARAM_CAUTION_SCARY_DAMAGE_PERCENT="0",
+                # #1509: the fixture's excluded Home stack is Second Sight, a kind
+                # the core now uses with this switch on (shipped 1).
+                BORG_PARAM_ITEM_USE_SECOND_SIGHT="0",
             )
             env["BORG_PARAM_TOWN_LIGHT_RESERVE_TURNS__PRIEST"] = "0"
             env.update(params)
