@@ -7020,12 +7020,15 @@ pub(crate) fn run_wand_probe_regression(st: &mut BorgState, case: &str) -> ! {
         }
     }
     for x in (start.x - 4)..=start.x {
-        st.cave.grid_mut(x, start.y).feat = FEAT_FLOOR as u8;
+        let grid = st.cave.grid_mut(x, start.y);
+        grid.feat = FEAT_FLOOR as u8;
+        grid.info |= crate::borg_cave_view::BORG_VIEW | crate::borg_cave_light::BORG_LIGHT;
     }
     st.borg.c = start;
     st.kills.cnt = 1;
     st.kills.nxt = 2;
-    st.kills.kills[1] = BorgKill { r_idx: race as u16, pos: target, ..BorgKill::BLANK };
+    let now = st.borg.time.now;
+    st.kills.kills[1] = BorgKill { r_idx: race as u16, pos: target, when: now, seen: true, awake: true, ..BorgKill::BLANK };
     st.cave.grid_mut(target.x, target.y).kill = 1;
 
     let tmp = std::mem::replace(&mut st.traits.simulate, true);
