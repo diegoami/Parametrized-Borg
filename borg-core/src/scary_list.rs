@@ -351,8 +351,13 @@ fn fatal(error: impl std::fmt::Display) -> ! {
     std::process::exit(2)
 }
 
-fn selected_path() -> Option<String> {
-    let file = crate::config_file::borg_txt_setting("borg_scary_list")?;
+const SHIPPED_LIST_NAME: &str = "scary_monsters.txt";
+const SHIPPED_LIST: &str = include_str!("../../harness/scary_monsters.txt");
+
+fn read_selected_file() -> Option<(std::path::PathBuf, std::borrow::Cow<'static, str>)> {
+    let (file, embedded_profile) =
+        crate::config_file::borg_txt_setting_with_source("borg_scary_list");
+    let file = file?;
     let file = file.trim();
     if file.is_empty() {
         fatal("empty borg_scary_list");
@@ -362,31 +367,38 @@ fn selected_path() -> Option<String> {
         return None;
     }
     let path = if std::path::Path::new(file).is_absolute() {
-        file.to_string()
+        std::path::PathBuf::from(file)
     } else {
-        String::from_utf8(engine::path_build_user(4096, file.as_bytes())).unwrap_or_else(|e| fatal(e))
+        crate::config_file::borg_txt_path(engine::path_build_user(4096, file.as_bytes()))
+            .unwrap_or_else(|error| fatal(error))
     };
-    Some(path)
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => std::borrow::Cow::Owned(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+            && embedded_profile && file == SHIPPED_LIST_NAME =>
+        {
+            std::borrow::Cow::Borrowed(SHIPPED_LIST)
+        }
+        Err(error) => fatal(format!("{}: {error}", path.display())),
+    };
+    Some((path, text))
 }
 
 /// Check the selected list before opening the interactive game.
 pub fn check_selected_file() {
-    if let Some(path) = selected_path() {
-        std::fs::File::open(&path).unwrap_or_else(|error| fatal(format!("{path}: {error}")));
-    }
+    read_selected_file();
 }
 
 /// The list selected by `borg_scary_list`, loaded once (after the game data,
 /// which resolves the names); `None` without the key: the compiled C list.
 pub fn selected() -> Option<&'static List> {
     LIST.get_or_init(|| {
-        let path = selected_path()?;
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| fatal(format!("{path}: {e}")));
+        let (path, text) = read_selected_file()?;
         // The last race slot is the player ghost, which has no name
         // (borg_race_name's "player ghost").
         let races = engine::r_max().saturating_sub(1);
         let race = |name: &str| (1..races).find(|&r| engine::race_name(r) == name.as_bytes());
-        Some(parse(&text, &race).unwrap_or_else(|e| fatal(format!("{path}: {e}"))))
+        Some(parse(&text, &race).unwrap_or_else(|e| fatal(format!("{}: {e}", path.display()))))
     })
     .as_ref()
 }
@@ -394,6 +406,16 @@ pub fn selected() -> Option<&'static List> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_list_matches_the_shipped_profile_and_file() {
+        let profile: serde_yaml_ng::Value =
+            serde_yaml_ng::from_str(include_str!("../../harness/pborg.yaml")).unwrap();
+        assert_eq!(profile["borg_scary_list"].as_str(), Some(SHIPPED_LIST_NAME));
+
+        let shipped_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../harness/scary_monsters.txt");
+        assert_eq!(SHIPPED_LIST, std::fs::read_to_string(shipped_path).unwrap());
+    }
 
     #[test]
     fn attack_categories_keep_reasons_levels_and_breeder_policy() {

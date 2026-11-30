@@ -287,23 +287,19 @@ pub const GAME_OPTIONS: &[(&core::ffi::CStr, bool)] = &[(c"auto_more", true)];
 
 /// Whether the decision core is borg-rs's (#207), read once at the first
 /// `^Z`: `BORG_CORE` in the environment, else `borg_reborn_core` in the
-/// run's pborg.yaml. The zoo's integer profiles use 1 for borg-rs, 0 for reborn.
+/// run's pborg.yaml (or the built-in shipped settings if the file is missing).
+/// The zoo's integer profiles use 1 for borg-rs, 0 for reborn.
 pub fn core_is_borg_rs() -> bool {
     static CORE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *CORE.get_or_init(|| {
         let environment = std::env::var_os("BORG_CORE");
-        let file = if environment.is_none() {
-            borg_rs::config_file::warn_missing_pborg_config();
-            borg_rs::config_file::borg_txt_setting("borg_reborn_core")
-        } else {
-            None
-        };
         let selected = if let Some(value) = environment.as_ref() {
             value
                 .to_str()
                 .ok_or_else(|| format!("BORG_CORE: invalid non-UTF-8 core selector {value:?}"))
                 .and_then(|value| parse_core_selector(Some(value), "BORG_CORE"))
         } else {
+            let file = borg_rs::config_file::borg_txt_setting("borg_reborn_core");
             parse_core_selector(file.as_deref(), "pborg.yaml borg_reborn_core")
         };
         let selected = selected.unwrap_or_else(|error| {
@@ -317,8 +313,8 @@ pub fn core_is_borg_rs() -> bool {
     })
 }
 
-/// The absence of a selector preserves the original-core default. Invalid
-/// selectors must never silently change the arm of a measured experiment.
+/// A file with no selector keeps the reborn default. The embedded profile
+/// supplies a borg-rs selector when the file is missing.
 fn parse_core_selector(value: Option<&str>, source: &str) -> Result<bool, String> {
     match value {
         None | Some("reborn" | "0") => Ok(false),
