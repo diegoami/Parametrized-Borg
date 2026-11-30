@@ -33,13 +33,25 @@ in deaths is for the zoo.
 **Later.** #1607: settings by level range, so that Phase Door could be
 required again in a later band.
 
-**Checks run.**
-- **Smoke:** re-recorded in `8a7e09f8`. 3 of 4 games play differently, none dies, and the new reference replays 4/4 identical.
-- **`test_core_profile_contract`:** passes.
-- **`test_stair_handoff`'s healing restock cases:** they used a missing Phase Door at DL6 as "a different supply shortage". They now use food, which is still required from DL2. With that change, CI's whole fixture set passes locally.
+**Checks run** (on the head that merged `track-p` at `42d4ea40`, the borg-rs v16 refresh and the engine at `c14fa18b`):
+- **CI's cargo commands:** `fmt`, `clippy -D warnings`, workspace tests, and `cargo test --release -p borg-core` (1271 passed).
+- **Param citations:** 0 wrong.
+- **Smoke:** re-recorded for the merged head (the earlier reference was for the pre-merge tree). 3 of 4 games play differently from `track-p`'s reference, none dies, and the new reference replays 4/4 identical.
+- **Native fixtures:** CI's whole `--fixtures` set passes on the full test-feature build (`test-hallucinate,test-perception,test-stair-handoff,test-combat-heal,test-town-loadout,test-cursed-spares,test-town-review,test-junk-consumables`). `test_core_profile_contract` and the healing restock cases (food, not Phase Door, as "a different supply shortage") are in it.
 
-**For the next session** (owner: the work after #1605 goes to a new session).
-This branch is pushed and its PR is open. Left to do:
-- GitHub CI;
-- the owner's review;
-- the merge into `track-p`.
+**Owner, 2026-11-30: do not merge yet.** Measure first in the zoo, with characters
+starting at level 30, DL20 and 20,000 gold, and count the Phase Doors they use.
+
+**What the zoo needs for that start.** `start-depth=N` and a record carrying gold
+exist (`harness/README.md`; `arrival-supply-surplus.build` has 5,000 gold). A record
+start applies only levels 1..15 (`engine/frontend/main-borgh.c`, the build applier), so
+level 30 needs that limit lifted and a record with 30 levels of HP rolls. It is a
+constructed start: a synthetic scenario, reported apart from population results
+(zoo `SCENARIO-EVALUATION.md`), not a munchkin start inside the Borg (RULES 15).
+The arms: this PR's head against `track-p` at `42d4ea40`, the same starts, counting
+Phase Door reads (`escape_phase` and the others) per game.
+
+**For the next session.** Left to do:
+- the owner's decision on the level 30 start (lift the 1..15 limit, or measure at level 15);
+- the zoo request issue (borg-zoo, RULES 20) with the exact commit, once the start exists;
+- GitHub CI on the PR head, the owner's word, then the merge into `track-p` (RULES 1a).
