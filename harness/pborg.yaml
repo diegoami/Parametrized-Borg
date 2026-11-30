@@ -1630,6 +1630,9 @@ borg_param_town_unload_spares: 1
 # least valuable piece of a slot that already has one (two for rings); worn
 # gear never counts. Shipped on (RULES 28), not measured; 0 = dropped.
 borg_param_town_home_spare_displacement: 1
+# #1586 (owner): the spares a slot may hold at Home before its extras give way
+# (twice this for the ring fingers). 1 = one backup per slot, a pair of rings.
+borg_param_town_home_spares_per_slot: 1
 
 # #1435: split the Home's 24 slots into 16 for gear and 8 for supplies, each
 # ranked by what it covers, with loop guards (docs/CALIBRATION.md). Shipped on

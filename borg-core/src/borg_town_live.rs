@@ -2060,10 +2060,11 @@ struct HomeGear {
     movable: bool,
 }
 
-/// #1586: the spares a slot holds before another is "already a spare": one,
-/// two for the ring fingers.
+/// #1586: the spares a slot holds before another is "already a spare":
+/// `town_home_spares_per_slot`, twice that for the ring fingers.
 fn backups_per_slot(group: usize) -> usize {
-    if group == crate::borg_item::inven_wield() as usize + 2 { 2 } else { 1 }
+    let per_slot = crate::params::value(crate::params::Param::town_home_spares_per_slot).max(1) as usize;
+    if group == crate::borg_item::inven_wield() as usize + 2 { 2 * per_slot } else { per_slot }
 }
 
 /// #1586 (owner): the Home stack an incoming spare of `incoming` displaces:
@@ -2272,6 +2273,11 @@ mod tests {
         assert_eq!(displacement_victim(&[gear(40, 9), gear(40, 8)], 32, rings), None, "a ring pair is one backup set");
         assert_eq!(displacement_victim(&[gear(40, 9), gear(40, 8), gear(40, 7)], 32, rings), Some(2));
         assert_eq!(displacement_victim(&[gear(30, 5), gear(30, 4), gear(40, 1)], 40, rings), Some(1), "one ring: room for its pair");
+        // town_home_spares_per_slot 2: a slot holds two before it gives way.
+        let two = |_: usize| 2;
+        assert_eq!(displacement_victim(&home, 32, two), None, "two body armours are within the limit");
+        assert_eq!(displacement_victim(&[gear(30, 5), gear(30, 4), gear(30, 3), gear(32, 1)], 32, two), Some(2),
+            "a third armour gives way to a second shield");
     }
 
     /// Re-review of #1578 (P1): a full pack blocks the wear of a better stack;

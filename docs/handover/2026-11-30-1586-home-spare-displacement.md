@@ -22,6 +22,9 @@ cap, just do not make me carry redundant".
   or dropped (`release_home_stack`); the spare is stored on the next decision.
   A staged Home loadout and a piece Home refused to give back are never
   chosen. A piece taken from Home this visit is not stored again.
+- New setting `town_home_spares_per_slot` (default 1, shipped 1, owner's
+  word): the spares a slot may hold at Home before its extras give way,
+  twice that for the ring fingers.
 - `test_town_loadout`'s #1448 case now sets the cap of two itself (the
   fixture asserted the shipped value).
 

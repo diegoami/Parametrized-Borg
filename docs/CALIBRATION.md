@@ -10603,7 +10603,8 @@ the cap, just do not make me carry redundant".
 - `town_home_spare_displacement` (shipped 1): when Home has no room for an
   identified spare (`home_takes_spare`) and its own equipment slot holds no
   spare at Home (fewer than two for the ring fingers), a Home piece of a slot
-  that holds more than that gives way (`borg_town_live::displace_for`,
+  that holds more than that gives way (`town_home_spares_per_slot`, 1: one
+  spare per slot, twice that for rings; `borg_town_live::displace_for`,
   `displacement_victim`). The least valuable goes first, an artifact last.
   A staged Home loadout and a piece Home refused to give back stay. The piece
   is withdrawn and sold where a shop pays, else dropped
@@ -10619,5 +10620,6 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2066` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)

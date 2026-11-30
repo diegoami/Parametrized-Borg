@@ -174,6 +174,13 @@ class TownUnloadSparesTest(unittest.TestCase):
         self.assertNotIn("gives way to the spare", log)
         self.assertRegex(log, r"You drop a Wicker Shield \[2,\+2\][^\n]*\{borg ignore surplus")
 
+    def test_two_spares_per_slot_keep_both_armours(self):
+        # town_home_spares_per_slot 2: two body armours are within the limit.
+        log = self.first_visit(DISPLACE, params={"BORG_PARAM_TOWN_HOME_GEAR_SLOTS": "2",
+                                                 "BORG_PARAM_TOWN_HOME_SPARES_PER_SLOT": "2"})
+        self.assertNotIn("gives way to the spare", log)
+        self.assertRegex(log, r"You drop a Wicker Shield \[2,\+2\][^\n]*\{borg ignore surplus")
+
     def test_off_keeps_the_earlier_cleanup(self):
         log = self.first_visit(SPARES, unload=False)
         self.assertNotIn("# Town: unloading spare gear", log)
