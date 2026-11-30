@@ -1995,6 +1995,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             (STAPLE_FOOD, free(Param::town_staple_food), RATION_NUTRITION * UNIT),
             (STAPLE_LIGHT, if lantern { 0 } else { free(Param::town_staple_light) }, cfg(BORG_TOWN_LIGHT_TURNS).max(1) * UNIT)] {
             let (w, d) = row(copies, units);
+            let d = if id == STAPLE_FOOD { food_knee_demand(d, food_demand) } else { d };
             curve(id, w, d);
         }
     } else if count > STAPLE_LIGHT {
@@ -3979,6 +3980,12 @@ mod tests {
         assert_eq!(food_curve(3, 2 * UNIT, 150), (3 * ready, -(RATION_NUTRITION * ready)));
         assert_eq!(food_curve(3, 8 * UNIT, 150), (3 * 12 * UNIT, RATION_NUTRITION * 12 * UNIT));
         assert_eq!(scale_percent(20_000, 150), 30_000, "the light goal: 20,000 reserve turns become 30,000");
+        // #1564 (re-review of 8843324a, P2): a trip of exactly five rations
+        // (borg_town_trip_turns 15000 at 3000 a ration) is the floor, as one
+        // turn shorter is; a sixth ration's worth is a curve.
+        assert_eq!(food_curve(3, 5 * UNIT, 100), food_curve(3, 5 * UNIT - 1, 100));
+        assert_eq!(food_curve(3, 5 * UNIT, 100), (3 * READY_FOOD * UNIT, -(RATION_NUTRITION * READY_FOOD * UNIT)));
+        assert!(food_curve(3, 5 * UNIT + 1, 100).1 > 0);
     }
     #[test]
     fn food_uses_actual_nutrition_and_crunch_is_only_a_message() {
@@ -4002,6 +4009,51 @@ mod tests {
         // a fill-to level at or under the hungry grade adds nothing
         assert!(effect_supply(&[(EF_NOURISH as u16, 3, 15)], 20, 1000).is_empty());
         assert!(effect_supply(&[(EF_NOURISH as u16, 3, 10)], 20, 1000).is_empty());
+    }
+    /// #1564: the food floor counts Remove Hunger scrolls and food together.
+    /// Five scrolls (35 nutrition each when read Hungry) cover the five-ration
+    /// floor, so a ration on offer adds nothing; four leave a gap that one ration
+    /// closes, and a second adds nothing. With no food at all, a ration is worth
+    /// its share of the floor.
+    #[test]
+    fn remove_hunger_scrolls_cover_the_food_floor_before_rations_are_bought() {
+        let scroll = effect_supply(&[(EF_NOURISH as u16, 3, 50)], 20, 1000)[0].1;
+        let ration = effect_supply(&[(EF_NOURISH as u16, 0, 30)], 20, 1000)[0].1;
+        let mut m = staple_model();
+        let (w_food, demand) = food_curve(3, 2 * UNIT, 100);
+        m.curves[FOOD] = [FOOD as i64, w_food, demand, 0, 0];
+        let buy = |m: &Model| m.gain(&[(FOOD, ration)]);
+        assert!(buy(&m) > 0, "no food and no scrolls: a ration is needed");
+        m.curves[FOOD][3] = 5 * scroll;
+        assert_eq!(buy(&m), 0, "five scrolls cover the floor: no ration");
+        m.curves[FOOD][3] = 4 * scroll;
+        assert!(buy(&m) > 0, "four scrolls leave a gap");
+        m.curves[FOOD][3] += ration;
+        assert_eq!(buy(&m), 0, "one ration closes it");
+        // Review of 08f40938, P2: with the shipped knee (town_staple_food 4,
+        // town_staple_decay_percent 80) the floor is still physical: four
+        // scrolls and a Hard Biscuit (10) are 150, so a biscuit or a ration on
+        // offer adds nothing; three scrolls and a biscuit (115) still buy.
+        let biscuit = effect_supply(&[(EF_NOURISH as u16, 0, 10), (EF_CRUNCH as u16, 0, 0)], 20, 1000)[0].1;
+        // A record scored before (the knee at four copies) replays as scored: 144,
+        // so a biscuit was worth buying then.
+        m.curves[STAPLE_FOOD] = [STAPLE_FOOD as i64, knee_row(80, ration), -4 * ration, 0, 0];
+        m.curves[FOOD][3] = 4 * scroll + biscuit;
+        assert_eq!(decayed(150 * UNIT, 4 * ration, ration, 80), 144 * UNIT, "the knee alone credits 144");
+        assert!(m.gain(&[(FOOD, biscuit)]) > 0, "an older record keeps its knee");
+        // The live model starts the knee at the floor.
+        assert_eq!(food_knee_demand(-4 * ration, demand), demand);
+        assert_eq!(food_knee_demand(-6 * ration, demand), -6 * ration, "more free copies than the floor stay");
+        assert_eq!(food_knee_demand(-4 * ration, 10 * ration), -4 * ration, "past the floor: the knee as set");
+        assert_eq!(food_knee_demand(UNIT, demand), UNIT, "no knee stays off");
+        m.curves[STAPLE_FOOD][2] = food_knee_demand(-4 * ration, demand);
+        assert_eq!(m.gain(&[(FOOD, biscuit)]), 0, "the floor is met: no biscuit");
+        assert_eq!(buy(&m), 0, "the floor is met: no ration");
+        m.curves[FOOD][3] = 3 * scroll + biscuit;
+        assert!(buy(&m) > 0, "115 of 150: a ration");
+        // Past the floor (a long trip's positive demand) the knee decays as before.
+        m.curves[FOOD] = [FOOD as i64, w_food, 10 * ration, 6 * ration, 0];
+        assert!(m.value(FOOD, &m.curves[FOOD].clone(), 6 * ration) < coverage(&m.curves[FOOD], 6 * ration));
     }
     #[test]
     fn replenishment_competes_with_existing_and_substitute_stock() {
@@ -4748,11 +4800,22 @@ fn first_cure_count() -> i64 { i64::from(param(Param::town_first_cure)).max(0) }
 fn food_curve(w_food: i64, rations: i64, percent: i32) -> (i64, i64) {
     let rations = scale_percent(rations, percent);
     let ready = scale_percent(READY_FOOD * UNIT, percent);
-    if rations < ready {
+    // #1564 (re-review of 8843324a, P2): five rations exactly is still the floor.
+    if rations <= ready {
         (w_food * ready, -(RATION_NUTRITION * ready))
     } else {
         (w_food * rations, RATION_NUTRITION * rations)
     }
+}
+
+/// borg-reborn-rs (#1564, review of 08f40938, P2; re-review of 8843324a, P1): the
+/// food knee's demand (its free copies, negative) starts no lower than the food
+/// floor while the floor is a requirement, so the floor is met in physical
+/// nutrition: four Remove Hunger scrolls and a Hard Biscuit (150) meet the
+/// five-ration floor, not 144 of it. Set in the live model, so a recorded model
+/// replays with the knee it was scored with.
+fn food_knee_demand(knee: i64, food_demand: i64) -> i64 {
+    if knee < 0 && food_demand < 0 { knee.min(food_demand) } else { knee }
 }
 
 fn scale_percent(value: i64, percent: i32) -> i64 {
