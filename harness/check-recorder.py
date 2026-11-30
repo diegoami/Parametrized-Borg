@@ -17,6 +17,9 @@ a = p.parse_args()
 exe = a.binary.resolve()
 out = a.output.resolve()
 out.mkdir(parents=True, exist_ok=False)
+# Exercise the embedded PBorg profile and list in a fresh user directory.
+user = out / 'profile/user'
+user.mkdir(parents=True)
 with open('/tmp/angband-validation.lock', 'a') as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     for mode in ['record', 'replay']:
@@ -44,6 +47,8 @@ with open('/tmp/angband-validation.lock', 'a') as lock:
         assert (out / mode / 'complete.json').exists(), 'missing native completion receipt'
         summary = json.loads((out / (mode + '-summary.json')).read_text())
         assert not summary['dead'], 'short integration control unexpectedly died'
+    for filename in ['pborg.yaml', 'scary_monsters.txt']:
+        assert not (user / filename).exists(), f'{filename} was written to the fresh user directory'
     assert (out / 'record.save').read_bytes() == (out / 'replay.save').read_bytes(), 'final engine saves differ'
     original_checkpoints = {p.name:p.read_bytes() for p in (out / 'record-checkpoints').glob('*.save')}
     replay_checkpoints = {p.name:p.read_bytes() for p in (out / 'replay-checkpoints').glob('*.save')}

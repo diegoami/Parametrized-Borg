@@ -989,7 +989,9 @@ fn lantern_fuel_slot(pack: &[BorgItem], oil: i32) -> Option<usize> {
         .or_else(|| pack.iter().position(|item| refillable_lantern(item) && item.timeout > 0))
 }
 
-fn light_action(equipped: &BorgItem, pack: &[BorgItem], oil: i32, radius: i32) -> Option<LightAction> {
+fn light_action(
+    equipped: &BorgItem, pack: &[BorgItem], oil: i32, radius: i32, partial_first: Option<i16>,
+) -> Option<LightAction> {
     let fuel_slot = lantern_fuel_slot(pack, oil);
     if refillable_lantern(equipped) && equipped.timeout == 0 {
         if let Some(slot) = fuel_slot {
@@ -1008,7 +1010,7 @@ fn light_action(equipped: &BorgItem, pack: &[BorgItem], oil: i32, radius: i32) -
     };
     best_light(pack, radius - current, |item| {
         light_powered(item) || (refillable_lantern(item) && fuel_slot.is_some())
-    })
+    }, partial_first)
     .map(LightAction::Wear)
 }
 
@@ -1058,6 +1060,89 @@ fn covers_spare_light(permanent: &BorgItem, spare: &BorgItem) -> bool {
 pub(crate) fn lantern_shell_slot(st: &BorgState) -> Option<usize> {
     if param(Param::light_spare_lanterns) == 0 { return None; }
     empty_lantern_shell(&st.items.items[inven_light() as usize], &st.items.items[..inven_wield() as usize])
+}
+
+/// borg-reborn-rs (#1546): the plain partly used torch to drop, with
+/// `light_drop_partial_torches` on. Like `lantern_shell_slot`, it does not
+/// depend on the ranked gear cleanup.
+pub(crate) fn partial_torch_drop_slot(st: &BorgState) -> Option<usize> {
+    partial_torch_drop_slots(st).first().copied()
+}
+
+/// Every partly used torch `partial_torch_drop_slot` could name, shortest
+/// first (re-review of #1552: a pack-room scan off clear floor skips them all).
+pub(crate) fn partial_torch_drop_slots(st: &BorgState) -> Vec<usize> {
+    if param(Param::light_drop_partial_torches) == 0
+        || engine::player_has(crate::headers::list_player_flags_h::PF_UNLIGHT)
+    {
+        return Vec::new();
+    }
+    let v = &st.item_val;
+    if v.fuel_torch <= 0 { return Vec::new(); }
+    droppable_partial_torches(
+        &st.items.items[inven_light() as usize],
+        &st.items.items[..inven_wield() as usize],
+        v.sv_light_torch,
+        v.sv_flask_oil,
+        v.fuel_torch,
+        i64::from(v.fuel_lamp),
+        fuel_goal(st, crate::borg_town_utility::Journey::of(st)),
+    )
+}
+
+/// A plain partly used torch: clean, below a new torch's fuel, known, not an
+/// artifact or ego, no inscription or unknown rune ({..}).
+fn plain_partial_torch(item: &BorgItem, torch: i32, full: i16) -> bool {
+    partial_torch(item, torch, full)
+        && item.aware
+        && !item.needs_ident
+        && item.art_idx == 0
+        && item.ego_idx == 0
+        && !item.desc.contains(&(b'{' as core::ffi::c_char))
+}
+
+/// The worn light is better than `spare`: clean, lit and not running out,
+/// and brighter (a Torch or Lantern of Brightness), or a lantern or a
+/// permanent light at least as bright.
+fn better_than_torch(worn: &BorgItem, spare: &BorgItem, torch: i32) -> bool {
+    worn.iqty != 0 && u32::from(worn.tval) == TV_LIGHT && !worn.cursed && !worn.curses.contains(&true)
+        && light_powered(worn) && !light_running_out(worn)
+        && (light_contribution(worn) > light_contribution(spare)
+            || i32::from(worn.sval) != torch && light_contribution(worn) >= light_contribution(spare))
+}
+
+/// The pack slot of the shortest plain partly used torch
+/// (`plain_partial_torch`) while a better light is worn (`better_than_torch`).
+/// Each takes a pack slot of its own: a copy split off a stack keeps its own
+/// timeout (obj-pile.c:object_stackable). It goes only while the light left
+/// still meets the trip's light goal (`fuel_goal`): a permanent light always
+/// does; a lantern counts its fuel, its spare lanterns and oil
+/// (`lantern_fuel_on_hand`) and the other torches; a brighter torch counts
+/// its own fuel and the other torches (#1263: a lantern with no oil keeps
+/// its backup torches).
+///
+/// All the eligible slots, shortest first; each is eligible on its own (the
+/// goal is checked without that one torch), and the first is the one to drop.
+fn droppable_partial_torches(
+    worn: &BorgItem, pack: &[BorgItem], torch: i32, oil: i32, full: i16, capacity: i64, goal: i64,
+) -> Vec<usize> {
+    let turns = |item: &BorgItem| if clean_torch(item, torch) { i64::from(light_stack_turns(item)) } else { 0 };
+    let torches = pack.iter().map(turns).sum::<i64>();
+    let worn_turns = if has_flag(worn, OF_NO_FUEL) {
+        None
+    } else {
+        Some(lantern_fuel_on_hand(worn, pack, oil, capacity).unwrap_or_else(|| turns(worn)))
+    };
+    let mut slots: Vec<usize> = pack.iter().enumerate()
+        .filter(|&(_, item)| {
+            plain_partial_torch(item, torch, full)
+                && better_than_torch(worn, item, torch)
+                && worn_turns.is_none_or(|own| own + torches - turns(item) >= goal)
+        })
+        .map(|(slot, _)| slot)
+        .collect();
+    slots.sort_by_key(|&slot| (pack[slot].timeout, slot));
+    slots
 }
 
 /// borg-reborn-rs (#1540): a light source whose only properties are the ones
@@ -1111,6 +1196,7 @@ pub(crate) fn surplus_light(st: &BorgState) -> Option<usize> {
     let pack = &st.items.items[..inven_wield() as usize];
     if let Some(slot) = pack.iter().position(|item| unlight_dead_weight(st, item)) { return Some(slot); }
     if let Some(slot) = lantern_shell_slot(st) { return Some(slot); }
+    if let Some(slot) = partial_torch_drop_slot(st) { return Some(slot); }
     if !crate::borg_town_live::gear_home_backups() { return None; }
     if !permanent_light(worn) { return None; }
     pack.iter().position(|item| {
@@ -1215,10 +1301,62 @@ pub(crate) fn shorter_torch(candidate: &BorgItem, incumbent: &BorgItem) -> bool 
         && light_contribution(candidate) == light_contribution(incumbent)
 }
 
+/// borg-reborn-rs (#1546): a clean Wooden Torch (ego or not) with fuel.
+fn clean_torch(item: &BorgItem, torch: i32) -> bool {
+    burning_torch(item) && i32::from(item.sval) == torch && !item.curses.contains(&true)
+}
+
+/// borg-reborn-rs (#1546): a clean torch below a new torch's fuel
+/// (`fuel_torch`, obj-make.c:860). A copy split off a stack keeps its own
+/// timeout and stacks only with an equal one (obj-pile.c:object_stackable),
+/// so each such torch takes a pack slot of its own until it is burnt.
+fn partial_torch(item: &BorgItem, torch: i32, full: i16) -> bool {
+    clean_torch(item, torch) && item.timeout < full
+}
+
+/// borg-reborn-rs (#1546): the fuel a new torch has, while
+/// `light_burn_partial_torches` is on.
+pub(crate) fn partial_torch_fuel(st: &BorgState) -> Option<i16> {
+    (param(Param::light_burn_partial_torches) != 0 && st.item_val.fuel_torch > 0).then_some(st.item_val.fuel_torch)
+}
+
+/// borg-reborn-rs (#1546): a torch the wear routines leave in the pack, with
+/// `light_burn_partial_torches` on: no torch replaces a clean torch still
+/// burning in the light slot (a brighter one left the displaced torch, with
+/// 4,028 turns, in the pack for good), and a full torch, brighter or not,
+/// waits while a partly burnt clean torch is carried. The light maintenance
+/// then lights the shortest partial torch first (`best_light`). A torch with
+/// unknown runes ({??}, `needs_ident`) is still tried on (owner, #1546: "try
+/// the unknown torch"): wielding it teaches its runes, and the torch it
+/// displaced is then a partial one like any other.
+pub(crate) fn torch_waits(st: &BorgState, candidate: &BorgItem) -> bool {
+    partial_torch_fuel(st).is_some_and(|full| torch_waits_for(
+        candidate,
+        &st.items.items[inven_light() as usize],
+        &st.items.items[..inven_wield() as usize],
+        st.item_val.sv_light_torch,
+        full,
+    ))
+}
+
+fn torch_waits_for(candidate: &BorgItem, worn: &BorgItem, pack: &[BorgItem], torch: i32, full: i16) -> bool {
+    if u32::from(candidate.tval) != TV_LIGHT || i32::from(candidate.sval) != torch || candidate.needs_ident {
+        return false;
+    }
+    clean_torch(worn, torch)
+        || candidate.timeout >= full && pack.iter().any(|item| partial_torch(item, torch, full))
+}
+
+/// `partial_first`: with `light_burn_partial_torches`, a new torch's fuel.
+/// When a torch is the light to wear, a partly burnt clean torch goes before
+/// a full one of any brightness (#1546). Only among torches: when the
+/// brightest light is not a torch (a brighter lantern or a permanent light),
+/// it is worn as before.
 fn best_light(
     pack: &[BorgItem],
     other_radius: i32,
     usable: impl Fn(&BorgItem) -> bool,
+    partial_first: Option<i16>,
 ) -> Option<usize> {
     let candidates = pack.iter()
         .enumerate()
@@ -1236,6 +1374,14 @@ fn best_light(
         return Some(slot);
     }
 
+    if let Some(full) = partial_first {
+        let torch = i32::from(best.sval);
+        let shortest = candidates.clone()
+            .filter(|(_, item)| partial_torch(item, torch, full))
+            .min_by_key(|(slot, item)| (item.timeout, *slot));
+        if let Some((slot, _)) = shortest { return Some(slot); }
+    }
+
     // borg-reborn-rs (#1235): compare one copy's timeout after choosing
     // the kind of light (engine/angband/src/obj-pile.c:784, object_split).
     candidates
@@ -1248,14 +1394,18 @@ fn best_light(
 /// Replace a harmful light in one wield command. The spare must already
 /// have power, and its contribution plus the rest of the worn gear must
 /// leave a positive radius (as in `light_action`).
-pub(crate) fn uncursed_light_replacement(equipped: &BorgItem, pack: &[BorgItem], radius: i32) -> Option<usize> {
+/// `partial_first`: as in `best_light` (review of #1552: a cursed light was
+/// replaced by a full torch ahead of a partial one).
+pub(crate) fn uncursed_light_replacement(
+    equipped: &BorgItem, pack: &[BorgItem], radius: i32, partial_first: Option<i16>,
+) -> Option<usize> {
     let current = if light_powered(equipped) { light_contribution(equipped) } else { 0 };
-    best_light(pack, radius - current, light_powered)
+    best_light(pack, radius - current, light_powered, partial_first)
 }
 
 fn has_clean_spare(equipped: &BorgItem, pack: &[BorgItem], radius: i32) -> bool {
     let current = if light_powered(equipped) { light_contribution(equipped) } else { 0 };
-    best_light(pack, radius - current, |item| light_powered(item) && !light_running_out(item)).is_some()
+    best_light(pack, radius - current, |item| light_powered(item) && !light_running_out(item), None).is_some()
 }
 
 /// #1231: keep a cursed light available through an imminent loss of light.
@@ -1308,6 +1458,7 @@ pub(crate) fn borg_restore_light(st: &mut BorgState) -> bool {
         &st.items.items[..inven_wield() as usize],
         st.item_val.sv_flask_oil,
         st.borg.tr(BI_LIGHT),
+        partial_torch_fuel(st),
     );
     match action {
         Some(LightAction::Refuel(slot)) => refuel_with(st, slot as i32),
@@ -1333,7 +1484,9 @@ enum LightMaintenance {
 /// A worn lantern is refuelled below this many turns (`light_maintenance`).
 const REFUEL_BELOW: i16 = 1000;
 
-fn light_maintenance(light: &BorgItem, pack: &[BorgItem], torch: i32, lantern: i32, oil: i32) -> LightMaintenance {
+fn light_maintenance(
+    light: &BorgItem, pack: &[BorgItem], torch: i32, lantern: i32, oil: i32, partial_first: Option<i16>,
+) -> LightMaintenance {
     use LightMaintenance::*;
     if u32::from(light.tval) == TV_LIGHT {
         if i32::from(light.sval) == torch {
@@ -1354,15 +1507,15 @@ fn light_maintenance(light: &BorgItem, pack: &[BorgItem], torch: i32, lantern: i
         NoNeed
     } else {
         let known_lantern = |item: &BorgItem| item.aware && i32::from(item.sval) == lantern;
-        best_light(pack, 0, |item| known_lantern(item) && light_powered(item))
+        best_light(pack, 0, |item| known_lantern(item) && light_powered(item), None)
             .or_else(|| best_light(pack, 0, |item| {
                 item.aware && i32::from(item.sval) == torch && burning_torch(item)
-            }))
+            }, partial_first))
             .or_else(|| {
                 lantern_fuel_slot(pack, oil)?;
                 best_light(pack, 0, |item| {
                     known_lantern(item) && item.timeout == 0 && refillable_lantern(item)
-                })
+                }, None)
             })
             .map_or(UnmetNeed, Wear)
     }
@@ -1383,6 +1536,7 @@ pub fn borg_maintain_light(st: &mut BorgState) -> BorgNeed {
         st.item_val.sv_light_torch,
         st.item_val.sv_light_lantern,
         st.item_val.sv_flask_oil,
+        partial_torch_fuel(st),
     ) {
         LightMaintenance::NoNeed => BorgNeed::NoNeed,
         LightMaintenance::UnmetNeed => BorgNeed::UnmetNeed,
@@ -1874,15 +2028,15 @@ mod lightless_tests {
         let short = torch(73);
         let medium = torch(3000);
         for (mut pack, first, second) in [([full, short, medium], 1, 2), ([medium, full, short], 2, 0)] {
-            assert_eq!(light_maintenance(&empty, &pack, TORCH, LANTERN, OIL), LightMaintenance::Wear(first));
-            assert_eq!(light_action(&empty, &pack, 1, 0), Some(LightAction::Wear(first)));
+            assert_eq!(light_maintenance(&empty, &pack, TORCH, LANTERN, OIL, None), LightMaintenance::Wear(first));
+            assert_eq!(light_action(&empty, &pack, 1, 0, None), Some(LightAction::Wear(first)));
 
             equipped.cursed = true;
-            assert_eq!(uncursed_light_replacement(&equipped, &pack, 2), Some(first));
+            assert_eq!(uncursed_light_replacement(&equipped, &pack, 2, None), Some(first));
             pack[first] = empty;
-            assert_eq!(light_maintenance(&empty, &pack, TORCH, LANTERN, OIL), LightMaintenance::Wear(second));
-            assert_eq!(light_action(&empty, &pack, 1, 0), Some(LightAction::Wear(second)));
-            assert_eq!(uncursed_light_replacement(&equipped, &pack, 2), Some(second));
+            assert_eq!(light_maintenance(&empty, &pack, TORCH, LANTERN, OIL, None), LightMaintenance::Wear(second));
+            assert_eq!(light_action(&empty, &pack, 1, 0, None), Some(LightAction::Wear(second)));
+            assert_eq!(uncursed_light_replacement(&equipped, &pack, 2, None), Some(second));
         }
     }
 
@@ -1897,9 +2051,9 @@ mod lightless_tests {
         cursed.timeout = 1;
         cursed.cursed = true;
         let pack = [torch(73), burnt, cursed, bright];
-        assert_eq!(light_maintenance(&empty, &pack, TORCH, LANTERN, OIL), LightMaintenance::Wear(3));
-        assert_eq!(light_action(&empty, &pack, 1, 0), Some(LightAction::Wear(3)));
-        assert_eq!(light_maintenance(&empty, &pack[1..3], TORCH, LANTERN, OIL), LightMaintenance::UnmetNeed);
+        assert_eq!(light_maintenance(&empty, &pack, TORCH, LANTERN, OIL, None), LightMaintenance::Wear(3));
+        assert_eq!(light_action(&empty, &pack, 1, 0, None), Some(LightAction::Wear(3)));
+        assert_eq!(light_maintenance(&empty, &pack[1..3], TORCH, LANTERN, OIL, None), LightMaintenance::UnmetNeed);
     }
 
     #[test]
@@ -1907,10 +2061,10 @@ mod lightless_tests {
         for timeout in [1, 73, 250, 251, 5000] {
             let equipped = torch(timeout);
             let pack = [torch(1), torch(5000)];
-            assert_eq!(light_maintenance(&equipped, &pack, TORCH, LANTERN, OIL), LightMaintenance::NoNeed);
+            assert_eq!(light_maintenance(&equipped, &pack, TORCH, LANTERN, OIL, None), LightMaintenance::NoNeed);
         }
-        assert_eq!(light_maintenance(&torch(250), &[], TORCH, LANTERN, OIL), LightMaintenance::UnmetNeed);
-        assert_eq!(light_maintenance(&torch(251), &[], TORCH, LANTERN, OIL), LightMaintenance::NoNeed);
+        assert_eq!(light_maintenance(&torch(250), &[], TORCH, LANTERN, OIL, None), LightMaintenance::UnmetNeed);
+        assert_eq!(light_maintenance(&torch(251), &[], TORCH, LANTERN, OIL, None), LightMaintenance::NoNeed);
     }
 
     #[test]
@@ -1921,11 +2075,11 @@ mod lightless_tests {
         for spare in [spent, cursed] {
             let pack = [spare];
             assert_eq!(
-                light_maintenance(&equipped, &pack, TORCH, LANTERN, OIL),
+                light_maintenance(&equipped, &pack, TORCH, LANTERN, OIL, None),
                 LightMaintenance::NoNeed,
             );
             assert_eq!(
-                light_maintenance(&blank_item(), &pack, TORCH, LANTERN, OIL),
+                light_maintenance(&blank_item(), &pack, TORCH, LANTERN, OIL, None),
                 LightMaintenance::UnmetNeed,
             );
         }
@@ -1945,23 +2099,23 @@ mod lightless_tests {
         oil.sval = OIL as u8;
 
         assert_eq!(
-            light_maintenance(&empty, &[drained, torch(73), cursed, oil], TORCH, LANTERN, OIL),
+            light_maintenance(&empty, &[drained, torch(73), cursed, oil], TORCH, LANTERN, OIL, None),
             LightMaintenance::Wear(1),
         );
         assert_eq!(
-            light_maintenance(&empty, &[lantern, torch(73), drained], TORCH, LANTERN, OIL),
+            light_maintenance(&empty, &[lantern, torch(73), drained], TORCH, LANTERN, OIL, None),
             LightMaintenance::Wear(0),
         );
         assert_eq!(
-            light_maintenance(&empty, &[drained, oil], TORCH, LANTERN, OIL),
+            light_maintenance(&empty, &[drained, oil], TORCH, LANTERN, OIL, None),
             LightMaintenance::Wear(0),
         );
         assert_eq!(
-            light_maintenance(&empty, &[cursed, drained], TORCH, LANTERN, OIL),
+            light_maintenance(&empty, &[cursed, drained], TORCH, LANTERN, OIL, None),
             LightMaintenance::Wear(1),
         );
         assert_eq!(
-            light_maintenance(&empty, &[drained], TORCH, LANTERN, OIL),
+            light_maintenance(&empty, &[drained], TORCH, LANTERN, OIL, None),
             LightMaintenance::UnmetNeed,
         );
     }
@@ -1985,14 +2139,14 @@ mod lightless_tests {
         flask.sval = 1;
         let spare_lantern = light(&[OF_TAKES_FUEL, OF_LIGHT_2], 30);
         assert_eq!(
-            light_action(&equipped, &[spare_torch, spare_lantern, flask], 1, 0),
+            light_action(&equipped, &[spare_torch, spare_lantern, flask], 1, 0, None),
             Some(LightAction::Refuel(2)),
         );
         assert_eq!(
-            light_action(&equipped, &[spare_torch], 1, 0),
+            light_action(&equipped, &[spare_torch], 1, 0, None),
             Some(LightAction::Wear(0)),
         );
-        assert_eq!(light_action(&equipped, &[equipped], 1, 0), None);
+        assert_eq!(light_action(&equipped, &[equipped], 1, 0, None), None);
     }
     #[test]
     fn only_reserve_fuel_is_used_before_discarding_a_cursed_lantern() {
@@ -2026,11 +2180,11 @@ mod lightless_tests {
         let dim_spare = light(&[], 30);
 
         // The spare cannot light the Borg on its own. Other gear can.
-        assert_eq!(uncursed_light_replacement(&cursed_torch, &[dim_spare], 2), None);
-        assert_eq!(uncursed_light_replacement(&cursed_torch, &[dim_spare], 3), Some(0));
+        assert_eq!(uncursed_light_replacement(&cursed_torch, &[dim_spare], 2, None), None);
+        assert_eq!(uncursed_light_replacement(&cursed_torch, &[dim_spare], 3, None), Some(0));
 
         let empty_spare = light(&[OF_TAKES_FUEL, OF_LIGHT_2], 0);
-        assert_eq!(uncursed_light_replacement(&cursed_torch, &[empty_spare], 3), None);
+        assert_eq!(uncursed_light_replacement(&cursed_torch, &[empty_spare], 3, None), None);
     }
 
     #[test]
@@ -2039,7 +2193,7 @@ mod lightless_tests {
         let torch = light(&[OF_LIGHT_2], 30);
         let lantern = light(&[OF_LIGHT_3], 30);
         assert_eq!(
-            light_action(&empty, &[torch, lantern], 1, 0),
+            light_action(&empty, &[torch, lantern], 1, 0, None),
             Some(LightAction::Wear(1)),
         );
     }
@@ -2048,6 +2202,298 @@ mod lightless_tests {
 
 // borg-reborn-rs (#1413): the empty shell a lantern refuel leaves, and the fuel
 // a floor lantern is weighed against.
+#[cfg(test)]
+mod partial_torch_tests {
+    use super::*;
+    use crate::borg_item::blank_item;
+
+    const TORCH: i32 = 1;
+    const LANTERN: i32 = 2;
+    /// constants.txt: `fuel_torch` (obj-make.c:860 gives a new torch this much).
+    const FULL: i16 = 5000;
+    const ON: Option<i16> = Some(FULL);
+
+    fn torch(timeout: i16) -> BorgItem {
+        let mut item = blank_item();
+        item.iqty = 1;
+        item.tval = TV_LIGHT as u8;
+        item.sval = TORCH as u8;
+        item.aware = true;
+        item.timeout = timeout;
+        for flag in [OF_LIGHT_2, OF_BURNS_OUT] {
+            let offset = (flag as i32 - engine::FLAG_START) as usize;
+            item.flags[offset / 8] |= 1 << (offset % 8);
+        }
+        item
+    }
+
+    fn brightness(timeout: i16) -> BorgItem {
+        let mut item = torch(timeout);
+        item.ego_idx = 1;
+        item.modifiers[OBJ_MOD_LIGHT as usize] = 1;
+        item
+    }
+
+    fn lantern(timeout: i16) -> BorgItem {
+        let mut item = torch(timeout);
+        item.sval = LANTERN as u8;
+        item.flags = blank_item().flags;
+        for flag in [OF_LIGHT_2, OF_TAKES_FUEL] {
+            let offset = (flag as i32 - engine::FLAG_START) as usize;
+            item.flags[offset / 8] |= 1 << (offset % 8);
+        }
+        item
+    }
+
+    fn next_torch(pack: &[BorgItem], partial_first: Option<i16>) -> Option<usize> {
+        best_light(pack, 0, light_powered, partial_first)
+    }
+
+    /// The Blackguard of #1546 on DL2, game turn 1,202,534: a plain torch
+    /// with 4,028 turns burning, a Wooden Torch of Brightness just picked up,
+    /// four full torches and the partial ones seen at the later pause.
+    fn recorded_pack() -> [BorgItem; 5] {
+        [BorgItem { iqty: 4, ..torch(FULL) }, brightness(FULL), torch(3116), torch(3764), torch(4177)]
+    }
+
+    #[test]
+    fn the_burning_torch_is_not_swapped_for_a_brighter_one() {
+        let worn = torch(4028);
+        let pack = recorded_pack();
+        for candidate in &pack {
+            assert!(torch_waits_for(candidate, &worn, &pack, TORCH, FULL));
+        }
+        // A burning Torch of Brightness is not swapped back for a plain one either.
+        assert!(torch_waits_for(&torch(3116), &brightness(4000), &pack, TORCH, FULL));
+        // Only torches wait: a lantern is the wear routines' choice as before.
+        assert!(!torch_waits_for(&lantern(7500), &worn, &pack, TORCH, FULL));
+    }
+
+    #[test]
+    fn a_torch_with_unknown_runes_is_still_tried_on() {
+        // The smoke Warrior: a picked-up {??} torch (a Torch of Brightness)
+        // is worn to learn its runes, over a burning torch or ahead of the
+        // partial ones.
+        let unknown = BorgItem { needs_ident: true, ..brightness(FULL) };
+        let pack = recorded_pack();
+        assert!(!torch_waits_for(&unknown, &torch(4791), &pack, TORCH, FULL));
+        assert!(!torch_waits_for(&unknown, &blank_item(), &pack, TORCH, FULL));
+        // Once its runes are known it waits like any other torch.
+        let known = BorgItem { needs_ident: false, ..unknown };
+        assert!(torch_waits_for(&known, &torch(4791), &pack, TORCH, FULL));
+    }
+
+    #[test]
+    fn the_partial_torches_burn_shortest_first_before_any_full_torch() {
+        let mut pack = recorded_pack().to_vec();
+        // Each burns out in turn and the light maintenance lights the next:
+        // 3,116, 3,764, 4,177, and only then the brighter torch.
+        for expected in [3116, 3764, 4177] {
+            let slot = next_torch(&pack, ON).unwrap();
+            assert_eq!(pack[slot].timeout, expected);
+            pack.remove(slot);
+        }
+        let slot = next_torch(&pack, ON).unwrap();
+        assert_eq!(slot, 1, "the Torch of Brightness once no partial torch is left");
+        // Pack order does not matter.
+        let mut reversed = recorded_pack();
+        reversed.reverse();
+        assert_eq!(reversed[next_torch(&reversed, ON).unwrap()].timeout, 3116);
+        // Off: the brighter torch first, as before (#1235).
+        assert_eq!(next_torch(&recorded_pack(), None), Some(1));
+    }
+
+    #[test]
+    fn a_full_torch_waits_while_a_partial_one_is_carried() {
+        let empty = blank_item();
+        let pack = recorded_pack();
+        // The light slot is empty: the wear routines leave the full torches
+        // and the brighter one to the partial ones.
+        assert!(torch_waits_for(&pack[0], &empty, &pack, TORCH, FULL));
+        assert!(torch_waits_for(&pack[1], &empty, &pack, TORCH, FULL));
+        assert!(!torch_waits_for(&pack[2], &empty, &pack, TORCH, FULL));
+        // With no partial torch left, a full one (the brighter first) may be worn.
+        let full_only = [pack[0], pack[1]];
+        assert!(!torch_waits_for(&pack[1], &empty, &full_only, TORCH, FULL));
+        assert_eq!(next_torch(&full_only, ON), Some(1));
+    }
+
+    #[test]
+    fn the_light_the_character_relies_on_stays_usable() {
+        let pack = recorded_pack();
+        // #1263: a cursed worn torch (or one with a curse rune) may still be
+        // replaced, and an empty light slot always gets a torch.
+        let cursed = BorgItem { cursed: true, ..torch(4028) };
+        let mut rune = torch(4028);
+        rune.curses[1] = true;
+        for worn in [cursed, rune] {
+            assert!(!torch_waits_for(&pack[2], &worn, &pack, TORCH, FULL));
+        }
+        assert!(next_torch(&pack, ON).is_some());
+        // A cursed, exhausted or unfuelled partial torch is not lit first.
+        let unusable = [BorgItem { cursed: true, ..torch(100) }, torch(0), BorgItem { iqty: 2, ..torch(FULL) }];
+        assert_eq!(next_torch(&unusable, ON), Some(2));
+        assert!(!torch_waits_for(&unusable[2], &blank_item(), &unusable, TORCH, FULL));
+        // A brighter light still comes first: a Lantern of Brightness is
+        // not displaced by a partial torch.
+        let mut bright_lantern = lantern(7500);
+        bright_lantern.modifiers[OBJ_MOD_LIGHT as usize] = 1;
+        assert_eq!(next_torch(&[torch(100), bright_lantern], ON), Some(1));
+    }
+}
+
+#[cfg(test)]
+mod partial_torch_drop_tests {
+    use super::*;
+    use crate::borg_item::blank_item;
+
+    const TORCH: i32 = 1;
+    const LANTERN: i32 = 2;
+    const OIL: i32 = 1;
+    /// constants.txt: `fuel_torch` and `fuel_lamp`.
+    const FULL: i16 = 5000;
+    const CAPACITY: i64 = 15_000;
+    /// The shipped light goal: `town_light_reserve_turns` 20,000 at
+    /// `explore_bfs_light_percent` 150.
+    const GOAL: i64 = 30_000;
+
+    fn light(sval: i32, flags: &[u32], timeout: i16) -> BorgItem {
+        let mut item = blank_item();
+        item.iqty = 1;
+        item.tval = TV_LIGHT as u8;
+        item.sval = sval as u8;
+        item.aware = true;
+        item.timeout = timeout;
+        for flag in flags {
+            let offset = (*flag as i32 - engine::FLAG_START) as usize;
+            item.flags[offset / 8] |= 1 << (offset % 8);
+        }
+        item
+    }
+
+    fn torch(timeout: i16) -> BorgItem { light(TORCH, &[OF_LIGHT_2, OF_BURNS_OUT], timeout) }
+
+    fn brightness(timeout: i16) -> BorgItem {
+        BorgItem { ego_idx: 1, ..torch(timeout) }.with_light(1)
+    }
+
+    fn lantern(timeout: i16) -> BorgItem { light(LANTERN, &[OF_LIGHT_2, OF_TAKES_FUEL], timeout) }
+
+    fn everburning() -> BorgItem { light(LANTERN, &[OF_LIGHT_2, OF_NO_FUEL], 0) }
+
+    trait WithLight { fn with_light(self, modifier: i16) -> Self; }
+    impl WithLight for BorgItem {
+        fn with_light(mut self, modifier: i16) -> Self {
+            self.modifiers[OBJ_MOD_LIGHT as usize] = modifier;
+            self
+        }
+    }
+
+    fn oil(quantity: u8) -> BorgItem {
+        let mut item = blank_item();
+        item.iqty = quantity;
+        item.tval = TV_FLASK as u8;
+        item.sval = OIL as u8;
+        item.aware = true;
+        item.pval = 7500;
+        item
+    }
+
+    fn drop(worn: &BorgItem, pack: &[BorgItem], goal: i64) -> Option<usize> {
+        droppable_partial_torches(worn, pack, TORCH, OIL, FULL, CAPACITY, goal).first().copied()
+    }
+
+    #[test]
+    fn every_eligible_partial_torch_is_named_shortest_first() {
+        // Re-review of #1552: two partial torches under a permanent light are
+        // both eligible, so a pack-room scan off clear floor skips both.
+        let pack = [torch(4000), BorgItem { iqty: 2, ..torch(FULL) }, torch(2000)];
+        assert_eq!(droppable_partial_torches(&everburning(), &pack, TORCH, OIL, FULL, CAPACITY, GOAL), [2, 0]);
+        // Under a lantern without oil neither is.
+        assert!(droppable_partial_torches(&lantern(7_000), &pack, TORCH, OIL, FULL, CAPACITY, GOAL).is_empty());
+    }
+
+    /// The Blackguard of #1546 at turn 1,210,765: the Torch of Brightness worn.
+    fn recorded_pack() -> Vec<BorgItem> {
+        vec![BorgItem { iqty: 4, ..torch(FULL) }, torch(4028), torch(3116), torch(3764), torch(4177)]
+    }
+
+    #[test]
+    fn under_a_brighter_torch_the_partial_torches_go_shortest_first_down_to_the_goal() {
+        let worn = brightness(FULL);
+        let mut pack = recorded_pack();
+        // 40,085 turns: the 3,116 goes, then the 3,764; at 33,205 the
+        // 4,028 and the 4,177 are needed and stay.
+        for expected in [3116, 3764] {
+            let slot = drop(&worn, &pack, GOAL).unwrap();
+            assert_eq!(pack[slot].timeout, expected);
+            pack.remove(slot);
+        }
+        assert_eq!(drop(&worn, &pack, GOAL), None);
+        // Pack order does not matter.
+        let mut reversed = recorded_pack();
+        reversed.reverse();
+        assert_eq!(reversed[drop(&worn, &reversed, GOAL).unwrap()].timeout, 3116);
+    }
+
+    #[test]
+    fn a_lantern_or_a_permanent_light_is_better_and_counts_its_own_fuel() {
+        let pack = [torch(2000), torch(4000)];
+        // A permanent light always meets the goal: every partial torch goes.
+        assert_eq!(drop(&everburning(), &pack, GOAL), Some(0));
+        // A full lantern and two flasks: 15,000 + 2 x 7,500 (each pour capped
+        // at 15,000 - 999) plus 4,000 meets 30,000; the 2,000 goes.
+        let mut fuelled = pack.to_vec();
+        fuelled.push(oil(2));
+        assert_eq!(drop(&lantern(15_000), &fuelled, GOAL), Some(0));
+        // #1263: a lantern with no oil keeps its backup torches.
+        assert_eq!(drop(&lantern(7_000), &pack, GOAL), None);
+        // A Lantern of Brightness is better than a plain torch too.
+        assert_eq!(drop(&everburning().with_light(1), &pack, GOAL), Some(0));
+    }
+
+    #[test]
+    fn a_plain_worn_torch_is_not_better_and_keeps_its_partial_torches() {
+        // The case of #1235: the shortest is burnt next instead.
+        let pack = [BorgItem { iqty: 8, ..torch(FULL) }, torch(73), torch(3000)];
+        assert_eq!(drop(&torch(FULL), &pack, GOAL), None);
+    }
+
+    #[test]
+    fn only_a_plain_partial_torch_goes() {
+        let worn = everburning();
+        let mut inscribed = torch(1000);
+        inscribed.desc[0] = b'{' as core::ffi::c_char;
+        for kept in [
+            torch(FULL),
+            BorgItem { iqty: 3, ..torch(FULL) },
+            brightness(1000),
+            BorgItem { art_idx: 1, ..torch(1000) },
+            BorgItem { needs_ident: true, ..torch(1000) },
+            BorgItem { aware: false, ..torch(1000) },
+            BorgItem { cursed: true, ..torch(1000) },
+            inscribed,
+            lantern(1000),
+        ] {
+            assert_eq!(drop(&worn, &[kept], GOAL), None);
+        }
+    }
+
+    #[test]
+    fn a_worn_light_that_is_cursed_out_or_running_out_is_not_better() {
+        let pack = [torch(2000)];
+        for worn in [
+            blank_item(),
+            BorgItem { cursed: true, ..everburning() },
+            lantern(0),
+            lantern(3),
+            brightness(3),
+        ] {
+            assert_eq!(drop(&worn, &pack, 1), None);
+        }
+    }
+}
+
 #[cfg(test)]
 mod spare_lantern_tests {
     use super::*;

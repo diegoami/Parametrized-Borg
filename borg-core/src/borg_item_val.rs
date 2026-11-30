@@ -47,6 +47,10 @@ pub struct ItemValState {
     pub sv_mush_purging: i32,
     pub sv_light_lantern: i32,
     pub sv_light_torch: i32,
+    /// borg-reborn-rs (#1546): `z_info->fuel_torch` and `fuel_lamp`, read once
+    /// here so the light choosers need no engine read (0 outside a game).
+    pub fuel_torch: i16,
+    pub fuel_lamp: i32,
     pub sv_flask_oil: i32,
     pub kv_flask_oil: i32,
     pub sv_potion_cure_critical: i32,
@@ -281,6 +285,8 @@ pub fn borg_init_item_val(st: &mut BorgState) {
     tval = engine::tval_find_idx("light");
     st.item_val.sv_light_lantern = borg_lookup_sval_fail(st, tval, "Lantern");
     st.item_val.sv_light_torch = borg_lookup_sval_fail(st, tval, "Wooden Torch");
+    st.item_val.fuel_torch = engine::z_info().fuel_torch as i16;
+    st.item_val.fuel_lamp = i32::from(engine::z_info().fuel_lamp);
 
     tval = engine::tval_find_idx("flask");
     st.item_val.sv_flask_oil = borg_lookup_sval_fail(st, tval, "Flask of Oil");
