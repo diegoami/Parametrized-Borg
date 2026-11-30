@@ -869,11 +869,11 @@ fn harmful_item(item: &borg_item, effects: impl FnOnce(usize) -> Vec<(u16, i32)>
 }
 
 /// borg-reborn-rs (#1656): `harmful_item`, except a kind the core has a use
-/// rule for (`used`, a switch of `LIFTED` on). The shipped
-/// `item_use_emergency_mushroom` lets the town planner buy the Mushroom of
-/// Emergency as the 200-HP heal; its `TIMED_INC:IMAGE` (object.txt) made the
-/// town discard drop the copy it had just paid for, and the dungeon discard
-/// would drop it as well. With the switch off the kind is harmful again.
+/// rule for (`used`, a switch of `LIFTED` on). With `item_use_emergency_mushroom`
+/// on, the town planner buys the Mushroom of Emergency as the 200-HP heal; its
+/// `TIMED_INC:IMAGE` (object.txt) made the town discard drop the copy it had
+/// just paid for, and the dungeon discard would drop it as well. With the
+/// switch off (shipped since #1656) the kind is harmful and never bought.
 fn harmful_unused(item: &borg_item, effects: impl FnOnce(usize) -> Vec<(u16, i32)>, used: impl FnOnce(u32, i32) -> bool) -> bool {
     harmful_item(item, effects) && !used(u32::from(item.tval), i32::from(item.sval))
 }
