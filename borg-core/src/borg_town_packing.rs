@@ -11,6 +11,11 @@ pub struct Packing {
     pub used: i64,
     /// Ammo class and room in its EXISTING compatible quiver stacks.
     pub classes: Vec<[i64; 2]>,
+    /// #1652: `[percent, reserve]`: the copies a purchase adds past the first
+    /// allocation and `reserve` usable shots are worth `percent` of their
+    /// value (`borg_town_quiver`). None = full value (the setting at 100, or
+    /// a record from before it).
+    pub extra: Option<[i64; 2]>,
 }
 fn ammo(tval: u8) -> bool { matches!(u32::from(tval), TV_ARROW | TV_BOLT | TV_SHOT) }
 
@@ -39,10 +44,37 @@ impl Packing {
             if room == 0 && c.slots_cost == 0 { continue; }
             classes.entry(c.class).and_modify(|v| *v = (*v).min(room)).or_insert(room);
         }
-        Self { block, used: quiver_units(st), classes: classes.into_iter().map(|(c,n)| [i64::from(c),n]).collect() }
+        let extra = crate::borg_town_quiver::enabled()
+            .then(|| [crate::borg_town_quiver::extra_percent(), crate::borg_town_quiver::reserve()]);
+        Self { block, used: quiver_units(st), classes: classes.into_iter().map(|(c,n)| [i64::from(c),n]).collect(), extra }
     }
     pub fn valid(&self) -> bool {
         self.block > 0 && self.used >= 0 && self.classes.iter().all(|r| (0..=u16::MAX as i64).contains(&r[0]) && r[1] >= 0)
+            && self.extra.is_none_or(|[percent, reserve]| (0..100).contains(&percent) && reserve >= 0)
+    }
+    /// #1652: of the ammunition `picks` adds to the quiver, the copies past
+    /// the first allocation and the class reserve, and the percent they are
+    /// worth; None when every copy keeps its full value.
+    pub fn extra_copies(&self, picks: &[(usize, i32)], candidates: &[Candidate]) -> Option<(i64, i64)> {
+        let [percent, reserve] = self.extra?;
+        let added: i64 = picks.iter().filter(|&&(i, _)| ammo(candidates[i].tval)).map(|&(_, n)| i64::from(n.max(0))).sum();
+        let extra = crate::borg_town_quiver::extra_copies(self.used, added, self.block, reserve);
+        (extra > 0).then_some((extra, percent))
+    }
+    /// `picks` less its last `extra` copies of ammunition: what the purchase
+    /// is worth at full value.
+    pub fn full_value_picks(picks: &[(usize, i32)], candidates: &[Candidate], extra: i64) -> Vec<(usize, i32)> {
+        let mut left = extra;
+        let mut out: Vec<(usize, i32)> = picks.to_vec();
+        for pick in out.iter_mut().rev() {
+            if left <= 0 { break; }
+            if !ammo(candidates[pick.0].tval) { continue; }
+            let take = left.min(i64::from(pick.1.max(0))) as i32;
+            pick.1 -= take;
+            left -= i64::from(take);
+        }
+        out.retain(|&(_, n)| n > 0);
+        out
     }
     pub fn room(&self, class: u16) -> Option<i64> { self.classes.iter().find(|r| r[0] == i64::from(class)).map(|r| r[1]) }
     /// Do not model multiple new quiver blocks as one pack slot. Existing
@@ -92,10 +124,10 @@ mod tests {
     fn c(class: u16) -> Candidate { Candidate { shop:0,slot:0,kind:1,tval:TV_ARROW as u8,sval:0,price:1,qty:99,weight:2,slots_cost:1,stack_count:0,class } }
     #[test]
     fn joining_quiver_is_free_until_native_pack_expansion_boundary() {
-        let p=Packing {block:40,used:2,classes:vec![[0,38]]};let cs=[c(0)];
+        let p=Packing {block:40,used:2,classes:vec![[0,38]],extra:None};let cs=[c(0)];
         assert_eq!(p.slots(&[(0,1)],&cs),0);
         assert_eq!(p.slots(&[(0,38)],&cs),0);
-        let p=Packing {block:40,used:39,classes:vec![[0,20]]};
+        let p=Packing {block:40,used:39,classes:vec![[0,20]],extra:None};
         assert_eq!(p.slots(&[(0,1)],&cs),0);assert_eq!(p.slots(&[(0,2)],&cs),1);
     }
     #[test]
@@ -115,23 +147,46 @@ mod tests {
         // #1622 (A3·11): one arrow in the quiver (a 40-unit block paid), a bolt
         // with no stack to join: 39 units are free, so 1 to 39 bolts cost no
         // slot, and the 40th crosses into a second block.
-        let p = Packing { block: 40, used: 1, classes: vec![[0, 0]] };
+        let p = Packing { block: 40, used: 1, classes: vec![[0, 0]], extra: None };
         let cs = [c(0)];
         assert_eq!(p.slots(&[(0, 1)], &cs), 0);
         assert_eq!(p.slots(&[(0, 39)], &cs), 0);
         assert_eq!(p.slots(&[(0, 40)], &cs), 1);
         // An empty quiver: the first copy opens the first block.
-        let p = Packing { block: 40, used: 0, classes: vec![[0, 0]] };
+        let p = Packing { block: 40, used: 0, classes: vec![[0, 0]], extra: None };
         assert_eq!(p.slots(&[(0, 1)], &cs), 1);
         // Two new kinds of 20 in a block with 39 free: one block between them.
-        let p = Packing { block: 40, used: 1, classes: vec![[0, 0], [1, 0]] };
+        let p = Packing { block: 40, used: 1, classes: vec![[0, 0], [1, 0]], extra: None };
         assert_eq!(p.slots(&[(0, 20), (1, 19)], &[c(0), c(1)]), 0);
         assert_eq!(p.slots(&[(0, 20), (1, 20)], &[c(0), c(1)]), 1);
     }
     #[test]
     fn different_ammunition_kinds_share_reserved_quiver_room_once() {
-        let p=Packing {block:40,used:39,classes:vec![[0,10],[1,10]]};let cs=[c(0),c(1)];
+        let p=Packing {block:40,used:39,classes:vec![[0,10],[1,10]], extra: None};let cs=[c(0),c(1)];
         assert_eq!(p.slots(&[(0,1),(1,1)],&cs),1);
-        let p=Packing {block:40,used:40,classes:vec![[0,0]]};assert_eq!(p.slots(&[(0,40)],&cs),1);
+        let p=Packing {block:40,used:40,classes:vec![[0,0]], extra: None};assert_eq!(p.slots(&[(0,40)],&cs),1);
+    }
+
+    /// #1652, acceptance 3: a top-up into an extra allocation is priced at the
+    /// class's percent past the first allocation and the reserve; the copies
+    /// within them keep their value, and other wares are untouched.
+    #[test]
+    fn a_top_up_past_the_first_allocation_and_reserve_is_scaled() {
+        let mut potion = c(1);
+        potion.tval = crate::headers::list_tvals_h::TV_POTION as u8;
+        let cs = [c(0), potion];
+        let mage = Packing { block: 40, used: 124, classes: vec![[0, 10]], extra: Some([30, 30]) };
+        assert_eq!(mage.extra_copies(&[(0, 3), (1, 2)], &cs), Some((3, 30)));
+        assert_eq!(Packing::full_value_picks(&[(0, 3), (1, 2)], &cs, 3), vec![(1, 2)]);
+        // The first allocation keeps its value: 20 shots bought into an empty quiver.
+        let empty = Packing { used: 0, ..mage.clone() };
+        assert_eq!(empty.extra_copies(&[(0, 20)], &cs), None);
+        // Past it, only the copies beyond: 30 held, 15 bought, 5 extra.
+        let some = Packing { used: 30, ..mage.clone() };
+        assert_eq!(some.extra_copies(&[(0, 15)], &cs), Some((5, 30)));
+        assert_eq!(Packing::full_value_picks(&[(0, 15)], &cs, 5), vec![(0, 10)]);
+        // Off (a Ranger, or the setting at 100): nothing is scaled.
+        let off = Packing { extra: None, ..mage };
+        assert_eq!(off.extra_copies(&[(0, 3)], &cs), None);
     }
 }

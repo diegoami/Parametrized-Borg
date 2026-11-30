@@ -2575,7 +2575,7 @@ pub(crate) fn town_quiver_surplus(st: &BorgState, reserve: i32, shortfall: i64) 
         .map(|slot| start + slot)
 }
 
-fn usable_quiver_ammo(item: &borg_item, ammo_tval: i32) -> bool {
+pub(crate) fn usable_quiver_ammo(item: &borg_item, ammo_tval: i32) -> bool {
     matches!(ammo_tval as u32, TV_SHOT | TV_ARROW | TV_BOLT)
         && i32::from(item.tval) == ammo_tval && item.ident && !item.cursed
         && !item.curses.contains(&true) && item.to_h >= 0 && item.to_d >= 0
