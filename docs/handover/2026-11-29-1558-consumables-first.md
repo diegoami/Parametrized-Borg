@@ -6,28 +6,29 @@ One switch, `item_use_consumables_first`, compiled 0 and **shipped 1** in
 `harness/pborg.yaml`. Each cure chain the issue covers is now a tagged list
 run by `borg_item_use::try_in_order`. Every option is a `Consumable` (a
 potion or mushroom), a `Device` (a staff or rod) or `Other` (a spell, an
-activation, or the Potion of Healing as the HP reserve). `use_order` moves
-every device written before the chain's last consumable to just after it,
-keeping the devices in order. Nothing else moves. With the switch at 0 the
+activation). `use_order` (as of the re-review) gives each consumable the
+place of the first device written before it; devices, spells and activations
+keep their order among themselves. With the switch at 0 the
 order is exactly as written, so play is unchanged.
 
 | chain | before | with the switch |
 |---|---|---|
 | `borg_recover` costly stun | Staff of Curing, Rods of Curing and Healing, then CCW | CCW first |
-| `borg_recover` costly cuts | CLW staff, Staff of Curing, rods, heal activations, CCW | activations, CCW, then the staffs and rods |
+| `borg_recover` costly cuts | CLW staff, Staff of Curing, rods, heal activations, CCW | CCW first, then the rest as written |
 | `borg_recover` costly blindness | ... CLW potion, **CLW staff**, CSW, CCW, Staff/Rod of Curing | the CLW staff after CCW |
 | `borg_recover` heal damage (the second effect) | Rod of Healing, CSW, CCW, activation | CSW, CCW, the rod, the activation |
 | `borg_caution` blindness | ... CLW potion, **CLW staff**, CSW, CCW, Staffs of Healing and Curing, !Healing | the CLW staff after CCW, both staffs after !Healing (review) |
-| `borg_caution` poison | spells, !Neutralize, activations, **Staff of Curing**, the mushrooms, CCW, spells, Staff of Healing | the Staff of Curing after CCW |
+| `borg_caution` poison | spells, !Neutralize, activations, **Staff of Curing**, the mushrooms, CCW, spells, Staff of Healing | the mushrooms and CCW in the Staff of Curing's place |
 
 The device stays the fallback. A consumable that is absent, unusable, or held
 back by a stock floor (`borg_quaff_crit` keeps `item_use_ccw_min_stock`)
 returns false, and the chain goes on to the device. The Recall and teleport chains (review below) read
 scrolls, and an unreadable scroll leaves the device as the fallback.
 
-Left out on purpose: the combat and emergency heals (`borg_heal`, the Recall
-wait, the questor heal). There a Rod of Healing and a wound potion do not meet
-the same need, because the chains pick by heal size under danger. The cheap
+Left out on purpose: Healing Level 6 (the Rod of Healing before the 200-HP
+Emergency mushroom, #1509), the Recall wait and the questor heal, where the
+device heals more than the consumable. Healing Levels 7 to 9 are converted in
+the re-review below. The cheap
 cure chains (activations and spells only, no staff or rod) are left alone.
 The confusion chain is converted in the review fixes below.
 
@@ -77,3 +78,20 @@ The review (relayed on the PR) found:
 - Whether the heal activations (`Other`) should also count as devices. The
   issue names staffs and rods, so they keep their places here.
 - #1557 (PR #1565) is the stocking rule, and #1556 is the pack-space rule.
+
+### Re-review of #1569
+
+- **Recall fell back to the activation and the spell before the rod.** The
+  first rule moved devices behind the last consumable, and so behind any
+  spell or activation written before it. `use_order` now gives each consumable
+  the place of the first device written before it. Recall is then: scroll, then
+  rod, activation, spell, as written. The other chains keep the orders the
+  table gives. The cuts and poison chains change slightly: CCW and the
+  mushrooms now also come before the activations that followed the staff.
+  The ordering test pins every chain.
+- **Healing Levels 7 to 9 tried the Staff and Rod of Healing before the
+  Potion of Healing.** They now run through `try_in_order`, and the potion
+  takes the place of the first Staff or Rod of Healing in each. Level 9's
+  unique-reserve potions keep their own gate, last.
+- The branch now has `track-p` at `33fa860c` merged in, and the citations are
+  refreshed.

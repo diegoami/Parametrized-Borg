@@ -748,12 +748,16 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // Heal step two (300hp)
     if pct_down > p(Param::caution_heal_potion_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
-        && (borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || (st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail))
-            || borg_spell_fail(st, HEALING, allow_fail)
-            || (rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing))
-            || borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing))
+        // borg-reborn-rs (#1558, re-review of #1569): the Potion of Healing
+        // takes the Staff of Healing's place under `item_use_consumables_first`.
+        && try_in_order(st, &[
+            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
+            (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
+            (Device, &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+        ])
     {
         borg_note(st, "# Healing Level 7.");
         return true;
@@ -762,17 +766,21 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // Healing step three (300hp).
     if pct_down > p(Param::caution_heal_all_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
-        && ((st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail))
-            || (rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing))
-            || borg_spell_fail(st, HEALING, allow_fail)
-            || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-            || borg_activate_item(st, st.act.cure_full)
-            || borg_activate_item(st, st.act.cure_full2)
-            || borg_activate_item(st, st.act.cure_nonorlybig)
-            || borg_activate_item(st, st.act.heal1)
-            || borg_activate_item(st, st.act.heal2)
-            || borg_activate_item(st, st.act.heal3))
+        // borg-reborn-rs (#1558, re-review of #1569): the potion takes the
+        // rod's place.
+        && try_in_order(st, &[
+            (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
+            (Device, &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
+            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
+            (Other, &|st| borg_activate_item(st, st.act.heal1)),
+            (Other, &|st| borg_activate_item(st, st.act.heal2)),
+            (Other, &|st| borg_activate_item(st, st.act.heal3)),
+        ])
     {
         borg_note(st, "# Healing Level 8.");
         return true;
@@ -781,21 +789,26 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // Healing.  First use of EZ_Heals
     if pct_down > p(Param::caution_heal_unique_reserve_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
-        && ((st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail))
-            || borg_spell_fail(st, HEALING, allow_fail)
-            || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || (rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing))
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-            || borg_activate_item(st, st.act.cure_full)
-            || borg_activate_item(st, st.act.cure_full2)
-            || borg_activate_item(st, st.act.cure_nonorlybig)
-            || borg_activate_item(st, st.act.heal1)
-            || borg_activate_item(st, st.act.heal2)
-            || borg_activate_item(st, st.act.heal3)
-            || (st.borg.near.unique != 0
+        // borg-reborn-rs (#1558, re-review of #1569): the potion takes the
+        // staff's place; the unique's reserve potions keep their own gate,
+        // last (`Other`).
+        && try_in_order(st, &[
+            (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
+            (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
+            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Device, &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
+            (Other, &|st| borg_activate_item(st, st.act.heal1)),
+            (Other, &|st| borg_activate_item(st, st.act.heal2)),
+            (Other, &|st| borg_activate_item(st, st.act.heal3)),
+            (Other, &|st| st.borg.near.unique != 0
                 && (borg_quaff_potion(st, st.item_val.sv_potion_star_healing)
                     || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-                    || borg_quaff_potion(st, st.item_val.sv_potion_life))))
+                    || borg_quaff_potion(st, st.item_val.sv_potion_life))),
+        ])
     {
         borg_note(st, "# Healing Level 9.");
         return true;

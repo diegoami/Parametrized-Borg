@@ -603,17 +603,22 @@ pub(crate) enum UseKind {
 }
 
 /// borg-reborn-rs (#1558): the order a chain's options are tried in. With
-/// `first` false, as written. With it true, every device written before the
-/// chain's last consumable moves to just after it, the devices keeping their
-/// order; consumables and `Other` options keep their places, and a device
-/// already after every consumable stays where it is.
+/// `first` false, as written. With it true, each consumable takes the place of
+/// the first device written before it: it is tried just before that device,
+/// the consumables keeping their order. Devices, spells and activations keep
+/// their order among themselves (re-review of #1569: a Recall with no usable
+/// scroll falls back to the rod before the activation and the spell, as
+/// written). A consumable with no device before it stays where it is.
 pub(crate) fn use_order(kinds: &[UseKind], first: bool) -> Vec<usize> {
-    let all: Vec<usize> = (0..kinds.len()).collect();
-    let Some(last) = kinds.iter().rposition(|&k| k == UseKind::Consumable).filter(|_| first) else { return all };
-    let moved = |i: &usize| *i < last && kinds[*i] == UseKind::Device;
-    let mut order: Vec<usize> = all.iter().copied().filter(|i| !moved(i) && *i <= last).collect();
-    order.extend(all.iter().copied().filter(moved));
-    order.extend(all.iter().copied().filter(|&i| i > last));
+    let first_device = kinds.iter().position(|&k| k == UseKind::Device);
+    let mut order: Vec<usize> = (0..kinds.len()).collect();
+    if let (true, Some(device)) = (first, first_device) {
+        // (slot, before the slot's own option, written index)
+        order.sort_by_key(|&i| match kinds[i] {
+            UseKind::Consumable if i > device => (device, 0, i),
+            _ => (i, 1, i),
+        });
+    }
     order
 }
 
@@ -1575,24 +1580,32 @@ mod tests {
         assert_eq!(use_order(&[C, C, C, D, C, C, D, D, C], true), [0, 1, 2, 4, 5, 8, 3, 6, 7]);
         // Confusion (borg_caution): the CLW staff after the Potion of Healing.
         assert_eq!(use_order(&[C, C, C, C, D, C, D, O, D], true), [0, 1, 2, 3, 5, 4, 6, 7, 8]);
-        // Recall (review of #1569): rod, activation, spell, scroll: the scroll
-        // before the rod; the activation and the spell keep their places.
-        assert_eq!(use_order(&[D, O, O, C], true), [1, 2, 3, 0]);
+        // Recall (reviews of #1569): rod, activation, spell, scroll: the
+        // scroll first; without one, the rod before the activation and spell.
+        assert_eq!(use_order(&[D, O, O, C], true), [3, 0, 1, 2]);
         // Danger Level 2.1: the Teleportation scroll before the staff; the
         // staff's later retry at a higher fail stays last.
         assert_eq!(use_order(&[O, O, O, O, D, O, C, O, O, O, O, D], true),
-            [0, 1, 2, 3, 5, 6, 4, 7, 8, 9, 10, 11]);
+            [0, 1, 2, 3, 6, 4, 5, 7, 8, 9, 10, 11]);
+        // Healing Level 7 (re-review of #1569): staff, Holy Word, Healing,
+        // the rods, the potion: the potion takes the staff's place.
+        assert_eq!(use_order(&[D, O, O, D, D, C], true), [5, 0, 1, 2, 3, 4]);
+        // Level 8: Holy Word, rod, Healing, staff, potion, activations.
+        assert_eq!(use_order(&[O, D, O, D, C, O, O], true), [0, 4, 1, 2, 3, 5, 6]);
+        // Level 9: Holy Word, Healing, staff, rod, potion, activations, and the
+        // unique's reserve potions (Other: their own gate) last.
+        assert_eq!(use_order(&[O, O, D, D, C, O, O], true), [0, 1, 4, 2, 3, 5, 6]);
         // Danger Level 3: the scroll before the staff, the phase activation after.
         assert_eq!(use_order(&[O, O, O, O, O, D, C, O], true), [0, 1, 2, 3, 4, 6, 5, 7]);
         // Heal damage, the second effect: CSW and CCW before the Rod of
         // Healing, the activation after.
         assert_eq!(use_order(&[D, C, C, O], true), [1, 2, 0, 3]);
-        // Cuts: the activations keep their places; the devices follow CCW.
-        assert_eq!(use_order(&[D, D, D, D, O, O, C], true), [4, 5, 6, 0, 1, 2, 3]);
-        // Poison (borg_caution): spells and activations stay; the Staff of
-        // Curing follows CCW, the Staff of Healing was already last.
+        // Cuts: CCW takes the CLW staff's place; the rest as written.
+        assert_eq!(use_order(&[D, D, D, D, O, O, C], true), [6, 0, 1, 2, 3, 4, 5]);
+        // Poison (borg_caution): the mushrooms and CCW take the Staff of
+        // Curing's place; spells and activations keep their order.
         assert_eq!(use_order(&[O, O, C, O, D, C, C, O, C, O, O, D], true),
-            [0, 1, 2, 3, 5, 6, 7, 8, 4, 9, 10, 11]);
+            [0, 1, 2, 3, 5, 6, 8, 4, 7, 9, 10, 11]);
         // No consumable in the chain: nothing moves.
         assert_eq!(use_order(&[D, O, D], true), [0, 1, 2]);
     }
