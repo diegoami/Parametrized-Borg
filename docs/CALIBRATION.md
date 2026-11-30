@@ -10,6 +10,28 @@ identifies its pre-extraction source and retained mechanics/interface data.
 Each section below is a snapshot: its "registry now holds N" is the count
 right after that change, so older sections show older counts.
 
+## Weapon-enchant scrolls only for a target (#1572)
+
+| Parameter | Default | Unit | Bounds | Reads |
+| --- | --- | --- | --- | --- |
+| `town_weapon_enchant_targets` | 0 (shipped 1) | flag | 0–1 | `borg_town_capability.rs:387` |
+
+The town planner valued every weapon-enchant scroll through one
+enchantment row, on whenever any enchantment need (armour included) was
+above zero, so a kit whose weapons had reached their target kept its scrolls
+in the pack or Home for a later upgrade, and a swap weapon that was the only
+target gave its scroll no value. With the switch on, a weapon-enchant scroll
+is a refused kind (`refused_kind`) while `borg_item_enchant.rs`'s
+`weapon_target`, the selection `borg_enchant_to_h`/`_to_d` read with, finds
+no target for it: Enchant Weapon To-Hit (To-Dam) for its bonus at the
+plain-scroll target, *Enchant Weapon* for either bonus as if it were held
+(the read stops at `borg_enchant_limit`). A refused scroll is not bought,
+sold or dropped in town, cleared from Home, not walked to on the floor. The
+enchantment row is on for an armour need or a weapon target. The reading
+gates (blindness, confusion, the level timer, light) do not count, so a
+scroll with a target waits until it can be read. Enchant Armour is
+unchanged. Hypothesis, not measured.
+
 ## borg-rs v15R fixes: mind blast, retreat adjacency, dark rubble (#1353)
 
 The confusion danger weight remains configurable after #1489.
