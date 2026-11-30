@@ -10888,3 +10888,73 @@ Shipped on as the owner's rule (RULES 28), not measured (RULES 14).
 | `junk_keep_return_supplies` | 0 | 1 | flag | 0–1 | `borg_junk.rs:96` |
 
 [Handover](handover/2026-11-30-1603-cleanup-return-guard.md)
+
+## Granite digging loops: a stale target and an endless vault dig (#1587)
+
+Two recorded games spent thousands of turns digging granite.
+
+**Case A, a stair flight into a stale monster grid.** The level 19 Elf Ranger
+`Borg261130030010` (Track P build `dbd3e9eb`) fled toward the down stairs on
+DL7 and remembered a kobold at the grid its route crossed. The engine held
+granite there. `borg_flow_stair_more` stepped with `+9` (alter) 577 times,
+from game turn 1,163,452 to 1,169,870, and the engine answered "You chip away
+futilely with your swap digger at the granite wall." each time. The handler
+for that message forgot the monster record only when the goal was `GOAL_KILL`,
+and the flight's goal was a stair flow.
+
+The message proves the record stale whatever the goal. The engine attacks a
+monster in the grid before it digs (`cmd-cave.c`, `do_cmd_alter_aux`), so a
+zero chance of digging means no monster is there. With
+`futile_dig_forgets_target` the handler forgets the record at the grid the
+Borg acted on (`goal.g`, set by `borg_play_step`) whatever the goal, and ends
+the goal so the flow is replanned. The message is trusted only while the Borg is not confused: a confused
+alter goes in a random direction 75% of the time (`player-util.c:1353-1376`),
+so it may be about a grid the Borg did not aim at. A legitimate melee target never gets the
+message, and a nonzero chance prints "You tunnel into ..." instead, which the
+handler does not touch.
+
+**Case B, an endless vault excavation.** The level 26 High-Elf Paladin
+`Borg261130121455` (Track P build `52182c2c`) finished one tunnel and then
+spent 3,467 digs on the next granite wall at DL18: 35 eastward `T6` commands
+from game turn 3,802,276 to 3,831,176, each repeated by the engine up to 99
+turns (`cmd-core.c:84`). The log was "You tunnel into the granite wall with
+your swap digger", so the chance was nonzero (granite is `skill - 40` per
+1600 turns, `player-calcs.c:1651-1665`), only small. No stale target was
+involved.
+
+With `vault_dig_max_commands`, ordinary vault excavation (`GOAL_VAULT`) counts
+its `T` commands per wall grid and per level (`FlowMiscState::vault_digs`).
+At the budget, `borg_play_step` ends the goal, and `borg_flow_vault` no longer
+lists that grid, so the flow takes another wall or ends. Stone to Mud, when
+the Borg has it, is tried before the dig and is never counted. A command while
+confused is not counted either (the engine digs a random neighbour). The budget
+does not touch digging for other goals. It is a backstop, not the whole fix: the
+inherited handler for "You tunnel into the granite wall." (and the quartz and
+magma ones) never matches, because the engine's message ends with a "with your
+hands", "with your weapon" or "with your swap digger" clause
+(`cmd-cave.c:629-630`); the recorded log is exactly that form. Repairing the
+handler would also clear the goal after the first command of any digging goal,
+which is a wider change left to the owner (see the handover).
+
+Shipped at 10 commands, about 1,000 digs: 90% for a granite chance of 4 in
+1600 per turn, 26% for a chance of 1. **Hypothesis**: no measurement chose
+10. It is a bound against a recorded 35-command loop, not a tuning; the zoo
+can compare other values.
+
+The native cases in `engine/tests/test_stair_handoff.py` (`GraniteDigLoopTest`):
+- `stale-kobold-granite-on` and `-off`: a stair flight whose first step is
+  `+4` at a remembered kobold in granite, with the engine's own alter and
+  message. On: the record is forgotten and the next thinks do not attack it
+  again. Off: the record stays.
+- `vault-dig-budget-on` and `-off`: one diggable granite wall beside a perma
+  wall. On: ten `T6` commands, then the vault flow ends, and a new level digs
+  again. Off: 60 of 60 thinks dig.
+
+Both ship on in `harness/pborg.yaml`, fixes of loops rather than tunings.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `futile_dig_forgets_target` | 0 | 1 | flag | 0–1 | `borg_messages.rs:950` |
+| `vault_dig_max_commands` | 0 | 10 | count | 0–1000 | `borg_flow_misc.rs:129` |
+
+[Handover](handover/2026-11-30-1587-granite-dig-loops.md)
