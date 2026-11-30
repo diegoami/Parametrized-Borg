@@ -443,6 +443,21 @@ borg_param_town_device_escape_min_gold: 3000
 # (borg_black_market_max_percentage, 500 kept back) is unchanged. 0 = off.
 borg_param_town_multicure_percent: 24
 
+# The healing tiers (#1574, owner, 2026-11-29: "as long as you have the money,
+# you just buy all CCW and forget about CLW, CSW, Cure poison potions unless you
+# cannot cover your needs"). From town_ccw_only_gold gold left (the purse after
+# the urgent needs and the gold reserve, less what the Phase Door and Recall
+# reserves, food and torch fuel still cost), no Cure Light Wounds, Cure Serious Wounds or Neutralize
+# Poison is bought for the copies of the Cure Critical Wounds reserve
+# (town_prepared_ccw) that CCW the visit can acquire covers; from town_no_clw_gold,
+# no Cure Light Wounds for the copies CCW and CSW cover. The carried ones are sold
+# or dropped once the pack has no slot past the departure room. Shipped on (owner,
+# 2026-11-30: "ship it on ..., and it stays on"; then "merge with settings 1000 /
+# 2500"), an owner exception to the P9 rule that new capabilities ship off while P8
+# is open; borg-zoo measures it. 0 = off.
+borg_param_town_ccw_only_gold: 2500
+borg_param_town_no_clw_gold: 1000
+
 # P9 candidate settings (#1103), all neutral during P8. Candidate market
 # threshold: 6000 less 100 gold per character level, with a minimum of zero.
 # Urgent needs keep access under the configured Black Market spending cap.
@@ -477,6 +492,9 @@ borg_param_town_stat_trade_floor: 1
 # kinds, the refused stat trades, an Unlight class's Light scroll and torch)
 # across the shop, the pack and Home, and the floor. Shipped on (RULES 28).
 borg_param_town_refused_kind_policy: 1
+# #1557: no cure is bought or kept for an affliction a durable protection
+# (race, class, worn gear) prevents; other roles of the item still count.
+borg_param_town_covered_cures: 1
 # #1572: a weapon-enchant scroll (To-Hit, To-Dam, *Enchant Weapon*) is neither
 # bought nor kept while the enchanter has no target for it in the current weapon,
 # launcher, swap weapon or ammo; a carried or stored copy is sold or dropped.
@@ -1612,7 +1630,28 @@ borg_param_town_home_backup_protections: 1
 # or a known activation counts like any spare, ranked by the same power, and
 # the protection exemption above does not apply to weapons. A spare past the
 # cap is sold in town or dropped on a quiet dungeon turn. 0 = no cap.
-borg_param_town_home_melee_spares: 2
+borg_param_town_home_melee_spares: 0
+# #1586 (owner, 2026-11-30): "the rule replaces the cap, just do not make me
+# carry redundant". Spare melee weapons go to Home with the other spares
+# (town_unload_spares) until displaced; 0 lifts the cap above, which was 2.
+
+# #1573 (owner): at the first chance in town, before the urgent purchases,
+# every spare piece of equipment the Borg has no plan to wear leaves the
+# pack: an identified piece goes to Home while Home accepts it, else it is
+# dropped; an unidentified one goes to a shop that takes it (the transfer
+# identifies it, 0 gold under no-selling), else it is dropped. The swap, the
+# planned upgrade, lights, diggers and throwing weapons stay. A fix of an
+# observed defect, shipped on (RULES 28), not measured; 0 = the earlier play.
+borg_param_town_unload_spares: 1
+
+# #1586 (owner): spares stay at Home until something more important displaces
+# them. With no Home room, a spare for a slot with no spare there displaces the
+# least valuable piece of a slot that already has one (two for rings); worn
+# gear never counts. Shipped on (RULES 28), not measured; 0 = dropped.
+borg_param_town_home_spare_displacement: 1
+# #1586 (owner): the spares a slot may hold at Home before its extras give way
+# (twice this for the ring fingers). 1 = one backup per slot, a pair of rings.
+borg_param_town_home_spares_per_slot: 1
 
 # #1435: split the Home's 24 slots into 16 for gear and 8 for supplies, each
 # ranked by what it covers, with loop guards (docs/CALIBRATION.md). Shipped on
@@ -2933,6 +2972,8 @@ borg_param_caution_blind_true_seeing: 1
 # potion.
 borg_param_item_use_cure_light_staff: 1
 borg_param_item_use_second_sight: 1
+# #1558: a potion or mushroom before a staff or rod for the same need.
+borg_param_item_use_consumables_first: 1
 borg_param_item_use_emergency_mushroom: 1
 borg_param_item_use_restoration_rod: 1
 borg_param_attack_dragons_breath_wand: 1

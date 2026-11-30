@@ -1944,6 +1944,23 @@ impl CarriedObject<'_> {
         }
     }
 
+    /// #1573 (third review of #1578): whether `quantity` copies of this stack,
+    /// split as the deposit command would, merge into the Home stack `home`, as
+    /// store.c:store_check_num asks for the Home (847: `object_mergeable` in
+    /// `OSTACK_PACK` mode, obj-pile.c:512).
+    pub fn merges_into(self, home: StoreObject<'_>, quantity: i32) -> bool {
+        use crate::headers::object_h::object;
+        extern "C" {
+            fn object_mergeable(obj1: *const object, obj2: *const object, mode: u32) -> bool;
+        }
+        const OSTACK_PACK: u32 = 0x02; // obj-pile.h:32
+        with_object_quantity(self.0, quantity, |split| {
+            // SAFETY: the Home stack and the temporary split are live for this query.
+            unsafe { object_mergeable(home.0, split, OSTACK_PACK) }
+        })
+        .unwrap_or(false)
+    }
+
     /// Check the store's capacity for the same quantity the command would split.
     pub fn store_accepts_quantity(self, shop: usize, quantity: i32) -> bool {
         use crate::headers::{object_h::object, store_h::{store, stores}};
@@ -4578,6 +4595,21 @@ pub fn player_notice() -> PlayerNotice {
         new_spells,
         obj_k_modifiers,
     }
+}
+
+/// borg-reborn-rs (review of #1565): the player knows the resistance rune
+/// of `elem`: `player->obj_k->el_info[elem].res_level == 1`, what
+/// `player_learn_rune` stores (`obj-knowledge.c:1300-1302`, only 0 or 1)
+/// and what `equip_learn_element` (`obj-knowledge.c:2131-2140`) tests before
+/// it writes its exposure marker. With the rune known, every object's known
+/// resistance to `elem` is its real one.
+pub fn player_knows_element_rune(elem: u32) -> bool {
+    let p = player_ref();
+    assert!(!p.obj_k.is_null(), "player not set up");
+    assert!(elem < crate::headers::object_h::ELEM_MAX, "element out of range");
+    // SAFETY: `obj_k` is allocated with the player (checked non-NULL above)
+    // and lives for the game; `elem` is below ELEM_MAX (checked above).
+    unsafe { (*p.obj_k).el_info[elem as usize].res_level == 1 }
 }
 
 /// `modify_stat_value(value, amount)` (player-util.c): a stat value

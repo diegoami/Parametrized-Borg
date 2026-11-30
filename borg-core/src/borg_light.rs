@@ -904,6 +904,26 @@ pub(crate) fn torch_fuel_turns(st: &BorgState) -> Option<i32> {
         .iter().map(light_stack_turns).sum::<i32>())
 }
 
+/// borg-reborn-rs (#1574, review of 30a5f200, P2, 4): fuel available to a character
+/// relying on a lit fuelled lantern: what it holds plus the pack's Flasks of Oil, each
+/// 7500 turns (`object.txt`, "Flask of Oil", pval:7500). None for any other light.
+pub(crate) fn lantern_fuel_turns(st: &BorgState) -> Option<i32> {
+    let equipped = &st.items.items[inven_light() as usize];
+    if equipped.iqty == 0 || u32::from(equipped.tval) != TV_LIGHT || !has_flag(equipped, OF_TAKES_FUEL)
+        || has_flag(equipped, OF_NO_FUEL) || engine::player_has(crate::headers::list_player_flags_h::PF_UNLIGHT)
+    {
+        return None;
+    }
+    let oil = st.item_val.sv_flask_oil;
+    let flasks: i32 = st.items.items[..inven_wield() as usize].iter()
+        .filter(|it| it.iqty > 0 && u32::from(it.tval) == TV_FLASK && i32::from(it.sval) == oil)
+        .map(|it| i32::from(it.iqty)).sum();
+    Some(i32::from(equipped.timeout.max(0)) + flasks * FLASK_TURNS)
+}
+
+/// What a flask of oil refuels (`object.txt`, "Flask of Oil", pval:7500).
+pub(crate) const FLASK_TURNS: i32 = 7500;
+
 /// borg-reborn-rs (#1110): the light goal of a trip: the trip's turns or
 /// `town_light_reserve_turns`, whichever is larger, scaled while
 /// breadth-first exploration applies (`explore_bfs_light_percent`). The

@@ -756,8 +756,8 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
             let disposal_barred = chosen_from.dispositions.get(pair.disposal) == Some(&Disposition::Keep);
             let source_barred = matches!(pair.source,
                 WaySource::Home(j) if chosen_from.dispositions.get(j) != Some(&Disposition::Take));
-            let remaining = crate::borg_town_home_budget::moves_remaining(st);
-            let take_moves = usize::from(home_source);
+            let remaining = crate::borg_town_home_budget::moves_remaining(st).max(0);
+            let take_moves = i32::from(home_source);
             let mut unsellable = false;
             if !disposal_barred && chosen_from.dispositions[pair.disposal] == Disposition::Store
                 && take_moves + 1 > remaining
@@ -813,7 +813,7 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
             let crowded = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Sell))
                 .any(|&i| kit.get(i).is_some_and(|k| !shops.insert(k.sell_shop)));
             let unfit = unfit || opening > home_free || crowded;
-            if barred || unfit || stores > crate::borg_town_home_budget::moves_remaining(st) {
+            if barred || unfit || i64::try_from(stores).unwrap_or(i64::MAX) > i64::from(crate::borg_town_home_budget::moves_remaining(st)) {
                 for &i in &out.speed_group { if let Some(d) = chosen_from.dispositions.get_mut(i) { *d = Disposition::Keep; } }
                 cancelled = true;
             }
@@ -857,7 +857,7 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     // The wearables: their power gain, and their slot cost (the worn item
     // moves to the pack).
     let (tryon, wear_slots) = try_on(st, &stock);
-    let kit = kit_of(st, live);
+    let mut kit = kit_of(st, live);
     for &(i, cost) in &wear_slots {
         stock.candidates[i].slots_cost = cost;
     }
@@ -929,6 +929,18 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     let st: &BorgState = st;
     let mut budget = Budget::of(st, &stock, &trip);
     replenish_torch_reserve(st, &stock, &mut budget, overloaded_shopping);
+    // borg-reborn-rs (#1574): with the gold left, the lesser cures give way to Cure
+    // Critical (or Serious) Wounds for the copies those cover: not bought, and the
+    // carried stacks the tier names (only those the replacement needs the room of:
+    // owner, 2026-11-30, "only if there are spare slots, otherwise discard") sold or
+    // dropped. A Home stack of a capped kind carries only its allowance. The kit and
+    // the candidates are the record's, so a replay sees the tier.
+    let tier = crate::borg_town_capability::cure_tier(st, &stock, &budget, &trip, overloaded_shopping);
+    if tier.any() {
+        let urgent: Vec<usize> = budget.urgent.iter().map(|purchase| purchase.candidate).collect();
+        crate::borg_town_capability::tier_kit(st, &stock, &tier, &mut kit);
+        crate::borg_town_capability::tier_stock(&mut stock, &tier, &urgent);
+    }
     let urgent_cost: i64 = budget.urgent.iter().map(|purchase|
         i64::from(stock.candidates[purchase.candidate].price)).sum();
     let gold_after_urgent = i64::from(st.borg.tr(crate::borg_headers::borg_trait_h::BI_GOLD))
