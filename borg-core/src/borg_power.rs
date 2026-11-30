@@ -1769,7 +1769,8 @@ fn borg_power_inventory(st: &BorgState) -> i32 {
     // Apply "encumbrance" from weight
 
     // XXX XXX XXX Apply "encumbrance" from weight
-    if tr(BI_WEIGHT) > tr(BI_CARRY) / 2 {
+    // borg-reborn-rs (#1577): not in a durable try-on (`borg_town_carry::durable`).
+    if tr(BI_WEIGHT) > tr(BI_CARRY) / 2 && !crate::borg_town_carry::durable() {
         // *HACK*  when testing items, the borg puts them in the last empty
         // slot so this is POSSIBLY just a test item
         // (C starts at `PACK_SLOTS`, one past the last usable pack slot)
