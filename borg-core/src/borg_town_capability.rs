@@ -382,19 +382,25 @@ pub(crate) fn refused_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
 /// level timer, light), so a scroll with a target is kept until it can be
 /// read. *Enchant Weapon* is judged at the target it grants, as if held
 /// (review of #1575), to hit or to dam.
+/// borg-reborn-rs (#1579): and the armour scrolls (Enchant Armour,
+/// `ENCHANT:TOAC`; *Enchant Armour*, judged as if held) while no worn armour
+/// is a target of `borg_enchant_to_a`, so a weapon target that turns the
+/// shared enchantment row on gives them no value.
 fn untargeted_weapon_enchant(st: &BorgState, tval: u32, sval: i32) -> bool {
-    use crate::borg_item_enchant::{star_weapon_enchant_target, weapon_enchant_target};
+    use crate::borg_item_enchant::{armour_enchant_target, star_weapon_enchant_target, weapon_enchant_target};
     param(Param::town_weapon_enchant_targets) != 0
         && weapon_enchant_without_target(&st.item_val, tval, sval, |scroll| match scroll {
             WeaponScroll::ToHit => weapon_enchant_target(st, true),
             WeaponScroll::ToDam => weapon_enchant_target(st, false),
             WeaponScroll::Star => star_weapon_enchant_target(st),
+            WeaponScroll::Armour => armour_enchant_target(st, false),
+            WeaponScroll::StarArmour => armour_enchant_target(st, true),
         })
 }
 
-/// borg-reborn-rs (#1572): the weapon-enchant scroll kinds.
+/// borg-reborn-rs (#1572, #1579): the enchant scroll kinds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum WeaponScroll { ToHit, ToDam, Star }
+enum WeaponScroll { ToHit, ToDam, Star, Armour, StarArmour }
 
 /// borg-reborn-rs (#1572): `untargeted_weapon_enchant` with the target test
 /// given (`target(kind)`); any other kind is not refused here.
@@ -405,21 +411,24 @@ fn weapon_enchant_without_target(
     let kind = if sval == iv.sv_scroll_enchant_weapon_to_hit { WeaponScroll::ToHit }
         else if sval == iv.sv_scroll_enchant_weapon_to_dam { WeaponScroll::ToDam }
         else if sval == iv.sv_scroll_star_enchant_weapon { WeaponScroll::Star }
+        else if sval == iv.sv_scroll_enchant_armor { WeaponScroll::Armour }
+        else if sval == iv.sv_scroll_star_enchant_armor { WeaponScroll::StarArmour }
         else { return false };
     !target(kind)
 }
 
-/// borg-reborn-rs (#1572, review of #1575): is the shared enchantment row
-/// worth anything? C's test is the three need traits; under
-/// `town_weapon_enchant_targets` the weapon part is the enchanter's own
-/// targets (`weapon_targets`: a plain scroll's to hit or to dam, or
-/// *Enchant Weapon*'s), so a swap weapon that is the only target gives its
-/// scroll a value, and a weapon need with no target gives none. The armour
-/// need is read as before.
-fn enchant_row_wanted(needs: [i32; 3], policy: bool, weapon_targets: impl FnOnce() -> bool) -> bool {
+/// borg-reborn-rs (#1572, review of #1575, #1579): is the shared enchantment
+/// row worth anything? C's test is the three need traits; under
+/// `town_weapon_enchant_targets` it is the enchanters' own targets
+/// (`targets`: a plain or star scroll's, weapon or armour), so a swap weapon
+/// that is the only target gives its scroll a value and a need with no
+/// target gives none. Each scroll kind is refused without its own target
+/// (`untargeted_weapon_enchant`), so the row a weapon target turns on gives
+/// an armour scroll nothing, and the other way round.
+fn enchant_row_wanted(needs: [i32; 3], policy: bool, targets: impl FnOnce() -> bool) -> bool {
     let [armour, to_hit, to_dam] = needs;
     if !policy { return armour + to_hit + to_dam > 0; }
-    armour > 0 || weapon_targets()
+    targets()
 }
 
 /// borg-reborn-rs (#1375): an Unlight class (class.txt: `PF_UNLIGHT`, the
@@ -2098,8 +2107,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         [t(BI_NEED_ENCHANT_TO_A), t(BI_NEED_ENCHANT_TO_H), t(BI_NEED_ENCHANT_TO_D)].map(|n| n as i32),
         param(Param::town_weapon_enchant_targets) != 0,
         || {
-            use crate::borg_item_enchant::{star_weapon_enchant_target, weapon_enchant_target};
+            use crate::borg_item_enchant::{armour_enchant_target, star_weapon_enchant_target, weapon_enchant_target};
             weapon_enchant_target(st, true) || weapon_enchant_target(st, false) || star_weapon_enchant_target(st)
+                || armour_enchant_target(st, false) || armour_enchant_target(st, true)
         },
     );
     curve(ENCHANT, if enchant_wanted { cfg(BORG_TOWN_W_SUPPORT) * UNIT } else { 0 }, UNIT);
@@ -4959,7 +4969,13 @@ mod recall_value_tests {
             "a to-dam target keeps To-Dam only");
         assert!(!refused(&iv, TV_SCROLL, 22, only(WeaponScroll::Star)) && refused(&iv, TV_SCROLL, 20, only(WeaponScroll::Star)),
             "a target only above the plain-scroll target keeps *Enchant Weapon* alone");
-        assert!(!refused(&iv, TV_SCROLL, 23, none), "Enchant Armour is not judged here");
+        iv.sv_scroll_star_enchant_armor = 24;
+        assert!(refused(&iv, TV_SCROLL, 23, none) && refused(&iv, TV_SCROLL, 24, none), "#1579: armour scrolls without a target go");
+        let weapons = |k: WeaponScroll| matches!(k, WeaponScroll::ToHit | WeaponScroll::ToDam | WeaponScroll::Star);
+        assert!(refused(&iv, TV_SCROLL, 23, weapons) && !refused(&iv, TV_SCROLL, 20, weapons),
+            "#1579: a weapon-only kit keeps no Enchant Armour");
+        assert!(!refused(&iv, TV_SCROLL, 23, only(WeaponScroll::Armour)) && refused(&iv, TV_SCROLL, 24, only(WeaponScroll::Armour)),
+            "an armour target at the plain target keeps Enchant Armour");
         assert!(!refused(&iv, TV_POTION, 20, none), "a potion of the same sval");
         let unknown = crate::borg_item_val::ItemValState { sv_scroll_enchant_weapon_to_hit: -1, ..kinds() };
         assert!(!refused(&unknown, TV_SCROLL, -1, none), "an unresolved kind is never matched");
@@ -4974,7 +4990,8 @@ mod recall_value_tests {
         assert!(!wanted([0, 0, 0], false, || true) && wanted([0, 3, 0], false, || false), "off: C's need traits");
         assert!(wanted([0, 0, 0], true, || true), "a swap weapon is the only target: the row is on");
         assert!(!wanted([0, 3, 5], true, || false), "a weapon need with no target: off");
-        assert!(wanted([4, 0, 0], true, || false), "an armour need: on, as before");
+        assert!(!wanted([4, 0, 0], true, || false), "#1579: an armour need with no target: off");
+        assert!(wanted([4, 0, 0], false, || false), "off: the armour need still counts");
     }
 
     /// #1374 (review): *Enlightenment* is worth a drink in town only while

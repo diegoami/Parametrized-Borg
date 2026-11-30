@@ -27,7 +27,7 @@ use crate::engine;
 use crate::borg_headers::borg_h::BORG_ENCHANT_LIMIT;
 use crate::borg_headers::borg_item_h::borg_item;
 use crate::borg_headers::borg_magic_h::{
-    borg_spells, BRAND_AMMUNITION, ENCHANT_ARMOUR, ENCHANT_WEAPON,
+    BRAND_AMMUNITION, ENCHANT_ARMOUR, ENCHANT_WEAPON,
 };
 use crate::borg_headers::borg_trait_h::{
     BI_ABRAND, BI_AENCH_ARM, BI_AENCH_SARM, BI_AENCH_SWEP, BI_AENCH_TOD, BI_AENCH_TOH,
@@ -36,7 +36,7 @@ use crate::borg_headers::borg_trait_h::{
 };
 use crate::headers::list_tvals_h::{
     TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES, TV_HAFTED,
-    TV_HARD_ARMOR, TV_HELM, TV_POLEARM, TV_SHIELD, TV_SOFT_ARMOR, TV_SWORD,
+    TV_HARD_ARMOR, TV_HELM, TV_POLEARM, TV_SCROLL, TV_SHIELD, TV_SOFT_ARMOR, TV_SWORD,
 };
 use crate::headers::ui_event_h::keycode_t;
 use crate::state::BorgState;
@@ -89,12 +89,9 @@ fn pack_has(st: &BorgState, tvals: &[u32]) -> bool {
 /// plain-scroll target (default 8).
 /// `borg_spell_okay_fail` is tested first, as in C (it has no side
 /// effects).
-fn enchanted(st: &BorgState, spell: borg_spells, star_trait: u32, a: i32, limit: i32) -> bool {
-    enchanted_with(st, borg_spell_okay_fail(st, spell, param(Param::enchant_spell_fail)), star_trait, a, limit)
-}
-
-/// borg-reborn-rs (#1572): `enchanted` with the spell test given
-/// (`spell_ok`), so the weapon search asks it once and a test needs no engine.
+/// borg-reborn-rs (#1572, #1579): the spell test (`spell_ok`, C's
+/// `borg_spell_okay_fail` of the enchant spell) is asked once by the caller,
+/// so the searches ask it once and a test needs no engine.
 fn enchanted_with(st: &BorgState, spell_ok: bool, star_trait: u32, a: i32, limit: i32) -> bool {
     if spell_ok || st.borg.tr(star_trait) >= 1 {
         a >= limit
@@ -166,25 +163,35 @@ fn borg_pick_weapon(st: &mut BorgState, i: i32) {
     }
 }
 
-/// Enchant armor, not including my swap armour
-fn borg_enchant_to_a(st: &mut BorgState) -> bool {
+/// borg-reborn-rs (#1579): is there worn armour that `borg_enchant_to_a`
+/// would enchant now, if it had the scroll? With `star`, for a *Enchant
+/// Armour* (object.txt: `ENCHANT:TOAC`, read first, to `borg_enchant_limit`)
+/// as if one were held; without, for a plain Enchant Armour. Like
+/// `weapon_enchant_target`, the ability and the reading gates are left out.
+pub(crate) fn armour_enchant_target(st: &BorgState, star: bool) -> bool {
+    let spell_ok = borg_spell_okay_fail(st, ENCHANT_ARMOUR, param(Param::enchant_spell_fail));
+    armour_target_in(st, spell_ok, star, inven_body(), inven_total()) >= 0
+}
+
+/// borg-reborn-rs (#1579): `borg_enchant_to_a`'s need gate and search, lifted
+/// out unchanged, with the spell test and the armour slots given (no engine in
+/// a test). With `held_star` the search reads as with `BI_AENCH_SARM` >= 1 and
+/// the gate also passes on the need that would count then
+/// (`star_raises_armour_need`).
+fn armour_target_in(st: &BorgState, spell_ok: bool, held_star: bool, body: i32, total: i32) -> i32 {
     let mut b_i = -1;
     let mut b_a = 99;
-
-    /* Nothing to enchant */
-    if st.borg.tr(BI_NEED_ENCHANT_TO_A) == 0 {
-        return false;
-    }
-
-    /* Need "enchantment" ability */
-    if st.borg.tr(BI_AENCH_ARM) == 0 && st.borg.tr(BI_AENCH_SARM) == 0 {
-        return false;
-    }
+    let raised = spell_ok || held_star;
 
     let limit = st.cfg(BORG_ENCHANT_LIMIT);
 
+    /* Nothing to enchant */
+    if st.borg.tr(BI_NEED_ENCHANT_TO_A) == 0 && !(held_star && star_raises_armour_need(st, body, total, limit)) {
+        return -1;
+    }
+
     /* Look for armor that needs enchanting */
-    for i in inven_body()..inven_total() {
+    for i in body..total {
         let item = &st.items.items[i as usize];
 
         /* Skip empty items */
@@ -201,7 +208,7 @@ fn borg_enchant_to_a(st: &mut BorgState) -> bool {
         let a = i32::from(item.to_a);
 
         /* Skip "boring" items */
-        if enchanted(st, ENCHANT_ARMOUR, BI_AENCH_SARM, a, limit) {
+        if enchanted_with(st, raised, BI_AENCH_SARM, a, limit) {
             continue;
         }
 
@@ -214,6 +221,44 @@ fn borg_enchant_to_a(st: &mut BorgState) -> bool {
         b_i = i;
         b_a = a;
     }
+
+    b_i
+}
+
+/// borg-reborn-rs (#1579): what `BI_NEED_ENCHANT_TO_A` would count with a
+/// *Enchant Armour* held (`borg_trait.rs`: worn armour below
+/// `borg_enchant_limit`, known, not a cursed non-artifact). The trait itself
+/// cannot: the equipment is noticed before the inventory sets
+/// `BI_AENCH_SARM` (`borg_notice`), so it stays at the plain target.
+fn star_raises_armour_need(st: &BorgState, body: i32, total: i32, limit: i32) -> bool {
+    (body..total).any(|i| {
+        let item = &st.items.items[i as usize];
+        item.iqty != 0 && item.ident && !(item.art_idx == 0 && !item.uncursable && item.cursed)
+            && i32::from(item.to_a) < limit
+    })
+}
+
+/// borg-reborn-rs (#1579): under `town_weapon_enchant_targets`, does the pack
+/// hold a scroll of this kind? The read then judges its target as the
+/// planner did before buying it (the star scrolls' raised need).
+fn holds_scroll(st: &BorgState, sval: i32) -> bool {
+    param(Param::town_weapon_enchant_targets) != 0
+        && sval >= 0
+        && crate::borg_inventory::borg_slot(st, TV_SCROLL as i32, sval) >= 0
+}
+
+/// Enchant armor, not including my swap armour
+/// borg-reborn-rs (#1579): the target is `armour_target_in`'s, the ability
+/// tested first (C tests it after the need gate; neither has side effects).
+fn borg_enchant_to_a(st: &mut BorgState) -> bool {
+    /* Need "enchantment" ability */
+    if st.borg.tr(BI_AENCH_ARM) == 0 && st.borg.tr(BI_AENCH_SARM) == 0 {
+        return false;
+    }
+
+    let spell_ok = borg_spell_okay_fail(st, ENCHANT_ARMOUR, param(Param::enchant_spell_fail));
+    let held_star = holds_scroll(st, st.item_val.sv_scroll_star_enchant_armor);
+    let b_i = armour_target_in(st, spell_ok, held_star, inven_body(), inven_total());
 
     /* Nothing */
     if b_i < 0 {
@@ -306,7 +351,7 @@ fn weapon_target_in(
 
     /* Nothing to enchant */
     if st.borg.tr(need) == 0 && swap_needs == 0
-        && !(held_star && st.borg.tr(BI_AENCH_SWEP) == 0 && star_raises_need(st, bonus, wield, limit))
+        && !(held_star && star_raises_need(st, bonus, wield, limit))
     {
         return -1;
     }
@@ -438,6 +483,9 @@ fn weapon_target_in(
 /// launcher below `borg_enchant_limit`, known, not a cursed non-artifact, not
 /// a plain launcher below x3; `borg_trait_swap.rs`: the swap weapon below 10,
 /// not a digger). The ammo need does not depend on the scroll.
+/// borg-reborn-rs (#1579): read whether or not a copy is held: the traits
+/// never count it, since the equipment is noticed before the inventory sets
+/// `BI_AENCH_SWEP` (`borg_notice`).
 fn star_raises_need(st: &BorgState, bonus: Bonus, wield: i32, limit: i32) -> bool {
     let bow = wield + 1;
     let gear = (wield..=bow).any(|i| {
@@ -470,7 +518,10 @@ fn enchant_weapon(st: &mut BorgState, bonus: Bonus) -> bool {
         return false;
     }
 
-    let b_i = weapon_target(st, bonus, false);
+    // borg-reborn-rs (#1579): a held *Enchant Weapon* is read on the target
+    // the planner bought it for.
+    let held_star = holds_scroll(st, st.item_val.sv_scroll_star_enchant_weapon);
+    let b_i = weapon_target(st, bonus, held_star);
 
     /* Nothing */
     if b_i < 0 {
@@ -629,13 +680,14 @@ pub fn borg_enchanting(st: &mut BorgState) -> bool {
 mod tests {
     //! borg-reborn-rs (#1572): the weapon-enchant target, without the engine
     //! (an explicit slot layout, no spells, the compiled parameter defaults).
-    use super::{weapon_target_in, Bonus};
+    use super::{armour_target_in, weapon_target_in, Bonus};
     use crate::borg_headers::borg_trait_h::{
-        BI_AMMO_POWER, BI_AMMO_TVAL, BI_MAX, BI_NEED_ENCHANT_TO_D, BI_NEED_ENCHANT_TO_H,
+        BI_AENCH_SARM, BI_AENCH_SWEP, BI_AMMO_POWER, BI_AMMO_TVAL, BI_MAX, BI_NEED_ENCHANT_TO_A,
+        BI_NEED_ENCHANT_TO_D, BI_NEED_ENCHANT_TO_H,
     };
     use crate::borg_init::BORG_SETTINGS;
     use crate::borg_item::blank_item;
-    use crate::headers::list_tvals_h::{TV_ARROW, TV_BOW, TV_SWORD};
+    use crate::headers::list_tvals_h::{TV_ARROW, TV_BOW, TV_SHIELD, TV_SOFT_ARMOR, TV_SWORD};
     use crate::state::BorgState;
 
     const WIELD: i32 = 23;
@@ -790,5 +842,57 @@ mod tests {
         notice(&mut st);
         st.borg.trait_[crate::borg_headers::borg_trait_h::BI_NEED_ENCHANT_TO_A as usize] = 5;
         assert_eq!(targets_with(&st, true), (-1, -1), "every weapon at the limit, a shield below its own");
+    }
+
+    /// #1579 (re-review of #1575, finding 1): a *Enchant Weapon* bought for
+    /// a +9 weapon keeps its target once it is in the pack. The inventory
+    /// notice sets BI_AENCH_SWEP after the equipment notice has left the
+    /// need traits at the plain target (0 here), so only the raised need,
+    /// read whether held or not, keeps the gate open.
+    #[test]
+    fn star_enchant_weapon_keeps_its_target_once_held() {
+        let mut st = state();
+        set(&mut st, WIELD as usize, TV_SWORD, 9, 9);
+        notice(&mut st);
+        assert_eq!(targets_with(&st, true), (WIELD, WIELD), "a shop or Home copy");
+        st.borg.trait_[BI_AENCH_SWEP as usize] = 1;
+        assert_eq!(targets_with(&st, true), (WIELD, WIELD), "the carried copy, as the read judges it");
+        assert_eq!(targets(&st), (-1, -1), "the plain scrolls' gate is the need traits at 8");
+    }
+
+    const BODY: i32 = WIELD + 6;
+    const TOTAL: i32 = WIELD + 12;
+
+    fn armour_target(st: &BorgState, held_star: bool) -> i32 {
+        armour_target_in(st, false, held_star, BODY, TOTAL)
+    }
+
+    /// #1579 (finding 2): armour scrolls follow the armour enchanter's own
+    /// target: none when every worn armour is at the plain target (a weapon
+    /// target does not count), the least enchanted piece below it, and
+    /// *Enchant Armour* up to the limit, before and after it is held.
+    #[test]
+    fn armour_scrolls_follow_the_armour_target() {
+        let mut st = state();
+        set(&mut st, WIELD as usize, TV_SWORD, 9, 9);
+        set(&mut st, BODY as usize, TV_SOFT_ARMOR, 0, 0);
+        st.items.items[BODY as usize].to_a = 8;
+        set(&mut st, BODY as usize + 1, TV_SHIELD, 0, 0);
+        st.items.items[BODY as usize + 1].to_a = 10;
+        notice(&mut st);
+        assert_eq!(armour_target(&st, false), -1, "every armour at 8: no plain target");
+        assert_eq!(armour_target(&st, true), BODY, "the star scroll reaches the body armour first");
+        st.borg.trait_[BI_AENCH_SARM as usize] = 1;
+        assert_eq!(armour_target(&st, true), BODY, "and keeps it once held");
+
+        st.borg.trait_[BI_AENCH_SARM as usize] = 0;
+        st.items.items[BODY as usize + 1].to_a = 3;
+        st.borg.trait_[BI_NEED_ENCHANT_TO_A as usize] = 5;
+        assert_eq!(armour_target(&st, false), BODY + 1, "a shield below 8 is the plain target");
+
+        let lim = st.cfg(crate::borg_headers::borg_h::BORG_ENCHANT_LIMIT) as i16;
+        for slot in [BODY, BODY + 1] { st.items.items[slot as usize].to_a = lim; }
+        st.borg.trait_[BI_NEED_ENCHANT_TO_A as usize] = 0;
+        assert_eq!((armour_target(&st, false), armour_target(&st, true)), (-1, -1), "all at the limit");
     }
 }
