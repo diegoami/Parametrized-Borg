@@ -11108,3 +11108,32 @@ needs a full pack, a Rod and a Staff of Curing, and a missing fundamental.
 [Handover #1623](handover/2026-11-30-1623-haste-counted-once.md) ·
 [#1625](handover/2026-11-30-1625-healing-return-no-route.md) ·
 [#1626](handover/2026-11-30-1626-quiver-makeway-clear-floor.md)
+
+## One digger is the whole requirement (#1655)
+
+borg-rs's town planner (borg-rs#87) gave the digging row (`DIG`) the trip's
+support demand, as a consumable: one unit per `borg_town_support_turns` of the
+trip, about seven for a CL37 Mage. A Shovel is a tool. The plan bought seven
+Shovels (the highest line of the plan), `digger_keep_best` (#1464) dropped all
+seven as surplus, and the planner bought them again: 304 purchases, 140,448
+gold, in borg-zoo#887's replay. The Mage already carried a better digger as
+its weapon swap (`swap_digger_tunnel`), which the town kit leaves out
+(`borg_town_shadow::kit_of`, #1315), so the planner counted no digger at
+all. With `town_digger_one` the row is a requirement of one digger, worth
+what the first one was worth on the earlier curve (`digger_row_weight`), and
+nothing past it, and the swap's digging counts as carried (no supply row, so
+no disposition sells or stores the swap): the planner and the spare policy
+keep the same one. Both are needed: the requirement alone still bought one
+Shovel a cycle (334 in the replay), the swap count alone would still want
+six more. Replay of the scenario to turn 10,845,143: 304 purchases off,
+none on. Limitation (review of #1659, P3-1): any digger meets the row,
+whatever its digging skill, so a weak carried digger now keeps the planner
+from buying a better one, which the trip-scaled demand allowed (#1662). A fix
+of a loop, shipped on (RULES 28), not measured. Unit test:
+`borg_town_capability::tests::one_digger_keeps_its_first_value_and_values_no_more`.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_digger_one` | 0 | 1 | flag | 0–1 | `borg_town_capability.rs:2400` |
+
+[Handover #1655](handover/2026-11-30-1655-one-digger.md)
