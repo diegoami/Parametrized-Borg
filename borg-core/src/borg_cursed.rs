@@ -19,7 +19,7 @@ use crate::borg_io::{borg_keypress, borg_note_bytes};
 use crate::borg_item::{inven_wield, quiver_start};
 use crate::borg_item_analyze::borg_object_value_known;
 use crate::borg_item_decurse::can_decurse;
-use crate::borg_light::{light_slot, uncursed_light_replacement};
+use crate::borg_light::{light_slot, light_suit, uncursed_light_replacement, LightSuit};
 use crate::engine;
 use crate::headers::list_object_flags_h::OF_STICKY;
 use crate::headers::ui_event_h::keycode_t;
@@ -125,7 +125,7 @@ impl Removal {
     /// the same torch back on, resetting the refused-take-off guard.
     fn next(
         &mut self, depth: i32, items: &[borg_item], first: usize, end: usize, radius: i32,
-        partial_first: Option<i16>,
+        partial_first: Option<i16>, suit: LightSuit,
     ) -> Option<Action> {
         self.sync(depth, items, first, end);
         let light = light_slot(first);
@@ -134,7 +134,7 @@ impl Removal {
                 continue;
             }
             let action = if slot == light {
-                let Some(spare) = uncursed_light_replacement(&items[slot], &items[..first], radius, partial_first) else {
+                let Some(spare) = uncursed_light_replacement(&items[slot], &items[..first], radius, partial_first, suit) else {
                     continue;
                 };
                 Action::ReplaceLight { worn: slot, spare }
@@ -162,7 +162,7 @@ pub(crate) fn borg_remove_cursed(st: &mut BorgState) -> bool {
     let depth = st.borg.tr(BI_CDEPTH);
     let radius = st.borg.tr(BI_LIGHT);
     let partial_first = crate::borg_light::partial_torch_fuel(st);
-    let Some(action) = st.think_dungeon.cursed.next(depth, &st.items.items, first, end, radius, partial_first) else {
+    let Some(action) = st.think_dungeon.cursed.next(depth, &st.items.items, first, end, radius, partial_first, light_suit(st)) else {
         return false;
     };
     let (worn, command, letter, mut note) = match action {
@@ -319,7 +319,7 @@ mod tests {
     /// One turn of `borg_remove_cursed` on `items[first..end]`, take-off
     /// refused: the slot it would try, if any.
     fn turn(removal: &mut Removal, depth: i32, items: &[borg_item], first: usize, end: usize) -> Option<usize> {
-        match removal.next(depth, items, first, end, 0, None)? {
+        match removal.next(depth, items, first, end, 0, None, LightSuit::Any)? {
             Action::TakeOff(slot) => Some(slot),
             Action::ReplaceLight { .. } => panic!("expected a take-off"),
         }
@@ -343,7 +343,7 @@ mod tests {
         // so even the first take-off must be skipped, on every think.
         for depth in [0, 0, 0, 1, 0] {
             items[light].timeout -= 1;
-            assert_eq!(removal.next(depth, &items, first, end, 2, None), None);
+            assert_eq!(removal.next(depth, &items, first, end, 2, None, LightSuit::Any), None);
         }
         items[0] = torch; // Another cursed torch.
         items[1] = torch;
@@ -352,22 +352,22 @@ mod tests {
         items[1].timeout = 0; // An uncursed but exhausted torch.
         items[light + 1] = cursed(BORG_CURSE_ANNOYANCE);
         assert_eq!(
-            removal.next(0, &items, first, end, 2, None),
+            removal.next(0, &items, first, end, 2, None, LightSuit::Any),
             Some(Action::TakeOff(light + 1)),
         );
         items[light + 1] = blank_item();
-        assert_eq!(removal.next(0, &items, first, end, 2, None), None);
+        assert_eq!(removal.next(0, &items, first, end, 2, None, LightSuit::Any), None);
 
         items[1].timeout = 5000;
         for _ in 0..MAX_TRIES {
             assert_eq!(
-                removal.next(0, &items, first, end, 2, None),
+                removal.next(0, &items, first, end, 2, None, LightSuit::Any),
                 Some(Action::ReplaceLight { worn: light, spare: 1 }),
             );
         }
-        assert_eq!(removal.next(0, &items, first, end, 2, None), None);
+        assert_eq!(removal.next(0, &items, first, end, 2, None, LightSuit::Any), None);
         items.swap(light, 1);
-        assert_eq!(removal.next(0, &items, first, end, 2, None), None);
+        assert_eq!(removal.next(0, &items, first, end, 2, None, LightSuit::Any), None);
     }
 
     /// Review of #1552: with `light_burn_partial_torches`, a harmful torch is
@@ -392,12 +392,12 @@ mod tests {
         items[0] = brightness;
         items[1] = borg_item { timeout: 3116, ..clean };
         assert_eq!(
-            Removal::default().next(0, &items, first, end, 2, Some(5000)),
+            Removal::default().next(0, &items, first, end, 2, Some(5000), LightSuit::Any),
             Some(Action::ReplaceLight { worn: light, spare: 1 }),
         );
         // Off: the brighter torch, as before.
         assert_eq!(
-            Removal::default().next(0, &items, first, end, 2, None),
+            Removal::default().next(0, &items, first, end, 2, None, LightSuit::Any),
             Some(Action::ReplaceLight { worn: light, spare: 0 }),
         );
     }

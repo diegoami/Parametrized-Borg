@@ -326,7 +326,9 @@ pub fn carried_lights(st: &BorgState) -> i32 {
     st.items
         .items
         .iter()
-        .filter(|it| it.iqty != 0 && u32::from(it.tval) == TV_LIGHT)
+        .filter(|it| it.iqty != 0 && u32::from(it.tval) == TV_LIGHT
+            // borg-reborn-rs (#1589): a light that gives the class no light is none.
+            && crate::borg_light::counts_as_light(st, it))
         .map(|it| i32::from(it.iqty))
         .sum()
 }

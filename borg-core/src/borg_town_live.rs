@@ -2012,7 +2012,10 @@ fn home_gear_room(st: &BorgState, slot: usize, qty: u8) -> bool {
 /// ranked cleanup releases goes to Home first, when Home takes it.
 fn spare_home_deposit(st: &BorgState, slot: usize, qty: u8) -> Option<TownAction> {
     let item = &st.items.items[slot];
-    (unload_active(st) && spare_unload_kind(item, crate::borg_junk::is_swap(st, slot as i32))
+    (unload_active(st)
+        && (spare_unload_kind(item, crate::borg_junk::is_swap(st, slot as i32))
+            // #1589 (review): a light that gives the class no light follows #1573 too.
+            || crate::borg_light::unsuitable_light(st, item))
         && !over_melee_cap(item) && home_takes_spare(st, slot, qty))
         .then(|| TownAction { code: action::STORE, at: [BORG_HOME as i64, slot as i64, i64::from(qty), 0] })
 }
@@ -2160,7 +2163,8 @@ fn pack_gear_disposal(st: &BorgState, slot: usize, quantity: u8) -> Option<TownA
     // #1573 (re-review of #1578): while the unload applies, an identified
     // spare Home refuses is dropped, a melee weapon over the cap excepted.
     if unload_active(st) && item.aware && !item.needs_ident && !over_melee_cap(item)
-        && spare_unload_kind(item, crate::borg_junk::is_swap(st, slot as i32))
+        && (spare_unload_kind(item, crate::borg_junk::is_swap(st, slot as i32))
+            || crate::borg_light::unsuitable_light(st, item))
     {
         if let Some(room) = displace_for(st, slot) { return Some(room); }
         return Some(TownAction { code: DROP_SURPLUS, at: [-1, slot as i64, i64::from(quantity), 0] });

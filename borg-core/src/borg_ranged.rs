@@ -74,6 +74,8 @@ impl Need {
             || i32::from(light.sval) != st.item_val.sv_light_lantern
             || engine::flag_has(&light.flags, OF_NO_FUEL as i32)
             || oil.pval <= 0
+            // borg-reborn-rs (#1589, re-review): no oil for a lantern that gives the class no light.
+            || !crate::borg_light::counts_as_light(st, light)
         {
             return 0;
         }
