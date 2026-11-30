@@ -84,6 +84,12 @@ fn pack_slots(st: &BorgState) -> i32 {
     i32::from(engine::z_info().pack_size) - st.borg.tr(BI_QUIVER_SLOTS)
 }
 
+/// #1597: whether the dungeon cleanups release the reserve stacks other carried
+/// stacks cover (`borg_town_home::released_reserves`).
+pub(crate) fn release_covered_reserves() -> bool {
+    crate::params::value(crate::params::Param::junk_release_covered_reserves) != 0
+}
+
 /// `z_info->pack_size`
 fn pack_size() -> i32 {
     i32::from(engine::z_info().pack_size)
@@ -126,6 +132,12 @@ fn note_desc(st: &mut BorgState, before: &str, i: i32, after: &str) {
     s.extend_from_slice(&desc(&st.items.items[i as usize]));
     s.extend_from_slice(after.as_bytes());
     borg_note_bytes(st, &s);
+}
+
+/// borg-reborn-rs (#1593): the dungeon cleanups leave the healing potions the
+/// restock minimum counts on alone, and drink none of a stack to make room.
+fn keep_restock_potions() -> bool {
+    crate::params::value(crate::params::Param::junk_keep_restock_potions) != 0
 }
 
 /// `OPT(player, birth_randarts)`
@@ -313,6 +325,13 @@ fn borg_consume(st: &mut BorgState, i: i32) -> bool {
     /* Special destruction */
     match u32::from(item.tval) {
         TV_POTION => {
+            // borg-reborn-rs (#1593): not a healing potion the restock minimum
+            // counts on, and not one of several (that frees no slot, so the
+            // cleanup would run again and drink the stack down).
+            if keep_restock_potions() && crate::borg_healing_restock::refuses_quaff_for_room(st, &item) {
+                return false;
+            }
+
             // RESTORE_EXP only helps below max XP (src/effect-handler-general.c:effect_handler_RESTORE_EXP:893-904).
             if sval == v.sv_potion_restore_life {
                 return st.borg.tr(BI_ISFIXEXP) != 0 && borg_quaff_potion(st, sval);
@@ -1307,6 +1326,8 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
     }
 
     let reserves = exploration_first().then(|| crate::borg_town_capability::carried_supplies(st));
+    // #1597: the reserve stacks other carried stacks cover are not held for town.
+    let released = crate::borg_town_home::released_reserves(st);
 
     /* Destroy actual "junk" items */
     for i in 0..pack_size() {
@@ -1317,7 +1338,7 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
         if item.iqty == 0 || crate::borg_light::keep_fuel_stack(st, i as usize)
             || crate::borg_ranged::keep_stack(st, i as usize)
             || keeps_restore_life(st, i as usize, false, false)
-            || crate::borg_town_home::keep_in_dungeon(st, i as usize) // borg-reborn-rs (#1241): retain useful Home candidates until town.
+            || crate::borg_town_home::keep_in_dungeon(st, i as usize, &released) // borg-reborn-rs (#1241): retain useful Home candidates until town; #1597: not a covered reserve.
                 && !crate::borg_light::useless_light(st, &item) { // (#1540, #1589): not a light the class cannot use.
             continue;
         }
@@ -1746,6 +1767,8 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
     // kit loses less without it than without the power-ranked scan's own choice
     // (review of 7c8caf28, P2), or when that scan finds nothing. Same safe-drop
     // conditions as above.
+    // #1597: the reserve stacks other carried stacks cover are not held for town.
+    let released = crate::borg_town_home::released_reserves(st);
     let mut way_drop: Option<(usize, i64, crate::borg_town_capability::Model)> = None;
     if crate::borg_town_utility::make_way_enabled() && !desperate && st.borg.goal.recalling == 0
         && !engine::player_is_shapechanged()
@@ -1758,7 +1781,7 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         // inspections whatever the junk settings.
         let eligible: Vec<(usize, i64)> = occupied.iter().copied().filter(|&i| {
             let item = &st.items.items[i];
-            item.aware && !hole_keeps(st, i, Some(&model), true)
+            item.aware && !hole_keeps(st, i, Some(&model), true, &released)
         }).map(|i| (i, i64::from(st.items.items[i].iqty))).collect();
         if let Some(slot) = model.redundant_pack_stack(&eligible, &occupied) {
             let loss = model.loss_of(crate::borg_town_capability::PACK, slot as i64, i64::from(st.items.items[slot].iqty));
@@ -1790,11 +1813,16 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         if protect_supplies && crate::borg_spare_gear::inspection_pending(st, &item) {
             continue;
         }
+        // borg-reborn-rs (#1593): the healing potions the restock minimum counts on
+        // are never the slot this cleanup gives up, in either pass.
+        if keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, i as usize, i32::from(item.iqty)) {
+            continue;
+        }
 
         /* Skip empty items and legacy keepers. */
         if item.iqty == 0 || !desperate && (crate::borg_light::keep_fuel_stack(st, i as usize)
             || crate::borg_ranged::keep_stack(st, i as usize)
-            || crate::borg_town_home::keep_in_dungeon(st, i as usize))
+            || crate::borg_town_home::keep_in_dungeon(st, i as usize, &released))
             || keeps_restore_life(st, i as usize, true, desperate) {
             continue;
         }
@@ -2049,7 +2077,7 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
 /// weapons while digging, unknown runes, cool stuff (`hole_cool_stuff`) and egos
 /// with an unknown random power. The make-way candidate reads it, so it is never
 /// a stack the scan would keep.
-fn hole_keeps(st: &BorgState, slot: usize, reserves: Option<&crate::borg_town_capability::Model>, protect: bool) -> bool {
+fn hole_keeps(st: &BorgState, slot: usize, reserves: Option<&crate::borg_town_capability::Model>, protect: bool, released: &[usize]) -> bool {
     let item = st.items.items[slot];
     let tval = u32::from(item.tval);
     reserves.is_some_and(|m| m.keeps_exploration_supply(slot, item.iqty))
@@ -2057,7 +2085,10 @@ fn hole_keeps(st: &BorgState, slot: usize, reserves: Option<&crate::borg_town_ca
         || item.iqty == 0
         || crate::borg_light::keep_fuel_stack(st, slot)
         || crate::borg_ranged::keep_stack(st, slot)
-        || crate::borg_town_home::keep_in_dungeon(st, slot)
+        || crate::borg_town_home::keep_in_dungeon(st, slot, released)
+        // Review of #1602 at a8e8a52d (P2): the make-way candidates leave the
+        // restock minimum's potions too, as the regular scan does.
+        || keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, slot, i32::from(item.iqty))
         || keeps_restore_life(st, slot, true, false)
         || item.art_idx != 0
         || tval == TV_FOOD && st.borg.tr(BI_FOOD) < 5
@@ -2135,6 +2166,10 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
         let sval = i32::from(item.sval);
 
         if reserves.as_ref().is_some_and(|m| m.keeps_exploration_supply(i as usize, 1)) {
+            continue;
+        }
+        // borg-reborn-rs (#1593): as in `borg_drop_hole`.
+        if keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, i as usize, i32::from(item.iqty)) {
             continue;
         }
 
