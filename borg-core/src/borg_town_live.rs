@@ -841,7 +841,7 @@ fn lighter_kit(st: &mut BorgState) -> Option<TownAction> {
 }
 
 /// borg-reborn-rs (review of #1476): this visit's departure is trimming.
-fn departure_trimming(st: &BorgState) -> bool {
+pub(crate) fn departure_trimming(st: &BorgState) -> bool {
     st.think.town_live.departure_trim_level == Some(st.borg.time.level)
 }
 
