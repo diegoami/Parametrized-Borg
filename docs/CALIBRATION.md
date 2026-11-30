@@ -4957,6 +4957,27 @@ not asserted to be accurate engine models.
 | `item_use_second_sight` | 0 | flag | 0–1 | `borg_item_use.rs:591` |
 | `item_use_emergency_mushroom` | 0 | flag | 0–1 | `borg_caution.rs:714` |
 | `item_use_restoration_rod` | 0 | flag | 0–1 | `borg_item_use.rs:572` |
+| `item_use_consumables_first` | 0 | flag | 0–1 | `borg_item_use.rs:594` |
+
+`item_use_consumables_first` (#1558, shipped 1) orders the cure chains:
+where a potion or mushroom and a staff or rod meet the same need, the
+consumable is tried first and the device is the fallback
+(`use_order`: each consumable takes the place of the first staff or rod
+written before it that would fire now, carried, charged and within its failure
+limit; devices, spells and activations keep their order among
+themselves). It reorders
+`borg_recover`'s costly stun, cuts and blindness cures and its out-of-danger
+heal (Cure Serious and Critical Wounds before the Rod of Healing), and
+`borg_caution`'s confusion, blindness and poison cures (a Potion of Healing
+before the Staffs of Healing and Curing), Healing Levels 7 to 9 (the Potion of
+Healing in the place of the Staff or Rod of Healing), `borg_recall` (Word of Recall before
+the Rod of Recall) and the Teleportation scroll before the staff in
+`borg_escape`'s Danger Levels 2.1 and 3 (review of #1569). A scroll that
+cannot be read (blind, confused, amnesiac, no light) leaves the device as the
+fallback. Healing Level 6 drinks the Potion of Healing just before the Staff
+of Healing (its equal: 300+m35 HP, the same cures) when Level 7 could, outside
+the end-game reserve; its Rod of Healing and Emergency mushroom keep their
+places, as does the Recall wait. Hypothesis, not measured.
 
 The owner set the shipped value to 1. The Borg uses one item
 from the smallest eligible known stack during a quiet dungeon turn. Each
