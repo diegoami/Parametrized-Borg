@@ -758,28 +758,15 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     replenish_torch_reserve(st, &stock, &mut budget, overloaded_shopping);
     // borg-reborn-rs (#1574): with the gold left, the lesser cures give way to Cure
     // Critical (or Serious) Wounds for the copies those cover: not bought, and the
-    // carried ones sold or dropped while the pack is short of room (owner, 2026-11-30:
-    // "only if there are spare slots, otherwise discard"). Short: fewer free slots than
-    // the departure room (`town_departure_free_slots`) plus the slot the replacement
-    // opens. Review of 30a5f200 (P2, 3): only as many stacks go as that shortfall, the
-    // least worth first (CLW, Neutralize Poison, CSW). The flag is the record's, so a
-    // replay sees it.
+    // carried stacks the tier names (only those the replacement needs the room of:
+    // owner, 2026-11-30, "only if there are spare slots, otherwise discard") sold or
+    // dropped. A Home stack of a capped kind carries only its allowance. The kit and
+    // the candidates are the record's, so a replay sees the tier.
     let tier = crate::borg_town_capability::cure_tier(st, &stock, &budget, &trip, overloaded_shopping);
     if tier.any() {
         let urgent: Vec<usize> = budget.urgent.iter().map(|purchase| purchase.candidate).collect();
+        crate::borg_town_capability::tier_kit(st, &stock, &tier, &mut kit);
         crate::borg_town_capability::tier_stock(&mut stock, &tier, &urgent);
-        let need = crate::borg_town_utility::departure_room().slots.max(0) + tier.opens - budget.pack_slots;
-        if need > 0 {
-            let mut order: Vec<(usize, usize, u8)> = kit.iter().enumerate()
-                .filter(|(_, k)| k.place == Place::Pack && !k.unknown_flavour && !k.home_unwanted)
-                .filter_map(|(i, k)| {
-                    let it = &st.items.items[usize::from(k.slot)];
-                    (it.kind == k.kind && it.aware && tier.discards(u32::from(it.tval), i32::from(it.sval)))
-                        .then(|| (i, tier.discard_rank(i32::from(it.sval)), k.slot))
-                }).collect();
-            order.sort_by_key(|&(_, rank, slot)| (rank, slot));
-            for &(i, _, _) in order.iter().take(need as usize) { kit[i].home_unwanted = true; }
-        }
     }
     let urgent_cost: i64 = budget.urgent.iter().map(|purchase|
         i64::from(stock.candidates[purchase.candidate].price)).sum();

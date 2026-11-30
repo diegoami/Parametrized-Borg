@@ -7866,17 +7866,23 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
     weight and pack slots past the departure room (a new stack opens a slot), and,
     for the Home's copies, a Home move left (`acquirable`). `exploration_restock`
     counts without the weight allowance, which it buys past.
-  - From `town_ccw_only_gold`: when CCW covers the reserve (counting the room the
-    lesser stacks free), no CSW, CLW or Neutralize Poison is bought; otherwise CSW
-    and then CLW get only the copies CCW leaves, on the offers the count found
-    acquirable. From `town_no_clw_gold`: CLW only for what CCW and CSW leave. The
-    allowances are on the candidates (shop and Home), so a replay sees them; an
-    urgent purchase keeps its copies; `exploration_restock` applies them too.
-  - **Carried copies:** a kind given up entirely may go. While the pack has fewer
-    free slots than the departure room (`town_departure_free_slots`) plus the slot
-    the replacement opens, that many stacks are marked `home_unwanted`, CLW first,
-    then Neutralize Poison, then CSW. An unwanted pack stack is the first pack
-    disposal, sold or dropped. The Home's copies are left. A hypothesis, not measured.
+  - **Covered:** from `town_ccw_only_gold`, CCW alone; from `town_no_clw_gold`, CCW
+    and CSW. When covered, the lesser kinds (CSW, CLW and Neutralize Poison; from
+    `town_no_clw_gold` only CLW) are not bought, at a shop or from the Home.
+  - **Carried copies** (owner: "only if there are spare slots, otherwise discard"):
+    the fewest carried lesser stacks go, the least worth first (CLW, Neutralize
+    Poison, CSW), whose slots and weight let the replacement fit past the departure
+    room; with room to spare, none. They are marked `home_unwanted` and are the first
+    pack disposal, sold or dropped. When no number of them makes the replacement fit,
+    the reserve counts as not covered.
+  - **Not covered:** nothing carried goes, and the lesser kinds keep the copies of
+    the first plan that fills the most of the reserve on today's room (CCW, then CSW,
+    then CLW; CSW then CLW; CLW alone), on the offers that plan acquires.
+  - The allowances are on the candidates, and on a Home stack's `home_room` carry,
+    which a withdrawal does not exceed; both are in the plan record, so a replay sees
+    the tier. An urgent purchase keeps its copies. `exploration_restock` drops the
+    offers it would refuse before the tier, and counts without the weight allowance.
+    A hypothesis, not measured.
 
 - **`town_multicure_percent`** (#1504; compiled 0, **shipped 24**; per class
   with `@<class>`). Above 0 a Rod or Staff of Curing or of Healing, or a Mushroom of Fast Recovery or Clear Mind (the

@@ -1029,6 +1029,23 @@ fn exploration_restock(st: &BorgState) -> Option<TownAction> {
     if stock.candidates.is_empty() {
         return None;
     }
+    // borg-reborn-rs (#1574, review of 48e12f72, P2, 4): an offer the selector below
+    // would refuse is dropped first, so it neither counts as the healing tier's
+    // replacement nor takes a cap's room.
+    for c in &mut stock.candidates {
+        let (shop, slot) = (usize::from(c.shop), usize::from(c.slot));
+        let item = &st.store.shops[shop].ware[slot];
+        let price = crate::engine::store_stock(&st.access, shop).get(slot)
+            .filter(|offer| offer.carry_capacity() > 0)
+            .map(|offer| if shop == BORG_HOME { 0 } else { offer.purchase_quote(shop) });
+        if !item.aware || item.cursed || acquisition_room(st, item.tval, item.kind) == 0
+            || buy_rejected(st, c.shop as i16, slot)
+            || shop == BORG_HOME && home_moved(st, item, true)
+            || price.is_none_or(|price| !borg_town_loadout::affordable(st, shop, price))
+        {
+            c.qty = 0;
+        }
+    }
     crate::borg_town_capability::cap_stock(st, &mut stock);
     // borg-reborn-rs (#1574, review of df3b50ff, P2, 5): the healing tier holds here
     // too, so this restock does not buy or take a lesser cure the planner would not.
