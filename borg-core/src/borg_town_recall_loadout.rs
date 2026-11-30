@@ -349,7 +349,7 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
     // Native messaging may ask for keys while the synthetic kit is installed.
     if SETUP.load(Relaxed) == 1 { return; }
     let excess = match case {
-        "full-home" | "full-pack" | "no-storage" | "restore" | "deposit-failed" => 104,
+        "full-home" | "full-pack" | "full-pack-quiver" | "no-storage" | "restore" | "deposit-failed" => 104,
         "trim" => 188,
         _ => panic!("unknown town loadout fixture {case}"),
     };
@@ -362,7 +362,7 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
         SETUP.store(1, Relaxed);
         let has_whip = case != "no-storage";
         let gold = if has_whip { 24_223 } else { 0 };
-        engine::setup_test_town_loadout(st, excess, has_whip, case == "full-pack", gold, false, true, false, false, false, false);
+        engine::setup_test_town_loadout(st, excess, has_whip, case.starts_with("full-pack"), gold, false, true, false, false, false, false);
         crate::borg_item::borg_find_all_items(st);
         crate::borg_trait::borg_notice(st, true);
         SETUP.store(2, Relaxed);
@@ -380,7 +380,7 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
             assert_eq!(trim.map(|slot| st.items.items[slot].iqty), Some(37), "reserve {reserve}: {:?}", quiver());
         }
         let free = Facts::of(st).pack_capacity - crate::borg_town_stock::pack_slots_used_of(pack(st));
-        assert_eq!(free == 0, case == "full-pack");
+        assert_eq!(free == 0, case.starts_with("full-pack"));
         if case == "no-storage" {
             crate::borg_town_live::choose(st);
             assert!(!pending(st), "no legal Home deposit exists");
@@ -417,6 +417,16 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
             std::process::exit(0);
         }
         return;
+    }
+    if st.borg.tr(BI_RECALL) > 0 && case == "full-pack-quiver" {
+        // #1652: the full pack's slot for Recall comes from the quiver's extra
+        // allocation (57 missiles, two pack slots), not from the mace: the
+        // mace stays worn and the quiver keeps one allocation.
+        assert_eq!(st.items.items[inven_wield() as usize].weight, 180);
+        let missiles = st.borg.tr(BI_AMISSILES);
+        assert!((1..=40).contains(&missiles), "{missiles} missiles");
+        println!("#1652 town loadout passed: {case}");
+        std::process::exit(0);
     }
     if st.borg.tr(BI_RECALL) > 0 {
         assert_eq!(st.items.items[inven_wield() as usize].weight, 30);
