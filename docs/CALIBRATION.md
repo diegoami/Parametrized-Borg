@@ -9451,7 +9451,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:737` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:742` |
 
 ### Drops from clear floor (#1397)
 
@@ -9465,7 +9465,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1549` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1559` |
 
 ### Spare lanterns (#1413)
 
@@ -9778,7 +9778,7 @@ identified spares.
 |---|---:|---|---|---|
 | `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2608` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
-| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:264` |
+| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:269` |
 
 The removal establishes the control for the paired pilot of the #1264
 redesign. [Handover](handover/2026-11-25-1265-remove-sandal-flag.md)
@@ -10410,7 +10410,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:863` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:814` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:819` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
