@@ -9593,8 +9593,21 @@ remain independent.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:131` |
-| `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:135` |
+| `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:182` |
+| `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:186` |
+| `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:134` |
+| `restock_healing_repeat_turns` | 0 | game turns | 0–1000000 | `borg_healing_restock.rs:216` |
+
+#1593: the dungeon pack cleanups (`borg_drop_hole`, `borg_drop_slow`) used to
+count a Cure Light Wounds stack as junk beside the Staves of Cure Light Wounds
+(the town's reserve is in HP, the staves' charges included; the restock rule
+counts potions), and `borg_consume` drank one potion of a stack that stayed in
+its slot. `junk_keep_restock_potions` makes both leave the potions the
+restock minimum counts on; the first pass of the full-pack cleanup then finds
+nothing and the second ranks every other stack, the ones `keep_in_dungeon`
+holds for town included. `restock_healing_repeat_turns` holds a return that
+repeats the last one too soon, with no new maximum depth, as after a failed
+visit, and notes `# Restock loop`. Not measured (RULES 14).
 
 The additive `healing_potions` field in `trace-core.jsonl` counts the
 known healing potions observed before the Borg's decision. It is available
@@ -9776,7 +9789,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2608` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2630` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10409,7 +10422,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:863` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:876` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:824` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)

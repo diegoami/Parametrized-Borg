@@ -128,6 +128,12 @@ fn note_desc(st: &mut BorgState, before: &str, i: i32, after: &str) {
     borg_note_bytes(st, &s);
 }
 
+/// borg-reborn-rs (#1593): the dungeon cleanups leave the healing potions the
+/// restock minimum counts on alone, and drink none of a stack to make room.
+fn keep_restock_potions() -> bool {
+    crate::params::value(crate::params::Param::junk_keep_restock_potions) != 0
+}
+
 /// `OPT(player, birth_randarts)`
 fn randarts() -> bool {
     engine::player_opt(OPT_birth_randarts)
@@ -313,6 +319,13 @@ fn borg_consume(st: &mut BorgState, i: i32) -> bool {
     /* Special destruction */
     match u32::from(item.tval) {
         TV_POTION => {
+            // borg-reborn-rs (#1593): not a healing potion the restock minimum
+            // counts on, and not one of several (that frees no slot, so the
+            // cleanup would run again and drink the stack down).
+            if keep_restock_potions() && crate::borg_healing_restock::refuses_quaff_for_room(st, &item) {
+                return false;
+            }
+
             // RESTORE_EXP only helps below max XP (src/effect-handler-general.c:effect_handler_RESTORE_EXP:893-904).
             if sval == v.sv_potion_restore_life {
                 return st.borg.tr(BI_ISFIXEXP) != 0 && borg_quaff_potion(st, sval);
@@ -1747,6 +1760,11 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         if protect_supplies && crate::borg_spare_gear::inspection_pending(st, &item) {
             continue;
         }
+        // borg-reborn-rs (#1593): the healing potions the restock minimum counts on
+        // are never the slot this cleanup gives up, in either pass.
+        if keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, i as usize, i32::from(item.iqty)) {
+            continue;
+        }
 
         /* Skip empty items and legacy keepers. */
         if item.iqty == 0 || !desperate && (crate::borg_light::keep_fuel_stack(st, i as usize)
@@ -2052,6 +2070,10 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
         let sval = i32::from(item.sval);
 
         if reserves.as_ref().is_some_and(|m| m.keeps_exploration_supply(i as usize, 1)) {
+            continue;
+        }
+        // borg-reborn-rs (#1593): as in `borg_drop_hole`.
+        if keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, i as usize, i32::from(item.iqty)) {
             continue;
         }
 
