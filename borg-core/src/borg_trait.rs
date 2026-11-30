@@ -667,10 +667,8 @@ fn borg_notice_ammo(st: &mut BorgState, slot: i32) {
     {
         let mut t = tr(st);
 
-        /* number of inventory slots the quiver used  */
-        if slot >= quiver_start() {
-            t[BI_QUIVER_SLOTS] += 1;
-        }
+        /* number of inventory slots the quiver used: counted once for the
+         * whole quiver (`borg_notice_equipment`, #1622), not once per entry */
 
         /* total up the weight of the items */
         t[BI_WEIGHT] += i32::from(borg_item_weight(&item));
@@ -1851,6 +1849,14 @@ fn borg_notice_equipment(st: &mut BorgState) {
     for i in quiver_start()..quiver_end() {
         borg_notice_ammo(st, i);
     }
+
+    /* #1622 (A3·1): the pack slots the quiver takes are the game's
+     * (obj-gear.c:pack_slots_used): ceil(units / quiver_slot_size), a thrown
+     * weapon counting `thrown_quiver_mult` units, not one slot per entry. Two
+     * ammunition kinds in one 40-unit block take one slot, so the inventory
+     * scan (`PACK_SLOTS`) no longer stops one stack short. */
+    let quiver_slots = crate::borg_town_packing::reserved(st);
+    tr(st)[BI_QUIVER_SLOTS] = quiver_slots;
 }
 
 /// The food part of the inventory scan (C's `case TV_FOOD:`, also reached

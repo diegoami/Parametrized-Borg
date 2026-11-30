@@ -747,6 +747,14 @@ pub(crate) fn shop_overloaded() -> bool {
     crate::params::value(crate::params::Param::town_shop_overloaded) == 1
 }
 
+/// #1621: the weight does not bind the healing tier (`cure_tier`'s
+/// `unlimited_weight`) where the solve has no weight limit: overloaded
+/// shopping, and the carry cost, which prices the load instead of the
+/// `carry / 2` allowance. The planner and the healing refill both ask this.
+pub(crate) fn tier_weight_unlimited() -> bool {
+    shop_overloaded() || crate::borg_town_carry::enabled()
+}
+
 pub(crate) fn unload_on_arrival(st: &BorgState) -> bool {
     active(st) && st.cfg(BORG_TOWN_NO_STORES) == 0
         && crate::params::value(crate::params::Param::town_shop_overloaded) == 2
@@ -1131,6 +1139,48 @@ fn exploration_restock(st: &BorgState) -> Option<TownAction> {
     }).min_by_key(|(rank, _)| *rank).map(|(_, route)| route)
 }
 
+/// #1620 (A1·4, A4·3): the `(shop, slot)` offers the healing tier leaves
+/// copies of, for the healing refill (`borg_healing_restock::purchase_among`):
+/// the stock as the planner builds it (`borg_town_shadow::evaluate_for`), the
+/// tier computed on the uncapped stock with the planner's weight policy
+/// (overloaded shopping or the carry cost, `#1621`) and a Home stack counted
+/// only while it is available (aware, not stored or moved this visit, not
+/// refused, not retained gear, room for it), then the caps. `None` while the
+/// tier is off. It does not rebuild the planner's live caps of the wares
+/// (`cap_torch`, the weight capacity), the try-on slot costs or the unsuitable
+/// kinds, so it can leave an offer the planner dropped for those reasons.
+pub(crate) fn healing_tier_offers(st: &BorgState) -> Option<Vec<(usize, usize)>> {
+    use crate::borg_town_stock::{Candidate, Stock};
+    let mut stock = Stock::of(st);
+    let mut class = stock.candidates.iter().map(|c| c.class).max().unwrap_or(0).saturating_add(1);
+    for (slot, item) in st.store.shops[BORG_HOME].ware.iter().enumerate() {
+        if item.iqty == 0 { continue; }
+        let available = item.aware && acquisition_room(st, item.tval, item.kind) > 0
+            && !buy_rejected(st, BORG_HOME as i16, slot)
+            && !home_moved(st, item, true)
+            && !retained_home_gear(st, slot);
+        // As the planner's own Home candidates: a stack of its own, which takes a
+        // pack slot unless the pack already holds a stack it merges into.
+        let joins = crate::engine::store_stock(&st.access, BORG_HOME).get(slot)
+            .is_some_and(|offer| offer.merge_capacity() >= 1);
+        stock.candidates.push(Candidate {
+            shop: BORG_HOME as u8, slot: slot as u8, kind: item.kind, tval: item.tval, sval: item.sval,
+            price: 0, qty: i32::from(available), weight: i32::from(item.weight),
+            slots_cost: i32::from(!joins), stack_count: 0, class,
+        });
+        class = class.saturating_add(1);
+    }
+    let trip = crate::borg_town_usefulness::Trip::of(st);
+    let budget = crate::borg_town_budget::Budget::of(st, &stock, &trip);
+    let tier = crate::borg_town_capability::cure_tier(st, &stock, &budget, &trip, tier_weight_unlimited());
+    if !tier.any() { return None; }
+    let urgent: Vec<usize> = budget.urgent.iter().map(|purchase| purchase.candidate).collect();
+    crate::borg_town_capability::tier_stock(&mut stock, &tier, &urgent);
+    crate::borg_town_capability::cap_stock(st, &mut stock);
+    Some(stock.candidates.iter().filter(|c| c.qty > 0)
+        .map(|c| (usize::from(c.shop), usize::from(c.slot))).collect())
+}
+
 fn copies_under_weight_limit(allowance: i64, weight: i16) -> i32 {
     if allowance < 0 {
         0
@@ -1296,7 +1346,7 @@ fn choose_plan(st: &mut BorgState) -> bool {
     // Finish shopping normally while carrying unidentified potions. A
     // purchase may identify the stack before the planner can sell it.
     if matches!(a.code, action::BUY | action::BUY_FOR_HOME | action::TAKE_HOME | action::LEAVE) {
-        if let Some(refill) = crate::borg_healing_restock::purchase(st).filter(|_| {
+        if let Some(refill) = crate::borg_healing_restock::purchase_among(st, Some(a), || healing_tier_offers(st)).filter(|_| {
             a.code == action::LEAVE || !crate::borg_healing_restock::carries_unknown_potion(st)
         }) {
             return set_action(st, refill);
