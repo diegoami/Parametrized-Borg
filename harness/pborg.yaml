@@ -2417,6 +2417,21 @@ borg_param_kit_leave_danger_percent: 0
 # #1214: return for a short healing reserve when town can cover the deficit.
 borg_param_restock_healing: 1
 borg_param_restock_healing_min_potions: 2
+# #1593: the pack cleanups in the dungeon (a full pack, an overweight one) never
+# drop or drink a healing potion stack that restock_healing_min_potions counts on,
+# and never drink one potion of a stack of several (that frees no slot, so the
+# cleanup ran again and drank the stack down). A full pack then gives up its
+# least valuable other stack, the ones the first pass leaves for town included.
+# A fix of an observed defect, shipped on (RULES 28), not measured; 0 = the
+# earlier play, where a Ranger drank one of its two potions at full HP and went
+# back to town for a third, again and again. Needs restock_healing.
+borg_param_junk_keep_restock_potions: 1
+# #1593: a return to town for a short healing reserve (not an empty one) that
+# starts within this many game turns of the previous one, with no new maximum
+# depth, is held (the restock waits for gold, as after a failed visit) and
+# noted "# Restock loop". The loop of #1593 came round every 1500 to 2500 game
+# turns. 0 = no check. Needs restock_healing.
+borg_param_restock_healing_repeat_turns: 5000
 borg_param_kit_restock: 0
 borg_param_kit_start_reserve: 0
 borg_param_kit_money_first: 0

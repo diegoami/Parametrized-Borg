@@ -2,7 +2,7 @@
 use crate::borg_headers::borg_h::BORG_TOWN_NO_STORES;
 use crate::borg_headers::borg_item_h::borg_item;
 use crate::borg_headers::borg_trait_h::{
-    BI_CDEPTH, BI_FOOD, BI_GOLD, BI_ISCUT, BI_ISPOISONED, BI_LIGHT, BI_RECALL,
+    BI_CDEPTH, BI_FOOD, BI_GOLD, BI_ISCUT, BI_ISPOISONED, BI_LIGHT, BI_MAXDEPTH, BI_RECALL,
 };
 use crate::borg_store::BORG_HOME;
 use crate::borg_think_dungeon::GOAL_BORE;
@@ -32,6 +32,9 @@ pub(crate) struct Restock {
     route_attempt: Option<(i32, i32)>,
     stair_commit: Option<u32>,
     town: TownSupply,
+    /// #1593: the game turn and the maximum depth when the last return for
+    /// healing started.
+    last_return: Option<(i32, i32)>,
 }
 
 #[derive(Default)]
@@ -72,6 +75,17 @@ impl TownSupply {
 }
 
 impl Restock {
+    /// #1593: whether a return starting at game turn `now` repeats the last one
+    /// too soon: within `window` game turns of it (0 = never), and with no new
+    /// maximum depth in between. A restock that works needs more than that
+    /// between two trips; a loop does not.
+    fn repeats_return(&self, now: i32, max_depth: i32, window: i32) -> bool {
+        window > 0
+            && self.last_return.is_some_and(|(then, deepest)| {
+                (0..window).contains(&now.wrapping_sub(then)) && max_depth <= deepest
+            })
+    }
+
     fn observe_reserve(&mut self, held: i32, minimum: i32, gold: i32) {
         let old = self.phase;
         self.phase = match old {
@@ -128,6 +142,42 @@ pub(crate) fn carried_potions(st: &BorgState) -> i32 {
         .sum()
 }
 
+/// #1593: whether taking `copies` of a healing potion stack out of the pack
+/// leaves fewer than `minimum` potions in it (the same count that sends the
+/// Borg back to town).
+fn removal_spends_minimum(held: i32, copies: i32, minimum: i32) -> bool {
+    held - copies < minimum
+}
+
+/// #1593: whether drinking one potion of a stack of `copies` to make room
+/// is refused: it frees no slot unless it is the last copy, and it spends the
+/// minimum unless the other potions keep it.
+fn quaff_for_room_spends_minimum(held: i32, copies: i32, minimum: i32) -> bool {
+    copies > 1 || removal_spends_minimum(held, 1, minimum)
+}
+
+/// #1593: with `junk_keep_restock_potions` (read by the caller, in
+/// `borg_junk`), the pack cleanups (`borg_drop_hole`, `borg_drop_slow`) leave a
+/// healing potion stack alone when removing its `copies` would leave fewer
+/// potions than the restock minimum.
+pub(crate) fn keeps_for_restock(st: &BorgState, slot: usize, copies: i32) -> bool {
+    let item = &st.items.items[slot];
+    enabled(st)
+        && item.aware
+        && healing_potion(st, item)
+        && removal_spends_minimum(carried_potions(st), copies, minimum())
+}
+
+/// #1593: `borg_consume` does not drink this healing potion to destroy it:
+/// the stack has more than one copy (the slot stays full) or the minimum would
+/// go.
+pub(crate) fn refuses_quaff_for_room(st: &BorgState, item: &borg_item) -> bool {
+    enabled(st)
+        && item.aware
+        && healing_potion(st, item)
+        && quaff_for_room_spends_minimum(carried_potions(st), i32::from(item.iqty), minimum())
+}
+
 fn enabled(st: &BorgState) -> bool {
     value(Param::restock_healing) != 0 && st.cfg(BORG_TOWN_NO_STORES) == 0
 }
@@ -153,9 +203,30 @@ pub(crate) fn observe_dungeon(st: &mut BorgState) {
     let restock = &mut st.think_dungeon.healing_restock;
     let old = restock.phase;
     restock.observe_reserve(held, minimum(), gold);
-    if matches!(old, Phase::Returning { .. }) && restock.phase == Phase::Stocked {
+    let new = restock.phase;
+    if matches!(old, Phase::Returning { .. }) && new == Phase::Stocked {
         clear_stair_route(st);
     } else if !matches!(old, Phase::Returning { .. }) && returning(st) {
+        let (now, deepest) = (engine::game_turn(), st.borg.tr(BI_MAXDEPTH));
+        let window = value(Param::restock_healing_repeat_turns);
+        let restock = &mut st.think_dungeon.healing_restock;
+        // A depletion (no potion left) always returns: only a shortfall is held.
+        if held > 0 && restock.repeats_return(now, deepest, window) {
+            // #1593: the last trip was too recent to have been spent on
+            // anything: hold, as after a failed visit. Noted once.
+            restock.phase = Phase::Deferred;
+            if old != Phase::Deferred {
+                crate::borg_io::borg_note(
+                    st,
+                    &format!(
+                        "# Restock loop: a second return for healing within {window} game turns and no deeper; holding ({held}/{} carried)",
+                        minimum()
+                    ),
+                );
+            }
+            return;
+        }
+        restock.last_return = Some((now, deepest));
         crate::borg_io::borg_note(
             st,
             &format!(
@@ -333,6 +404,41 @@ fn town_offers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cleanup_leaves_the_potions_the_minimum_counts_on() {
+        // #1593: the Ranger's two Cure Light Wounds, minimum two.
+        assert!(removal_spends_minimum(2, 2, 2), "the whole stack");
+        assert!(removal_spends_minimum(2, 1, 2), "one potion of it");
+        // Other healing stacks keep the minimum: this one may go.
+        assert!(!removal_spends_minimum(5, 3, 2));
+        assert!(removal_spends_minimum(5, 4, 2));
+        // A stack of 35 is never the whole reserve to give away.
+        assert!(removal_spends_minimum(35, 35, 2));
+    }
+
+    #[test]
+    fn a_potion_is_drunk_for_room_only_as_the_last_copy_with_the_minimum_kept() {
+        // #1593: drinking one of a stack frees no slot, so the cleanup ran
+        // again and drank the whole stack (52 potions in the #1583 replay).
+        assert!(quaff_for_room_spends_minimum(35, 35, 2));
+        assert!(quaff_for_room_spends_minimum(2, 2, 2));
+        // A lone copy while other stacks hold the minimum.
+        assert!(!quaff_for_room_spends_minimum(3, 1, 2));
+        // The lone copy of a short reserve.
+        assert!(quaff_for_room_spends_minimum(2, 1, 2));
+    }
+
+    #[test]
+    fn a_second_return_soon_after_the_first_without_going_deeper_is_a_loop() {
+        let restock = Restock { last_return: Some((4_743_737, 17)), ..Default::default() };
+        // The cycle of #1593: the next return came 2,521 game turns later.
+        assert!(restock.repeats_return(4_746_258, 17, 5000));
+        assert!(!restock.repeats_return(4_746_258, 18, 5000), "a new maximum depth");
+        assert!(!restock.repeats_return(4_751_000, 17, 5000), "a long time later");
+        assert!(!restock.repeats_return(4_746_258, 17, 0), "the check is off");
+        assert!(!Restock::default().repeats_return(4_746_258, 17, 5000), "no return yet");
+    }
 
     #[test]
     fn refill_uses_cheapest_stacks_and_requires_enough_observed_stock() {
