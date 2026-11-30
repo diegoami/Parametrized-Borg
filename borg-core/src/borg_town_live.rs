@@ -318,6 +318,9 @@ pub struct LiveState {
     // borg-reborn-rs (#1239): remember confirmed trims for this visit.
     pending_quiver_trim: Option<(u32, u32, bool)>, // Item kind, previous carried count, and whether to log the measured result.
     trimmed_quiver_kinds: Vec<u32>,
+    /// borg-reborn-rs (#1652): the stacks of the allocation trim's set still
+    /// to drop this visit, in order (`allocation_trim`).
+    allocation_trim: Vec<QuiverStack>,
     /// #859: the level clock (`time.level`, when the current level was
     /// entered) at the last departure-room note. A town visit starts on
     /// arriving in town, so this notes once a visit; two departures with no
@@ -831,25 +834,62 @@ fn enchanted_quiver_trim(st: &BorgState, required_weight: i64) -> Option<TownAct
         .map(|slot| quiver_drop(st, slot))
 }
 
+/// borg-reborn-rs (#1652): the `at[3]` of a quiver drop the allocation trim
+/// queued. The executor lets only this drop through at a
+/// `town_quiver_trim_reserve` of 0 (review of #1653): the other quiver trims
+/// keep that setting's "0 disables the trim".
+const ALLOCATION_TRIM: i64 = 1652;
+
+/// borg-reborn-rs (#1652): a quiver stack of a set the allocation trim is
+/// dropping: its kind, bonuses and copies, to find it again after the
+/// quiver is re-sorted.
+type QuiverStack = (u32, i64, i64, u8);
+
+fn quiver_stack(item: &borg_item) -> QuiverStack {
+    (item.kind, i64::from(item.to_h), i64::from(item.to_d), item.iqty)
+}
+
 /// borg-reborn-rs (#1652): the planner left a slot-opening purchase out for
 /// want of a pack slot (`LivePlan::slot_value`): the extra quiver allocation
 /// whose shots are worth the least, at the class's percent
 /// (`town_quiver_extra_slot_percent`), gives way if they are worth less than
-/// that purchase (`borg_town_quiver::release_one_allocation`). One whole
-/// stack a think; the next think plans again. Never below the class reserve
-/// or the trip's exploration supply, never the quiver's first allocation.
+/// that purchase (`borg_town_quiver::release_one_allocation`). Never below
+/// the class reserve or the trip's exploration supply, never the quiver's
+/// last allocation. The set is held until every stack of it is dropped,
+/// weakest first, one a think (review of #1653: a set abandoned half-way
+/// would spend stacks and free no slot); it is let go only when a stack of it
+/// is no longer in the quiver as it was.
 fn allocation_trim(st: &mut BorgState, slot_value: i64) -> Option<TownAction> {
-    let (slot, release) = allocation_release(st, slot_value)?;
-    borg_note(st, &format!("# Quiver gives way: {} stack(s) free an allocation (shots worth {}, the slot {})",
-        release.entries.len(), release.loss, slot_value));
-    Some(quiver_drop(st, slot))
+    if !crate::borg_town_quiver::enabled() { st.think.town_live.allocation_trim.clear(); return None; }
+    let start = crate::borg_item::quiver_start() as usize;
+    let end = crate::borg_item::quiver_end() as usize;
+    let find = |st: &BorgState, stack: QuiverStack| (start..end.min(st.items.items.len()))
+        .find(|&slot| st.items.items[slot].iqty > 0 && quiver_stack(&st.items.items[slot]) == stack);
+    let pending = std::mem::take(&mut st.think.town_live.allocation_trim);
+    let (slot, left, note) = if let Some((&next, rest)) = pending.split_first() {
+        // A stack of the set no longer as it was: the set is let go.
+        let Some(slot) = find(st, next).filter(|_| rest.iter().all(|&s| find(st, s).is_some())) else { return None };
+        (slot, rest.to_vec(), format!("# Quiver gives way: dropping the next stack, {} left after it", rest.len()))
+    } else {
+        let (slots, release) = allocation_release(st, slot_value)?;
+        let stacks: Vec<QuiverStack> = slots.iter().map(|&slot| quiver_stack(&st.items.items[slot])).collect();
+        (slots[0], stacks[1..].to_vec(), format!(
+            "# Quiver gives way: {} stack(s) free an allocation (shots worth {} at the class's percent, the slot {}); dropping the weakest, {} left after it",
+            release.entries.len(), release.loss, slot_value, stacks.len() - 1))
+    };
+    st.think.town_live.allocation_trim = left;
+    borg_note(st, &note);
+    let mut drop = quiver_drop(st, slot);
+    drop.at[3] = ALLOCATION_TRIM;
+    Some(drop)
 }
 
-/// The quiver slot `allocation_trim` drops first, and the whole release.
-fn allocation_release(st: &BorgState, slot_value: i64) -> Option<(usize, crate::borg_town_quiver::Release)> {
+/// The quiver slots of the set `allocation_trim` drops, weakest first, and
+/// the whole release.
+fn allocation_release(st: &BorgState, slot_value: i64) -> Option<(Vec<usize>, crate::borg_town_quiver::Release)> {
     use crate::borg_town_quiver::{extra_percent, release_one_allocation, reserve, Entry};
     use crate::headers::list_tvals_h::{TV_ARROW, TV_BOLT, TV_SHOT};
-    if !crate::borg_town_quiver::enabled() || slot_value <= 0 { return None; }
+    if slot_value <= 0 { return None; }
     let start = crate::borg_item::quiver_start() as usize;
     let quiver = st.items.items.get(start..crate::borg_item::quiver_end() as usize)?;
     let sizes = crate::engine::z_info();
@@ -872,7 +912,7 @@ fn allocation_release(st: &BorgState, slot_value: i64) -> Option<(usize, crate::
         (!supplies.keeps_exploration_supplies(&removed)).then(|| supplies.removal_loss_of(&removed))
     };
     let release = release_one_allocation(&entries, u32::from(sizes.quiver_slot_size), reserve(), extra_percent(), slot_value, loss)?;
-    Some((start + release.entries[0], release))
+    Some((release.entries.iter().map(|&i| start + i).collect(), release))
 }
 
 /// borg-reborn-rs (#1577, review of #1583, P2): with the carry cost, a quiver
@@ -1747,13 +1787,16 @@ pub fn execute_outside(st: &mut BorgState) -> bool {
     }
     if slot >= crate::borg_item::quiver_start() as usize {
         let reserve = crate::params::value(crate::params::Param::town_quiver_trim_reserve);
-        // #1652: the allocation trim drops whole stacks with the reserve at 0 too.
-        if reserve == 0 && !crate::borg_town_quiver::enabled() || a.at[2] != qty { clear(st); return false; }
+        // #1652 (review of #1653): only the allocation trim's own drop runs at
+        // a reserve of 0; it keeps its own floor (`borg_town_quiver::reserve`).
+        let allocation = a.at[3] == ALLOCATION_TRIM && crate::borg_town_quiver::enabled();
+        if reserve == 0 && !allocation || a.at[2] != qty { clear(st); return false; }
         // borg-reborn-rs (#1397): never drop from a shop entrance or stairs.
         let (enchanted, kind) = (item.to_h != 0 || item.to_d != 0, item.kind);
         if let Some(stepped) = drop_floor_step(st) { clear(st); return stepped; }
         // borg-reborn-rs (#1239): settle the trim from refreshed inventory.
-        if shop_overloaded() || enchanted {
+        // #1652: an allocation trim's kind is not bought back this visit either.
+        if shop_overloaded() || enchanted || allocation {
             st.think.town_live.pending_quiver_trim = Some((kind, carried_kind(st, kind), enchanted));
         }
         if enchanted {

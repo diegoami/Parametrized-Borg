@@ -265,7 +265,7 @@ borg_param_town_quiver_trim_reserve: 40
 # allocation gives way in town to a purchase the pack has no slot for, and a
 # top-up into one is worth less. Per class by shooting skill at CL25
 # (class.txt skill-shoot base + increment x 25 / 10, against the Ranger's
-# 72 + 112). A hypothesis, not measured. 100 = off (the Ranger).
+# 184 = 72 + 45 x 25 / 10). A hypothesis, not measured. 100 = off (the Ranger).
 borg_param_town_quiver_extra_slot_percent: 100
 # #1256: unload on arrival, try a lighter loadout, then shop within the allowance.
 borg_param_town_shop_overloaded: 2

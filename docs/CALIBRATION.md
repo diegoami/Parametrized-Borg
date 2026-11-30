@@ -9420,8 +9420,8 @@ cannot be selected. Zero disables this trim.
 ## Extra quiver allocations by shooting skill (#1652)
 
 Angband charges the quiver one pack slot per 40 units of all its entries
-together (`constants.txt` `carry-cap:quiver-slot-size`,
-`obj-gear.c:pack_slots_used`): 124 shots in eight stacks take four slots, and
+together (`constants.txt:138` `carry-cap:quiver-slot-size`,
+`obj-gear.c:pack_slots_used:257-295`): 124 shots in eight stacks take four slots, and
 dropping a stack frees one only when the units left fall below a multiple of
 40. The CL25 Mage of #1652 carried 124 sling shots (51.8 lb) and fired four in
 the last 100,000 game ticks; its 30-shot trim reserve is a floor and leaves
@@ -9430,7 +9430,11 @@ room for any stock above it.
 `town_quiver_extra_slot_percent` is the share of its value that ammunition
 keeps once it lies past the quiver's first allocation and the class reserve
 (the largest of `town_quiver_trim_reserve`, `town_ranger_arrows_max` and
-`town_ranged_reserve`). Below 100 it is read twice
+`town_ranged_reserve`: they mean different things, a floor of shots, the
+Ranger's soft value cap and a shots-or-flasks trip requirement, but the
+existing trims already floor the shots at their largest, and the allocation
+trim keeps that floor so it never drops what another rule counts on; as
+shipped only the trim reserve is set below the Ranger, which runs this off). Below 100 it is read twice
 (`borg_town_quiver.rs`):
 
 - **Giving way.** When the town planner leaves a slot-opening purchase out for
@@ -9438,13 +9442,20 @@ keeps once it lies past the quiver's first allocation and the class reserve
   the most that purchase adds over its group's choice, net of the slot's
   opportunity cost (`borg_town_shadow::blocked_slot_value`; an ammunition
   purchase does not count). The cheapest set of whole quiver stacks whose
-  removal lowers the quiver by exactly one allocation is then dropped, one
-  stack a think, if its loss on the supply model at the class's percent is
-  below that value. Only known ordinary ammunition (no ego, artifact, curse
-  or inscription) is eligible; a set never cuts into the reserve, the trip's
-  exploration targets or the first allocation; of sets with the same loss the
-  weaker shots go. A stack whose removal leaves as many allocations earns
-  nothing. The trimmed kind is not bought back on the same visit (#1239).
+  removal frees at least one allocation, keeping one, is then dropped if its
+  loss on the supply model at the class's percent is below that value. The
+  set is held until all of it is dropped, weakest stack first, one a think
+  (it is let go only if a stack of it changes). Only known ordinary
+  ammunition (no ego, artifact, curse or inscription) is eligible; a set never
+  cuts into the reserve or the trip's exploration targets; of sets with the
+  same loss the weaker shots go. A stack whose removal leaves as many
+  allocations earns nothing, and a quiver of one stack never gives way (whole
+  stacks only: the drop inscribes the stack `borg ignore`). Its drop is
+  marked, so only it runs at a `town_quiver_trim_reserve` of 0, and the kind
+  is not bought back on the same visit (`pending_quiver_trim`, set for it in
+  every mode). In the loadout modes (`town_shop_overloaded` 0 and 1) it runs
+  before the #1239 Recall-first exchange; the native case `full-pack-quiver`
+  covers it, and the #1239 cases pin it off.
 - **Buying.** The copies of a purchase that land past the first allocation
   and the reserve are worth the class's percent of what they add
   (`Packing::extra_copies`), so a cheap top-up into an extra allocation loses
@@ -9452,17 +9463,16 @@ keeps once it lies past the quiver's first allocation and the class reserve
   the reserve as two more `packing` fields, only when on.
 
 Shipped per class by shooting skill at CL25 (`skill-shoot` base + increment ×
-25 / 10, against the Ranger's 72 + 112; a unit test checks the values against
+25 / 10, against the Ranger's 184 = 72 + 45 × 25 / 10; a unit test checks the values against
 `class.txt`): Warrior 90, Mage 30, Druid 62, Priest 46, Necromancer 30,
 Paladin 67, Rogue 76, Ranger 100 (off), Blackguard 39. A hypothesis, not
 measured (RULES 14, 28). Not covered: the dungeon's full-pack drop
 (`borg_drop_hole`) and the Home withdrawals of the make-way rule (#1556), which
-do not consider quiver allocations; partial stacks are not dropped (the
-drop inscribes the whole stack `borg ignore`).
+do not consider quiver allocations; partial stacks are not dropped.
 
 | parameter | default | shipped | unit | range | source |
 |---|---:|---|---|---|---|
-| `town_quiver_extra_slot_percent` | 100 | 100; per class above | percent | 0–100 | `borg_town_quiver.rs:32` |
+| `town_quiver_extra_slot_percent` | 100 | 100; per class above | percent | 0–100 | `borg_town_quiver.rs:35` |
 
 ## Town-arrival unloading and weight-limited shopping (#1256)
 
@@ -9499,7 +9509,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:747` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:750` |
 
 ### Drops from clear floor (#1397)
 
@@ -9513,7 +9523,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1704` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1744` |
 
 ### Spare lanterns (#1413)
 
@@ -10512,7 +10522,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:960` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:895` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:935` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10809,7 +10819,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2210` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2253` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 

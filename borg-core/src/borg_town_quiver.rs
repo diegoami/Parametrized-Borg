@@ -1,8 +1,9 @@
 //! borg-reborn-rs (#1652): the quiver's extra pack allocations.
 //!
 //! Angband charges the quiver one pack slot per `quiver_slot_size` units
-//! (40, `lib/gamedata/constants.txt:137-138`), on the units of all its
-//! entries together (`obj-gear.c:pack_slots_used`): eight stacks holding 124
+//! (40, `lib/gamedata/constants.txt:138` `carry-cap:quiver-slot-size`), on the
+//! units of all its entries together (`obj-gear.c:pack_slots_used:257-295`; a
+//! thrown weapon counts `thrown-quiver-mult`, 5, a copy): eight stacks holding 124
 //! shots take four slots, not eight, and dropping one stack frees a slot only
 //! when the units left fall below a multiple of 40.
 //!
@@ -15,10 +16,12 @@
 //! * **giving way** ([`release_one_allocation`]): in town, when the planner
 //!   left a slot-opening purchase out for want of a pack slot
 //!   (`borg_town_shadow::LivePlan::slot_value`), the cheapest set of whole
-//!   quiver stacks whose removal lowers the quiver by one allocation goes,
-//!   if its shooting value at the class's percent is below what the slot
-//!   buys. Removing a stack that leaves the quiver in as many allocations
-//!   frees nothing and earns nothing.
+//!   quiver stacks whose removal frees at least one allocation goes, if its
+//!   shooting value at the class's percent is below what the slot buys.
+//!   Removing a stack that leaves the quiver in as many allocations frees
+//!   nothing and earns nothing. Whole stacks only: the drop inscribes the
+//!   stack `borg ignore`, which a partial drop would leave on the copies
+//!   kept, so a quiver of one stack never gives way.
 //! * **buying** (`borg_town_packing::Packing::extra`): the copies of a
 //!   purchase that land past the first allocation and the reserve are worth
 //!   the class's percent of their value, so a low-value top-up into an extra
@@ -36,9 +39,14 @@ pub(crate) fn enabled() -> bool {
     extra_percent() < 100
 }
 
-/// The usable shots the quiver trims never cut into: the town trim reserve,
-/// the Ranger soft cap and the ranged reserve, as
-/// `borg_junk::town_enchanted_quiver_surplus` counts them.
+/// The usable shots the quiver trims never cut into: the largest of the town
+/// trim reserve (a floor of shots), the Ranger's soft cap (shots each worth
+/// the same up to it) and the ranged reserve (shots or flasks priced as a
+/// trip requirement). These mean different things, but the existing trims
+/// (`borg_junk::town_enchanted_quiver_surplus`, #1556) already floor the shots
+/// at their largest, and the allocation trim keeps the same floor so that it
+/// never drops below what another rule of the kit counts on. As shipped,
+/// only the trim reserve is set below the Ranger, which runs this off.
 pub(crate) fn reserve() -> i64 {
     i64::from(value(Param::town_quiver_trim_reserve)
         .max(value(Param::town_ranger_arrows_max))
@@ -46,7 +54,7 @@ pub(crate) fn reserve() -> i64 {
         .max(0))
 }
 
-/// The allocations `units` quiver units take (`obj-gear.c:pack_slots_used`).
+/// The allocations `units` quiver units take (`obj-gear.c:pack_slots_used:257-295`).
 pub(crate) fn allocations(units: u32, block: u32) -> u32 {
     units.div_ceil(block.max(1))
 }
@@ -82,8 +90,8 @@ pub(crate) struct Entry {
     pub rank: i64,
 }
 
-/// The trim [`release_one_allocation`] chose: the quiver entries to drop and
-/// their shooting value at the class's percent.
+/// The trim [`release_one_allocation`] chose: the quiver entries to drop,
+/// weakest shots first, and their shooting value at the class's percent.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Release {
     pub entries: Vec<usize>,
@@ -95,9 +103,10 @@ pub(crate) struct Release {
 /// tried.
 const SEARCH: usize = 12;
 
-/// The whole stacks whose removal frees one pack slot the quiver takes: the
-/// set that lowers its allocations by one, keeps at least one allocation and
-/// `reserve` usable shots, and loses the least shooting value (`loss` of the
+/// The whole stacks whose removal frees a pack slot the quiver takes: the
+/// set that lowers its allocations by one or more (review of #1653: a large
+/// stack may free two), keeps at least one allocation and `reserve` usable
+/// shots, and loses the least shooting value (`loss` of the
 /// set, scaled to `percent`; None for a set that may not go), then the
 /// weakest shots, then the fewest units.
 /// `None` when the quiver takes one allocation or none, when no such set
@@ -116,12 +125,11 @@ pub(crate) fn release_one_allocation(entries: &[Entry], block: u32, reserve: i64
     pool.truncate(SEARCH);
     let mut best: Option<((i64, i64, u32, Vec<usize>), Release)> = None;
     for mask in 1u32..(1 << pool.len()) {
-        let mut set: Vec<usize> = (0..pool.len()).filter(|b| mask & (1 << b) != 0).map(|b| pool[b]).collect();
-        set.sort_unstable();
+        // `pool` is in rank order: the set's weakest stack comes first.
+        let set: Vec<usize> = (0..pool.len()).filter(|b| mask & (1 << b) != 0).map(|b| pool[b]).collect();
         let removed: u32 = set.iter().map(|&i| entries[i].units).sum();
-        // Crossing exactly one boundary: a set that would take two
-        // allocations away is never the cheapest way to free one.
-        if removed < need || allocations(units - removed, block) != have - 1 { continue; }
+        // At least one allocation freed, and one kept.
+        if removed < need || allocations(units - removed, block) == 0 { continue; }
         let kept = usable - set.iter().map(|&i| i64::from(entries[i].usable)).sum::<i64>();
         if kept < reserve { continue; }
         let Some(loss) = loss(&set) else { continue };
@@ -183,11 +191,21 @@ mod tests {
         let mut only_weak = q.clone();
         for e in only_weak.iter_mut().take(3) { e.eligible = false; }
         assert_eq!(release_one_allocation(&only_weak, 40, 0, 50, 1, free), None);
+        // One large stack may free two allocations and still be the only way.
+        let q = vec![Entry { eligible: false, ..entry(30, 9) }, entry(60, 5)];
+        let r = release_one_allocation(&q, 40, 0, 50, 1, free).expect("the large stack frees a slot");
+        assert_eq!(r.entries, vec![1]);
+        // A quiver of one stack never gives way: it would be emptied.
+        assert_eq!(release_one_allocation(&[entry(60, 5)], 40, 0, 0, 1_000, free), None);
         // Three stacks of 2 that need 5 units: two stacks are not enough.
         let q = vec![entry(40, 9), entry(2, 1), entry(2, 2), entry(2, 3)];
         // 46 units, two allocations: 6 must go, so all three weak stacks.
         let r = release_one_allocation(&q, 40, 0, 50, 1, free).expect("a slot is freed");
-        assert_eq!(r.entries, vec![1, 2, 3]);
+        assert_eq!(r.entries, vec![1, 2, 3], "the weakest stack first");
+        // Ranked weakest first, whatever their quiver order.
+        let q = vec![entry(40, 9), entry(2, 3), entry(2, 1), entry(2, 2)];
+        let r = release_one_allocation(&q, 40, 0, 50, 1, free).unwrap();
+        assert_eq!(r.entries, vec![2, 3, 1]);
     }
 
     /// The weakest shots go first when the model prices the sets alike, and
