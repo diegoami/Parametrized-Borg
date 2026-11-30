@@ -33,7 +33,7 @@ pub(crate) struct Restock {
     stair_commit: Option<u32>,
     town: TownSupply,
     /// #1593: the game turn and the maximum depth when the last return for
-    /// healing started.
+    /// healing reached town.
     last_return: Option<(i32, i32)>,
 }
 
@@ -226,7 +226,6 @@ pub(crate) fn observe_dungeon(st: &mut BorgState) {
             }
             return;
         }
-        restock.last_return = Some((now, deepest));
         crate::borg_io::borg_note(
             st,
             &format!(
@@ -321,6 +320,7 @@ pub(crate) fn observe_town(st: &mut BorgState) {
         .map(|(_, _, price, count)| (price, count))
         .collect();
     offers.sort_unstable_by_key(|&(price, _)| price);
+    let arrival = (engine::game_turn(), st.borg.tr(BI_MAXDEPTH));
     let restock = &mut st.think_dungeon.healing_restock;
     restock.stair_commit = None;
     restock.town = TownSupply {
@@ -328,6 +328,12 @@ pub(crate) fn observe_town(st: &mut BorgState) {
         departure_gold: gold,
         departure_stock: held,
     };
+    // #1593 (CI of #1596): the repeat window starts when a return for healing
+    // reaches town, not when it starts: a walk cancelled in the dungeon (the
+    // reserve came back) was no trip, and a later shortfall still returns.
+    if matches!(restock.phase, Phase::Returning { .. }) {
+        restock.last_return = Some(arrival);
+    }
     restock.phase = match restock.phase {
         Phase::Returning { .. } | Phase::Shopping | Phase::Deferred => Phase::Shopping,
         _ if held > 0 => Phase::Stocked,
