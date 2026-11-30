@@ -1589,6 +1589,13 @@ borg_param_town_home_melee_spares: 2
 # one-third supply goal.
 borg_param_town_home_slot_groups: 1
 
+# Let Home ranking retain stacks in unused slots from the other group.
+borg_param_town_home_borrow_free: 1
+
+# Transfer one gear slot to supplies at each of DL31–34, then keep 12 slots
+# in each group. 0 keeps the fixed slot budgets.
+borg_param_town_home_shift_depth_step: 1
+
 # #1417: bank the consumables the next depth gates ask the pack for (Teleportation,
 # Healing, Speed, ...) at Home from max depth 5, top them up below target and
 # bring the pack up to a gate before Recall (docs/CALIBRATION.md). Shipped on
