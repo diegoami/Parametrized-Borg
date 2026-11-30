@@ -2498,6 +2498,21 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             model.curves[cap][if it.place == Place::Pack { 3 } else { 4 }] += n * i64::from(it.qty);
         }
     }
+    // borg-reborn-rs (#1655, `town_digger_one`): the kit leaves the active
+    // swaps out (`borg_town_shadow::kit_of`, #1315), so a digger carried as
+    // the weapon swap (`swap_digger_tunnel`) was no DIG supply and the plan
+    // bought a Shovel that `digger_keep_best` dropped at once. The swap's
+    // digging counts as carried; it is no supply row, so no disposition
+    // sells or stores it.
+    if let Some(kit) = kit.filter(|_| param(Param::town_digger_one) != 0) {
+        let pack_end = crate::borg_item::inven_wield() as usize;
+        for slot in (0..pack_end).filter(|&slot| crate::borg_junk::is_swap(st, slot as i32)) {
+            let item = &st.items.items[slot];
+            if item.iqty == 0 || kit.iter().any(|it| it.place == Place::Pack && usize::from(it.slot) == slot) { continue; }
+            let dig: i64 = supplies(item, &ctx, (PACK, slot)).into_iter().filter(|&(cap, _)| cap == DIG).map(|(_, n)| n).sum();
+            model.curves[DIG][3] += dig * i64::from(item.iqty);
+        }
+    }
     let pack_end = crate::borg_item::inven_wield() as usize;
     let quiver = crate::borg_item::quiver_start() as usize;
     let start = if kit.is_some() { pack_end } else { 0 };
