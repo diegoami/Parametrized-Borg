@@ -801,6 +801,15 @@ pub fn borg_backup_swap(st: &mut BorgState, p: i32) -> bool {
         /* Wear it */
         borg_keypress(st, keycode_t::from(b'w'));
         borg_keypress(st, swap_letter(swap));
+        let left = inven_left();
+        let right = inven_right();
+        // The equipment prompt only appears when both rings are occupied.
+        if st.items.items.get(swap as usize).is_some_and(|item| u32::from(item.tval) == TV_RING)
+            && st.items.items[left as usize].iqty != 0
+            && st.items.items[right as usize].iqty != 0
+        {
+            borg_keypress(st, letter(left - inven_wield()));
+        }
 
         /* Did something */
         return true;
