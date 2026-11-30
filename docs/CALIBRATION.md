@@ -9398,6 +9398,54 @@ one at that point. Not measured by the zoo.
 |---|---|---|---|---|
 | `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1059` |
 
+### Partial torches burn first (#1546)
+
+The wear routines value a Wooden Torch of Brightness (`LIGHT_2` and a `LIGHT`
+modifier of 1) above the plain torch that burns, so `borg_wear_stuff` swapped
+it in and left the displaced torch, with 4,028 turns, in the pack (Cemetery PR
+#180). A copy split off a stack keeps its own timeout and stacks only with an
+equal one (`obj-pile.c:object_stackable`), so each partly burnt torch takes a
+slot of its own; the replacement then lit the brightest torch (#1235: the
+shortest at that brightness), and the partial torches waited.
+
+With `light_burn_partial_torches` (owner, #1546: "use the shorter torches"),
+no torch, brighter or not, replaces a clean torch still burning in the light
+slot, in `borg_wear_stuff` and in the best-equipment plan alike
+(`borg_light::torch_waits`). When a torch is the light to wear, the shortest
+partly burnt clean torch (below `fuel_torch`, `obj-make.c:860`) is lit before
+a full torch of any brightness (`best_light`); a Wooden Torch of Brightness
+waits until the partial torches are burnt, at radius 2 meanwhile. A torch
+with unknown runes (`{??}`, `needs_ident`) is still tried on, over a burning
+torch or ahead of the partial ones (owner: "try the unknown torch"): wielding
+it teaches its runes, and the torch it displaced is then a partial one. A cursed
+worn torch, or one with a curse rune, can still be replaced, and a brighter
+lantern or a permanent light is worn as before. No torch is dropped. Not
+measured by the zoo.
+
+| parameter | default | unit | range | source |
+|---|---|---|---|---|
+| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1320` |
+
+With `light_drop_partial_torches` (owner, #1546: "dump half consumed, plain
+torches ... if they are wielding better light sources"), a plain partly used
+torch (clean, known, no artifact, ego or inscription, below `fuel_torch`) is
+dropped, the shortest first, while the worn light is better: clean, lit, not
+running out, and brighter (a Torch or Lantern of Brightness), or a lantern or a
+permanent light at least as bright. It goes only while the light left meets the
+light goal (`fuel_goal`): a permanent light always does; a lantern counts its
+fuel, the spare lanterns and the oil it can pour in (`lantern_fuel_on_hand`)
+and the other torches; a brighter torch its own fuel and the other torches. A
+lantern without oil keeps its backup torches (#1263). The dungeon drops it
+under the usual safe-drop check (`borg_drop_inferior_spare`, beside the empty
+lantern shell); the town releases it through `surplus_light`, sold first.
+Both switches ship on: `light_burn_partial_torches` keeps a burning torch in
+place, so the drop applies once a lantern, a permanent light or a brighter torch
+is worn. Not measured by the zoo.
+
+| parameter | default | unit | range | source |
+|---|---|---|---|---|
+| `light_drop_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1075` |
+
 ### Recall-first trial
 
 Set `town_shop_overloaded = 0` and a positive
@@ -10385,3 +10433,13 @@ values the nearest living victim, healing and the danger across legal landings.
 Dispel Life scores living monsters in view. Dark Spear scores each monster
 on its beam. Set the switch to 0 to compare with the previous targeting and
 scoring. The native fixture runs both settings.
+
+## Blackguard Leap into Battle (#1517)
+
+`attack_leap_min_damage` is 10 HP in compiled defaults and the shipped
+`harness/pborg.yaml`, per the owner’s direction on 2026-11-29. A value of
+0 disables the spell. The ordinary planner uses its HP estimate and the
+focused planner converts the floor to millihitpoints for its expected
+damage. Both compute landing and blow count from the same route.
+The historical Phase P2 table records the old message-feedback parameter
+at its original snapshot.
