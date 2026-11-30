@@ -1944,6 +1944,23 @@ impl CarriedObject<'_> {
         }
     }
 
+    /// #1573 (third review of #1578): whether `quantity` copies of this stack,
+    /// split as the deposit command would, merge into the Home stack `home`, as
+    /// store.c:store_check_num asks for the Home (847: `object_mergeable` in
+    /// `OSTACK_PACK` mode, obj-pile.c:512).
+    pub fn merges_into(self, home: StoreObject<'_>, quantity: i32) -> bool {
+        use crate::headers::object_h::object;
+        extern "C" {
+            fn object_mergeable(obj1: *const object, obj2: *const object, mode: u32) -> bool;
+        }
+        const OSTACK_PACK: u32 = 0x02; // obj-pile.h:32
+        with_object_quantity(self.0, quantity, |split| {
+            // SAFETY: the Home stack and the temporary split are live for this query.
+            unsafe { object_mergeable(home.0, split, OSTACK_PACK) }
+        })
+        .unwrap_or(false)
+    }
+
     /// Check the store's capacity for the same quantity the command would split.
     pub fn store_accepts_quantity(self, shop: usize, quantity: i32) -> bool {
         use crate::headers::{object_h::object, store_h::{store, stores}};

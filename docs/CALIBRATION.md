@@ -1593,8 +1593,8 @@ idea ... target the mobile one"; "I would put them already on".
 | `caution_stairs_clean_path` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:1139` |
 | `caution_stairs_block_danger_percent` | 50 | percent | 0–10000 | `borg_caution.rs:1140` |
 | `caution_immobile_step_to_exit` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:2224` |
-| `attack_mobile_threat_first` | 0 (shipped 1) | flag | 0–1 | `borg_fight_attack.rs:6208` |
-| `attack_mobile_threat_percent` | 50 | percent | 0–10000 | `borg_fight_attack.rs:6209` |
+| `attack_mobile_threat_first` | 0 (shipped 1) | flag | 0–1 | `borg_fight_attack.rs:6200` |
+| `attack_mobile_threat_percent` | 50 | percent | 0–10000 | `borg_fight_attack.rs:6201` |
 
 ## Ranger arrows: a soft cap, then a diminishing curve (#716)
 
@@ -6782,8 +6782,8 @@ hash is recorded in run configuration. No shipped profile values change.
 | --- | --- | --- | --- | --- |
 | `decurse_spell_fail` | 40 | percent | 0–100 | `borg_item_decurse.rs:65` |
 | `enchant_spell_fail` | 65 | percent | 0–100 | `borg_item_enchant.rs:172` |
-| `enchant_brand_spell_fail` | 65 | percent | 0–100 | `borg_item_enchant.rs:606` |
-| `enchant_plain_target` | 8 | bonus | 0–20 | `borg_item_enchant.rs:96` |
+| `enchant_brand_spell_fail` | 65 | percent | 0–100 | `borg_item_enchant.rs:555` |
+| `enchant_plain_target` | 8 | bonus | 0–20 | `borg_item_enchant.rs:99` |
 | `enchant_ammo_target` | 10 | bonus | 0–20 | `borg_item_enchant.rs:391` |
 | `enchant_min_shooter_power` | 3 | multiplier | 0–10 | `borg_item_enchant.rs:389` |
 | `enchant_ammo_min_quantity` | 5 | count | 1–255 | `borg_item_enchant.rs:373` |
@@ -6947,7 +6947,7 @@ Word of Recall, weight 5).
 | `town_departure_free_slots` | 0 | slots | 0–23 | `borg_town_utility.rs:315` |
 | `town_store_keep_min` | 0 | copies | 0–99 | `borg_town_utility.rs:347` |
 | `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:286` |
-| `town_recall_curve_scale_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1520` |
+| `town_recall_curve_scale_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1511` |
 
 ## Word of Recall on shallow trips (#984)
 
@@ -7588,11 +7588,11 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_decay_percent` | 80 | percent | 0–100 | `borg_town_capability.rs:2120` |
 | `town_staple_clw` | 0 | copies | 0–99 | `borg_town_capability.rs:2124` |
 | `town_staple_csw` | 0 | copies | 0–99 | `borg_town_capability.rs:2125` |
-| `town_staple_ccw` | 0 | copies | 0–99 | `borg_town_capability.rs:1996` |
-| `town_staple_phase` | 0 | copies | 0–99 | `borg_town_capability.rs:2002` |
+| `town_staple_ccw` | 0 | copies | 0–99 | `borg_town_capability.rs:1987` |
+| `town_staple_phase` | 0 | copies | 0–99 | `borg_town_capability.rs:1993` |
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1791` |
-| `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:2004` |
-| `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:2005` |
+| `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:1995` |
+| `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:1996` |
 | `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:5321` |
 
 ## A monster at 0 HP is alive (#975)
@@ -8024,11 +8024,11 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 | `town_multicure_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2048` |
 | `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2696` |
 | `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2697` |
-| `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1964` |
-| `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:1965` |
-| `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:1965` |
-| `town_device_detect` | 5 | charges | 1–99 | `borg_town_capability.rs:1966` |
-| `town_device_control` | 5 | charges | 1–99 | `borg_town_capability.rs:1966` |
+| `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1955` |
+| `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:1956` |
+| `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:1956` |
+| `town_device_detect` | 5 | charges | 1–99 | `borg_town_capability.rs:1957` |
+| `town_device_control` | 5 | charges | 1–99 | `borg_town_capability.rs:1957` |
 | `town_device_escape_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1899` |
 
 ## Black Market access and town reserves (#1103)
@@ -8146,7 +8146,7 @@ These are P9 candidates. The shipped settings are neutral during P8.
 | `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:5749` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1524` |
 | `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:5329` |
-| `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1976` |
+| `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1967` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1518` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:260` |
 | `town_stat_trade_margin_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:337` |
@@ -9451,7 +9451,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:740` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:742` |
 
 ### Drops from clear floor (#1397)
 
@@ -9465,7 +9465,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1549` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1559` |
 
 ### Spare lanterns (#1413)
 
@@ -9778,7 +9778,7 @@ identified spares.
 |---|---:|---|---|---|
 | `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2608` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
-| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:264` |
+| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:269` |
 
 The removal establishes the control for the paired pilot of the #1264
 redesign. [Handover](handover/2026-11-25-1265-remove-sandal-flag.md)
@@ -10410,7 +10410,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:863` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:814` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:819` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10541,3 +10541,50 @@ focused planner converts the floor to millihitpoints for its expected
 damage. Both compute landing and blow count from the same route.
 The historical Phase P2 table records the old message-feedback parameter
 at its original snapshot.
+
+## Unload spare equipment in town (#1573)
+
+With `town_unload_spares` the live town planner clears the pack's spare
+equipment at the first chance of a visit, before the arrival unload and the
+urgent purchases (`borg_town_live::unload_spare`). Before it, the gear
+cleanup (`organize_gear`) waited behind every urgent purchase, and a regular
+backup stayed in the pack whenever Home had no room. The step first runs
+that ranked cleanup (wear an upgrade, make Home room for a backup under the
+#1435 budget, release what the plan releases, an identified piece to Home
+first), then takes each pack piece of an equipment slot (weapons,
+launchers, armour, rings, amulets) still carried, except:
+
+- the active weapon or armour swap (`borg_junk::is_swap`);
+- the upgrade the ranked gear plan wears next, and while that upgrade waits
+  any piece that beats the worn one (`gear_plan`);
+- one copy of a stack that beats the worn piece while a full pack keeps the
+  plan from wearing it (review of #1578), also when the ranked cleanup
+  (the melee cap included) would release every copy: the other copies leave,
+  and with one left the plan wears it;
+- lights (their fuel and light reserve, #1546), diggers (the engine wields a
+  carried one to tunnel, cmd-cave.c:534-583), throwing weapons (#1200), the
+  One Ring, and a piece with an inscription of the player's own.
+
+Where it goes:
+
+| piece | first | else |
+|---|---|---|
+| identified | Home (`STORE`), while Home takes it: the native store has room, the #1435 budget has a free gear slot or the deposit merges into a Home stack (the engine's own `object_mergeable` in `OSTACK_PACK` mode, as store.c:847 asks for the Home), keeps it inside and has moves left | dropped; a melee weapon the #1416 cap releases is sold or given to a shop first |
+| unidentified (`needs_ident` or unaware) | the first shop that takes it by the native buy lists (store.txt:43-87: the General Store and the Armoury also take cloaks; the Black Market takes anything), whose sale teaches its runes (store.c:532-534 and 1948-1952, 0 gold under `birth_no_selling`) | dropped |
+
+A melee weapon the #1416 cap releases does not go to Home: the cap counts
+Home and pack together. A refused deposit or sale is remembered for the
+visit (`sale_rejected`), so the next decision drops the piece, and a piece
+stored this visit is not released from Home again before the visit ends. The
+step needs the ranked gear plan (`town_gear_home_backups`) and is off while
+the Recall-first loadout is on (`town_shop_overloaded` 0 or 1 with
+`town_loadout_power_loss`), which wears a lighter carried piece. Owner rule
+of 2026-11-30, shipped on in `harness/pborg.yaml` as the fix of an observed
+defect (RULES 28); not measured. 0 restores the earlier cleanup. Recorded
+case: Borg Cemetery [PR #184](https://github.com/diegoami/borg-cemetery/pull/184).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_unload_spares` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
+
+[Handover](handover/2026-11-30-1573-unload-spares.md)

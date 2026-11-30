@@ -580,7 +580,7 @@ pub(crate) fn teaches_on_sale(item: &borg_item) -> bool {
 /// The inscription holds only the game's own tags. obj-desc.c:
 /// obj_desc_inscrip joins the player's note and those tags with ", "
 /// inside one pair of braces.
-fn game_tags_only(desc: &[core::ffi::c_char]) -> bool {
+pub(crate) fn game_tags_only(desc: &[core::ffi::c_char]) -> bool {
     let desc: Vec<u8> = desc.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
     let Some(open) = desc.iter().position(|&c| c == b'{') else { return true; };
     let inner = desc[open + 1..].split(|&c| c == b'}').next().unwrap_or(&[]);
