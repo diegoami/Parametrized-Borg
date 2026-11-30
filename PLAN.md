@@ -62,7 +62,7 @@ as history; M1's engine tree and harness came from borg-rs and are replaced in E
 
 The POC showed that a Borg built here from first principles does not beat
 borg-rs. The repository now hosts **borg-rs's decision core**
-(`borg-core/`, vendored at borg-rs v12, now at `8c5d000a`, `borg-core/PIN`;
+(`borg-core/`, vendored at borg-rs v12, now at `62899a63`, tag `4.2.6-impact-v16`, #1585, `borg-core/PIN`;
 docs/SPEC.md §2 amendment) with **errands** around it (docs/archive/ERRANDS.md; retired 2026-11-27, #1339). The
 engine is upstream `c14fa18b` (#1591; `574b618c` until 2026-11-30, #724; `42cd156ac`, the commit borg-rs plays,
 until 2026-11-20, #216). borg-rs's core is the one that plays: shipped in
