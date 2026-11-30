@@ -179,6 +179,14 @@ commented:
 The shipped values are the ones the zoo measures, so a value you change is
 your own experiment.
 
+Your `pborg.yaml` is laid over the shipped settings built into the
+executable: a setting your file does not have keeps its shipped value. A
+file from an earlier release, or one with only the few settings you
+changed, therefore still gets every setting added since. A `borg_param_`
+setting your file sets for one class replaces the shipped values of that
+setting for every class. To play your file alone, with every missing
+setting at its compiled value, add `borg_profile_base: none`.
+
 ### What you can change
 
 | To change | Edit in `pborg.yaml` |

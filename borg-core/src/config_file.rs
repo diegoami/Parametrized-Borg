@@ -27,10 +27,12 @@ pub fn borg_txt_setting(name: &str) -> Option<String> {
     borg_txt_setting_with_source(name).0
 }
 
-/// Also report whether the setting came from the embedded profile.
+/// Also report whether the setting came from the embedded profile (#1559),
+/// including a key the run's file leaves to the built-in layer (#1648).
 pub(crate) fn borg_txt_setting_with_source(name: &str) -> (Option<String>, bool) {
-    let (text, embedded) = load_settings().unwrap_or_else(|error| config_file_error(error));
-    (find_setting(&text, name), embedded)
+    let settings = load_settings().unwrap_or_else(|error| config_file_error(error));
+    let embedded = settings.shipped.contains(&group_of(name));
+    (find_setting(&settings.text, name), embedded)
 }
 
 /// Leave reporting to the strict loader when a probe runs before initialization.
@@ -119,28 +121,116 @@ pub(crate) fn yaml_settings(text: &str) -> Result<String, String> {
 }
 
 pub(crate) fn borg_txt_contents() -> Result<String, String> {
-    load_settings().map(|(text, _)| text)
+    load_settings().map(|settings| settings.text)
 }
 
-fn load_settings() -> Result<(String, bool), String> {
+/// The run's settings as the line readers see them, and the groups
+/// (`group_of`) that came from the built-in profile.
+#[derive(Debug, PartialEq)]
+struct Settings {
+    text: String,
+    shipped: std::collections::BTreeSet<String>,
+}
+
+fn load_settings() -> Result<Settings, String> {
     let path = borg_txt_path(engine::path_build_user(1024, PBORG_CONFIG))?;
     read_settings(&path)
 }
 
-fn read_settings(path: &std::path::Path) -> Result<(String, bool), String> {
+fn read_settings(path: &std::path::Path) -> Result<Settings, String> {
     let parse = |text: &str| yaml_settings(text).map_err(|error| format!("{}: {error}", path.display()));
     match std::fs::read_to_string(path) {
-        Ok(text) => parse(&text).map(|settings| (settings, false)),
+        Ok(text) => layer(&parse(&text)?, &parse(SHIPPED_CONFIG)?).map_err(|error| format!("{}: {error}", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             static WARN: std::sync::Once = std::sync::Once::new();
-            let settings = parse(SHIPPED_CONFIG)?;
+            let text = parse(SHIPPED_CONFIG)?;
             WARN.call_once(|| {
                 eprintln!("borg-reborn-rs: {} is missing; using the built-in PBorg profile", path.display());
             });
-            Ok((settings, true))
+            let shipped = setting_lines(&text).0.into_iter().map(|(group, _)| group).collect();
+            Ok(Settings { text, shipped })
         }
         Err(error) => Err(format!("{}: cannot read configuration: {error}", path.display())),
     }
+}
+
+/// borg-reborn-rs (#1648): the key that layers a run's file over the
+/// built-in profile. `shipped` (the default): every setting the file does
+/// not set keeps its shipped value; `none`: the file alone, every setting it
+/// lacks at its compiled value (the harness's `BORG_CORE_OVERRIDES=off`).
+const PROFILE_BASE: &str = "borg_profile_base";
+
+/// borg-reborn-rs (#1648): what a line sets, for layering. A core parameter
+/// in any scope (`<name>`, `<name>@<class>`, `<name>__<race>`, a legacy
+/// per-class alias) is one group, as is a setting with its class lines: a
+/// file that sets a parameter for one class replaces the shipped values of
+/// that parameter for every class, as a set common value already replaces
+/// the compiled per-class defaults (params.rs `parse`). Lower case: the
+/// setting readers ignore case.
+fn group_of(name: &str) -> String {
+    let lower = name.trim().to_ascii_lowercase();
+    if let Some(param) = lower.strip_prefix("borg_param_") {
+        return match crate::params::setting_group(param) {
+            Some(base) => format!("borg_param_{base}"),
+            None => lower,
+        };
+    }
+    let base = lower.split_once('@').map(|(base, _)| base).or_else(|| {
+        lower.rsplit_once("__").filter(|(_, scope)| crate::params::is_scope_suffix(scope)).map(|(base, _)| base)
+    });
+    base.unwrap_or(&lower).to_string()
+}
+
+/// The `name = value` lines of a settings text by group, in order, and its
+/// formula section (everything from its first line on), if any.
+fn setting_lines(text: &str) -> (Vec<(String, &str)>, Option<&str>) {
+    let (settings, formulas) = match text.find("[BEGIN FORMULA SECTION]") {
+        Some(at) => (&text[..at], Some(&text[at..])),
+        None => (text, None),
+    };
+    let lines = settings
+        .lines()
+        .filter_map(|line| line.split_once('=').map(|(name, _)| (group_of(name), line)))
+        .collect();
+    (lines, formulas)
+}
+
+/// borg-reborn-rs (#1648): the run's file over the built-in profile. A
+/// shipped line stays unless the file sets its group; the file's formula
+/// section, if any, is the only one (the shipped profile has none).
+fn layer(file: &str, shipped: &str) -> Result<Settings, String> {
+    let (file_lines, formulas) = setting_lines(file);
+    let mut base = None;
+    let mut text = String::new();
+    let mut set = std::collections::BTreeSet::new();
+    for (group, line) in &file_lines {
+        if group == PROFILE_BASE {
+            let value = line.split_once('=').map_or("", |(_, v)| v.trim());
+            base = Some(match value.to_ascii_lowercase().as_str() {
+                "shipped" => true,
+                "none" => false,
+                _ => return Err(format!("{PROFILE_BASE}: expected shipped or none, got {value:?}")),
+            });
+            continue;
+        }
+        set.insert(group.clone());
+        text.push_str(line);
+        text.push('\n');
+    }
+    let mut from_shipped = std::collections::BTreeSet::new();
+    if base.unwrap_or(true) {
+        for (group, line) in setting_lines(shipped).0 {
+            if !set.contains(&group) {
+                text.push_str(line);
+                text.push('\n');
+                from_shipped.insert(group);
+            }
+        }
+    }
+    if let Some(formulas) = formulas {
+        text.push_str(formulas);
+    }
+    Ok(Settings { text, shipped: from_shipped })
 }
 
 #[cfg(test)]
@@ -150,7 +240,7 @@ fn borg_txt_setting_at(path: &std::path::Path, name: &str) -> Option<String> {
 
 #[cfg(test)]
 pub(crate) fn borg_txt_value_at(path: &std::path::Path, name: &str) -> Result<Option<String>, String> {
-    Ok(find_setting(&read_settings(path)?.0, name))
+    Ok(find_setting(&read_settings(path)?.text, name))
 }
 
 fn find_setting(text: &str, name: &str) -> Option<String> {
@@ -189,9 +279,12 @@ mod tests {
     fn missing_config_uses_shipped_settings_but_read_and_utf8_errors_fail() {
         let root = config_test_dir();
         let path = root.join("pborg.yaml");
-        assert_eq!(read_settings(&path).unwrap(), (yaml_settings(SHIPPED_CONFIG).unwrap(), true));
+        let missing = read_settings(&path).unwrap();
+        assert_eq!(missing.text, yaml_settings(SHIPPED_CONFIG).unwrap());
+        assert!(missing.shipped.contains("borg_scary_list"));
+        // #1648: an empty file is layered on the built-in profile too.
         std::fs::write(&path, "").unwrap();
-        assert_eq!(read_settings(&path).unwrap(), (String::new(), false));
+        assert_eq!(read_settings(&path).unwrap(), missing);
         std::fs::write(&path, "# comment\nborg_reborn_core: 1\n").unwrap();
         assert_eq!(borg_txt_setting_at(&path, "borg_reborn_core"), Some("1".into()));
         std::fs::write(&path, b"borg_reborn_core: 1\n# \xff").unwrap();
@@ -232,5 +325,69 @@ mod tests {
         assert_eq!(result.status.code(), Some(2), "{:?}", result);
         assert!(String::from_utf8_lossy(&result.stderr).contains("cannot read configuration"));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// #1648: a partial file keeps its own values and takes every other
+    /// setting from the built-in profile, without a duplicate line.
+    #[test]
+    fn a_partial_file_is_layered_on_the_shipped_profile() {
+        let shipped = yaml_settings(SHIPPED_CONFIG).unwrap();
+        let file = yaml_settings("borg_param_town_departure_free_slots: 5\nborg_trip_policy: 0\n").unwrap();
+        let layered = layer(&file, &shipped).unwrap();
+        assert_eq!(find_setting(&layered.text, "borg_param_town_departure_free_slots"), Some("5".into()));
+        assert_eq!(find_setting(&layered.text, "borg_trip_policy"), Some("0".into()));
+        assert_eq!(find_setting(&layered.text, "borg_param_danger_haste_counted_once"), Some("1".into()));
+        assert_eq!(find_setting(&layered.text, "borg_scary_list"), find_setting(&shipped, "borg_scary_list"));
+        assert!(layered.shipped.contains("borg_scary_list"));
+        assert!(!layered.shipped.contains("borg_trip_policy"));
+        let count = |name: &str| layered.text.lines().filter(|l| l.split('=').next().unwrap().trim() == name).count();
+        assert_eq!(count("borg_trip_policy"), 1);
+        assert_eq!(count("borg_param_town_departure_free_slots"), 1);
+        // Every other parameter resolves as shipped, for every class.
+        for class in 0..CLASSES.len() {
+            let ours = crate::params::test_class_values(&layered.text, class);
+            let theirs = crate::params::test_class_values(&shipped, class);
+            for param in [crate::params::Param::danger_haste_counted_once, crate::params::Param::town_carry_speed_cost,
+                          crate::params::Param::town_departure_free_weight] {
+                assert_eq!(ours(param), theirs(param));
+            }
+            assert_eq!(ours(crate::params::Param::town_departure_free_slots), 5);
+        }
+    }
+
+    /// #1648: a parameter the file sets in one scope replaces the shipped
+    /// values of that parameter in every scope (as a common value replaces
+    /// compiled per-class defaults).
+    #[test]
+    fn a_parameter_set_by_the_file_replaces_every_shipped_scope() {
+        let shipped = yaml_settings(SHIPPED_CONFIG).unwrap();
+        assert!(shipped.lines().any(|l| l.starts_with("borg_param_town_departure_free_weight__")));
+        let file = yaml_settings("borg_param_town_departure_free_weight: 7\n").unwrap();
+        let layered = layer(&file, &shipped).unwrap();
+        assert_eq!(layered.text.lines().filter(|l| l.starts_with("borg_param_town_departure_free_weight")).count(), 1);
+        for class in 0..CLASSES.len() {
+            assert_eq!(crate::params::test_class_values(&layered.text, class)(crate::params::Param::town_departure_free_weight), 7);
+        }
+        assert_eq!(group_of("borg_param_town_departure_free_weight__warrior"), "borg_param_town_departure_free_weight");
+        assert_eq!(group_of("borg_param_town_heal_reserve_hp_percent_mage"), "borg_param_town_heal_reserve_hp_percent");
+        assert_eq!(group_of("BORG_Trip_Policy@mage"), "borg_trip_policy");
+    }
+
+    /// #1648: the whole shipped file layered on itself is itself, and
+    /// `borg_profile_base: none` keeps the file alone.
+    #[test]
+    fn the_shipped_file_is_unchanged_and_none_keeps_the_file_alone() {
+        let shipped = yaml_settings(SHIPPED_CONFIG).unwrap();
+        let same = layer(&shipped, &shipped).unwrap();
+        assert_eq!(same.text, shipped);
+        assert!(same.shipped.is_empty());
+        let file = yaml_settings("borg_profile_base: none\nborg_trip_policy: 0\n").unwrap();
+        let alone = layer(&file, &shipped).unwrap();
+        assert_eq!(alone.text, "borg_trip_policy = 0\n");
+        assert!(alone.shipped.is_empty());
+        let file = yaml_settings("borg_profile_base: shipped\n").unwrap();
+        assert_eq!(layer(&file, &shipped).unwrap().text, shipped);
+        let file = yaml_settings("borg_profile_base: compiled\n").unwrap();
+        assert!(layer(&file, &shipped).unwrap_err().contains("borg_profile_base"));
     }
 }
