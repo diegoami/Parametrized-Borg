@@ -1545,14 +1545,14 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 |---|---|---|---|---|
 | `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2682` |
 | `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2683` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2679` |
-| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2680` |
-| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2681` |
-| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2682` |
-| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2683` |
-| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2684` |
-| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2685` |
-| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2686` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2684` |
+| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2685` |
+| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2686` |
+| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2687` |
+| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2688` |
+| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2689` |
+| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2690` |
+| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2691` |
 
 ## Immobile monsters and blocked stairs (#736)
 
@@ -8604,10 +8604,10 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 |---|---|---|---|---|
 | `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2711` |
 | `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2712` |
-| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2708` |
-| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2709` |
-| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2710` |
-| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2711` |
+| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2713` |
+| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2714` |
+| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2715` |
+| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2716` |
 
 ## Deal with poison (#1140)
 
@@ -9031,7 +9031,7 @@ Checked on the build where the loop reproduces (`433457a4`, with
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2067` |
+| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2072` |
 
 ## A general movement-loop detector (#1153)
 
@@ -10954,7 +10954,7 @@ Both ship on in `harness/pborg.yaml`, fixes of loops rather than tunings.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `futile_dig_forgets_target` | 0 | 1 | flag | 0–1 | `borg_messages.rs:946` |
+| `futile_dig_forgets_target` | 0 | 1 | flag | 0–1 | `borg_messages.rs:950` |
 | `vault_dig_max_commands` | 0 | 10 | count | 0–1000 | `borg_flow_misc.rs:129` |
 
 [Handover](handover/2026-11-30-1587-granite-dig-loops.md)

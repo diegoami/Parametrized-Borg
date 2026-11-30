@@ -943,9 +943,10 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
         // monster: the engine attacks one there before it digs
         // (cmd-cave.c do_cmd_alter_aux). The record is stale whatever the
         // goal was, a stair flight included, and the goal is replanned.
-        // A confused alter goes in a random direction 75% of the time
-        // (player-util.c player_confuse_dir), so the message is about a grid
-        // the Borg may not have aimed at: nothing is proved about `goal.g`.
+        // That proof needs the Borg not confused: a confused alter goes in a
+        // random direction 75% of the time (player-util.c player_confuse_dir),
+        // so the new rule (`futile_forgets`) does not apply then. The
+        // inherited `GOAL_KILL` forgetting below is unchanged and does.
         let futile_forgets = crate::params::value(crate::params::Param::futile_dig_forgets_target) != 0
             && st.borg.tr(BI_ISCONFUSED) == 0;
         // get rid of the goal monster we were chasing

@@ -39,8 +39,14 @@ and B; the evidence is in borg-cemetery PR 186 and 189, not copied here).
 - Finding 3 fixed: the count is a per-level map with no cap, so no spent budget
   is forgotten.
 - Finding 4: the test docstring now says what is asserted.
-- Finding 5: the PR body's attribution footer was removed. The commit trailer
-  is in published history (RULES 4, 5): for the owner.
+- Finding 5: the commit's attribution trailer is in published history
+  (RULES 4, 5): for the owner. The PR body's footer was removed in a patch, but
+  came back on the page (re-review finding 1); see the PR.
+- Re-review: the 14 citations the line shifts had left a few lines off (the
+  checker accepts any line inside the reading function) now point at their own
+  read line; the confusion guard covers the new rule only, the inherited
+  `GOAL_KILL` forgetting still acts while confused (unchanged, not a
+  regression); the dead handlers are filed as an issue (below).
 - Finding 7: the issue is labelled `in progress`.
 
 ## Not done, for the owner
@@ -53,7 +59,7 @@ and B; the evidence is in borg-cemetery PR 186 and 189, not copied here).
   first command of every digging goal, a wider change than #1587 asks, and the
   case B fixture would have to be rewritten against it. This PR keeps the budget
   as a backstop and leaves the handlers alone. Say if you want them repaired
-  (a new issue).
+  (filed as an issue).
 - **The branch name (finding 6).** The session was required to use
   `claude/dazzling-fermat-ie6t6f`; renaming it needs the owner's permission.
 
