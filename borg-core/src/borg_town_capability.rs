@@ -1827,6 +1827,13 @@ fn restore_life_supply(item: &borg_item, sval: i32, reserve: i64, scope: i64, go
         .then_some((RESTORE_LIFE_RESERVE, UNIT))
 }
 
+/// borg-reborn-rs (#1655): the weight of the one-digger DIG row: what the
+/// first digger was worth on the earlier curve (`coverage` of one unit with a
+/// positive demand), so only the copies past the first lose their value.
+fn digger_row_weight(ordinary: i64, support_demand: i64) -> i64 {
+    coverage(&[DIG as i64, ordinary, support_demand.max(1), 0, 0], UNIT)
+}
+
 fn initial_curves(
     previous_count: usize, ordinary: i64, demand: i64, drained: bool, reserve: i64, restore_weight: i64,
 ) -> Vec<[i64; 5]> {
@@ -2413,6 +2420,13 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // do not spend a third to half of the purse on a Shovel (0 = off).
     if i64::from(st.borg.tr(BI_GOLD)) < i64::from(param(Param::town_digger_min_gold)) {
         curve(DIG, 0, support_demand);
+    } else if param(Param::town_digger_one) != 0 {
+        // borg-reborn-rs (#1655, `town_digger_one`): one digging tool is
+        // enough (#1464's `digger_keep_best` releases every other one). The
+        // row's demand scaled with the trip's turns, so a CL37 Mage's plan
+        // bought seven Shovels that the spare policy dropped at once, in a
+        // loop. A requirement of one digger, worth what the first one was.
+        curve(DIG, digger_row_weight(ordinary, support_demand), -UNIT);
     }
     curve(CURSE, if t(BI_FIRST_CURSED) > 0 { cfg(BORG_TOWN_W_RESTORE) * UNIT } else { 0 }, -UNIT);
     // borg-reborn-rs (#1572, review of #1575): the weapon part follows the enchanter's targets.
@@ -2502,6 +2516,21 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         for (cap, n) in supply {
             model.supplies.push([Model::scope(it), i64::from(it.slot), cap as i64, n]);
             model.curves[cap][if it.place == Place::Pack { 3 } else { 4 }] += n * i64::from(it.qty);
+        }
+    }
+    // borg-reborn-rs (#1655, `town_digger_one`): the kit leaves the active
+    // swaps out (`borg_town_shadow::kit_of`, #1315), so a digger carried as
+    // the weapon swap (`swap_digger_tunnel`) was no DIG supply and the plan
+    // bought a Shovel that `digger_keep_best` dropped at once. The swap's
+    // digging counts as carried; it is no supply row, so no disposition
+    // sells or stores it.
+    if let Some(kit) = kit.filter(|_| param(Param::town_digger_one) != 0) {
+        let pack_end = crate::borg_item::inven_wield() as usize;
+        for slot in (0..pack_end).filter(|&slot| crate::borg_junk::is_swap(st, slot as i32)) {
+            let item = &st.items.items[slot];
+            if item.iqty == 0 || kit.iter().any(|it| it.place == Place::Pack && usize::from(it.slot) == slot) { continue; }
+            let dig: i64 = supplies(item, &ctx, (PACK, slot)).into_iter().filter(|&(cap, _)| cap == DIG).map(|(_, n)| n).sum();
+            model.curves[DIG][3] += dig * i64::from(item.iqty);
         }
     }
     let pack_end = crate::borg_item::inven_wield() as usize;
@@ -3415,6 +3444,24 @@ mod tests {
         assert_eq!(super::ranged_reserves(0, 3, true), (3, 2));
     }
     use super::*;
+
+    /// #1655: with `town_digger_one` the DIG row is a requirement of one
+    /// digger. The first digger keeps the value it had on the trip-scaled
+    /// curve (a CL37 trip: seven support periods); a second to seventh add
+    /// nothing, so the plan never buys the copies `digger_keep_best` drops.
+    #[test]
+    fn one_digger_keeps_its_first_value_and_values_no_more() {
+        let ordinary = 120_000 * UNIT;
+        let demand = 7 * UNIT;
+        let earlier = [DIG as i64, ordinary, demand, 0, 0];
+        let one = [DIG as i64, digger_row_weight(ordinary, demand), -UNIT, 0, 0];
+        assert_eq!(coverage(&one, UNIT), coverage(&earlier, UNIT));
+        assert!(coverage(&earlier, 7 * UNIT) > coverage(&earlier, UNIT), "the earlier row valued seven");
+        for n in 2..=7 {
+            assert_eq!(coverage(&one, n * UNIT), coverage(&one, UNIT), "{n} diggers");
+        }
+        assert!(!requirement_tail_row(DIG as i64), "no tail past the one digger");
+    }
 
     /// #1557: the object.txt effects (effect, subtype) of the kinds the rule
     /// weighs: Second Sight, Boldness, Neutralize Poison, Clear Mind, Cure
