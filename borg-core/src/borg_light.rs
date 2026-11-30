@@ -911,6 +911,8 @@ pub(crate) fn lantern_fuel_turns(st: &BorgState) -> Option<i32> {
     let equipped = &st.items.items[inven_light() as usize];
     if equipped.iqty == 0 || u32::from(equipped.tval) != TV_LIGHT || !has_flag(equipped, OF_TAKES_FUEL)
         || has_flag(equipped, OF_NO_FUEL) || engine::player_has(crate::headers::list_player_flags_h::PF_UNLIGHT)
+        // #1589 (re-review): oil does not light a lantern that gives the class no light.
+        || !counts_as_light(st, equipped)
     {
         return None;
     }
@@ -1557,6 +1559,8 @@ fn can_use_cursed_lantern_fuel(
     let donor = &pack[slot];
     !equipped.cursed
         && refillable_lantern(equipped)
+        // #1589 (re-review): not into a lantern that gives the class no light.
+        && suit.serves(equipped)
         && i32::from(equipped.timeout) < capacity
         && refillable_lantern(donor)
         && donor.timeout > 0
@@ -3088,6 +3092,21 @@ mod class_vision_tests {
         assert!(counts_for(LightSuit::Lit, &torch(5000)));
         assert!(counts_for(LightSuit::Unlit, &lantern(7500)), "the Necromancer's counting is unchanged");
         assert!(counts_for(LightSuit::Any, &shadows(7500)), "the earlier play");
+    }
+
+    #[test]
+    fn a_cursed_lantern_s_fuel_does_not_go_into_a_worn_lantern_of_shadows() {
+        // Re-review of #1594: other worn gear leaves a positive radius, the
+        // worn Shadows lantern is partly fuelled and a cursed lantern is the
+        // only donor.
+        let worn = shadows(1200);
+        let mut donor = lantern(7500);
+        donor.cursed = true;
+        let pack = [donor];
+        assert!(can_use_cursed_lantern_fuel(&worn, &pack, 0, 1, 3, 15000, LightSuit::Any), "the earlier play");
+        assert!(!can_use_cursed_lantern_fuel(&worn, &pack, 0, 1, 3, 15000, LightSuit::Lit));
+        assert!(can_use_cursed_lantern_fuel(&lantern(1200), &pack, 0, 1, 3, 15000, LightSuit::Lit),
+            "a plain worn lantern is still refuelled");
     }
 
     #[test]

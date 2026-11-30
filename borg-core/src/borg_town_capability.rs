@@ -1875,7 +1875,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let light_slot = crate::borg_item::inven_wield() as usize + 5;
     let light = st.items.items.get(light_slot).copied().unwrap_or_else(crate::borg_item::blank_item);
     let lantern = light.iqty > 0 && u32::from(light.tval) == TV_LIGHT && i32::from(light.sval) == st.item_val.sv_light_lantern
-        && !engine::flag_has(&light.flags, crate::headers::list_object_flags_h::OF_NO_FUEL as i32);
+        && !engine::flag_has(&light.flags, crate::headers::list_object_flags_h::OF_NO_FUEL as i32)
+        // borg-reborn-rs (#1589): oil is no light reserve for a lantern that gives the class no light.
+        && crate::borg_light::counts_as_light(st, &light);
     let readiness = ranged_shopping()
         .then(|| crate::borg_ranged::Need::for_depth(st, journey.depth, journey));
     let base_ranged_reserve = i64::from(param(Param::town_ranged_reserve));
