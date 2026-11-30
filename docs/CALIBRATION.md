@@ -8057,6 +8057,24 @@ These are P9 candidates. The shipped settings are neutral during P8.
   `attack_throw_junk_potions`. The effect-based harmful consumables (#1253,
   `borg_junk::harmful_item`) stay a separate rule: they read the kind's
   effects, not its tval and sval.
+- **No cure for a covered affliction** (#1557, `town_covered_cures`, shipped
+  1). `covered_afflictions` reads the durable protections: `PROT_BLIND`,
+  `PROT_CONF` and `PROT_FEAR` from the race and class flags
+  (`player.c:player_flags`, a level-30 Warrior's `BRAVERY_30` included) or the
+  worn gear, and a verified permanent poison resistance: the race's, or a
+  fully known worn item's, not `BI_RPOIS` (an unidentified item can carry the
+  engine's exposure marker, #1145; review of #1565). Every engine
+  source of these four afflictions checks that protection
+  (`player-timed.c:player_inc_check`; no `TIMED_INC_NO_RES` names them).
+  Stun is left out: a trap stuns through `PROT_STUN`. In `supplies_of_kind` a
+  cure role of a covered affliction, and the Second Sight mushroom's
+  telepathy (the core eats it only as a blindness cure), supply nothing,
+  so the prepared rows and the multi-cure bonus lose them too; the item's
+  other roles stay. A potion or mushroom left with no role (`covered_only`:
+  Second Sight with `PROT_BLIND`, Boldness with `PROT_FEAR`, Neutralize Poison
+  with poison resistance) is a `refused_kind`: not bought, sold or dropped in
+  town, cleared from Home, not walked to on the floor. Nothing is cached, so
+  taking off the gear brings the cure back. Hypothesis, not measured.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
@@ -8076,6 +8094,7 @@ These are P9 candidates. The shipped settings are neutral during P8.
 | `town_stat_trade_weight_con` | 100 | percent | 0–10000 | `borg_town_capability.rs:335` |
 | `town_stat_trade_floor` | 0 | flag | 0–1 | `borg_town_capability.rs:485` |
 | `town_refused_kind_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:368` |
+| `town_covered_cures` | 0 | flag | 0–1 | `borg_town_capability.rs:406` |
 
 ## Breadth-first exploration from the staircases (#1080, #1085)
 
