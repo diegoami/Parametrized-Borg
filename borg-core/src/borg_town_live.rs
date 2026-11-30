@@ -747,6 +747,14 @@ pub(crate) fn shop_overloaded() -> bool {
     crate::params::value(crate::params::Param::town_shop_overloaded) == 1
 }
 
+/// #1621: the weight does not bind the healing tier (`cure_tier`'s
+/// `unlimited_weight`) where the solve has no weight limit: overloaded
+/// shopping, and the carry cost, which prices the load instead of the
+/// `carry / 2` allowance. The planner and the healing refill both ask this.
+pub(crate) fn tier_weight_unlimited() -> bool {
+    shop_overloaded() || crate::borg_town_carry::enabled()
+}
+
 pub(crate) fn unload_on_arrival(st: &BorgState) -> bool {
     active(st) && st.cfg(BORG_TOWN_NO_STORES) == 0
         && crate::params::value(crate::params::Param::town_shop_overloaded) == 2
@@ -1164,8 +1172,7 @@ pub(crate) fn healing_tier_offers(st: &BorgState) -> Option<Vec<(usize, usize)>>
     }
     let trip = crate::borg_town_usefulness::Trip::of(st);
     let budget = crate::borg_town_budget::Budget::of(st, &stock, &trip);
-    let unlimited_weight = shop_overloaded() || crate::borg_town_carry::enabled();
-    let tier = crate::borg_town_capability::cure_tier(st, &stock, &budget, &trip, unlimited_weight);
+    let tier = crate::borg_town_capability::cure_tier(st, &stock, &budget, &trip, tier_weight_unlimited());
     if !tier.any() { return None; }
     let urgent: Vec<usize> = budget.urgent.iter().map(|purchase| purchase.candidate).collect();
     crate::borg_town_capability::tier_stock(&mut stock, &tier, &urgent);

@@ -9465,7 +9465,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1648` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1655` |
 
 ### Spare lanterns (#1413)
 
@@ -10464,7 +10464,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:951` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:843` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:851` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10761,7 +10761,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2153` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2160` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 

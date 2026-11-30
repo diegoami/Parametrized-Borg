@@ -15,12 +15,15 @@ reading; the fixes follow the issues' own fix directions.
   before ranking, so the pick goes on to another stack) and the ordinary junk
   scan `borg_drop_junk` (one copy). No new setting: the guard is the one
   `junk_keep_restock_potions` already switches.
-- **#1620 (A1·4, A1·5, A4·3).** The healing refill (`purchase`, now
-  `purchase_among`) asks the planner first. It does nothing when the planner's
-  own action already buys or withdraws a healing potion, and otherwise takes
-  the cheapest offer among those the cure tier leaves
-  (`borg_town_live::healing_tier_offers`: the planner's stock with the caps and
-  the tier applied). A Home potion is offered only when the ordinary Home move
+- **#1620 (A1·4, A1·5, A4·3).** The healing refill (`purchase_among`, the one
+  entry point; the planner path and the shop-goal path of `borg_think_store`
+  both call it) asks the planner first. It does nothing when the planner's own
+  action already buys or withdraws a healing potion, and otherwise takes the
+  cheapest offer among those the cure tier leaves
+  (`borg_town_live::healing_tier_offers`: the planner's stock, the tier
+  computed on it uncapped with the planner's weight policy, then the caps; a
+  Home stack counts only while it is available: aware, not moved this visit,
+  not refused, not retained gear, room). A Home potion is offered only when the ordinary Home move
   checks allow it: not the stack this visit stored (`home_moved`), not one the
   Home budget put outside, and no withdrawal once the visit's moves are spent.
   The same filter applies to the offers `observe_town` records, so a stack
@@ -50,8 +53,10 @@ reading; the fixes follow the issues' own fix directions.
   and `cargo test --release -p borg-core` (1275 tests, 5 new) pass.
 - New unit tests: the tier's weight (a carried CLW goes for the CCW only where
   weight binds), two differently marked Home stacks taking a slot each, the
-  quiver's slots by units (an ordinary and an enchanted arrow are one slot) and
-  a new ammunition kind inside a paid block.
+  quiver's slots by units (an ordinary and an enchanted arrow are one slot), a
+  new ammunition kind inside a paid block, and the refill's choice among the
+  tier's offers; the Home reserve's weight filter is asserted in the existing
+  reserve test.
 - Engine build and smoke on the shipped core: the four smoke runs are
   identical to `harness/reference/smoke-borg-rs` (no re-record needed).
 - The native fixtures of CI's `engine` job on a test build
@@ -72,6 +77,9 @@ Fixed, after checking each against the code:
   uncapped stock before the caps as the planner does, and counts a Home stack
   only while it is available (aware, not moved this visit, not refused, not
   retained gear, room).
+- Re-review (P3, same commit's successor): the tier's weight policy is one
+  named helper, `tier_weight_unlimited`, used by the planner and the refill;
+  the summary above matches the tree.
 - Finding 6 (P3), in part: a unit test of the refill's choice
   (`cheapest_offer`) and of the reserve weight filter (`reserve_too_heavy`).
   Still without a unit test: `BI_QUIVER_SLOTS = reserved(st)` and the tier's
@@ -86,7 +94,8 @@ Not changed, with the reason:
   appears only as two full stacks, which take two pack slots.
 - Finding 5 (P3), `BUY_FOR_HOME`: a purchase for Home leaves the carried count
   unchanged, so it is no restock of the reserve; the refill may still replace
-  it, now only with an offer the tier leaves.
+  it, now only with an offer the tier leaves. The Home purchase is deferred,
+  not lost: the planner re-plans on the next turn, with the reserve met.
 - Finding 7: the branch name is the one this session was given; the owner asked
   for one PR. The comparison the owner may want for #1620-#1622 is a build arm,
   not a `borg_param_*` arm: none of the three has a switch.
