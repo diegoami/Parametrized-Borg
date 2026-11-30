@@ -428,11 +428,11 @@ borg_param_town_multicure_percent: 24
 # you just buy all CCW and forget about CLW, CSW, Cure poison potions unless you
 # cannot cover your needs"). From town_ccw_only_gold gold left (the purse after
 # the urgent needs and the gold reserve, less what the Phase Door and Recall
-# reserves still cost), no Cure Light Wounds, Cure Serious Wounds or Neutralize
-# Poison is bought while an affordable Cure Critical Wounds is offered; from
-# town_no_clw_gold, no Cure Light Wounds while an affordable Cure Serious or
-# Critical Wounds is offered. The carried ones are sold or dropped once the pack
-# has no slot to spare. Shipped on at 2000 and 1000 (owner, 2026-11-30: "ship it
+# reserves, food and torch fuel still cost), no Cure Light Wounds, Cure Serious Wounds or Neutralize
+# Poison is bought for the copies of the Cure Critical Wounds reserve
+# (town_prepared_ccw) that CCW the visit can acquire covers; from town_no_clw_gold,
+# no Cure Light Wounds for the copies CCW and CSW cover. The carried ones are sold
+# or dropped once the pack has no slot past the departure room. Shipped on at 2000 and 1000 (owner, 2026-11-30: "ship it
 # on at 2000 and 1000, and it stays on"), an owner exception to the P9 rule that
 # new capabilities ship off while P8 is open; borg-zoo measures it. 0 = off.
 borg_param_town_ccw_only_gold: 2000

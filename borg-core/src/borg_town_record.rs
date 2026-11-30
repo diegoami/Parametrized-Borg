@@ -1231,7 +1231,10 @@ fn first_action_with_room(
             } else if out.revision >= 23 && home_disposal {
                 k.home_role.rank()
             } else { 0 };
-            (!(home_disposal && k.home_unwanted), rank, *i)
+            // borg-reborn-rs (#1574, review of df3b50ff, P2, 4): an unwanted pack stack
+            // (a refused kind, a lesser cure of the healing tier) is the first to go.
+            let pack_disposal = place == Place::Pack && matches!(d, Disposition::Sell | Disposition::Drop);
+            (!((home_disposal || pack_disposal) && k.home_unwanted), rank, *i)
         });
         if let Some((i, k)) = selected {
             let (code, at) = match (place, out.dispositions[i]) {

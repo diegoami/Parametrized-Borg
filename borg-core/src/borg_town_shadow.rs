@@ -757,17 +757,22 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     let mut budget = Budget::of(st, &stock, &trip);
     replenish_torch_reserve(st, &stock, &mut budget, overloaded_shopping);
     // borg-reborn-rs (#1574): with the gold left, the lesser cures give way to Cure
-    // Critical (or Serious) Wounds: not bought, and the carried ones sold or dropped
-    // once the pack has no slot to spare (owner, 2026-11-30: "only if there are spare
-    // slots, otherwise discard"). The flag is the record's, so a replay sees it.
-    let tier = crate::borg_town_capability::cure_tier(st, &stock, budget.gold);
+    // Critical (or Serious) Wounds for the copies those cover: not bought, and the
+    // carried ones sold or dropped once the pack is short of room (owner, 2026-11-30:
+    // "only if there are spare slots, otherwise discard"). Review of df3b50ff (P2, 4):
+    // short means no slot past the departure room (`town_departure_free_slots`), and
+    // once short in a visit the cures stay marked for the rest of it, so a sale made
+    // first does not leave them carried. The flag is the record's, so a replay sees it.
+    let tier = crate::borg_town_capability::cure_tier(st, &stock, &budget, &trip, overloaded_shopping);
     if tier.any() {
         let urgent: Vec<usize> = budget.urgent.iter().map(|purchase| purchase.candidate).collect();
-        crate::borg_town_capability::tier_stock(st, &mut stock, tier, &urgent);
-        if budget.pack_slots <= 0 {
+        crate::borg_town_capability::tier_stock(&mut stock, &tier, &urgent);
+        let short = budget.pack_slots <= crate::borg_town_utility::departure_room().slots.max(0);
+        if live && short { st.think.town_live.cure_tier_room.set(true); }
+        if short || live && st.think.town_live.cure_tier_room.get() {
             for k in kit.iter_mut().filter(|k| k.place == Place::Pack && !k.unknown_flavour) {
                 let it = &st.items.items[usize::from(k.slot)];
-                if it.kind == k.kind && it.aware && tier.lesser(st, u32::from(it.tval), i32::from(it.sval)) {
+                if it.kind == k.kind && it.aware && tier.discards(u32::from(it.tval), i32::from(it.sval)) {
                     k.home_unwanted = true;
                 }
             }
