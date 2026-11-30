@@ -49,6 +49,7 @@ use crate::headers::list_mon_race_flags_h::{
 use crate::headers::list_mon_spells_h::*;
 use crate::headers::list_object_flags_h::OF_NO_FUEL;
 use crate::headers::list_stats_h::{STAT_INT, STAT_WIS};
+use crate::headers::list_player_timed_h::{TMD_FAST, TMD_SPRINT, TMD_TERROR};
 use crate::headers::list_terrain_h::{
     FEAT_CLOSED, FEAT_GRANITE, FEAT_MAGMA, FEAT_MAGMA_K, FEAT_PERM, FEAT_QUARTZ, FEAT_QUARTZ_K,
     FEAT_RUBBLE,
@@ -2102,6 +2103,37 @@ pub(crate) fn spell_frequency_discount(v2: i32, chance: i32, full_damage: bool) 
     }
 }
 
+/// #1623: whether `danger_haste_counted_once` is on.
+fn haste_counted_once() -> bool {
+    param(Param::danger_haste_counted_once) != 0
+}
+
+/// #1623: whether `BI_SPEED` already carries the engine's timed haste: an
+/// active FAST or SPRINT (+10 at either `trait_speed_timed`, `borg_trait.rs`)
+/// or, as the engine counts it, an active TERROR (+10 when
+/// `trait_speed_timed` is on, only +5 otherwise). A try-on of a durable kit
+/// leaves the timed speed out ([`crate::borg_town_carry::durable`]).
+fn trait_speed_has_haste() -> bool {
+    if crate::borg_town_carry::durable() {
+        return false;
+    }
+    timed_haste_in_speed(
+        engine::player_timed(TMD_FAST) != 0 || engine::player_timed(TMD_SPRINT) != 0,
+        engine::player_timed(TMD_TERROR) != 0,
+        param(Param::trait_speed_timed) != 0,
+    )
+}
+
+/// The speed `danger_one_kill` adds for `temp.fast`: 10, unless `BI_SPEED`
+/// already carries the haste (`counted`, #1623).
+fn temp_fast_bonus(fast: bool, counted: bool) -> i32 {
+    if fast && !counted { 10 } else { 0 }
+}
+
+fn timed_haste_in_speed(fast_or_sprint: bool, terrified: bool, speed_timed: bool) -> bool {
+    fast_or_sprint || (terrified && speed_timed)
+}
+
 /// `borg_danger_one_kill()` on a copy of `borg_kills[i]`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn danger_one_kill(
@@ -2190,9 +2222,12 @@ fn danger_one_kill_with(
     }
 
     // Consider the character haste and slow monster spells
-    if st.borg.temp.fast {
-        fake_speed += 10;
-    }
+    // borg-reborn-rs (#1623): a haste the timer already put in BI_SPEED is
+    // not counted twice; the bonus stays for a simulated new haste.
+    fake_speed += temp_fast_bonus(
+        st.borg.temp.fast,
+        haste_counted_once() && trait_speed_has_haste(),
+    );
 
     // borg-reborn-rs (#551): a fox's steps cost half the energy.
     fake_speed += crate::borg_escape::fox_moving_speed_bonus();
@@ -2732,6 +2767,35 @@ mod tests {
         assert!(!hunted_breeder_with(0, true, true), "switch off");
         assert!(!hunted_breeder_with(1, false, true), "not a breeder");
         assert!(!hunted_breeder_with(1, true, false), "no hunt");
+    }
+
+    /// #1623: the timed haste is in `BI_SPEED` for FAST or SPRINT at either
+    /// `trait_speed_timed`, and for TERROR alone only when it is on.
+    #[test]
+    fn the_timed_haste_is_in_the_speed_trait() {
+        assert!(timed_haste_in_speed(true, false, false));
+        assert!(timed_haste_in_speed(true, false, true));
+        assert!(timed_haste_in_speed(false, true, true));
+        assert!(!timed_haste_in_speed(false, true, false), "TERROR is +5 under C");
+        assert!(!timed_haste_in_speed(false, false, true));
+    }
+
+    /// #1623: base 110 plus an active haste is 120, priced once: the monster
+    /// at actual speed 122 gets five game turns per Borg action, not four.
+    #[test]
+    fn an_active_haste_is_priced_once() {
+        // player-calcs.c:extract_energy: 10 at normal speed, 20 at +10, 30 at +20
+        let energy = |speed: i32| (speed - 100).clamp(10, 30);
+        let window = |speed: i32| (100 + (energy(speed) - 1)) / energy(speed);
+        // trait: 110 + 10 for the timer; temp.fast set by the same timer.
+        let twice = 120 + temp_fast_bonus(true, false);
+        let once = 120 + temp_fast_bonus(true, true);
+        assert_eq!((twice, once), (130, 120));
+        assert_eq!((window(once), window(twice)), (5, 4));
+        // a simulated new haste (no timer) keeps its bonus, no haste none
+        assert_eq!(110 + temp_fast_bonus(true, false), 120);
+        assert_eq!(temp_fast_bonus(false, true), 0);
+        assert_eq!(temp_fast_bonus(false, false), 0);
     }
 
     #[test]

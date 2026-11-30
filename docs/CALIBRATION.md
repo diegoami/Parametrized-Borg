@@ -4258,22 +4258,22 @@ the vendored mechanics model:
 | `danger_worst_spell_average_tenths` | 15 | tenths | 0–30 | `borg_danger.rs:1948` |
 | `danger_worst_spell_hp_tenths` | 8 | tenths | 0–30 | `borg_danger.rs:1948` |
 | `danger_sleep_level_margin` | 15 | level | 1–51 | `borg_danger.rs:2052` |
-| `danger_ghost_monster` | 100 | danger | 0–5000 | `borg_danger.rs:2145` |
-| `danger_monster_max_distance` | 20 | grids | 1–100 | `borg_danger.rs:2138` |
-| `danger_fast_player_threshold` | 135 | speed | 110–135 | `borg_danger.rs:2143` |
-| `danger_fast_player_unique_speed` | 120 | speed | 110–189 | `borg_danger.rs:2144` |
-| `danger_fast_player_normal_speed` | 125 | speed | 110–189 | `borg_danger.rs:2144` |
+| `danger_ghost_monster` | 100 | danger | 0–5000 | `borg_danger.rs:2183` |
+| `danger_monster_max_distance` | 20 | grids | 1–100 | `borg_danger.rs:2215` |
+| `danger_fast_player_threshold` | 135 | speed | 110–135 | `borg_danger.rs:2220` |
+| `danger_fast_player_unique_speed` | 120 | speed | 110–189 | `borg_danger.rs:2221` |
+| `danger_fast_player_normal_speed` | 125 | speed | 110–189 | `borg_danger.rs:2221` |
 | `danger_low_hp_speed_limit` | 20 | hp | 0–10000 | `borg_danger.rs:2180` |
 | `danger_low_hp_monster_speed_bonus` | 3 | speed | 0–3 | `borg_danger.rs:2181` |
 | `danger_minimum_monster_energy` | 10 | energy_tenths | 1–100 | `borg_danger.rs:2235` |
-| `danger_stuck_bounce_limit` | 1200 | count | 0–10000 | `borg_danger.rs:2135` |
-| `danger_stuck_level_turns` | 25000 | turns | 0–100000 | `borg_danger.rs:2135` |
-| `danger_stuck_melee_divisor` | 5 | divisor | 1–1000 | `borg_danger.rs:2136` |
-| `danger_breeder_melee_max_level` | 20 | level | 1–51 | `borg_danger.rs:2150` |
-| `danger_breeder_melee_extra_tenths` | 15 | tenths | 0–30 | `borg_danger.rs:2152` |
-| `danger_friends_melee_max_level` | 20 | level | 1–51 | `borg_danger.rs:2158` |
-| `danger_friends_melee_low_level` | 15 | level | 1–51 | `borg_danger.rs:2159` |
-| `danger_friends_melee_low_extra_tenths` | 18 | tenths | 0–30 | `borg_danger.rs:2161` |
+| `danger_stuck_bounce_limit` | 1200 | count | 0–10000 | `borg_danger.rs:2296` |
+| `danger_stuck_level_turns` | 25000 | turns | 0–100000 | `borg_danger.rs:2296` |
+| `danger_stuck_melee_divisor` | 5 | divisor | 1–1000 | `borg_danger.rs:2297` |
+| `danger_breeder_melee_max_level` | 20 | level | 1–51 | `borg_danger.rs:2311` |
+| `danger_breeder_melee_extra_tenths` | 15 | tenths | 0–30 | `borg_danger.rs:2313` |
+| `danger_friends_melee_max_level` | 20 | level | 1–51 | `borg_danger.rs:2319` |
+| `danger_friends_melee_low_level` | 15 | level | 1–51 | `borg_danger.rs:2320` |
+| `danger_friends_melee_low_extra_tenths` | 18 | tenths | 0–30 | `borg_danger.rs:2322` |
 | `danger_friends_melee_extra_tenths` | 13 | tenths | 0–30 | `borg_danger.rs:2164` |
 | `danger_sleeping_melee_alertness` | 5 | sleep_rating | 0–1000 | `borg_danger.rs:2170` |
 | `danger_sleeping_melee_min_level` | 25 | level | 1–51 | `borg_danger.rs:2172` |
@@ -4316,9 +4316,9 @@ the vendored mechanics model:
 | `danger_frequency_high_percent` | 51 | percent | 0–100 | `borg_danger.rs:2102` |
 | `danger_frequency_high_tenths` | 8 | tenths | 0–30 | `borg_danger.rs:2103` |
 | `danger_maximum` | 2000 | danger | 0–5000 | `borg_danger.rs:2487` |
-| `danger_regional_fear_max_depth` | 80 | depth | 0–127 | `borg_danger.rs:2666` |
-| `danger_morgoth_regional_fear_cap` | 300 | danger | 0–5000 | `borg_danger.rs:2671` |
-| `danger_monster_fear_bounce_limit` | 200 | count | 0–1000 | `borg_danger.rs:2678` |
+| `danger_regional_fear_max_depth` | 80 | depth | 0–127 | `borg_danger.rs:2707` |
+| `danger_morgoth_regional_fear_cap` | 300 | danger | 0–5000 | `borg_danger.rs:2712` |
+| `danger_monster_fear_bounce_limit` | 200 | count | 0–1000 | `borg_danger.rs:2719` |
 | `danger_rsf_s_kin_protected_power_multiplier` | 1 | multiplier | 0–50 | `borg_danger.rs:1685` |
 | `danger_rsf_s_hi_demon_protected_power_multiplier` | 1 | multiplier | 0–50 | `borg_danger.rs:1703` |
 | `danger_rsf_s_hydra_protected_power_multiplier` | 1 | multiplier | 0–50 | `borg_danger.rs:1759` |
@@ -7001,7 +7001,7 @@ decision with a constructed kit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1221` |
+| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1230` |
 
 ## The Borg's own light radius (#877)
 
@@ -9400,7 +9400,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1656` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1516` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1514` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9414,7 +9414,7 @@ cannot be selected. Zero disables this trim.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_quiver_trim_reserve` | 0 | usable quivered ammunition | 0–999 | `borg_town_live.rs:1313` |
+| `town_quiver_trim_reserve` | 0 | usable quivered ammunition | 0–999 | `borg_town_live.rs:1330` |
 
 ## Town-arrival unloading and weight-limited shopping (#1256)
 
@@ -9630,8 +9630,8 @@ remain independent.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:197` |
-| `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:201` |
+| `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:201` |
+| `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:205` |
 | `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:198` |
 | `restock_healing_repeat_turns` | 0 | game turns | 0–1000000 | `borg_healing_restock.rs:216` |
 
@@ -9830,7 +9830,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2860` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2968` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10463,7 +10463,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:951` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:960` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:851` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
@@ -10958,3 +10958,76 @@ Both ship on in `harness/pborg.yaml`, fixes of loops rather than tunings.
 | `vault_dig_max_commands` | 0 | 10 | count | 0–1000 | `borg_flow_misc.rs:129` |
 
 [Handover](handover/2026-11-30-1587-granite-dig-loops.md)
+
+## Findings of Astra's audits: haste in danger, a healing return with no route, the quiver and make-way drops (#1623, #1625, #1626)
+
+Three source-traced findings of the audits (#1609, #1613, #1603), each a
+parameter that ships on (RULES 28; **not measured**, none of them reproduced in
+a recorded game). The earlier play stays at 0.
+
+**#1623, an active haste counted twice.** `BI_SPEED` already carries the
+timed haste (`borg_trait.rs`: +10 for FAST or SPRINT at either
+`trait_speed_timed`, +10 for TERROR when it is on), and `borg_danger` added
+10 more whenever `temp.fast` was set, which the timer sets (and, with
+`trait_timed_sync`, keeps). At base 110 a hasted Borg was priced 130, where the
+engine's speed is 120 (`player-calcs.c:2176-2181`): one Borg action gave the
+monsters four game turns, not five, so a reply of 8 tenths of an attack
+rounded up to one attack instead of 11 tenths rounding up to two, and a potion
+could pass the survival gate on one attack fewer. With
+`danger_haste_counted_once` the +10 stays only when `BI_SPEED` does not carry
+the haste: a simulated new haste (`borg_fight_defend.rs` sets `temp.fast` for
+one probe, with no timer) and a durable try-on (`borg_town_carry::durable`
+leaves the timer out of `BI_SPEED`). TERROR alone under C's +5
+(`trait_speed_timed` 0) is left as it was (the residual in
+`trait_speed_timed`). The audit's other direction, reading
+`engine::player_combat_speed()` for the actual fight, would also price speed
+from equipment the trait already counts; it is not taken. Unit test
+`an_active_haste_is_priced_once` (energy 20 against 30, windows 5 against 4).
+
+**#1625, a healing return with no route.** `borg_leave_level` returned
+`follow_return`'s result before any ordinary exit choice. With no reachable
+up stair and no Recall that result is false in every caller, so the bored and
+exhausted-exploration callers never reached the ordinary choice (rise by other
+stairs, recall, explore for up stairs, or a dive held while rising), and the
+next think searched again. With `restock_return_route_fallback` a false
+`follow_return` (not while a Recall is read) falls through to the ordinary
+choice, which carries the healing need itself (review of #1645): it climbs
+(no power dive overrides that: the two that come later, for a dead Morgoth
+and for a Borg ready for DL99, are skipped for it), and when no up stair can
+be reached it explores for up stairs and dives (held while rising, #483, and
+past `caution_rising_explore_ticks` not held), as for any other need to go
+up. It
+raises no town flag (`goal.rising`) for it, so the flag cannot outlive a
+restored reserve (`rising_to_town` already counts the return), and it reads
+no Recall: `follow_return` has, with the flight-survival gate (#758), and the
+ordinary arms would skip it. `borg_must_return_to_town` leaves the healing
+reason out while the choice stands in for the return. The ordinary choice's
+other rising reasons are untouched. Suspected mechanism of #935 (a Ranger
+"Going to town" 226 times); not reproduced. The audit's second suggestion, to
+retry the route only when the map, the healing or the Recall changes, is not
+done: the search stays one per think, as the ordinary choice's own does.
+Native fixture: `HealingRestockTest.test_failed_return_route_leaves_the_exit_to_the_ordinary_choice`
+(on and off, a wall blocks the only staircase).
+
+**#1626, a drop that can be picked up again.** `borg_dump_quiver` and the
+make-way drop of `borg_drop_hole` (#1556) drop where the Borg stands on plain
+floor, a trap, a glyph or a pile included; the drop is ignored where it lands,
+so a scattered stack (`obj-pile.c:drop_find_grid` skips a trap grid, its own
+start too) is not ignored and `pickup_always` takes it back on the next
+crossing. With `junk_clear_floor_quiver_makeway` both step to clear floor
+first (`step_to_drop_floor`, as #1397 and #1549 did for the other drops). A
+step is an action taken; with no clear grid the drop waits. Native fixture:
+`CursedSparesTest.test_quiver_dump_steps_off_a_glyph_first` (on and off, clear
+floor and a glyph). The make-way branch shares the helper
+(`clear_floor_before_drop`) but has no native case of its own: its candidate
+needs a full pack, a Rod and a Staff of Curing, and a missing fundamental.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `danger_haste_counted_once` | 0 | 1 | flag | 0–1 | `borg_danger.rs:2108` |
+| `restock_return_route_fallback` | 0 | 1 | flag | 0–1 | `borg_healing_restock.rs:313` |
+| `junk_clear_floor_quiver_makeway` | 0 | 1 | flag | 0–1 | `borg_junk.rs:727` |
+
+[Handover #1623](handover/2026-11-30-1623-haste-counted-once.md) ·
+[#1625](handover/2026-11-30-1625-healing-return-no-route.md) ·
+[#1626](handover/2026-11-30-1626-quiver-makeway-clear-floor.md)

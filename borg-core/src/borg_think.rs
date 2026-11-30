@@ -276,6 +276,9 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
             crate::borg_junk::check_cursed_lantern_in_game(st);
             return choice!("test_cursed_lantern");
         }
+        if case == "quiver-dump-floor" {
+            crate::borg_junk::check_quiver_dump_floor(st);
+        }
         crate::borg_junk::check_cursed_spares(st);
     }
 
