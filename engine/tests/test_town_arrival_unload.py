@@ -44,6 +44,9 @@ def copies(word):
     return 1 if word in ("a", "an") else int(word)
 
 
+# #1577: this file checks the town weight allowance (BI_CARRY / 2) that the
+# speed carry cost replaces; pin the compiled default (0). The carry cost's own
+# native cases are #1598.
 class Visit:
     def __init__(self, log, kit):
         self.log = log
@@ -119,7 +122,8 @@ class TownArrivalUnloadTest(unittest.TestCase):
             extra_env = env or {}
             env = {key: value for key, value in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
             env.update(BORG_CORE="borg-rs", BORG_RUN_DIR=str(root), BORGH_TEST_JUNK_CONSUMABLES="town",
-                       BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1")
+                       BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1",
+                       BORG_PARAM_TOWN_CARRY_SPEED_COST="0")
             if not shipped:
                 env.update(BORG_PARAM_TOWN_ARRIVAL_PLANNED_DISPOSALS="0", BORG_PARAM_JUNK_DROP_BY_VALUE="0")
             if store_without:

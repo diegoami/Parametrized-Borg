@@ -17,6 +17,9 @@ FEATURE_GAME = ROOT / "build/rust-test/game/angband"
 FIXTURES = ROOT / "engine/tests/fixtures"
 
 
+# #1577: this file checks the town weight allowance (BI_CARRY / 2) that the
+# speed carry cost replaces; pin the compiled default (0). The carry cost's own
+# native cases are #1598.
 class ExplorationPackTest(unittest.TestCase):
     def run_case(self, harmful, *, fixture=None, enabled=True, full_pack=True, params=None):
         game = FEATURE_GAME if fixture else GAME
@@ -44,7 +47,8 @@ class ExplorationPackTest(unittest.TestCase):
                        BORG_PARAM_JUNK_GEAR_ALTERNATIVES="0",
                        BORG_PARAM_JUNK_INFERIOR_SPARES="0", BORG_PARAM_TOWN_SHOP_OVERLOADED="1",
                        BORG_PARAM_ATTACK_THROW_JUNK_POTIONS="1",
-                       BORG_PARAM_ITEM_USE_IDLE="0")
+                       BORG_PARAM_ITEM_USE_IDLE="0",
+                       BORG_PARAM_TOWN_CARRY_SPEED_COST="0")
             if fixture:
                 env["BORG_TEST_EXPLORATION_PACK"] = fixture
             if fixture == "weight-blocked-upgrade":

@@ -3256,10 +3256,22 @@ pub fn audit(st: &BorgState, journey: Journey, model: &Model) {
 /// Merge intersecting capabilities, so substitute devices/consumables do
 /// not each claim the same shortage. Preserve pure options plus a bounded
 /// deterministic mixed path; the surrogate is not a global exact optimum.
+#[cfg(test)]
 pub fn shared_groups(groups: Vec<crate::borg_town_solve::Group>, input: &crate::borg_town_record::StepInput,
                      candidates: &[crate::borg_town_stock::Candidate], model: &Model, limits: &crate::borg_town_solve::Limits,
                      economics: (i64, i64, i64)) -> Vec<crate::borg_town_solve::Group> {
+    shared_groups_with(groups, input, candidates, model, limits, economics, None)
+}
+
+/// `shared_groups`, with the carry cost (#1577): the options carry no linear
+/// weight charge (the solver prices the whole basket's load), and each
+/// group's chain of options is extended by its gain less the speed its own
+/// weight would cost on the kit.
+pub(crate) fn shared_groups_with(groups: Vec<crate::borg_town_solve::Group>, input: &crate::borg_town_record::StepInput,
+                     candidates: &[crate::borg_town_stock::Candidate], model: &Model, limits: &crate::borg_town_solve::Limits,
+                     economics: (i64, i64, i64), load: Option<&crate::borg_town_carry::Load>) -> Vec<crate::borg_town_solve::Group> {
     let (space, carry, knowledge) = economics;
+    let alone = |c: &crate::borg_town_solve::Choice| load.map_or(0, |l| l.cost(c.weight, c.picks.iter().copied()));
     let market_budget = crate::borg_town_budget::black_market_budget(limits.gold, input.black_market_reserve, input.black_market_percentage, input.params[9]);
     use crate::borg_town_solve::{Choice, Group, GroupKey};
     let facts: BTreeMap<_, _> = input.facts.iter().map(|f| ((f.shop, f.slot), f)).collect();
@@ -3315,7 +3327,7 @@ pub fn shared_groups(groups: Vec<crate::borg_town_solve::Group>, input: &crate::
         if let Some(p) = &model.packing { p.reprice(&mut choice, candidates); }
         choice.value = model.gain(&units) + choice.picks.iter().map(|&(i,_)| gear.get(&i).copied().unwrap_or(0)).sum::<i64>()
             + learned.len() as i64 * knowledge * UNIT
-            - crate::borg_town_utility::burden(space, choice.slots, choice.weight, limits.pack_slots, carry);
+            - crate::borg_town_utility::burden(space, choice.slots, if load.is_some() { 0 } else { choice.weight }, limits.pack_slots, carry);
         choice
     };
     for (mask, groups) in sets {
@@ -3336,7 +3348,7 @@ pub fn shared_groups(groups: Vec<crate::borg_town_solve::Group>, input: &crate::
                 positions[gi] = oi;
                 let next = value(picks(&positions));
                 positions[gi] = previous;
-                let gain = next.value - current.value;
+                let gain = next.value - current.value - (alone(&next) - alone(&current));
                 let bm: i64 = next.picks.iter().filter(|&&(i, _)| candidates[i].is_black_market())
                     .map(|&(i, n)| i64::from(candidates[i].price) * i64::from(n)).sum();
                 if gain <= 0 || next.cost > limits.gold || next.weight > limits.weight || next.slots > limits.pack_slots || bm > market_budget { continue; }
@@ -3452,7 +3464,7 @@ mod tests {
     }
     fn item(place: Place, slot: u8, count: i32) -> KitItem {
         KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place, slot, kind: 1, qty: count, weight: 10, need: -1, reduction: 0,
-            power: 0, proceeds: 0, sell_shop: 0, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, serves: 0 }
+            power: 0, proceeds: 0, sell_shop: 0, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, serves: 0, wear: [0, 0], pinned: false }
     }
     /// #1473: a copy's removal loss follows its curves, and Recall, Cure
     /// Critical Wounds and a teleport escape are protected; Phase Door is not.
@@ -3574,7 +3586,7 @@ mod tests {
             settings[(BORG_TOWN_HOME_DISCOUNT - BORG_TOWN_PLAN) as usize] = 500;
             let mut traits = [0; BI_MAX as usize];
             traits[BI_CARRY as usize] = 100;
-            let input = StepInput { departure: false, shop_overloaded: false, storing: None, revision: 12, capability: Some(&m), utility: true,
+            let input = StepInput { carry: None, departure: false, shop_overloaded: false, storing: None, revision: 12, capability: Some(&m), utility: true,
                 black_market_reserve: 0, black_market_percentage: -1, candidates,
                 facts: &[], tryon: &[], limits: Limits { gold: i64::from(gold), pack_slots: 4, weight: 100 },
                 urgent: vec![], params: settings, traits: &traits, power: 0, carried: &[],
@@ -4809,7 +4821,7 @@ mod tests {
         let groups = vec![Group { key: GroupKey::Class(0), options: vec![Choice::default(), choice(0)] },
             Group { key: GroupKey::Class(1), options: vec![Choice::default(), choice(1)] }];
         let limits = Limits { gold: 100, pack_slots: 5, weight: 100 };
-        let input = crate::borg_town_record::StepInput { departure: false, shop_overloaded: false, storing: None, revision: 9, capability: Some(&m), utility: true, black_market_reserve: 0,
+        let input = crate::borg_town_record::StepInput { carry: None, departure: false, shop_overloaded: false, storing: None, revision: 9, capability: Some(&m), utility: true, black_market_reserve: 0,
             black_market_percentage: -1, candidates: cs.clone(), facts: &[], tryon: &[], limits, urgent: vec![],
             params: [0; crate::borg_town_record::PARAMS], traits: &[], power: 0, carried: &[], cure_spell: false, reads_now: false, kit: &[], home_slots: 10 };
         shared_groups(groups, &input, &cs, &m, &limits, (0, 100, 0)).len()
@@ -5148,7 +5160,7 @@ mod tests {
             m.curves[CURSE] = [CURSE as i64, if curse { 100 * UNIT } else { 0 }, -UNIT, 0, 0];
             let mut traits = [0; BI_MAX as usize];
             traits[BI_CARRY as usize] = 100;
-            let input = StepInput { departure: false, shop_overloaded: false, storing: None, revision, capability: Some(&m), utility: true,
+            let input = StepInput { carry: None, departure: false, shop_overloaded: false, storing: None, revision, capability: Some(&m), utility: true,
                 black_market_reserve: 0, black_market_percentage: -1, candidates: vec![scroll.clone()],
                 facts: &[], tryon: &[], limits: Limits { gold: 89_159, pack_slots: 4, weight },
                 urgent: vec![], params: [0; PARAMS], traits: &traits, power: 0, carried: &[],
@@ -5341,7 +5353,7 @@ mod tests {
         let groups=vec![Group {key:GroupKey::Slot(5),options:vec![Choice::default(),choice(0),choice(1)]},
             Group {key:GroupKey::Class(2),options:vec![Choice::default(),choice(2)]}];
         let limits=Limits {gold:100,pack_slots:5,weight:100};
-        let input=crate::borg_town_record::StepInput { departure: false, shop_overloaded: false,storing:None,revision:9,capability:Some(&m),utility:true,black_market_reserve:0,black_market_percentage:-1,candidates:cs.clone(),facts:&[],tryon:&[],limits,
+        let input=crate::borg_town_record::StepInput { carry: None, departure: false, shop_overloaded: false,storing:None,revision:9,capability:Some(&m),utility:true,black_market_reserve:0,black_market_percentage:-1,candidates:cs.clone(),facts:&[],tryon:&[],limits,
             urgent:vec![],params:[0;crate::borg_town_record::PARAMS],traits:&[],power:0,carried:&[],cure_spell:false,reads_now:false,kit:&[],home_slots:10};
         let merged=shared_groups(groups,&input,&cs,&m,&limits,(0,100,0));assert_eq!(merged.len(),1);
         for option in &merged[0].options {

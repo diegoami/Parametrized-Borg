@@ -34,6 +34,9 @@ class UnknownConsumablesTest(unittest.TestCase):
                 BORG_PARAM_TOWN_SHOP_OVERLOADED="1",
                 BORG_PARAM_TOWN_GEAR_HOME_BACKUPS="0",
                 BORG_PARAM_TOWN_TORCH_PURCHASE_LIMIT="0",
+                # #1577's speed-based carry cost buys a different kit: keep the
+                # historical weight limit that this replay's purchases followed.
+                BORG_PARAM_TOWN_CARRY_SPEED_COST="0",
                 # #1433 and #1503 lowered the Phase Door reserve (6 to 3) and the Warrior's
                 # curve and knee after this replay's purchases: pin the earlier values.
                 BORG_PARAM_TOWN_PHASE_RESERVE="6",

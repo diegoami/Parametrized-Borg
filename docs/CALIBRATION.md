@@ -10723,3 +10723,54 @@ drop.
 | `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2066` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
+
+## The weight a kit carries is priced by the speed it costs (#1577)
+
+Owner, 2026-11-30: no hard weight limit on what PBorg buys, takes from the Home
+or keeps. Before, the town planner, its live adapter and the execution checks
+held every acquisition to the carry allowance `BI_CARRY / 2 - BI_WEIGHT`. The
+engine (`player-calcs.c:2222-2229`) takes the first speed point only at
+`BI_CARRY / 2 + BI_CARRY / 10`, one more for each further tenth, so the
+allowance refused weight that cost no speed at all (12 lb at `BI_CARRY` 1200).
+
+With `town_carry_speed_cost` the planner prices a kit's load by its durable
+speed (`borg_town_carry`): the unloaded speed is `BI_SPEED` less what does not
+last (timed haste, slowness and terror, a gorged stomach, the bat form), with
+the load's penalty given back; equipment speed, slowing curses and Strength
+from gear count. Each point the load costs is priced at the speed it is lost
+at: `town_carry_speed_percent` of the trip weight (`borg_town_w_trip` times the
+trip's exposure) at or above `town_carry_speed_pivot`, and
+`town_carry_speed_growth` percent of the point above it for each point below.
+The same price decides:
+
+- **purchases** (`borg_town_solve::solve_load`): no weight limit; the whole
+  basket's load is subtracted from its value, with what a try-on puts on (its
+  speed and its weight limit, measured on the durable kit without the load,
+  `borg_town_carry::durable`, so the power a ware adds does not count the
+  load twice);
+- **Home withdrawals**: a withdrawal pays for the speed its weight costs;
+- **stores, sales and drops**: a stack's copies go when the speed they regain
+  is worth more than they lose (less what they are still worth at the Home
+  when stored), only the copies the band needs; stacks no one of which crosses
+  a band alone are shed together when the group's reward exceeds its loss,
+  the reward counted once (`borg_town_utility::speed_group`);
+- **the live layer**: the execution checks keep slots, gold and the store's own
+  limits but no weight limit; the arrival unload lightens while the load costs
+  speed, and a supply drop must regain a point for more than it loses; the
+  quiver trims shed what regains the next point; a spare from the Home only
+  while it costs no point. `town_departure_free_weight` no longer applies.
+
+The settings and the kit's unloaded speed travel in a plan record's `carry`
+row, and its try-on rows carry the speed and limit changes, so a replay prices
+as the visit did. Shipped at 1 in `harness/pborg.yaml` as a fix (RULES 28); the
+curve's values are the owner's placeholders. A hypothesis: no zoo comparison
+yet.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:248` |
+| `town_carry_speed_percent` | 10 | 10 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
+| `town_carry_speed_growth` | 200 | 200 | percent | 100–10000 | `borg_town_carry.rs:102` |
+| `town_carry_speed_pivot` | 110 | 110 | speed | 0–199 | `borg_town_carry.rs:103` |
+
+[Handover](handover/2026-11-30-1577-speed-carry-cost.md)

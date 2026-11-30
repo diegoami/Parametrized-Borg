@@ -1615,6 +1615,18 @@ pub fn store_stock(access: &Access, store: usize) -> Vec<StoreObject<'_>> {
     list.iter().take_while(|o| !o.is_null()).map(|&o| StoreObject(o, PhantomData)).collect()
 }
 
+/// Re-review of #1583 at 3d8be19b (P2): the stock slots `store` has free
+/// (store.c:841: `stock_num < stock_size` takes a new stack).
+pub fn store_free_slots(access: &Access, store: usize) -> i32 {
+    check_access(access);
+    assert!(store < usize::from(z_info().store_max), "store index out of range");
+    // SAFETY: stores has store_max entries (checked); the fields are plain data.
+    unsafe {
+        let shop = crate::headers::store_h::stores.add(store);
+        i32::from((*shop).stock_size) - i32::from((*shop).stock_num)
+    }
+}
+
 fn native_sale_quote(obj: *const crate::headers::object_h::object, shop: usize, quantity: i32) -> i32 {
     assert!(shop < usize::from(z_info().store_max));
     assert!(quantity >= 1);
@@ -1957,6 +1969,23 @@ impl CarriedObject<'_> {
         with_object_quantity(self.0, quantity, |split| {
             // SAFETY: the Home stack and the temporary split are live for this query.
             unsafe { object_mergeable(home.0, split, OSTACK_PACK) }
+        })
+        .unwrap_or(false)
+    }
+
+    /// Re-review of #1583 at 3d8be19b (P2): whether `quantity` copies of this
+    /// stack, split as the sale command would, merge into the shop stack `stock`,
+    /// as store.c:store_check_num asks for a shop (854: `object_mergeable` in
+    /// `OSTACK_STORE` mode).
+    pub fn merges_into_shop(self, stock: StoreObject<'_>, quantity: i32) -> bool {
+        use crate::headers::object_h::object;
+        extern "C" {
+            fn object_mergeable(obj1: *const object, obj2: *const object, mode: u32) -> bool;
+        }
+        const OSTACK_STORE: u32 = 0x01; // obj-pile.h:31
+        with_object_quantity(self.0, quantity, |split| {
+            // SAFETY: the shop stack and the temporary split are live for this query.
+            unsafe { object_mergeable(stock.0, split, OSTACK_STORE) }
         })
         .unwrap_or(false)
     }

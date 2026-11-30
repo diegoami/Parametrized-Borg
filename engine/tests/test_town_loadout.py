@@ -16,6 +16,9 @@ GAME = ROOT / "build/rust-test/game/angband"
 
 
 @unittest.skipUnless(GAME.is_file(), "test-town-loadout build required")
+# #1577: this file checks the town weight allowance (BI_CARRY / 2) that the
+# speed carry cost replaces; pin the compiled default (0). The carry cost's own
+# native cases are #1598.
 class TownLoadoutTest(unittest.TestCase):
     def run_case(self, case, expect="", **params):
         reserve = case.startswith("reserve-overweight")
@@ -38,6 +41,7 @@ class TownLoadoutTest(unittest.TestCase):
                 BORG_PARAM_TOWN_SHOP_OVERLOADED="2" if arrival else "1",
                 BORG_PARAM_JUNK_EXPLORATION_FIRST="1" if reserve or speed_budget or case in ("reserve-swap", "swap-spare", "zero-sale", "budget-protected") else "0",
                 BORG_PARAM_TOWN_LOADOUT_POWER_LOSS="3000",
+                BORG_PARAM_TOWN_CARRY_SPEED_COST="0",
                 BORG_PARAM_TOWN_QUIVER_TRIM_RESERVE__PRIEST=ammo_reserve,
                 BORG_PARAM_TOWN_RECALL_URGENT_DEPTH="5",
                 BORG_PARAM_TOWN_HOME_RESERVE="1" if reserve or speed_budget or case in ("reserve-overlap", "reserve-swap", "reserve-book", "reserve-budget", "swap-spare", "arrival-shop", "zero-sale", "budget-protected") else "0",

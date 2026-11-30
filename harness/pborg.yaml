@@ -250,6 +250,9 @@ borg_param_town_store_only_overweight: 1
 # 20,000 gold could not take a 0.5 lb Recall. 0 = off. Hypotheses, to be
 # measured in the zoo.
 # The weight buffer is in tenths of a pound. Class exceptions are below.
+# With borg_param_town_carry_speed_cost = 1 (below) the weight buffer and its
+# class exceptions no longer apply (#1577, owner: "discarded"); they are kept
+# for the switch's 0.
 
 borg_param_town_departure_free_weight: 100
 borg_param_town_departure_free_slots: 2
@@ -258,6 +261,22 @@ borg_param_town_departure_free_slots: 2
 borg_param_town_quiver_trim_reserve: 40
 # #1256: unload on arrival, try a lighter loadout, then shop within the allowance.
 borg_param_town_shop_overloaded: 2
+# #1577 (owner, 2026-11-30): no hard weight limit in town. Weight is priced by
+# the durable speed it costs (player-calcs.c:2222-2229: a point per full tenth
+# of the weight limit past half of it; equipment speed and Strength count,
+# haste does not), each point dearer than the one before, and the same price
+# decides what to buy, take from the Home, keep, store, sell or drop. A
+# removal that regains a point earns its price, counted once, against what it
+# loses; stacks are shed together when only together they cross a band. The
+# Mage of #1573 bought nothing past 0.5 x BI_CARRY although the first point
+# goes at 0.6 x BI_CARRY. Shipped on as a fix (RULES 28); the effect on play is
+# not measured. The curve's values are the owner's placeholders: a point at or
+# above speed 110 is worth 10 percent of the trip weight, each point below 110
+# twice the one above. 0 = the carry allowance limits purchases.
+borg_param_town_carry_speed_cost: 1
+borg_param_town_carry_speed_percent: 10
+borg_param_town_carry_speed_growth: 200
+borg_param_town_carry_speed_pivot: 110
 # #1473: on arrival, first sell, store or drop what the town planner itself
 # would shed (spare books, devices, its own surplus), and try the lighter Home
 # loadout before spending Recall, Cure Critical Wounds or a teleport escape.
