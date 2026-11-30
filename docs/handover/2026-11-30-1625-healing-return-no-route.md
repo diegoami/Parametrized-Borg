@@ -46,3 +46,6 @@ Finding A2·2 of Astra's audit 2 (#1609); possibly the mechanism of #935.
   going down", held while rising, #483, for `caution_rising_explore_ticks`
   turns on the level and within the position-danger bound) as it does for any
   other return; it is the C Borg's way to find another up staircase.
+- On DL1 the ordinary choice's shop-rotation rule (`g < 0` becomes 0 for up to
+  200 turns on the level) also holds a healing return with no route: the C
+  Borg's own behaviour for any climb from DL1, left as it is.
