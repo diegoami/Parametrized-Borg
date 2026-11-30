@@ -56,7 +56,8 @@ class SurvivalIncidentTest(unittest.TestCase):
                                      'borg_param_caution_csw_max_loss = 0\n')
                     config = subprocess.check_output(['python3', str(ROOT / 'harness/pborg-config.py'), '-'],
                                                      input=settings, text=True)
-                    (out / 'user/pborg.yaml').write_text(config)
+                    # #1648: the recorded settings play alone, as recorded.
+                    (out / 'user/pborg.yaml').write_text(config + 'borg_profile_base: none\n')
                     env = {k:v for k,v in os.environ.items()
                            if not k.startswith(('BORG_', 'BORGH_', 'ANGBAND_'))}
                     env.update(BORG_CORE='borg-rs', BORG_RUN_DIR=str(out / 'diagnostics'),
