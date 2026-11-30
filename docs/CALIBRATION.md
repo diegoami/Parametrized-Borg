@@ -10991,9 +10991,12 @@ exhausted-exploration callers never reached the ordinary choice (rise by other
 stairs, recall, explore for up stairs, or a dive held while rising), and the
 next think searched again. With `restock_return_route_fallback` a false
 `follow_return` (not while a Recall is read) falls through to the ordinary
-choice, which carries the healing need itself (review of #1645): it climbs,
-or explores for up stairs and dives (held while rising, #483, and past
-`caution_rising_explore_ticks` not held), as for any other need to go up. It
+choice, which carries the healing need itself (review of #1645): it climbs
+(no power dive overrides that: the two that come later, for a dead Morgoth
+and for a Borg ready for DL99, are skipped for it), and when no up stair can
+be reached it explores for up stairs and dives (held while rising, #483, and
+past `caution_rising_explore_ticks` not held), as for any other need to go
+up. It
 raises no town flag (`goal.rising`) for it, so the flag cannot outlive a
 restored reserve (`rising_to_town` already counts the return), and it reads
 no Recall: `follow_return` has, with the flight-survival gate (#758), and the

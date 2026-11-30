@@ -988,12 +988,14 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
     }
 
     /* Power dive if Morgoth is dead */
-    if st.borg.tr(BI_KING) != 0 {
+    // borg-reborn-rs (#1625, re-review of #1645): not over the climb of a
+    // healing return that found no route.
+    if !healing && st.borg.tr(BI_KING) != 0 {
         g = 1;
     }
 
     /* Power dive to 99 if ready */
-    if st.borg.tr(BI_CDEPTH) < 100 && prepared(st, 99).is_none() {
+    if !healing && st.borg.tr(BI_CDEPTH) < 100 && prepared(st, 99).is_none() {
         g = 1;
     }
 

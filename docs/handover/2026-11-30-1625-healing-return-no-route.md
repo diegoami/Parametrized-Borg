@@ -32,6 +32,8 @@ Finding A2·2 of Astra's audit 2 (#1609); possibly the mechanism of #935.
   leaves the healing reason out while `ordinary_exit` is set) and skips its
   three ordinary Recall arms (`follow_return` is the healing return's only
   Recall, gated). There is no save and restore of the flag any more.
+- Re-review of #1645: the two later power-dive arms (Morgoth dead, ready for
+  DL99) set `g = 1` over the healing climb; both skip it now.
 - Fixture `dungeon` asserts both settings; Python
   `test_failed_return_route_leaves_the_exit_to_the_ordinary_choice` runs them.
 
