@@ -4949,12 +4949,12 @@ not asserted to be accurate engine models.
 
 | Name | Default | Unit | Bounds | Source |
 | --- | ---: | --- | --- | --- |
-| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1532` |
-| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1211` |
-| `item_use_star_enlightenment` | 0 | flag | 0–1 | `borg_item_use.rs:1209` |
+| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1589` |
+| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1268` |
+| `item_use_star_enlightenment` | 0 | flag | 0–1 | `borg_item_use.rs:1274` |
 | `item_use_cure_light_staff` | 0 | flag | 0–1 | `borg_item_use.rs:564` |
 | `item_use_cure_light_cut_max` | 40 | game turns of cut | 0–1000 | `borg_recover.rs:50` |
-| `item_use_second_sight` | 0 | flag | 0–1 | `borg_item_use.rs:640` |
+| `item_use_second_sight` | 0 | flag | 0–1 | `borg_item_use.rs:697` |
 | `item_use_emergency_mushroom` | 0 | flag | 0–1 | `borg_caution.rs:714` |
 | `item_use_restoration_rod` | 0 | flag | 0–1 | `borg_item_use.rs:572` |
 | `item_use_consumables_first` | 0 | flag | 0–1 | `borg_item_use.rs:594` |
@@ -4963,7 +4963,8 @@ not asserted to be accurate engine models.
 where a potion or mushroom and a staff or rod meet the same need, the
 consumable is tried first and the device is the fallback
 (`use_order`: each consumable takes the place of the first staff or rod
-written before it; devices, spells and activations keep their order among
+written before it that would fire now, carried, charged and within its failure
+limit; devices, spells and activations keep their order among
 themselves). It reorders
 `borg_recover`'s costly stun, cuts and blindness cures and its out-of-danger
 heal (Cure Serious and Critical Wounds before the Rod of Healing), and

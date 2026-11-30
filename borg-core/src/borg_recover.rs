@@ -429,9 +429,9 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     if st.borg.tr(BI_ISSTUN) != 0
         && q < param(Param::recover_costly_stun_chance)
         && try_in_order(st, &[
-            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
-            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
-            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
             (Consumable, &|st| borg_quaff_crit(st, false)),
         ])
     {
@@ -453,10 +453,10 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     if st.borg.tr(BI_ISCUT) != 0
         && q < param(Param::recover_costly_cut_chance)
         && try_in_order(st, &[
-            (Device, &|st| cure_light_cuts_ok() && crate::borg_item_use::borg_use_cure_light_staff(st)),
-            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
-            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
-            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device(&|st| cure_light_cuts_ok() && crate::borg_item_use::cure_light_staff_fires(st)), &|st| cure_light_cuts_ok() && crate::borg_item_use::borg_use_cure_light_staff(st)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
             (Other, &|st| borg_activate_item(st, st.act.heal1)),
             (Other, &|st| borg_activate_item(st, st.act.heal2)),
             (Consumable, &|st| { let low = st.borg.tr(BI_CURHP) < param(Param::recover_critical_ccw_hp); borg_quaff_crit(st, low) }),
@@ -490,11 +490,11 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
             // borg-reborn-rs (#1509): CURE:BLIND, then telepathy.
             (Consumable, &|st| crate::borg_item_use::borg_eat_second_sight(st)),
             (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
-            (Device, &|st| crate::borg_item_use::borg_use_cure_light_staff(st)),
+            (Device(&|st| crate::borg_item_use::cure_light_staff_fires(st)), &|st| crate::borg_item_use::borg_use_cure_light_staff(st)),
             (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
             (Consumable, &|st| borg_quaff_crit(st, false)),
-            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
-            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
         ])
     {
         return true;
@@ -541,7 +541,7 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         // borg-reborn-rs (#1558): the second effect: any of these meets this
         // need (HP back above the divisor's share, out of danger).
         && try_in_order(st, &[
-            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
             (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
             (Consumable, &|st| borg_quaff_crit(st, false)),
             (Other, &|st| borg_activate_item(st, st.act.cure_serious)),

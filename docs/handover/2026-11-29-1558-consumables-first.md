@@ -116,3 +116,18 @@ The review (relayed on the PR) found:
   `item_use_staff_use_max_failure`): `level6_potion_before_staff(eligible,
   staff_ready)`, unit-tested. Without a ready staff the chain runs as written,
   and Level 7 drinks the potion later.
+
+### Fifth review of #1569
+
+- **Level 7 could drink the potion ahead of a castable Healing spell when no
+  device was usable.** `use_order` displaced the first device it saw, ready
+  or not. Each `Device` entry now carries a readiness probe: its own gates
+  with the device call swapped for `staff_fires`, `rod_fires`,
+  `staff_charged` or `cure_light_staff_fires`, which use the same slot,
+  charge and failure tests as the call (`device_would_fire`), without a key
+  or a random draw. A consumable takes the place of the first *ready* device
+  written before it. With none ready, the chain keeps its written order. The
+  probes run only with the switch on. This applies to every chain, so the
+  Level 6 rule of the fourth review is the same principle. The unit test
+  covers Level 7 with no device, with only the plain rod, and Recall without
+  a charged rod.

@@ -118,7 +118,7 @@ pub fn borg_recall(st: &mut BorgState) -> bool {
         // that cannot be read (blind, confused, no light, amnesia:
         // `borg_read_scroll`) leaves the rod as the fallback.
         if try_in_order(st, &[
-            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_recall)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_recall)), &|st| borg_zap_rod(st, st.item_val.sv_rod_recall)),
             (Other, &|st| borg_activate_item(st, st.act.recall)),
             (Other, &|st| borg_spell_fail(st, WORD_OF_RECALL, param(Param::escape_recall_fail))),
             (Consumable, &|st| borg_read_scroll(st, st.item_val.sv_scroll_word_of_recall)),
@@ -2192,14 +2192,14 @@ fn try_escape(st: &mut BorgState, b_q: i32) -> Option<EscapeAction> {
                     (Other, &|st| borg_spell_fail(st, TELEPORT_SELF, allow_fail - param(Param::escape_initial_fail_discount))),
                     (Other, &|st| borg_spell_fail(st, PORTAL, allow_fail - param(Param::escape_initial_fail_discount))),
                     (Other, &|st| borg_shadow_shift(st, allow_fail - param(Param::escape_initial_fail_discount))),
-                    (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)),
+                    (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_teleportation)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)),
                     (Other, &|st| borg_activate_item(st, st.act.tele_long)),
                     (Consumable, &|st| borg_read_scroll(st, st.item_val.sv_scroll_teleport)),
                     (Other, &|st| borg_dimension_door(st, allow_fail)),
                     (Other, &|st| borg_spell_fail(st, TELEPORT_SELF, allow_fail)),
                     (Other, &|st| borg_spell_fail(st, PORTAL, allow_fail)),
                     (Other, &|st| borg_shadow_shift(st, allow_fail)),
-                    (Device, &|st| borg_use_staff(st, st.item_val.sv_staff_teleportation)),
+                    (Device(&|st| crate::borg_item_use::staff_charged(st, st.item_val.sv_staff_teleportation)), &|st| borg_use_staff(st, st.item_val.sv_staff_teleportation)),
                 ]))
         {
             // Flee!
@@ -2261,7 +2261,7 @@ fn try_escape(st: &mut BorgState, b_q: i32) -> Option<EscapeAction> {
                 (Other, &|st| borg_spell_fail(st, PORTAL, allow_fail)),
                 (Other, &|st| borg_shadow_shift(st, allow_fail)),
                 (Other, &|st| borg_activate_item(st, st.act.tele_long)),
-                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_teleportation)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)),
                 (Consumable, &|st| borg_read_scroll(st, st.item_val.sv_scroll_teleport)),
                 (Other, &|st| borg_activate_item(st, st.act.tele_phase)),
             ])

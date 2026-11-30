@@ -388,11 +388,11 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
                 (Consumable, &|st| confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
                 // borg-reborn-rs (#1510): the Staff of Cure Light Wounds takes
                 // off the same 20 turns of confusion as the potion.
-                (Device, &|st| confusion_clw_cure() && crate::borg_item_use::borg_use_cure_light_staff(st)),
+                (Device(&|st| confusion_clw_cure() && crate::borg_item_use::cure_light_staff_fires(st)), &|st| confusion_clw_cure() && crate::borg_item_use::borg_use_cure_light_staff(st)),
                 (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
-                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
                 (Other, &|st| borg_activate_item(st, st.act.cure_confusion)),
-                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
             ])
         {
             borg_note(st, "# Fixing Confusion. Level 2");
@@ -465,11 +465,11 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
                 (Consumable, &|st| crate::borg_item_use::borg_eat_second_sight(st)),
                 (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
                 // borg-reborn-rs (#1510): CURE:BLIND, as the potion's.
-                (Device, &|st| crate::borg_item_use::borg_use_cure_light_staff(st)),
+                (Device(&|st| crate::borg_item_use::cure_light_staff_fires(st)), &|st| crate::borg_item_use::borg_use_cure_light_staff(st)),
                 (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
                 (Consumable, &|st| borg_quaff_crit(st, true)),
-                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
-                (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
                 (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
             ])
         {
@@ -769,11 +769,11 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         // borg-reborn-rs (#1558, re-review of #1569): the Potion of Healing
         // takes the Staff of Healing's place under `item_use_consumables_first`.
         && try_in_order(st, &[
-            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
             (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
             (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
-            (Device, &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
-            (Device, &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device(&|st| rod_ok(st, rod_good) && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
             (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
         ])
     {
@@ -788,9 +788,9 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         // rod's place.
         && try_in_order(st, &[
             (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
-            (Device, &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device(&|st| rod_ok(st, rod_good) && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
             (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
-            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
             (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
             (Other, &|st| borg_activate_item(st, st.act.cure_full)),
             (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
@@ -813,8 +813,8 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         && try_in_order(st, &[
             (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
             (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
-            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
-            (Device, &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Device(&|st| rod_ok(st, rod_good) && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
             (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
             (Other, &|st| borg_activate_item(st, st.act.cure_full)),
             (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
@@ -873,7 +873,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             (Other, &|st| borg_activate_item(st, st.act.cure_full)),
             (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
             (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
-            (Device, &|st| borg_use_staff(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::staff_charged(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff(st, st.item_val.sv_staff_curing)),
             (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
             (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_purging)),
             (Other, &|st| borg_activate_item(st, st.act.shroom_purging)),
@@ -881,7 +881,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             (Consumable, &|st| borg_quaff_crit(st, true)),
             (Other, &|st| borg_spell_fail(st, HEALING, p(Param::caution_poison_healing_fail))),
             (Other, &|st| borg_spell_fail(st, HOLY_WORD, p(Param::caution_poison_holy_fail))),
-            (Device, &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
         ])
         {
             borg_note(st, "# Curing.");

@@ -595,43 +595,100 @@ pub(crate) fn consumables_first() -> bool {
 }
 
 /// borg-reborn-rs (#1558): what one option of a cure chain spends.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UseKind {
-    /// A potion or mushroom, used up.
+#[derive(Clone, Copy)]
+pub(crate) enum UseKind<'a> {
+    /// A potion, mushroom or scroll, used up.
     Consumable,
-    /// A staff or rod: a charge or a recharge, the item stays.
+    /// A staff or rod: a charge or a recharge, the item stays. The probe says,
+    /// without a key or a random draw, whether the option's own action would
+    /// use the device now (re-review of #1569): its gates, the slot, the
+    /// charge and the failure limit (`device_would_fire`, `staff_charged`,
+    /// `rod_charged`).
+    Device(&'a dyn Fn(&mut BorgState) -> bool),
+    /// Anything else (a spell, an activation): never moved.
+    Other,
+}
+
+/// `UseKind` without its probe, for `use_order`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UseTag {
+    Consumable,
     Device,
-    /// Anything else (a spell, an activation, a reserve potion): never moved.
     Other,
 }
 
 /// borg-reborn-rs (#1558): the order a chain's options are tried in. With
 /// `first` false, as written. With it true, each consumable takes the place of
-/// the first device written before it: it is tried just before that device,
-/// the consumables keeping their order. Devices, spells and activations keep
-/// their order among themselves (re-review of #1569: a Recall with no usable
-/// scroll falls back to the rod before the activation and the spell, as
-/// written). A consumable with no device before it stays where it is.
-pub(crate) fn use_order(kinds: &[UseKind], first: bool) -> Vec<usize> {
-    let first_device = kinds.iter().position(|&k| k == UseKind::Device);
-    let mut order: Vec<usize> = (0..kinds.len()).collect();
-    if let (true, Some(device)) = (first, first_device) {
-        // (slot, before the slot's own option, written index)
-        order.sort_by_key(|&i| match kinds[i] {
-            UseKind::Consumable if i > device => (device, 0, i),
-            _ => (i, 1, i),
-        });
-    }
+/// the first **ready** device (`ready[i]`, its probe) written before it: it
+/// is tried just before that device, the consumables keeping their order.
+/// Devices, spells and activations keep their order among themselves (Recall
+/// with no usable scroll falls back to the rod before the activation and the
+/// spell, as written). A device that would not fire is no place to take
+/// (re-review of #1569): with none ready before a consumable, the chain keeps
+/// its written order there, so a spell written before the consumable keeps its
+/// priority.
+pub(crate) fn use_order(tags: &[UseTag], ready: &[bool], first: bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..tags.len()).collect();
+    if !first { return order; }
+    let Some(device) = (0..tags.len()).find(|&i| tags[i] == UseTag::Device && ready[i]) else { return order };
+    // (slot, before the slot's own option, written index)
+    order.sort_by_key(|&i| match tags[i] {
+        UseTag::Consumable if i > device => (device, 0, i),
+        _ => (i, 1, i),
+    });
     order
 }
 
 /// borg-reborn-rs (#1558): try a cure chain's options in `use_order` under
 /// `item_use_consumables_first`, stopping at the first that acts (as the `||`
-/// chain it replaces). A consumable that is absent or cannot be used returns
-/// false, so the device after it stays the fallback.
+/// chain it replaces). The device probes run only with the switch on. A
+/// consumable that is absent or cannot be used returns false, so the device
+/// after it stays the fallback.
 pub(crate) fn try_in_order(st: &mut BorgState, uses: &[(UseKind, &dyn Fn(&mut BorgState) -> bool)]) -> bool {
-    let kinds: Vec<UseKind> = uses.iter().map(|&(k, _)| k).collect();
-    use_order(&kinds, consumables_first()).into_iter().any(|i| (uses[i].1)(st))
+    let first = consumables_first();
+    let tags: Vec<UseTag> = uses.iter().map(|(k, _)| match k {
+        UseKind::Consumable => UseTag::Consumable,
+        UseKind::Device(_) => UseTag::Device,
+        UseKind::Other => UseTag::Other,
+    }).collect();
+    let ready: Vec<bool> = uses.iter().map(|(k, _)| match k {
+        UseKind::Device(probe) if first => probe(st),
+        _ => false,
+    }).collect();
+    use_order(&tags, &ready, first).into_iter().any(|i| (uses[i].1)(st))
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): whether `borg_use_staff_fail`
+/// would use the staff now.
+pub(crate) fn staff_fires(st: &mut BorgState, sval: i32) -> bool {
+    device_would_fire(st, TV_STAFF, sval)
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): whether `borg_zap_rod` would
+/// zap the rod now (the Rod of Recall has no failure limit there).
+pub(crate) fn rod_fires(st: &mut BorgState, sval: i32) -> bool {
+    if sval == st.item_val.sv_rod_recall { return rod_charged(st, sval); }
+    device_would_fire(st, TV_ROD, sval)
+}
+
+/// borg-reborn-rs (#1558): a charged rod of `sval` is carried.
+fn rod_charged(st: &BorgState, sval: i32) -> bool {
+    let i = borg_slot_charged(st, TV_ROD as i32, sval);
+    i >= 0 && st.items.items[i as usize].pval != 0
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): whether `borg_use_staff` (no
+/// failure test) would use the staff now.
+pub(crate) fn staff_charged(st: &mut BorgState, sval: i32) -> bool {
+    if crate::borg_escape::teleport_staff_blocked(st, sval) { return false; }
+    let i = borg_slot_charged(st, TV_STAFF as i32, sval);
+    i >= 0 && st.items.items[i as usize].pval != 0
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): whether
+/// `borg_use_cure_light_staff` would use the staff now.
+pub(crate) fn cure_light_staff_fires(st: &mut BorgState) -> bool {
+    param(Param::item_use_cure_light_staff) != 0 && { let s = st.item_val.sv_staff_cure_light; staff_fires(st, s) }
 }
 
 /// borg-reborn-rs (#1509, `item_use_second_sight`): eat a Second Sight
@@ -1570,56 +1627,66 @@ mod tests {
     /// #1558: the chains as `borg_recover` and `borg_caution` write them.
     #[test]
     fn consumables_first_orders_the_cure_chains() {
-        use UseKind::{Consumable as C, Device as D, Other as O};
+        use UseTag::{Consumable as C, Device as D, Other as O};
+        let all = |n: usize| vec![true; n];
         // Off: as written.
-        assert_eq!(use_order(&[D, D, D, C], false), [0, 1, 2, 3]);
+        assert_eq!(use_order(&[D, D, D, C], &all(4), false), [0, 1, 2, 3]);
         // Stun: Cure Critical Wounds before the Staff of Curing and both rods.
-        assert_eq!(use_order(&[D, D, D, C], true), [3, 0, 1, 2]);
+        assert_eq!(use_order(&[D, D, D, C], &all(4), true), [3, 0, 1, 2]);
         // Blindness (borg_recover): Fast Recovery, Second Sight, CLW, the CLW
         // staff, CSW, CCW, Staff and Rod of Curing: the staff after CCW.
-        assert_eq!(use_order(&[C, C, C, D, C, C, D, D], true), [0, 1, 2, 4, 5, 3, 6, 7]);
+        assert_eq!(use_order(&[C, C, C, D, C, C, D, D], &all(8), true), [0, 1, 2, 4, 5, 3, 6, 7]);
         // Blindness (borg_caution, review of #1569): the Potion of Healing is a
         // consumable too, so both staffs follow it.
-        assert_eq!(use_order(&[C, C, C, D, C, C, D, D, C], true), [0, 1, 2, 4, 5, 8, 3, 6, 7]);
+        assert_eq!(use_order(&[C, C, C, D, C, C, D, D, C], &all(9), true), [0, 1, 2, 4, 5, 8, 3, 6, 7]);
         // Confusion (borg_caution): the CLW staff after the Potion of Healing.
-        assert_eq!(use_order(&[C, C, C, C, D, C, D, O, D], true), [0, 1, 2, 3, 5, 4, 6, 7, 8]);
+        assert_eq!(use_order(&[C, C, C, C, D, C, D, O, D], &all(9), true), [0, 1, 2, 3, 5, 4, 6, 7, 8]);
         // Recall (reviews of #1569): rod, activation, spell, scroll: the
         // scroll first; without one, the rod before the activation and spell.
-        assert_eq!(use_order(&[D, O, O, C], true), [3, 0, 1, 2]);
+        assert_eq!(use_order(&[D, O, O, C], &all(4), true), [3, 0, 1, 2]);
         // Danger Level 2.1: the Teleportation scroll before the staff; the
         // staff's later retry at a higher fail stays last.
-        assert_eq!(use_order(&[O, O, O, O, D, O, C, O, O, O, O, D], true),
+        assert_eq!(use_order(&[O, O, O, O, D, O, C, O, O, O, O, D], &all(12), true),
             [0, 1, 2, 3, 6, 4, 5, 7, 8, 9, 10, 11]);
         // Healing Level 7 (re-review of #1569): staff, Holy Word, Healing,
         // the rods, the potion: the potion takes the staff's place.
-        assert_eq!(use_order(&[D, O, O, D, D, C], true), [5, 0, 1, 2, 3, 4]);
+        assert_eq!(use_order(&[D, O, O, D, D, C], &all(6), true), [5, 0, 1, 2, 3, 4]);
         // Level 8: Holy Word, rod, Healing, staff, potion, activations.
-        assert_eq!(use_order(&[O, D, O, D, C, O, O], true), [0, 4, 1, 2, 3, 5, 6]);
+        assert_eq!(use_order(&[O, D, O, D, C, O, O], &all(7), true), [0, 4, 1, 2, 3, 5, 6]);
         // Level 9: Holy Word, Healing, staff, rod, potion, activations, and the
         // unique's reserve potions (Other: their own gate) last.
-        assert_eq!(use_order(&[O, O, D, D, C, O, O], true), [0, 1, 4, 2, 3, 5, 6]);
+        assert_eq!(use_order(&[O, O, D, D, C, O, O], &all(7), true), [0, 1, 4, 2, 3, 5, 6]);
         // Danger Level 3: the scroll before the staff, the phase activation after.
-        assert_eq!(use_order(&[O, O, O, O, O, D, C, O], true), [0, 1, 2, 3, 4, 6, 5, 7]);
+        assert_eq!(use_order(&[O, O, O, O, O, D, C, O], &all(8), true), [0, 1, 2, 3, 4, 6, 5, 7]);
         // Heal damage, the second effect: CSW and CCW before the Rod of
         // Healing, the activation after.
-        assert_eq!(use_order(&[D, C, C, O], true), [1, 2, 0, 3]);
+        assert_eq!(use_order(&[D, C, C, O], &all(4), true), [1, 2, 0, 3]);
         // Cuts: CCW takes the CLW staff's place; the rest as written.
-        assert_eq!(use_order(&[D, D, D, D, O, O, C], true), [6, 0, 1, 2, 3, 4, 5]);
+        assert_eq!(use_order(&[D, D, D, D, O, O, C], &all(7), true), [6, 0, 1, 2, 3, 4, 5]);
         // Poison (borg_caution): the mushrooms and CCW take the Staff of
         // Curing's place; spells and activations keep their order.
-        assert_eq!(use_order(&[O, O, C, O, D, C, C, O, C, O, O, D], true),
+        assert_eq!(use_order(&[O, O, C, O, D, C, C, O, C, O, O, D], &all(12), true),
             [0, 1, 2, 3, 5, 6, 8, 4, 7, 9, 10, 11]);
+        // Re-review of #1569: a device that would not fire is no place to take.
+        // Level 7 with neither the staff nor a rod usable: as written, so Holy
+        // Word and the Healing spell keep their turn before the potion.
+        assert_eq!(use_order(&[D, O, O, D, D, C], &[false; 6], true), [0, 1, 2, 3, 4, 5]);
+        // Only the plain rod ready: the potion takes its place, after the spells.
+        assert_eq!(use_order(&[D, O, O, D, D, C], &[false, false, false, false, true, false], true),
+            [0, 1, 2, 3, 5, 4]);
+        // Recall without a charged rod: the activation, the spell, the scroll.
+        assert_eq!(use_order(&[D, O, O, C], &[false; 4], true), [0, 1, 2, 3]);
         // No consumable in the chain: nothing moves.
-        assert_eq!(use_order(&[D, O, D], true), [0, 1, 2]);
+        assert_eq!(use_order(&[D, O, D], &all(3), true), [0, 1, 2]);
     }
 
     /// #1558: the device is the fallback when no consumable acts.
     #[test]
     fn consumables_first_keeps_the_device_fallback() {
-        use UseKind::{Consumable as C, Device as D};
+        use UseTag::{Consumable as C, Device as D};
         let tried = |acts: [bool; 3]| {
             let kinds = [D, C, C];
-            use_order(&kinds, true).into_iter().find(|&i| acts[i])
+            use_order(&kinds, &[true; 3], true).into_iter().find(|&i| acts[i])
         };
         assert_eq!(tried([true, true, false]), Some(1), "a usable consumable is chosen over the staff");
         assert_eq!(tried([true, false, false]), Some(0), "no usable consumable: the staff");
