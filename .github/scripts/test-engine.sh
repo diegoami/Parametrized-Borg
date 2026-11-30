@@ -38,6 +38,7 @@ test_stair_handoff.py BreederDoorLoopTest
 test_stair_handoff.py DiggerSwapLoopTest
 test_stair_handoff.py WeightSwapLoopTest
 test_stair_handoff.py StaleKoboldDoorTest
+test_stair_handoff.py GraniteDigLoopTest
 test_stair_handoff.py StairScumLootRoutesTest
 FIXTURES
     exit

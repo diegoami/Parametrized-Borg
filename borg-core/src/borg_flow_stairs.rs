@@ -1594,6 +1594,12 @@ pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
     if case.starts_with("wand-probe-") {
         crate::borg_fight_attack::run_wand_probe_regression(st, case);
     }
+    if let Some(on) = case.strip_prefix("stale-kobold-granite-") {
+        crate::borg_update::futile_dig_fixture::stale_kobold_granite(st, on == "on");
+    }
+    if let Some(on) = case.strip_prefix("vault-dig-budget-") {
+        crate::borg_update::futile_dig_fixture::vault_dig_budget(st, on == "on");
+    }
     if case == "stale-kobold-door" {
         crate::borg_update::stale_kobold_door_fixture::run(st);
     }
