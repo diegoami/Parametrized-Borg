@@ -39,19 +39,25 @@ required again in a later band.
 - **Smoke:** re-recorded for the merged head (the earlier reference was for the pre-merge tree). 3 of 4 games play differently from `track-p`'s reference, none dies, and the new reference replays 4/4 identical.
 - **Native fixtures:** CI's whole `--fixtures` set passes on the full test-feature build (`test-hallucinate,test-perception,test-stair-handoff,test-combat-heal,test-town-loadout,test-cursed-spares,test-town-review,test-junk-consumables`). `test_core_profile_contract` and the healing restock cases (food, not Phase Door, as "a different supply shortage") are in it.
 
-**Owner, 2026-11-30: do not merge yet.** Measure first in the zoo, with characters
-starting at level 30, DL20 and 20,000 gold, and count the Phase Doors they use.
+**Owner, 2026-11-30: do not merge yet.** Measure first in the zoo and count the
+Phase Doors the characters use. The owner first asked for characters starting at
+level 30, DL20 and 20,000 gold, then chose level 15, and then, on being told what
+that start cannot show, **normal births**.
 
-**What the zoo needs for that start.** `start-depth=N` and a record carrying gold
-exist (`harness/README.md`; `arrival-supply-surplus.build` has 5,000 gold). A record
-start applies only levels 1..15 (`engine/frontend/main-borgh.c`, the build applier), so
-level 30 needs that limit lifted and a record with 30 levels of HP rolls. It is a
-constructed start: a synthetic scenario, reported apart from population results
-(zoo `SCENARIO-EVALUATION.md`), not a munchkin start inside the Borg (RULES 15).
-The arms: this PR's head against `track-p` at `42d4ea40`, the same starts, counting
-Phase Door reads (`escape_phase` and the others) per game.
+**Why not a record start.** A record start with `start-depth=N` is a one-way dungeon
+(`harness/README.md`: no recall, no up stairs), so the gold could never be spent, and
+the settings changed here act only in town. A record also applies levels 1..15 only
+(`engine/frontend/synthetic-build.c`), and a start in town from a record exists only
+under the test-only `BORGH_TEST_JUNK_CONSUMABLES` flag. Normal births reach level 15
+by play and use town as the change intends.
+
+**The request:** [borg-zoo#876](https://github.com/diegoami/borg-zoo/issues/876), with
+the exact commits (control `track-p` at `42d4ea407`, test the PR head), the endpoint
+(Phase Door scrolls read per game, paired, by level band with level 15+ its own row)
+and the gate. Population runs are started by the owner (RULES 20).
 
 **For the next session.** Left to do:
-- the owner's decision on the level 30 start (lift the 1..15 limit, or measure at level 15);
-- the zoo request issue (borg-zoo, RULES 20) with the exact commit, once the start exists;
-- GitHub CI on the PR head, the owner's word, then the merge into `track-p` (RULES 1a).
+- the owner starts the zoo run; read its result (no claim of improvement, RULES 14);
+- GitHub CI on the PR head, the owner's word, then the merge into `track-p` (RULES 1a);
+- if the owner still wants a start in town at level 15 with 20,000 gold, that is a new
+  synthetic start in the engine frontend, its own task.
