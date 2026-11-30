@@ -94,3 +94,61 @@ commands, the parameter citations and the smoke suite (see the PR).
 
 **For the owner.** Whether to hold the loop at the first repeat (as shipped) or
 the second, and whether 5000 game turns is the window.
+
+## 2026-11-30 (later): taken over with #1597 and a #1583 follow-up
+
+The owner moved #1596 into the session that wrote #1577 and #1583 ("in this
+session we do both 1596 and 1597"), after #1583 merged. That session can push
+only to `claude/admiring-fermat-p9tl3h`, so #1596's commit `7cf407d2` is merged
+into that branch, and one PR closes #1593 and #1597.
+
+**CI of #1596.** `engine-reborn` failed in `test_short_reserve_returns_while_one_potion_remains`:
+the repeat window started when a return started, so a walk cancelled in the
+dungeon (the reserve came back), or a visit that could not buy, counted as a
+trip and held the next return. The window now starts when a visit restocks
+(the phase turns from shopping to stocked, `observe_dungeon`). All of CI's
+fixtures pass locally on the test-feature build.
+
+**#1597** (owner: "apply the same logic of removing duplicates and leave
+staples"). `keep_in_dungeon` held fourteen stacks in this case. With
+`junk_release_covered_reserves` (shipped 1), `released_reserves` takes them,
+least valuable first. It releases one when every capability it supplies is
+supplied by another occupied pack stack that can act now and is not itself
+released (#1556's `Model::covers`). So one cover always stays. The cleanups
+then weigh a released stack like any other. Never released:
+- artifacts;
+- unknown or uninspected stacks;
+- books;
+- exploration reserves;
+- protected trip supplies;
+- a stack supplying a short fundamental row.
+
+Unit test: `a_covered_reserve_is_released_and_its_last_cover_stays`.
+
+**#1583 follow-up** (owner's re-review at `30956b57`). The speed group's Home
+simulation now carries a merged deposit's inscription onto the Home stack
+(`obj-pile.c:592`), so a second deposit inscribed otherwise needs a stack.
+Test: `a_merged_deposit_carries_its_inscription_to_the_home_stack`.
+
+**Replay.** The cemetery save (PR 188), on this branch, to turn 4,850,000, the
+incident's settings with only the three switches changed. A cleanup quaff is a
+Cure Light Wounds quaff right after the full-pack cleanup's
+`# Junking … (full)` note.
+
+| | cleanup quaffs | other CLW quaffs | healing returns | loop holds |
+|---|---|---|---|---|
+| all three off | 15 | 0 | 2 | 0 |
+| #1596's two on | 0 | 10 (fights) | 2 | 0 |
+| all three on (shipped) | 0 | 0 | 0 | 0 |
+
+- **All three on.**
+  - The Staves of Cure Light Wounds are sold in town.
+  - The single surplus Cure Light Wounds drops (5) come from the surplus routine, at 9 or more potions carried.
+  - No Word of Recall scroll is dropped. All off drops two.
+- **No game dies.** The games diverge, so their depths at the end are not compared.
+- **Smoke** is 4/4 identical to `smoke-borg-rs` (no re-record).
+- **CI's cargo commands** pass (1255 borg-core tests).
+
+**Not checked.**
+- Still no native case for #1593 or #1597. The replay is the evidence.
+- No zoo measurement.
