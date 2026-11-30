@@ -32,3 +32,14 @@ in deaths is for the zoo.
 
 **Later.** #1607: settings by level range, so that Phase Door could be
 required again in a later band.
+
+**Checks run.**
+- **Smoke:** re-recorded in `8a7e09f8`. 3 of 4 games play differently, none dies, and the new reference replays 4/4 identical.
+- **`test_core_profile_contract`:** passes.
+- **`test_stair_handoff`'s healing restock cases:** they used a missing Phase Door at DL6 as "a different supply shortage". They now use food, which is still required from DL2. With that change, CI's whole fixture set passes locally.
+
+**For the next session** (owner: the work after #1605 goes to a new session).
+This branch is pushed and its PR is open. Left to do:
+- GitHub CI;
+- the owner's review;
+- the merge into `track-p`.
