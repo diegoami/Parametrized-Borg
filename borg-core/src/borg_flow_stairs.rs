@@ -1118,9 +1118,13 @@ pub fn borg_prep_leave_level_spells(st: &mut BorgState) -> bool {
     }
 
     /* Cast heroism if above level it gives temp attribute */
+    // borg-reborn-rs (#1581, #883): the level first. `borg_spell_fail`
+    // casts, so read second it spent 2 SP on a heal-only prayer below the
+    // level, then the test failed and the prep went on (Priest
+    // Borg261130012454's replay: 15 casts at CL16).
     if !st.borg.temp.hero
-        && borg_magic::borg_spell_fail(st, HEROISM, 15)
         && st.borg.tr(BI_CLEVEL) > borg_magic::borg_heroism_level(st)
+        && borg_magic::borg_spell_fail(st, HEROISM, 15)
     {
         return prep_cast(st, "# Casting Heroism spell before leaving level.", 3000);
     }

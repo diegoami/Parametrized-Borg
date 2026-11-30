@@ -7490,6 +7490,54 @@ pub(crate) fn retreat_danger_threshold(st: &BorgState) -> i32 {
     i32::from(st.borg.avoidance) / p(Param::caution_retreat_danger_divisor)
 }
 
+/// borg-reborn-rs (#1581): the danger at which a held retreat grid (#932)
+/// opens again. It reads the unboosted avoidance: the lower of the
+/// avoidance and the current HP, which is what `boost_bravery` resets the
+/// avoidance to. A stuck Borg's boost (`boost_bravery_2`: four times the max
+/// HP) is there to accept more danger along the way, not to undo a retreat
+/// from a grid where nothing changed. Priest `Borg261130012454` (CL16, HP 110,
+/// borg-cemetery#185): with the avoidance boosted to 440 the cutoff rose
+/// from 36 to 146, above the doorway's 136, and the up-stair route stepped
+/// back through it after every rest.
+pub(crate) fn retreat_hold_threshold(st: &BorgState) -> i32 {
+    retreat_hold_threshold_with(
+        i32::from(st.borg.avoidance),
+        st.borg.tr(BI_CURHP),
+        p(Param::caution_retreat_danger_divisor),
+    )
+}
+
+/// The arithmetic of `retreat_hold_threshold`.
+fn retreat_hold_threshold_with(avoidance: i32, curhp: i32, divisor: i32) -> i32 {
+    avoidance.min(curhp.max(0)) / divisor.max(1)
+}
+
+#[cfg(test)]
+mod retreat_hold_threshold_tests {
+    use super::retreat_hold_threshold_with as cut;
+
+    /// #1581: Priest Borg261130012454's doorway, danger 136, HP 110,
+    /// divisor 3: held at the normal avoidance and under every boost.
+    #[test]
+    fn a_bravery_boost_does_not_open_a_held_retreat_grid() {
+        let doorway = 136;
+        assert_eq!(cut(110, 110, 3), 36, "normal avoidance");
+        assert_eq!(cut(220, 110, 3), 36, "boost_bravery_1: twice the HP");
+        assert_eq!(cut(440, 110, 3), 36, "boost_bravery_2: four times the max HP");
+        assert_eq!(cut(30000, 110, 3), 36, "boost_bravery_3");
+        assert!(doorway > cut(440, 110, 3), "the doorway stays held");
+        assert!(doorway <= 440 / 3, "where the boosted avoidance opened it");
+    }
+
+    #[test]
+    fn the_hold_still_opens_when_the_danger_falls() {
+        assert!(30 <= cut(440, 110, 3), "danger 30 is below the cutoff: open");
+        assert_eq!(cut(20, 110, 3), 6, "an avoidance below the HP is kept");
+        assert_eq!(cut(110, 0, 3), 0, "HP 0");
+        assert_eq!(cut(110, 110, 0), 110, "divisor 0 reads as 1");
+    }
+}
+
 /// #932 (review of #964): the danger of a held grid, over the horizon the
 /// strategic retreat reads (`caution_danger_horizon`), so the hold lasts as
 /// long as the same retreat would still fire there.
