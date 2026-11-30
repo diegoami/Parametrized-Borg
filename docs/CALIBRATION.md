@@ -1562,8 +1562,8 @@ idea ... target the mobile one"; "I would put them already on".
 | `caution_stairs_clean_path` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:1093` |
 | `caution_stairs_block_danger_percent` | 50 | percent | 0–10000 | `borg_caution.rs:1094` |
 | `caution_immobile_step_to_exit` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:2174` |
-| `attack_mobile_threat_first` | 0 (shipped 1) | flag | 0–1 | `borg_fight_attack.rs:6200` |
-| `attack_mobile_threat_percent` | 50 | percent | 0–10000 | `borg_fight_attack.rs:6201` |
+| `attack_mobile_threat_first` | 0 (shipped 1) | flag | 0–1 | `borg_fight_attack.rs:6208` |
+| `attack_mobile_threat_percent` | 50 | percent | 0–10000 | `borg_fight_attack.rs:6209` |
 
 ## Ranger arrows: a soft cap, then a diminishing curve (#716)
 
@@ -3385,10 +3385,10 @@ digger 500 gold.
 | `town_heal_reserve_hp_percent_<class>` (nine) | -1 (= `town_heal_reserve_hp_percent`) | percent_override | -1–10000 | `borg_town_capability.rs:387` |
 | `town_heal_reserve_real_hp` | 0 | flag | 0–1 | `borg_town_capability.rs:975` |
 | `town_digger_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1810` |
-| `town_missiles_percent` | -1 | percent_override | -1–1000 | `borg_town_capability.rs:1014` |
+| `town_missiles_percent` | -1 | percent_override | -1–1000 | `borg_town_capability.rs:1009` |
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:1963` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1370` |
-| `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1531` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
+| `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1524` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
 | `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:4513` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
@@ -4457,12 +4457,12 @@ item preference, random roll or effect was changed.
 | `recover_costly_hunger_chance` | 25 | percent | 0–100 | `borg_recover.rs:362` |
 | `recover_costly_heal_hp_divisor` | 2 | divisor | 1–1000 | `borg_recover.rs:370` |
 | `recover_costly_heal_chance` | 25 | percent | 0–100 | `borg_recover.rs:371` |
-| `recover_rest_high_depth` | 85 | depth | 0–127 | `borg_recover.rs:1340` |
-| `recover_rest_high_sp_tenths` | 7 | tenths | 0–10 | `borg_recover.rs:1341` |
-| `recover_rest_sp_tenths` | 6 | tenths | 0–10 | `borg_recover.rs:1343` |
-| `recover_mana_rest_max_level` | 40 | level | 1–51 | `borg_recover.rs:1372` |
-| `recover_mana_rest_deep_depth` | 85 | depth | 0–127 | `borg_recover.rs:1373` |
-| `recover_mana_rest_sp_tenths` | 8 | tenths | 0–10 | `borg_recover.rs:1374` |
+| `recover_rest_high_depth` | 85 | depth | 0–127 | `borg_recover.rs:1349` |
+| `recover_rest_high_sp_tenths` | 7 | tenths | 0–10 | `borg_recover.rs:1350` |
+| `recover_rest_sp_tenths` | 6 | tenths | 0–10 | `borg_recover.rs:1352` |
+| `recover_mana_rest_max_level` | 40 | level | 1–51 | `borg_recover.rs:1381` |
+| `recover_mana_rest_deep_depth` | 85 | depth | 0–127 | `borg_recover.rs:1382` |
+| `recover_mana_rest_sp_tenths` | 8 | tenths | 0–10 | `borg_recover.rs:1383` |
 | `recover_mana_rest_danger_divisor` | 10 | divisor | 1–1000 | `borg_recover.rs:463` |
 | `recover_mana_rest_min_food` | 2 | count | 0–1000 | `borg_recover.rs:469` |
 | `recover_munchkin_rest_min_food` | 2 | count | 0–1000 | `borg_recover.rs:492` |
@@ -7903,7 +7903,7 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2249` |
+| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2248` |
 | `town_wealth_healing_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1857` |
 | `town_wealth_healing_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2123` |
 | `town_wealth_healing_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:1857` |
@@ -7925,16 +7925,16 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 | `town_wealth_all_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2130` |
 | `town_wealth_gear_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2157` |
 | `town_wealth_gear_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2157` |
-| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2371` |
-| `town_recall_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2376` |
+| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2366` |
+| `town_recall_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2363` |
 | `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2370` |
-| `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2378` |
+| `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2365` |
 | `town_multicure_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2048` |
-| `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1907` |
-| `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:1908` |
-| `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:1908` |
-| `town_device_detect` | 5 | charges | 1–99 | `borg_town_capability.rs:1909` |
-| `town_device_control` | 5 | charges | 1–99 | `borg_town_capability.rs:1909` |
+| `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1674` |
+| `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:1675` |
+| `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:1675` |
+| `town_device_detect` | 5 | charges | 1–99 | `borg_town_capability.rs:1676` |
+| `town_device_control` | 5 | charges | 1–99 | `borg_town_capability.rs:1676` |
 | `town_device_escape_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1899` |
 
 ## Black Market access and town reserves (#1103)
@@ -9381,7 +9381,55 @@ one at that point. Not measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1059` |
+| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1061` |
+
+### Partial torches burn first (#1546)
+
+The wear routines value a Wooden Torch of Brightness (`LIGHT_2` and a `LIGHT`
+modifier of 1) above the plain torch that burns, so `borg_wear_stuff` swapped
+it in and left the displaced torch, with 4,028 turns, in the pack (Cemetery PR
+#180). A copy split off a stack keeps its own timeout and stacks only with an
+equal one (`obj-pile.c:object_stackable`), so each partly burnt torch takes a
+slot of its own; the replacement then lit the brightest torch (#1235: the
+shortest at that brightness), and the partial torches waited.
+
+With `light_burn_partial_torches` (owner, #1546: "use the shorter torches"),
+no torch, brighter or not, replaces a clean torch still burning in the light
+slot, in `borg_wear_stuff` and in the best-equipment plan alike
+(`borg_light::torch_waits`). When a torch is the light to wear, the shortest
+partly burnt clean torch (below `fuel_torch`, `obj-make.c:860`) is lit before
+a full torch of any brightness (`best_light`); a Wooden Torch of Brightness
+waits until the partial torches are burnt, at radius 2 meanwhile. A torch
+with unknown runes (`{??}`, `needs_ident`) is still tried on, over a burning
+torch or ahead of the partial ones (owner: "try the unknown torch"): wielding
+it teaches its runes, and the torch it displaced is then a partial one. A cursed
+worn torch, or one with a curse rune, can still be replaced, and a brighter
+lantern or a permanent light is worn as before. No torch is dropped. Not
+measured by the zoo.
+
+| parameter | default | unit | range | source |
+|---|---|---|---|---|
+| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1320` |
+
+With `light_drop_partial_torches` (owner, #1546: "dump half consumed, plain
+torches ... if they are wielding better light sources"), a plain partly used
+torch (clean, known, no artifact, ego or inscription, below `fuel_torch`) is
+dropped, the shortest first, while the worn light is better: clean, lit, not
+running out, and brighter (a Torch or Lantern of Brightness), or a lantern or a
+permanent light at least as bright. It goes only while the light left meets the
+light goal (`fuel_goal`): a permanent light always does; a lantern counts its
+fuel, the spare lanterns and the oil it can pour in (`lantern_fuel_on_hand`)
+and the other torches; a brighter torch its own fuel and the other torches. A
+lantern without oil keeps its backup torches (#1263). The dungeon drops it
+under the usual safe-drop check (`borg_drop_inferior_spare`, beside the empty
+lantern shell); the town releases it through `surplus_light`, sold first.
+Both switches ship on: `light_burn_partial_torches` keeps a burning torch in
+place, so the drop applies once a lantern, a permanent light or a brighter torch
+is worn. Not measured by the zoo.
+
+| parameter | default | unit | range | source |
+|---|---|---|---|---|
+| `light_drop_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1075` |
 
 ### Recall-first trial
 
@@ -9615,7 +9663,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2564` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2608` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:264` |
 
@@ -10248,7 +10296,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:854` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:863` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:814` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
