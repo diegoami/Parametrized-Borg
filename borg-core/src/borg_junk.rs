@@ -90,6 +90,21 @@ pub(crate) fn release_covered_reserves() -> bool {
     crate::params::value(crate::params::Param::junk_release_covered_reserves) != 0
 }
 
+/// #1603: whether the dungeon cleanups keep a stack whose removal would send the
+/// Borg back to town (`junk_keep_return_supplies`).
+fn return_guard() -> bool {
+    crate::params::value(crate::params::Param::junk_keep_return_supplies) != 0
+}
+
+/// #1603 (owner: "do a general guard"): with the removal being simulated (the
+/// pack and its traits as they would be without it), whether a supply check
+/// (`borg_prepared::supply_return`) would send the Borg back to town when it
+/// does not now (`returns_now`). Every return reason at once: light, fuel, food,
+/// Phase Door, the per-depth cure counts, Heal and *Healing*, the kit.
+fn sends_home(st: &BorgState, returns_now: bool) -> bool {
+    return_guard() && !returns_now && crate::borg_prepared::supply_return(st)
+}
+
 /// `z_info->pack_size`
 fn pack_size() -> i32 {
     i32::from(engine::z_info().pack_size)
@@ -1303,6 +1318,8 @@ pub(crate) fn check_cursed_lantern_in_game(st: &mut BorgState) {
 
 /// Drop "junk" items, marking them for destruction (`borg_drop_junk`).
 pub fn borg_drop_junk(st: &mut BorgState) -> bool {
+    // #1603: the supply checks' verdict before any removal is simulated.
+    let returns_now = return_guard() && crate::borg_prepared::supply_return(st);
     if st.borg.tr(crate::borg_headers::borg_trait_h::BI_CDEPTH) == 0 && crate::borg_town_live::active(st) && st.cfg(crate::borg_headers::borg_h::BORG_TOWN_NO_STORES) == 0 { return false; }
     let mut b_i: i32 = -1;
     let mut fix = false;
@@ -1466,9 +1483,14 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
 
         /* Evaluate the inventory */
         let p = borg_power(st);
+        // #1603: whether this removal would send the Borg back to town.
+        let sends_home = sends_home(st, returns_now);
 
         /* Restore the item */
         from_safe(st, i, i);
+        if sends_home {
+            continue;
+        }
 
         /* skip things we are using */
         if p > b_p {
@@ -1669,6 +1691,8 @@ fn hole_high_level_value(st: &BorgState, item: &borg_item, value: i32) -> i32 {
 /// happen if he fills up with artifacts, then he will probably act
 /// rather twitchy for a while.
 pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
+    // #1603: the supply checks' verdict before any removal is simulated.
+    let returns_now = return_guard() && crate::borg_prepared::supply_return(st);
     if st.borg.tr(crate::borg_headers::borg_trait_h::BI_CDEPTH) == 0 && crate::borg_town_live::active(st) && st.cfg(crate::borg_headers::borg_h::BORG_TOWN_NO_STORES) == 0 { return false; }
     let mut b_i: i32 = -1;
     let mut b_p: i32 = 0;
@@ -1784,8 +1808,17 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
             item.aware && !hole_keeps(st, i, Some(&model), true, &released)
         }).map(|i| (i, i64::from(st.items.items[i].iqty))).collect();
         if let Some(slot) = model.redundant_pack_stack(&eligible, &occupied) {
-            let loss = model.loss_of(crate::borg_town_capability::PACK, slot as i64, i64::from(st.items.items[slot].iqty));
-            way_drop = Some((slot, loss, model));
+            // #1603: nor a covered stack whose loss would send the Borg back to town.
+            let saved = st.items.items[slot];
+            st.items.items[slot].iqty = 0;
+            crate::borg_trait::borg_notice(st, true);
+            let sends_home = sends_home(st, returns_now);
+            st.items.items[slot] = saved;
+            crate::borg_trait::borg_notice(st, true);
+            if !sends_home {
+                let loss = model.loss_of(crate::borg_town_capability::PACK, slot as i64, i64::from(st.items.items[slot].iqty));
+                way_drop = Some((slot, loss, model));
+            }
         }
     }
     let reserves = protect_supplies.then(|| crate::borg_town_capability::carried_supplies(st));
@@ -1917,9 +1950,14 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
 
         /* Evaluate the inventory */
         let mut p = borg_power(st);
+        // #1603: whether this removal would send the Borg back to town.
+        let sends_home = sends_home(st, returns_now);
 
         /* Restore the item */
         from_safe(st, i, i);
+        if sends_home {
+            continue;
+        }
 
         /* (C reads the item through its pointer from here on) */
         let item = st.items.items[i as usize];
@@ -2108,6 +2146,8 @@ fn hole_keeps(st: &BorgState, slot: usize, reserves: Option<&crate::borg_town_ca
 /// is worth one gold per tenth of a pound.  This causes things like
 /// lanterns and chests and spikes to be considered "annoying".
 pub fn borg_drop_slow(st: &mut BorgState) -> bool {
+    // #1603: the supply checks' verdict before any removal is simulated.
+    let returns_now = return_guard() && crate::borg_prepared::supply_return(st);
     if st.borg.tr(crate::borg_headers::borg_trait_h::BI_CDEPTH) == 0 && crate::borg_town_live::active(st) && st.cfg(crate::borg_headers::borg_h::BORG_TOWN_NO_STORES) == 0 { return false; }
     let mut b_i: i32 = -1;
     let mut b_p: i32 = 0;
@@ -2237,9 +2277,14 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
 
         /* Evaluate the inventory */
         let mut p = borg_power(st);
+        // #1603: whether this removal would send the Borg back to town.
+        let sends_home = sends_home(st, returns_now);
 
         /* Restore the item */
         add_iqty(st, i, 1);
+        if sends_home {
+            continue;
+        }
 
         /* (C reads the item through its pointer from here on) */
         let item = st.items.items[i as usize];

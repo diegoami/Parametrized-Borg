@@ -1282,6 +1282,23 @@ fn borg_timer(st: &BorgState, time_in: i32) -> i32 {
     st.borg.time.now - time_in
 }
 
+/// #1603: whether a supply check would send the Borg back to town, read only:
+/// `restock`'s static checks (light, fuel, food, Phase Door, the per-depth cure
+/// counts, Heal and *Healing*) and the kit's, as `borg_must_return_to_town`
+/// runs them at the current depth (the cure checks honor a deferred or held
+/// healing trip), without its time-on-level wait. The dungeon cleanups ask it
+/// with a removal simulated (`borg_junk::sends_home`). The healing restock's
+/// own minimum is guarded apart (`borg_healing_restock::keeps_for_restock`).
+pub(crate) fn supply_return(st: &BorgState) -> bool {
+    let depth = st.borg.tr(BI_CDEPTH);
+    if depth == 0 || st.borg.tr(BI_KING) != 0 {
+        return false;
+    }
+    let check_cures = !crate::borg_healing_restock::deferred(st);
+    let static_checks = st.cfg(BORG_USES_DYNAMIC_CALCS) == 0 && restock_static(st, depth, check_cures, value).is_some();
+    static_checks || crate::borg_kit::restock(st).is_some()
+}
+
 /// Does the Borg need to go back to town (`borg_must_return_to_town`)?
 pub fn borg_must_return_to_town(st: &mut BorgState) -> Option<Reason> {
     // don't need to go to town if in town
@@ -1452,6 +1469,32 @@ mod tests {
         let teleports = short.iter().find(|(name, _)| *name == "teleports").map(|&(_, n)| n);
         assert_eq!(teleports, Some(value(Param::prepared_dl26_min_teleports)), "{short:?}");
         assert!(value(Param::prepared_dl26_min_teleports) > value(Param::prepared_dl10_min_teleports));
+    }
+
+    #[test]
+    fn a_removal_that_would_start_a_supply_return_is_seen() {
+        // #1603: `supply_return` reads the same supply checks the return uses,
+        // read only. A kit with light, food, a Phase Door and a cure potion is
+        // not sent home at DL6 (food from DL2, Phase Door and cures from DL6);
+        // take any of them away (what a cleanup's simulated removal does to the
+        // traits) and it is.
+        use super::*;
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        let kit = [(BI_LIGHT, 2), (BI_FOOD, 5), (BI_APHASE, 1), (BI_ACLW, 1), (BI_MAXCLEVEL, 5), (BI_CDEPTH, 6)];
+        for (index, actual) in kit { st.borg.trait_[index as usize] = actual; }
+        assert!(!supply_return(&st), "a stocked kit stays");
+        for index in [BI_LIGHT, BI_FOOD, BI_APHASE, BI_ACLW] {
+            let had = st.borg.trait_[index as usize];
+            st.borg.trait_[index as usize] = 0;
+            assert!(supply_return(&st), "without trait {index}");
+            st.borg.trait_[index as usize] = had;
+            assert!(!supply_return(&st), "and back");
+        }
+        st.borg.trait_[BI_CDEPTH as usize] = 0;
+        st.borg.trait_[BI_FOOD as usize] = 0;
+        assert!(!supply_return(&st), "never in town");
     }
 
     #[test]
