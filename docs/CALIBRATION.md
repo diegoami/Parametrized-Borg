@@ -1021,8 +1021,8 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_confusion_cure_when_stuck` | 0 | flag | 0–1 | `borg_caution.rs:2352` |
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2176` |
-| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:5262` |
-| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:5255` |
+| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:5482` |
+| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:5475` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:1932` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1935` |
 | `town_csw_reserve_percent` | 0 | percent | 0–1000 | `borg_town_capability.rs:1903` |
@@ -1217,13 +1217,13 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:1710` |
-| `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1712` |
+| `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:1853` |
+| `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1862` |
 | `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2651` |
 | `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2651` |
-| `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1220` |
+| `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1284` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1748` |
-| `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1729` |
+| `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1793` |
 
 - **Phase Door in town:** a capability row, "phase" (`PHASE`), on its own curve
   (weight `borg_town_w_escape` times exposure, scaled by
@@ -1361,7 +1361,7 @@ The registry now holds **2280** parameters (2276 before; four added).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_ranged_reserve` | 0 | count | 0–100 | `borg_town_capability.rs:1683` |
+| `town_ranged_reserve` | 0 | count | 0–100 | `borg_town_capability.rs:1747` |
 | `town_hunt` | 0 | flag | 0–1 | `borg_town_hunt.rs:22` |
 | `town_hunt_ranged_bonus_percent` | 0 | percent | 0–1000 | `borg_town_hunt.rs:198` |
 | `town_hunt_min_hp_percent` | 0 | percent of max HP | 0–100 | `borg_town_hunt.rs:140` |
@@ -1623,7 +1623,7 @@ the less value they have".
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_ranger_arrows_max` | 0 | count | 0–1000 | `borg_town_capability.rs:1603` |
+| `town_ranger_arrows_max` | 0 | count | 0–1000 | `borg_town_capability.rs:1667` |
 | `town_ranger_arrows_curve_scale_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1976` |
 
 ## Thrown oil, a town-planner curve of its own (#712)
@@ -1644,7 +1644,7 @@ The registry now holds **2214** parameters (2212 on main before it; two added).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_oil_apart` | 0 | flag | 0–1 | `borg_town_capability.rs:1000` |
+| `town_oil_apart` | 0 | flag | 0–1 | `borg_town_capability.rs:1062` |
 | `town_oil_flasks` | 10 | count | 1–255 | `borg_town_capability.rs:1772` |
 
 
@@ -2032,7 +2032,7 @@ object with less value at home, untile they are not overcarrying again".
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:319` |
+| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:345` |
 
 ## No detection prayer by panel at low level (#685)
 
@@ -2243,8 +2243,8 @@ same way are healing objects"; no reserve, only the curve.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_phase_curve_scale_percent` | 100 | percent | 1–10000 | `borg_town_capability.rs:1704` |
-| `town_oil_curve_scale_percent` | 100 | percent | 1–10000 | `borg_town_capability.rs:1283` |
+| `town_phase_curve_scale_percent` | 100 | percent | 1–10000 | `borg_town_capability.rs:1847` |
+| `town_oil_curve_scale_percent` | 100 | percent | 1–10000 | `borg_town_capability.rs:1347` |
 
 ## No rest while breeders are known (#644)
 
@@ -3285,9 +3285,9 @@ The registry now holds **1786** parameters (1783 after #483; three added). Owner
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_heal_reserve_hp_percent` | 0 (off) | percent of max HP | 0–10000 | `borg_town_capability.rs:1060` |
-| `town_heal_speed_percent` | 0 (HP alone) | percent of max HP | 0–100 | `borg_town_capability.rs:917` |
-| `town_heal_curve_scale_percent` | 100 (historical) | percent | 1–10000 | `borg_town_capability.rs:1051` |
+| `town_heal_reserve_hp_percent` | 0 (off) | percent of max HP | 0–10000 | `borg_town_capability.rs:1122` |
+| `town_heal_speed_percent` | 0 (HP alone) | percent of max HP | 0–100 | `borg_town_capability.rs:979` |
+| `town_heal_curve_scale_percent` | 100 (historical) | percent | 1–10000 | `borg_town_capability.rs:1113` |
 
 - **Reserve:** a new capability row, "healing reserve" (id 58), fed by the
   same HP as healing (`EF_HEAL_HP`, capped at max HP). Up to the reserve,
@@ -3416,11 +3416,11 @@ digger 500 gold.
 | `town_heal_reserve_hp_percent_<class>` (nine) | -1 (= `town_heal_reserve_hp_percent`) | percent_override | -1–10000 | `borg_town_capability.rs:387` |
 | `town_heal_reserve_real_hp` | 0 | flag | 0–1 | `borg_town_capability.rs:975` |
 | `town_digger_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1810` |
-| `town_missiles_percent` | -1 | percent_override | -1–1000 | `borg_town_capability.rs:1009` |
+| `town_missiles_percent` | -1 | percent_override | -1–1000 | `borg_town_capability.rs:1071` |
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:1963` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1370` |
-| `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1524` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:4842` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1588` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:5007` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -4949,14 +4949,14 @@ not asserted to be accurate engine models.
 
 | Name | Default | Unit | Bounds | Source |
 | --- | ---: | --- | --- | --- |
-| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1480` |
-| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1159` |
-| `item_use_star_enlightenment` | 0 | flag | 0–1 | `borg_item_use.rs:1157` |
-| `item_use_cure_light_staff` | 0 | flag | 0–1 | `borg_item_use.rs:561` |
+| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1483` |
+| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1162` |
+| `item_use_star_enlightenment` | 0 | flag | 0–1 | `borg_item_use.rs:1168` |
+| `item_use_cure_light_staff` | 0 | flag | 0–1 | `borg_item_use.rs:564` |
 | `item_use_cure_light_cut_max` | 40 | game turns of cut | 0–1000 | `borg_recover.rs:50` |
-| `item_use_second_sight` | 0 | flag | 0–1 | `borg_item_use.rs:588` |
+| `item_use_second_sight` | 0 | flag | 0–1 | `borg_item_use.rs:591` |
 | `item_use_emergency_mushroom` | 0 | flag | 0–1 | `borg_caution.rs:714` |
-| `item_use_restoration_rod` | 0 | flag | 0–1 | `borg_item_use.rs:569` |
+| `item_use_restoration_rod` | 0 | flag | 0–1 | `borg_item_use.rs:572` |
 
 The owner set the shipped value to 1. The Borg uses one item
 from the smallest eligible known stack during a quiet dungeon turn. Each
@@ -6704,7 +6704,7 @@ The shipped `harness/borg.txt` sets `town_light_reserve_turns = 20000`.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_light_reserve_turns` | 0 | turns | 0–60000 | `borg_town_capability.rs:1693` |
+| `town_light_reserve_turns` | 0 | turns | 0–60000 | `borg_town_capability.rs:1757` |
 | `town_lantern_upgrade_power` | 0 | power | 0–100000 | `borg_town_shadow.rs:185` |
 
 The reserve target is the larger of the configured amount and planned
@@ -6760,15 +6760,15 @@ hash is recorded in run configuration. No shipped profile values change.
 | Name | Default | Unit | Bounds | Source |
 | --- | --- | --- | --- | --- |
 | `decurse_spell_fail` | 40 | percent | 0–100 | `borg_item_decurse.rs:65` |
-| `enchant_spell_fail` | 65 | percent | 0–100 | `borg_item_enchant.rs:98` |
-| `enchant_brand_spell_fail` | 65 | percent | 0–100 | `borg_item_enchant.rs:486` |
+| `enchant_spell_fail` | 65 | percent | 0–100 | `borg_item_enchant.rs:172` |
+| `enchant_brand_spell_fail` | 65 | percent | 0–100 | `borg_item_enchant.rs:606` |
 | `enchant_plain_target` | 8 | bonus | 0–20 | `borg_item_enchant.rs:96` |
 | `enchant_ammo_target` | 10 | bonus | 0–20 | `borg_item_enchant.rs:391` |
-| `enchant_min_shooter_power` | 3 | multiplier | 0–10 | `borg_item_enchant.rs:318` |
+| `enchant_min_shooter_power` | 3 | multiplier | 0–10 | `borg_item_enchant.rs:389` |
 | `enchant_ammo_min_quantity` | 5 | count | 1–255 | `borg_item_enchant.rs:373` |
-| `enchant_brand_min_quantity` | 20 | count | 1–255 | `borg_item_enchant.rs:447` |
-| `enchant_dungeon_max_turns` | 5500 | turns | 0–100000 | `borg_item_enchant.rs:507` |
-| `enchant_town_max_turns` | 3501 | turns | 0–100000 | `borg_item_enchant.rs:508` |
+| `enchant_brand_min_quantity` | 20 | count | 1–255 | `borg_item_enchant.rs:567` |
+| `enchant_dungeon_max_turns` | 5500 | turns | 0–100000 | `borg_item_enchant.rs:639` |
+| `enchant_town_max_turns` | 3501 | turns | 0–100000 | `borg_item_enchant.rs:625` |
 
 All comparisons remain i32 except the original u8 quantity read, which is
 losslessly widened to i32 before comparing the bounded quantity setting.
@@ -6922,11 +6922,11 @@ Word of Recall, weight 5).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_departure_free_weight` | 0 | tenths of a pound | 0–10000 | `borg_town_utility.rs:288` |
-| `town_departure_free_slots` | 0 | slots | 0–23 | `borg_town_utility.rs:286` |
-| `town_store_keep_min` | 0 | copies | 0–99 | `borg_town_utility.rs:321` |
-| `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:260` |
-| `town_recall_curve_scale_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1303` |
+| `town_departure_free_weight` | 0 | tenths of a pound | 0–10000 | `borg_town_utility.rs:314` |
+| `town_departure_free_slots` | 0 | slots | 0–23 | `borg_town_utility.rs:315` |
+| `town_store_keep_min` | 0 | copies | 0–99 | `borg_town_utility.rs:347` |
+| `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:286` |
+| `town_recall_curve_scale_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1520` |
 
 ## Word of Recall on shallow trips (#984)
 
@@ -6964,7 +6964,7 @@ switches below are off by default, which reproduces today's play.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:259` |
+| `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:285` |
 | `caution_recall_dl1_hold_up` | 0 | flag | 0–1 | `borg_caution.rs:9325` |
 
 ## Town Word of Recall destination (#1281)
@@ -7567,12 +7567,12 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_decay_percent` | 80 | percent | 0–100 | `borg_town_capability.rs:1828` |
 | `town_staple_clw` | 0 | copies | 0–99 | `borg_town_capability.rs:1832` |
 | `town_staple_csw` | 0 | copies | 0–99 | `borg_town_capability.rs:1833` |
-| `town_staple_ccw` | 0 | copies | 0–99 | `borg_town_capability.rs:1706` |
-| `town_staple_phase` | 0 | copies | 0–99 | `borg_town_capability.rs:1712` |
-| `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1597` |
-| `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:1714` |
-| `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:1715` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:4883` |
+| `town_staple_ccw` | 0 | copies | 0–99 | `borg_town_capability.rs:1996` |
+| `town_staple_phase` | 0 | copies | 0–99 | `borg_town_capability.rs:2002` |
+| `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1661` |
+| `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:2004` |
+| `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:2005` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:5048` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7646,7 +7646,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:5061` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:5226` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1953` |
 
 ## Grouped monster messages (#915)
@@ -7971,7 +7971,7 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2248` |
+| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2321` |
 | `town_wealth_healing_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1857` |
 | `town_wealth_healing_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2123` |
 | `town_wealth_healing_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:1857` |
@@ -7993,18 +7993,18 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 | `town_wealth_all_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2130` |
 | `town_wealth_gear_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2157` |
 | `town_wealth_gear_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2157` |
-| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2366` |
-| `town_recall_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2363` |
-| `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2370` |
-| `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2365` |
+| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2439` |
+| `town_recall_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2444` |
+| `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2451` |
+| `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2446` |
 | `town_multicure_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2048` |
-| `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2496` |
-| `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2497` |
-| `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1674` |
-| `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:1675` |
-| `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:1675` |
-| `town_device_detect` | 5 | charges | 1–99 | `borg_town_capability.rs:1676` |
-| `town_device_control` | 5 | charges | 1–99 | `borg_town_capability.rs:1676` |
+| `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2566` |
+| `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2567` |
+| `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1964` |
+| `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:1965` |
+| `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:1965` |
+| `town_device_detect` | 5 | charges | 1–99 | `borg_town_capability.rs:1966` |
+| `town_device_control` | 5 | charges | 1–99 | `borg_town_capability.rs:1966` |
 | `town_device_escape_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1899` |
 
 ## Black Market access and town reserves (#1103)
@@ -8099,12 +8099,12 @@ These are P9 candidates. The shipped settings are neutral during P8.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:326` |
-| `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:327` |
-| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:5256` |
-| `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1307` |
-| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:4891` |
-| `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1686` |
+| `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:332` |
+| `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:333` |
+| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:5476` |
+| `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1524` |
+| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:5056` |
+| `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1976` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1332` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:260` |
 | `town_stat_trade_margin_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:337` |
@@ -8113,7 +8113,7 @@ These are P9 candidates. The shipped settings are neutral during P8.
 | `town_stat_trade_weight_wis` | 100 | percent | 0–10000 | `borg_town_capability.rs:334` |
 | `town_stat_trade_weight_dex` | 100 | percent | 0–10000 | `borg_town_capability.rs:334` |
 | `town_stat_trade_weight_con` | 100 | percent | 0–10000 | `borg_town_capability.rs:335` |
-| `town_stat_trade_floor` | 0 | flag | 0–1 | `borg_town_capability.rs:423` |
+| `town_stat_trade_floor` | 0 | flag | 0–1 | `borg_town_capability.rs:485` |
 | `town_refused_kind_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:368` |
 
 ## Breadth-first exploration from the staircases (#1080, #1085)
@@ -9357,7 +9357,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1315` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1276` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1263` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9422,7 +9422,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1533` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1549` |
 
 ### Spare lanterns (#1413)
 
@@ -9531,7 +9531,7 @@ The trace can run with either behavior off.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_ranged_readiness` | 0 | flag | 0–1 | `borg_town_capability.rs:801` |
+| `town_ranged_readiness` | 0 | flag | 0–1 | `borg_town_capability.rs:863` |
 | `trip_ranged_readiness` | 0 | flag | 0–1 | `borg_trip.rs:52` |
 | `ranged_readiness_target` | 6 | uses | 1–100 | `borg_ranged.rs:57` |
 | `ranged_readiness_damage_depth` | 2 | levels | 1–100 | `borg_ranged.rs:58` |
