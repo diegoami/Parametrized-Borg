@@ -29,8 +29,17 @@ plain-scroll target, *Enchant Weapon* for either bonus as if it were held
 sold or dropped in town, cleared from Home, not walked to on the floor. The
 enchantment row is on for an armour need or a weapon target. The reading
 gates (blindness, confusion, the level timer, light) do not count, so a
-scroll with a target waits until it can be read. Enchant Armour is
-unchanged. Hypothesis, not measured.
+scroll with a target waits until it can be read. Hypothesis, not measured.
+
+#1579 extends the switch to the armour scrolls. Enchant Armour, and
+*Enchant Armour* judged as if held, are refused while `borg_enchant_to_a`
+has no worn armour target, so a weapon target that turns the shared row on
+gives an armour scroll nothing; the row is then on only for a weapon or an
+armour target. A star scroll's raised need (`borg_enchant_limit`) counts
+whether a copy is held or not, since the need traits never see one (the
+equipment is noticed before the inventory sets `BI_AENCH_SWEP`/`_SARM`),
+and the reads use it when the pack holds the star scroll. A copy bought for
+a +9 weapon is therefore kept and read, not sold unread.
 
 ## borg-rs v15R fixes: mind blast, retreat adjacency, dark rubble (#1353)
 
