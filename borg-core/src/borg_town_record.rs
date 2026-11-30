@@ -696,6 +696,7 @@ impl PlanRecord {
                         cursed_spare: schema >= 20 && flags & 128 != 0,
                         fuel: if schema >= 20 { r[15] } else { 0 },
                         wear: if r.len() == 18 { [r[16] as i32, r[17] as i32] } else { [0, 0] },
+                        pinned: false,
                     }),
                     _ => Err("a kit stack has 11 fields (v4), 12 (v5)".to_string()),
                 } })
@@ -1995,7 +1996,7 @@ mod tests {
             keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false,
             joins_pack: false, place: Place::Home, slot: 4, kind: 50, qty: 3, weight: 5, need: -1,
             reduction: 0, serves: 0, power: 0, proceeds: 10, sell_shop: 4, unknown: false,
-            unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0] }];
+            unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0], pinned: false }];
         input.facts = &ranked;
         input.kit = &expendable;
         let crowded = step(&input);
@@ -2068,7 +2069,7 @@ mod tests {
         let pack = KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place: Place::Pack, slot: 0, kind: 1, qty: 1,
             weight: 1, need: -1, reduction: 0, power: 0, proceeds: 0,
             sell_shop: 4, unknown: false, unknown_flavour: false,
-            just_bought: false, cursed_spare: false, fuel: 0, serves: 0, wear: [0, 0] };
+            just_bought: false, cursed_spare: false, fuel: 0, serves: 0, wear: [0, 0], pinned: false };
         let home = KitItem { joins_pack: false, place: Place::Home, slot: 5, ..pack };
         let kit = [pack, home];
         out.dispositions = vec![Disposition::Store, Disposition::Sell];
@@ -2273,7 +2274,7 @@ mod tests {
             unknown_flavour: false,
             just_bought: false,
             cursed_spare: false,
-            fuel: 0, wear: [0, 0],
+            fuel: 0, wear: [0, 0], pinned: false,
         };
         let rations = KitItem { joins_pack: false, place: Place::Home, slot: 0, kind: RATION, qty: 5, weight: 10, need: 1, reduction: 1, proceeds: 0, ..junk };
         let (line, rec) = produce_kit(&s, 300, &traits(), &[], &[], &[junk, rations]);
@@ -2389,7 +2390,7 @@ mod tests {
     fn full_pack_frees_room_before_urgent_buy_and_does_not_queue_an_impossible_buy() {
         let stock=stock();let (line,_)=produce(&stock,300,&traits(),&[],&[]);
         let (_,mut out)=replay(&line).unwrap();
-        let pack=KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, cursed_spare: false, fuel: 0, wear: [0, 0],joins_pack:false,place:Place::Pack,slot:0,kind:1,qty:1,weight:1,need:-1,reduction:0,power:0,
+        let pack=KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, cursed_spare: false, fuel: 0, wear: [0, 0], pinned: false,joins_pack:false,place:Place::Pack,slot:0,kind:1,qty:1,weight:1,need:-1,reduction:0,power:0,
             proceeds:0,sell_shop:4,unknown:false,unknown_flavour:false,just_bought:false,serves:0};
         let kit=[pack];out.dispositions=vec![Disposition::Sell];
         let urgent=[UrgentPurchase {candidate:0,needs:vec![Need::Food]}];
@@ -2462,7 +2463,7 @@ mod tests {
     fn urgent_buy_over_the_weight_allowance_frees_weight_first() {
         let stock=stock();let (line,_)=produce(&stock,300,&traits(),&[],&[]);
         let (_,mut out)=replay(&line).unwrap();
-        let pack=KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, cursed_spare: false, fuel: 0, wear: [0, 0],joins_pack:false,place:Place::Pack,slot:0,kind:1,qty:1,weight:50,need:-1,reduction:0,power:0,
+        let pack=KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, cursed_spare: false, fuel: 0, wear: [0, 0], pinned: false,joins_pack:false,place:Place::Pack,slot:0,kind:1,qty:1,weight:50,need:-1,reduction:0,power:0,
             proceeds:0,sell_shop:4,unknown:false,unknown_flavour:false,just_bought:false,serves:0};
         let kit=[pack];out.dispositions=vec![Disposition::Store];
         let urgent=[UrgentPurchase {candidate:0,needs:vec![Need::Food]}];

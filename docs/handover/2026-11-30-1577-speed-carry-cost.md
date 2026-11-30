@@ -181,3 +181,16 @@ here:
   empty finger before it lets an occupied one be replaced, so the price is
   read on an empty finger when there is one, else on the fingers the ring can
   replace. By inspection (the organizer needs the engine).
+
+**Re-review of d3a4a936** (owner-supplied, relayed on PR #1583, comment
+7267694278; its second and third findings were already fixed in ffc3eea6):
+
+- P2, the re-solve dropped retained stock from per-kind counts: leaving a
+  barred row out of the kit kept its weight and slot but not its copies, so
+  `home_stock` and the supply tallies no longer saw them and the retry could
+  buy another. The re-solve now keeps the full kit and pins the barred rows
+  (`KitItem::pinned`, live only, not recorded): every disposition path (the
+  store, sell and drop loop, the Home prunes and replacements, the Home
+  withdrawals and sales, `make_way`) leaves a pinned row where it is. Test:
+  `a_pinned_row_still_counts_and_never_moves` (left out, the kind's purchase
+  comes back; pinned, it does not, and a row the plan would shed stays).

@@ -1299,7 +1299,7 @@ mod tests {
         KitItem { home_role: Role::Device, home_room: None, keep_last_book, gate_reserve, protect_disposal: false,
             home_unwanted: false, home_limited: false, joins_pack: false, place: Place::Pack, slot: 0, kind: 1, qty,
             weight: 50, need: -1, reduction: 0, serves: 0, power: 0, proceeds: 0, sell_shop: -1, unknown: false,
-            unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0] }
+            unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0], pinned: false }
     }
 
     /// PR #1479 review (P2), and its rereview: a carried stack competes with what

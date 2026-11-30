@@ -475,7 +475,7 @@ fn prune_home(input: &StepInput, u: &mut Utility, limit: usize, minimum: i32,
 ) {
     let (out, copies, freed) = dispositions;
     let mut order: Vec<_> = input.kit.iter().enumerate()
-        .filter(|(_, item)| item.place == Place::Home && (item.home_unwanted || item.home_limited)).collect();
+        .filter(|(_, item)| item.place == Place::Home && !item.pinned && (item.home_unwanted || item.home_limited)).collect();
     order.sort_by_key(|(_, item)| (!item.home_unwanted, item.qty, item.slot));
     let mut partial_stacks = BTreeMap::<u32, usize>::new();
     for (i, item) in order {
@@ -522,7 +522,7 @@ fn prune_low_priority_home(
     copies: &mut Vec<i32>, freed: &mut Freed,
 ) {
     let mut stock: Vec<_> = input.kit.iter().enumerate().filter(|(i, item)| {
-        item.place == Place::Home && out[*i] == Disposition::Keep
+        item.place == Place::Home && out[*i] == Disposition::Keep && !item.pinned
             && (item.home_role == Role::Reject || item.home_role == Role::Renewable
                 || item.home_role == Role::Overflow
                 || input.revision < 23 && item.home_role == Role::Common
@@ -614,7 +614,7 @@ pub(crate) fn home_replacement(input: &StepInput, u: &Utility, out: &[Dispositio
         if grouped(input) && crate::borg_town_home_budget::group_of(item.home_role).is_some() {
             return None;
         }
-        if item.place != Place::Home || out[i] != Disposition::Keep
+        if item.place != Place::Home || out[i] != Disposition::Keep || item.pinned
             || item.kind == kind || item.just_bought || item.keep_last_book || item.protect_disposal
             || item.unknown && item.home_role != Role::Reject
             || input.kit.iter().any(|pack| pack.place == Place::Pack && pack.kind == item.kind
@@ -800,6 +800,8 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
         && (k.need >= 0 || k.serves != 0 || is_flask(st, k));
     for i in store_order(input, u, &out, surplus) {
         let whole = &input.kit[i];
+        // Re-review of #1583 at d3a4a936 (P2): a row the visit cannot move stays.
+        if whole.pinned { continue; }
         if whole.home_role == Role::Reject && !whole.just_bought
             || whole.home_unwanted && !whole.unknown && !whole.unknown_flavour
         {
@@ -881,7 +883,7 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
             (home_free <= 0 && it.home_role.reserve())
                 .then(|| home_replacement(input, u, &out, it.kind, it.home_role.rank(), future)).flatten()
         } else { input.kit.iter().enumerate().find(|(j, k)| k.place == Place::Home
-            && out[*j] == Disposition::Keep && !k.home_role.reserve()
+            && out[*j] == Disposition::Keep && !k.pinned && !k.home_role.reserve()
             && (!ranked_home || k.home_role.rank() == 0)
             && !u.capability.as_ref().is_some_and(|m| m.available.iter().any(|r| r[0] == 7 && r[1] == i64::from(k.slot) && r[2] == 0))
             && !(input.revision >= 9 && input.urgent.iter().any(|f| {
@@ -1100,7 +1102,7 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
     // Reprice each withdrawal against the kit after previous withdrawals;
     // several Home stacks must not all satisfy the same missing need.
     for (i, it) in input.kit.iter().enumerate().filter(|(_, it)| it.place == Place::Home) {
-        if out[i] != Disposition::Keep || it.unknown_flavour || it.home_unwanted { continue; }
+        if out[i] != Disposition::Keep || it.unknown_flavour || it.home_unwanted || it.pinned { continue; }
         let held = pack_counts.get(&it.kind).copied().unwrap_or(0);
         if limit > 0 && it.home_limited && home_counts.get(&it.kind).copied().unwrap_or(0) >= limit
             && held >= usable_floor(u, it, held, keep_min)
@@ -1430,7 +1432,7 @@ fn make_way(input: &StepInput, u: &mut Utility, room: Room, limit: usize, ranked
         }
     }
     for (j, k) in input.kit.iter().enumerate() {
-        if k.place != Place::Home || out[j] != Disposition::Keep || k.unknown_flavour || k.home_unwanted { continue; }
+        if k.place != Place::Home || out[j] != Disposition::Keep || k.unknown_flavour || k.home_unwanted || k.pinned { continue; }
         let most = model.fundamental_copies(HOME, i64::from(k.slot), &short, i64::from(k.qty));
         if most > 0 {
             sources.push(Src { from: WaySource::Home(j), scope: HOME, slot: i64::from(k.slot), most, price: 0,
@@ -1471,7 +1473,7 @@ fn make_way(input: &StepInput, u: &mut Utility, room: Room, limit: usize, ranked
     let kept = |j: usize, k: &KitItem| k.place == Place::Pack && out[j] == Disposition::Keep;
     let mut best: Option<(i64, usize, usize, Vec<i64>)> = None;
     for (i, b) in input.kit.iter().enumerate() {
-        if !kept(i, b) || b.unknown || b.unknown_flavour || b.just_bought || b.keep_last_book || b.protect_disposal
+        if !kept(i, b) || b.pinned || b.unknown || b.unknown_flavour || b.just_bought || b.keep_last_book || b.protect_disposal
             || b.gate_reserve.is_some() || b.home_role == Role::Artifact
             || model.reserve_keep(b) > 0 || model.restore_life_keep(b) > 0 { continue; }
         let caps = model.capabilities(PACK, i64::from(b.slot));
@@ -1710,7 +1712,7 @@ mod tests {
 
     fn recall(place: Place) -> KitItem {
         KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place, slot: 0, kind: 42, qty: 1, weight: 5, need: index(Need::Trip) as i8,
-            reduction: UNIT, serves: 0, power: 0, proceeds: 0, sell_shop: 4, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0] }
+            reduction: UNIT, serves: 0, power: 0, proceeds: 0, sell_shop: 4, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0], pinned: false }
     }
 
     #[test]
@@ -3392,7 +3394,7 @@ mod make_way_tests {
         KitItem { home_role: Role::Device, home_room: None, protect_disposal: false, keep_last_book: false, gate_reserve: None,
             home_unwanted: false, home_limited: false, joins_pack: false, place: Place::Pack, slot, kind, qty: 1, weight: 15,
             need: -1, reduction: 0, serves: 0, power: 0, proceeds: 0, sell_shop: 5, unknown: false, unknown_flavour: false,
-            just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0] }
+            just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0], pinned: false }
     }
 
     fn ware(shop: u8, slot: u8, kind: u32, price: i32) -> Candidate {
@@ -3899,7 +3901,7 @@ mod carry_tests {
         KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false,
             home_unwanted: false, home_limited: false, joins_pack: false, place: Place::Pack, slot, kind, qty, weight,
             need: -1, reduction: 0, serves: 0, power: 50_000, proceeds: 0, sell_shop: 4,
-            unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0] }
+            unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0], pinned: false }
     }
 
     fn storing() -> Storing { Storing { only_overweight: true, ..Storing::default() } }
@@ -4043,6 +4045,45 @@ mod carry_tests {
         assert_eq!(wear(0, 100_000), 0, "1210 of 2000 costs a dear point");
         // Strength 18/30: C 2600, the first point at 1560.
         assert_eq!(wear(3, 100_000), 1, "worn with +3 Strength it costs none");
+    }
+
+    /// Re-review of #1583 at d3a4a936 (P2): the live re-solve pins a row the
+    /// visit cannot move instead of leaving it out. Six copies in the pack and
+    /// two Home stacks of the kind saturate it (`town_home_stack_limit` 2): no
+    /// copy is bought. Left out, the pack's copies no longer count and the
+    /// retry bought one. Pinned, the row is never moved.
+    #[test]
+    fn a_pinned_row_still_counts_and_never_moves() {
+        let healing = |slot: u8, place: Place, qty: i32| KitItem { place, slot, kind: 50, qty, home_limited: true,
+            need: index(Need::Healing) as i8, reduction: 20 * UNIT, power: 0, joins_pack: true, ..stack(slot, 50, qty, 4) };
+        let pack = healing(0, Place::Pack, 6);
+        let kit = [pack, healing(0, Place::Home, 5), healing(1, Place::Home, 5)];
+        let candidates = vec![Candidate { shop: 5, slot: 0, kind: 50, tval: 1, sval: 0, price: 20, qty: 5, weight: 4,
+            slots_cost: 0, stack_count: 1, class: 0 }];
+        let facts = [WareFact { home_value: 0, shop: 5, slot: 0, kind: 50, class: 0, slots_cost: 0, weight: 4,
+            need: index(Need::Healing) as i8, reduction: 20 * UNIT, serves: 0 }];
+        let storing = Storing { only_overweight: true, home_stack_limit: 2, keep_min: 3, ..Storing::default() };
+        let t = traits(1000);
+        let bought = |kit: &[KitItem]| {
+            let mut inp = input(kit, &t, carry(1));
+            inp.candidates = candidates.clone();
+            inp.facts = &facts;
+            inp.revision = 25;
+            let out = step(&StepInput { storing: Some(storing), ..inp });
+            (out.solution.chosen.iter().enumerate().flat_map(|(g, &o)| out.groups[g].options[o].picks.clone())
+                .map(|(_, n)| n).sum::<i32>(), out.dispositions)
+        };
+        let pinned = [KitItem { pinned: true, ..pack }, kit[1], kit[2]];
+        let (copies, out) = bought(&pinned);
+        assert_eq!(copies, 0, "the pack's six still count: the kind is saturated");
+        assert_eq!(out[0], Disposition::Keep, "the pinned row is not moved");
+        assert!(bought(&kit[1..]).0 > 0, "left out, the pack's copies no longer count");
+        // A row the plan would move: the shed pair of the band test, one pinned.
+        let a = stack(0, 50, 1, 10);
+        let b = KitItem { kind: 51, ..stack(1, 51, 1, 10) };
+        assert!(shed(&[a, b], 1215, 1_000_000 * UNIT).iter().all(|d| *d != Disposition::Keep));
+        assert_eq!(shed(&[KitItem { pinned: true, ..a }, b], 1215, 1_000_000 * UNIT), [Disposition::Keep, Disposition::Keep],
+            "pinned, it stays, and the other alone regains nothing");
     }
 
     fn buy(weight: i32, unit: Option<i64>, reduction: i64) -> usize {

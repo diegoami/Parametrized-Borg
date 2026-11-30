@@ -445,7 +445,7 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
             just_bought,
             // borg-reborn-rs (#1151)
             cursed_spare: place == Place::Pack && it.cursed,
-            fuel: fuel_per_copy(it), wear: [0, 0],
+            fuel: fuel_per_copy(it), wear: [0, 0], pinned: false,
         }
     };
 
@@ -1082,15 +1082,18 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
         // borg-reborn-rs (re-reviews of #1583, P2): with the carry cost, a move
         // the visit bars (a refused or out-of-budget deposit, a cancelled speed
         // group) frees no weight, so the purchases and withdrawals must not be
-        // priced on it. The barred stacks leave the kit (their weight and slots
-        // still count, as an active swap's do) and the step is solved again,
-        // until the plan's moves are ones the visit can make.
+        // priced on it. The barred stacks are pinned (`KitItem::pinned`: kept in
+        // the kit, never moved) and the step is solved again, until the plan's
+        // moves are ones the visit can make.
         if carry.is_some() {
             for _ in 0..kit.len() {
                 let barred: Vec<usize> = (0..plan_kit.len()).filter(|&i| plan_out.dispositions.get(i).is_some_and(|d| *d != Disposition::Keep)
                     && chosen_from.dispositions.get(i) == Some(&Disposition::Keep)).collect();
                 if barred.is_empty() { break; }
-                plan_kit = plan_kit.iter().enumerate().filter(|(i, _)| !barred.contains(i)).map(|(_, k)| *k).collect();
+                // Re-review of #1583 at d3a4a936 (P2): the barred rows stay in the
+                // kit, so their copies still count in the per-kind and supply
+                // tallies, but no disposition moves them (`KitItem::pinned`).
+                for &i in &barred { plan_kit[i].pinned = true; }
                 plan_out = step(&StepInput { kit: &plan_kit, candidates: input.candidates.clone(), urgent: input.urgent.clone(), ..input });
                 chosen_from = live_choice(st, &plan_kit, &stock, &plan_out).0;
             }
