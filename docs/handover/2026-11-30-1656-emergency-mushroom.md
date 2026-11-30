@@ -34,3 +34,17 @@ harmful effect, so nothing else changes.
 - `scripts/borg-core-vendor.py check` reports `borg_town_packing.rs` as
   differing from borg-rs and not declared, already on `track-p` at
   `7eb46e51`; this PR does not touch it.
+
+### Review fixes (review of #1660)
+
+- `track-p` (`cd8b9eb3`) merged into the branch, without a rebase (RULES 1a, 5),
+  and the citations refreshed with `scripts/check-param-citations.py --fix`.
+  Checks, smoke diff (4/4 identical to `smoke-borg-rs`) and the issue's
+  replay repeated on the merged tree, with the same result.
+- The "#1656" clause is kept only on `item_use_emergency_mushroom`. It was
+  also on the descriptions of three kinds `harmful_item` never matched.
+- The first commit's attribution trailers stay, because RULES 5 forbids
+  amending published commits. The later commits and the PR body carry none
+  (RULES 4).
+- The branch name `claude/nifty-newton-0ooe76` instead of
+  `task/T1656-…` (RULES 5) is set by the session; the owner decides.
