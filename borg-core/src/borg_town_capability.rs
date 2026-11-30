@@ -370,7 +370,129 @@ pub(crate) fn refused_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
         || stat_trade_refused(st, tval, sval)
         || (param(Param::town_refused_kind_policy) != 0
             && unlight_refused(st.borg.tr(BI_CLASS), &st.item_val, tval, sval))
+        || covered_cure_kind(st, tval, sval)
         || untargeted_weapon_enchant(st, tval, sval)
+}
+
+/// borg-reborn-rs (#1557): the afflictions a durable protection prevents, so
+/// a cure carried for them has no use: blindness, confusion and fear by the
+/// object flag `PROT_BLIND`, `PROT_CONF` and `PROT_FEAR`, and poisoning by a
+/// permanent poison resistance (`player_timed.txt`: `fail:1:PROT_BLIND`,
+/// `fail:1:PROT_CONF`, `fail:1:PROT_FEAR`, `fail:2:POIS`). Every source of the
+/// four checks the failure (`player-timed.c:player_inc_check:925-974`; no
+/// `TIMED_INC_NO_RES` names them in `lib/gamedata/`). Stun is not here: a trap
+/// stuns through `PROT_STUN` (`trap.txt`: `TIMED_INC_NO_RES:STUN`), and cuts
+/// have no protection. The flags are the race's and class's
+/// (`player.c:player_flags:303-313`, the warrior's `BRAVERY_30` included) and
+/// the worn gear's, read again at every call, so taking off the gear brings
+/// the cure back. Not `BI_RBLIND`: the trait also counts perfect saves with
+/// light and dark resistance (`borg_trait`), which the engine does not.
+/// Not `BI_RPOIS` either (review of #1565, #1145): a worn item that is not
+/// fully known can carry the engine's exposure marker, a known poison
+/// resistance of 1 written by `equip_learn_element`
+/// (`obj-knowledge.c:2131-2160`) while the rune is unknown, with no real
+/// resistance behind it. So poison counts as covered only by the race's own
+/// resistance (`player->race->el_info`) or a worn item's whose resistance is
+/// real: the item is fully known (`item.ident`: its `el_info` is the
+/// object's, `borg_item_analyze`), or the player knows the poison rune
+/// (`engine::player_knows_element_rune`; re-review of #1565: an item with the
+/// rune known and another property still unknown), and not while a worn item
+/// shows a poison vulnerability.
+/// Temporary protection (`OPP_POIS`, `OPP_CONF`) does not count. An
+/// affliction already on the character keeps its cure.
+/// [poison, confusion, blindness, fear]; all false with `town_covered_cures` 0.
+pub(crate) fn covered_afflictions(st: &BorgState) -> [bool; 4] {
+    use crate::headers::list_object_flags_h::{OF_PROT_BLIND, OF_PROT_CONF, OF_PROT_FEAR};
+    if param(Param::town_covered_cures) == 0 { return [false; 4]; }
+    let race = engine::player_flags();
+    let start = crate::borg_item::inven_wield() as usize;
+    let end = (crate::borg_item::quiver_start() as usize).min(st.items.items.len());
+    let durable = |flag: u32| engine::flag_has(&race, flag as i32)
+        || st.items.items.get(start..end).is_some_and(|worn| worn.iter()
+            .any(|i| i.iqty > 0 && engine::flag_has(&i.flags, flag as i32)));
+    let free = |timed: u32| engine::player_timed(timed) <= 0;
+    let pois = crate::headers::list_elements_h::ELEM_POIS;
+    let worn = st.items.items.get(start..end).unwrap_or(&[]);
+    let rune = engine::player_knows_element_rune(pois);
+    let resists_poison = verified_poison_resistance(engine::player_race_res_level(pois),
+        worn.iter().filter(|i| i.iqty > 0).map(|i| (i.ident || rune, i.el_info[pois as usize].res_level)));
+    [resists_poison && free(TMD_POISONED),
+     durable(OF_PROT_CONF) && free(TMD_CONFUSED),
+     durable(OF_PROT_BLIND) && free(TMD_BLIND),
+     durable(OF_PROT_FEAR) && free(TMD_AFRAID)]
+}
+
+/// borg-reborn-rs (review of #1565): poison resistance the engine really
+/// grants, from the race's level and each worn item's (real, level), where
+/// real means the item is fully known or the poison rune is: the race's or a
+/// real item's above 0, and no worn item below 0. Any other item adds nothing
+/// (its 1 may be the exposure marker) but its known vulnerability still
+/// counts.
+fn verified_poison_resistance(race: i16, worn: impl Iterator<Item = (bool, i16)>) -> bool {
+    let mut resist = race > 0;
+    for (ident, level) in worn {
+        if level < 0 { return false; }
+        if ident && level > 0 { resist = true; }
+    }
+    resist
+}
+
+/// The timed effect `timed` is one `covered_afflictions` names as covered.
+fn covered_timed(covered: [bool; 4], timed: u32) -> bool {
+    match timed {
+        TMD_POISONED => covered[0], TMD_CONFUSED => covered[1],
+        TMD_BLIND => covered[2], TMD_AFRAID => covered[3], _ => false,
+    }
+}
+
+/// borg-reborn-rs (#1557): the effect is a role the planner no longer values:
+/// a cure (`CURE` or `TIMED_DEC`) of a covered affliction, or the timed
+/// telepathy of a Second Sight mushroom (`object.txt`: `TIMED_INC:TELEPATHY`,
+/// the only kind that grants it), which the core never eats for: both of its
+/// use sites cure blindness (`borg_item_use`, `item_use_second_sight`).
+/// `telepathy_idle` is `town_covered_cures` on.
+fn idle_role(covered: [bool; 4], telepathy_idle: bool, effect: u32, subtype: i32) -> bool {
+    match effect {
+        EF_CURE | EF_TIMED_DEC => subtype >= 0 && covered_timed(covered, subtype as u32),
+        EF_TIMED_INC => telepathy_idle && subtype >= 0 && subtype as u32 == TMD_TELEPATHY,
+        _ => false,
+    }
+}
+
+/// borg-reborn-rs (#1557): a kind whose only roles are cures of covered
+/// afflictions (with the idle telepathy and a mushroom's or potion's few
+/// points of food, `NOURISH:INC_BY`, which buys nothing): a Second Sight
+/// mushroom with `PROT_BLIND`, a Potion of Boldness with `PROT_FEAR`, a
+/// Potion of Neutralize Poison with poison resistance. Any other effect (the
+/// healing of a Cure Light Wounds, the mana of a Clear Mind, the cures still
+/// uncovered) keeps the kind. A pure function of the effect list.
+fn covered_only(effects: &[(u16, i32)], covered: [bool; 4]) -> bool {
+    let cures = effects.iter().any(|&(e, sub)| matches!(u32::from(e), EF_CURE | EF_TIMED_DEC)
+        && idle_role(covered, true, u32::from(e), sub));
+    cures && effects.iter().all(|&(e, sub)| idle_role(covered, true, u32::from(e), sub)
+        || (u32::from(e) == EF_NOURISH && sub == 0))
+}
+
+/// borg-reborn-rs (#1557): the potion or mushroom kind (`tval`, `sval`) is
+/// refused because current protection covers every role it has
+/// (`covered_only`): the shop's offers, a pack or Home copy (sold or dropped
+/// in town with `town_home_reject_unwanted`) and the floor (with
+/// `town_refused_kind_policy`) follow `refused_kind`. Always false with
+/// `town_covered_cures` 0.
+fn covered_cure_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
+    use std::sync::OnceLock;
+    static KINDS: OnceLock<Vec<(u32, i32, Vec<(u16, i32)>)>> = OnceLock::new();
+    if param(Param::town_covered_cures) == 0 || !matches!(tval, TV_POTION | TV_MUSHROOM) { return false; }
+    let covered = covered_afflictions(st);
+    if !covered.iter().any(|&c| c) { return false; }
+    KINDS.get_or_init(|| (1..engine::k_max()).filter_map(|k| {
+        let kind = engine::kind(k);
+        let t = kind.tval as u32;
+        matches!(t, TV_POTION | TV_MUSHROOM).then(|| (t, i32::from(kind.sval),
+            engine::kind_effect_values(k, 0).into_iter().map(|(e, sub, _)| (e, sub)).collect()))
+    }).collect())
+        .iter().find(|(t, s, _)| (*t, *s) == (tval, sval))
+        .is_some_and(|(_, _, effects)| covered_only(effects, covered))
 }
 
 /// borg-reborn-rs (#1572): a weapon-enchant scroll (object.txt: Enchant
@@ -1437,6 +1559,13 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         && (sval == st.item_val.sv_mush_restoring || sval == st.item_val.sv_mush_purging);
     let restore_reserve = effects.iter().any(|&(e, sub, _)| u32::from(e) == EF_RESTORE_STAT && (0..5).contains(&sub)
         && restore_reserved(reserve_kind, st.borg.tr(BI_CSTR + sub as u32)));
+    // borg-reborn-rs (#1557): a cure of an affliction current protection
+    // prevents, and the Second Sight's telepathy, supply nothing; the rest of
+    // the item (healing, an uncovered cure, mana) keeps its rows. Its prepared
+    // rows follow (`PREPARED` below), and so does the multi-cure bonus.
+    let covered = covered_afflictions(st);
+    let telepathy_idle = param(Param::town_covered_cures) != 0;
+    effects.retain(|&(e, sub, _)| !idle_role(covered, telepathy_idle, u32::from(e), sub));
     effects.retain(|&(e, sub, _)| {
         if (0..5).contains(&sub) {
             if u32::from(e) == EF_RESTORE_STAT { return st.borg.tr(BI_ISFIXSTR + sub as u32) > 0; }
@@ -1466,7 +1595,8 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         }
         // borg-reborn-rs (#1137): a Neutralize Poison is one copy on its own row
         // (and still one on the shared poison row, as a CCW is).
-        if prepared_neutralize_on(st) && tval == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_poison {
+        if prepared_neutralize_on(st) && tval == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_poison
+            && !covered[0] {
             out.push((PREP_NEUTRALIZE, UNIT));
         }
     }
@@ -2693,6 +2823,90 @@ mod tests {
         assert_eq!(super::ranged_reserves(0, 3, true), (3, 2));
     }
     use super::*;
+
+    /// #1557: the object.txt effects (effect, subtype) of the kinds the rule
+    /// weighs: Second Sight, Boldness, Neutralize Poison, Clear Mind, Cure
+    /// Light and Critical Wounds, Fast Recovery.
+    fn kinds_1557() -> [(&'static str, Vec<(u16, i32)>); 7] {
+        let e = |x: u32| x as u16;
+        let nourish = (e(EF_NOURISH), 0);
+        [("Second Sight", vec![(e(EF_CURE), TMD_BLIND as i32), (e(EF_TIMED_INC), TMD_TELEPATHY as i32), nourish]),
+         ("Boldness", vec![(e(EF_CURE), TMD_AFRAID as i32)]),
+         ("Neutralize Poison", vec![(e(EF_CURE), TMD_POISONED as i32)]),
+         ("Clear Mind", vec![(e(EF_RESTORE_MANA), 0), (e(EF_CURE), TMD_CONFUSED as i32), (e(EF_CURE), TMD_AFRAID as i32),
+             (e(EF_CURE), TMD_IMAGE as i32), (e(EF_TIMED_INC), TMD_OPP_CONF as i32), nourish]),
+         ("Cure Light Wounds", vec![(e(EF_HEAL_HP), 0), (e(EF_CURE), TMD_BLIND as i32), (e(EF_TIMED_DEC), TMD_CUT as i32),
+             (e(EF_TIMED_DEC), TMD_CONFUSED as i32), nourish]),
+         ("Cure Critical Wounds", vec![(e(EF_HEAL_HP), 0), (e(EF_CURE), TMD_BLIND as i32), (e(EF_CURE), TMD_CUT as i32),
+             (e(EF_CURE), TMD_POISONED as i32), (e(EF_CURE), TMD_STUN as i32), (e(EF_CURE), TMD_AMNESIA as i32),
+             (e(EF_CURE), TMD_CONFUSED as i32), nourish]),
+         ("Fast Recovery", vec![(e(EF_HEAL_HP), 0), (e(EF_CURE), TMD_STUN as i32), (e(EF_CURE), TMD_CUT as i32),
+             (e(EF_CURE), TMD_POISONED as i32), (e(EF_CURE), TMD_BLIND as i32), nourish])]
+    }
+
+    /// #1557: `kinds_1557` is object.txt's effect list for each kind.
+    #[test]
+    fn covered_cures_kinds_match_object_txt() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/angband/lib/gamedata/object.txt")).unwrap();
+        let name = |e: u16| match u32::from(e) {
+            EF_CURE => "CURE", EF_TIMED_DEC => "TIMED_DEC", EF_TIMED_INC => "TIMED_INC", EF_NOURISH => "NOURISH",
+            EF_HEAL_HP => "HEAL_HP", EF_RESTORE_MANA => "RESTORE_MANA", _ => "?" };
+        for (kind, fx) in kinds_1557() {
+            let block = text.split("\nname:").find(|b| b.starts_with(&format!("{kind}\ntype:mushroom"))
+                || b.starts_with(&format!("{kind}\ntype:potion"))).unwrap_or_else(|| panic!("{kind}"));
+            let effects: Vec<&str> = block.lines().filter_map(|l| l.strip_prefix("effect:"))
+                .map(|l| l.split(':').next().unwrap()).collect();
+            assert_eq!(effects, fx.iter().map(|&(e, _)| name(e)).collect::<Vec<_>>(), "{kind}");
+        }
+    }
+
+    /// Review of #1565: an exposure marker on unidentified gear is not
+    /// poison resistance.
+    #[test]
+    fn covered_cures_poison_needs_verified_resistance() {
+        assert!(!verified_poison_resistance(0, [(false, 1)].into_iter()), "the exposure marker");
+        assert!(verified_poison_resistance(0, [(true, 1)].into_iter()),
+            "a fully known item, or one whose poison rune the player knows");
+        assert!(verified_poison_resistance(1, std::iter::empty()), "the race");
+        assert!(!verified_poison_resistance(1, [(false, -1)].into_iter()), "a known vulnerability cancels it");
+        assert!(!verified_poison_resistance(0, std::iter::empty()));
+    }
+
+    /// #1557: which kinds are refused under which protection
+    /// ([poison, confusion, blindness, fear]).
+    #[test]
+    fn covered_cures_refuse_only_kinds_with_no_role_left() {
+        let refused = |covered: [bool; 4]| kinds_1557().into_iter()
+            .filter(|(_, fx)| covered_only(fx, covered)).map(|(name, _)| name).collect::<Vec<_>>();
+        assert!(refused([false; 4]).is_empty(), "an unprotected character refuses none");
+        assert_eq!(refused([false, false, true, false]), vec!["Second Sight"], "a Dwarf (PROT_BLIND)");
+        assert_eq!(refused([false, false, false, true]), vec!["Boldness"], "PROT_FEAR");
+        assert_eq!(refused([true, false, false, false]), vec!["Neutralize Poison"], "poison resistance");
+        assert_eq!(refused([true; 4]), vec!["Second Sight", "Boldness", "Neutralize Poison"],
+            "Clear Mind keeps its mana, the wound potions their healing, Fast Recovery its healing");
+        // Taking the protection off (the flags are re-read) brings the kind back.
+        assert!(refused([false, true, false, true]).iter().all(|&n| n == "Boldness"));
+    }
+
+    /// #1557: a multi-effect item loses only the covered roles.
+    #[test]
+    fn covered_cures_keep_the_other_roles() {
+        let kept = |name: &str, covered: [bool; 4], telepathy: bool| {
+            let fx = kinds_1557().into_iter().find(|(n, _)| *n == name).unwrap().1;
+            fx.into_iter().filter(|&(e, sub)| !idle_role(covered, telepathy, u32::from(e), sub)).collect::<Vec<_>>()
+        };
+        let e = |x: u32| x as u16;
+        let blind = [false, false, true, false];
+        assert_eq!(kept("Cure Light Wounds", blind, true).len(), 4, "only CURE:BLIND goes");
+        assert!(!kept("Cure Light Wounds", blind, true).contains(&(e(EF_CURE), TMD_BLIND as i32)));
+        assert!(kept("Cure Light Wounds", blind, true).contains(&(e(EF_TIMED_DEC), TMD_CONFUSED as i32)),
+            "an uncovered cure stays");
+        assert_eq!(kept("Clear Mind", [false, true, false, true], true).len(), 4, "mana, hallucination, OPP_CONF, food");
+        assert_eq!(kept("Second Sight", [false; 4], true).len(), 2, "unprotected: the cure stays, the telepathy goes");
+        assert_eq!(kept("Second Sight", [false; 4], false).len(), 3, "switch off: as before");
+        assert_eq!(kept("Fast Recovery", [true; 4], true).len(), 4, "stun and cut stay: no protection covers them here");
+    }
+
     fn model() -> Model {
         Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 100 * UNIT, UNIT, 0, 0]).collect(), supplies: Vec::new() }
     }
