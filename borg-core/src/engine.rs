@@ -2861,7 +2861,10 @@ pub(crate) fn set_test_terrain(st: &mut BorgState, at: loc, feat: u32) {
         fn square_memorize(c: *mut chunk, grid: loc);
     }
     assert!(square_in_bounds_fully(at.x, at.y));
-    assert!(matches!(feat, headers::list_terrain_h::FEAT_CLOSED | headers::list_terrain_h::FEAT_OPEN));
+    assert!(matches!(
+        feat,
+        headers::list_terrain_h::FEAT_CLOSED | headers::list_terrain_h::FEAT_OPEN | headers::list_terrain_h::FEAT_GRANITE
+    ));
     // SAFETY: the initialized native fixture owns the engine thread. The
     // grid and feature are valid, and redraw events may re-enter the Borg.
     lend(st, || unsafe {

@@ -3175,12 +3175,12 @@ pub(crate) mod stale_kobold_door_fixture {
     use crate::borg_messages_react::borg_react;
     use crate::borg_think_dungeon::borg_think_dungeon;
 
-    fn set_door(st: &mut BorgState, at: loc, feat: u32) {
+    pub(super) fn set_door(st: &mut BorgState, at: loc, feat: u32) {
         engine::set_test_terrain(st, at, feat);
         update_map_grid(st, at.x, at.y);
     }
 
-    fn expect_think(st: &mut BorgState, expected: &[u8]) {
+    pub(super) fn expect_think(st: &mut BorgState, expected: &[u8]) {
         assert!(borg_think_dungeon(st), "the stair route should act");
         let keys: Vec<_> = st.io.queued_keys().into_iter().map(|key| key as u8).collect();
         assert_eq!(keys, expected);
@@ -3365,6 +3365,181 @@ pub(crate) mod stale_kobold_door_fixture {
             engine::message_str(0).starts_with(b"You miss"), "Alter attacks a live occupant");
 
         println!("stale-kobold-door passed (#1229)");
+        std::process::exit(0);
+    }
+}
+
+/// borg-reborn-rs (#1587): the two granite digging loops, against the
+/// engine's own terrain and messages.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) mod futile_dig_fixture {
+    use super::stale_kobold_door_fixture::{expect_think, set_door};
+    use super::*;
+    use crate::borg_flow::{borg_flow_clear, borg_flow_commit, borg_flow_enqueue_grid, borg_flow_spread};
+    use crate::borg_flow_stairs::GOAL_FLEE;
+    use crate::borg_headers::borg_trait_h::{BI_DIG, BI_FOOD, BI_MAXCLEVEL, BI_MAXHP};
+    use crate::borg_io::borg_inkey;
+    use crate::borg_think_dungeon::borg_think_dungeon;
+    use crate::headers::list_terrain_h::FEAT_PERM;
+
+    /// Case A: a stair flight whose first step is `+4` at a remembered
+    /// kobold, in a grid the engine holds as granite. With the switch on the
+    /// first "You chip away futilely" forgets the record and the flight
+    /// replans; with it off the record stays, as in the recorded 577 repeats.
+    pub(crate) fn stale_kobold_granite(st: &mut BorgState, on: bool) -> ! {
+        let start = engine::player_grid();
+        let target = loc { x: start.x - 1, y: start.y };
+        let stairs = loc { x: start.x - 3, y: start.y };
+        for at in [target, stairs] {
+            assert!(engine::square_in_bounds_fully(at.x, at.y));
+        }
+        let race = (1..usize::from(engine::r_max()))
+            .find(|&race| engine::race_name(race) == b"small kobold")
+            .expect("the small kobold race");
+        assert!(engine::option_set(c"birth_force_descend", false));
+        assert_eq!(crate::params::value(crate::params::Param::futile_dig_forgets_target), i32::from(on));
+
+        crate::borg_cave::borg_init_cave(st);
+        let (width, height) = engine::cave_size();
+        for y in 0..height {
+            for x in 0..width {
+                st.cave.grid_mut(x, y).feat = FEAT_GRANITE as u8;
+            }
+        }
+        for x in stairs.x..=start.x {
+            st.cave.grid_mut(x, start.y).feat = FEAT_FLOOR as u8;
+        }
+        st.cave.grid_mut(stairs.x, stairs.y).feat = FEAT_LESS as u8;
+        st.borg.c = start;
+        st.borg.goal.leaving = true;
+        st.borg.goal.fleeing = true;
+        st.borg.goal.less = false;
+        st.borg.mon.scary = false;
+        st.borg.mon.scary_door = false;
+        st.borg.time.level = st.borg.time.now;
+        st.borg.avoidance = 39;
+        st.borg.power = i32::MAX / 2;
+        for (index, value) in [(BI_CLEVEL, 5), (BI_MAXCLEVEL, 5), (BI_CURHP, 39), (BI_MAXHP, 39), (BI_LIGHT, 2), (BI_FOOD, 6)] {
+            st.borg.trait_[index as usize] = value;
+        }
+        st.danger = Default::default();
+        st.takes.nxt = 1;
+        st.takes.cnt = 0;
+        st.stairs.less.num = 0;
+        track_add(&mut st.stairs.less, stairs.x, stairs.y);
+        st.stairs.more.num = 0;
+        st.flow.track_closed.num = 0;
+        st.flow_misc.track_vein.num = 0;
+
+        // The engine's grid is granite; the Borg remembers a kobold there,
+        // and a grid with a monster is a floor in its map.
+        set_door(st, target, FEAT_GRANITE);
+        let actual = engine::map_info(target.x, target.y);
+        assert!(actual.m_idx == 0 && actual.f_idx == FEAT_GRANITE, "the engine shows granite: {actual:?}");
+        st.kills.nxt = 2;
+        st.kills.cnt = 1;
+        st.kills.kills[1] = BorgKill { r_idx: race as u16, pos: target, ..BorgKill::BLANK };
+        st.cave.grid_mut(target.x, target.y).kill = 1;
+        st.cave.grid_mut(target.x, target.y).feat = FEAT_FLOOR as u8;
+
+        borg_flow_clear(st);
+        borg_flow_enqueue_grid(st, stairs.y, stairs.x);
+        borg_flow_spread(st, 20, true, false, false, -1, false);
+        assert!(borg_flow_commit(st, c"up-stairs", GOAL_FLEE));
+        expect_think(st, b"+4");
+        engine::alter_test_grid(st, 4);
+        let msg = engine::message_str(0).to_vec();
+        assert!(msg.starts_with(b"You chip away futilely "), "no chance to dig granite: {}", String::from_utf8_lossy(&msg));
+        crate::borg_messages::borg_parse(st, Some(&msg));
+        crate::borg_messages::borg_parse(st, None);
+        if on {
+            assert_eq!(st.cave.grid(target.x, target.y).kill, 0, "the zero chance disproves the kobold");
+            assert_eq!(st.kills.cnt, 0);
+        } else {
+            // Inherited: only a GOAL_KILL flow forgets it, so the stair
+            // flight's record stays and the next think attacks it again.
+            assert_eq!(st.cave.grid(target.x, target.y).kill, 1, "without the switch the record stays");
+            assert_eq!(st.kills.cnt, 1);
+        }
+
+        if on {
+            assert_eq!(st.borg.goal.type_0, 0, "the flight is replanned");
+            // What the map observer shows for the grid in view.
+            st.cave.grid_mut(target.x, target.y).feat = FEAT_GRANITE as u8;
+            for _ in 0..3 {
+                if borg_think_dungeon(st) {
+                    let keys: Vec<_> = st.io.queued_keys().into_iter().map(|key| key as u8).collect();
+                    assert_ne!(keys, b"+4", "the stale target is not attacked again");
+                    while !st.io.queued_keys().is_empty() {
+                        borg_inkey(st, true);
+                    }
+                }
+                st.borg.time.now += 1;
+            }
+        }
+
+        println!("stale-kobold-granite passed: {} (#1587)", if on { "on" } else { "off" });
+        std::process::exit(0);
+    }
+
+    /// Case B: vault excavation at one granite wall the Borg can dig (a
+    /// nonzero chance, so the engine never reports it futile). Every think
+    /// issues `T6`; with a budget the grid is left after that many commands
+    /// and the vault flow ends, with none the dig repeats for ever.
+    pub(crate) fn vault_dig_budget(st: &mut BorgState, on: bool) -> ! {
+        let start = engine::player_grid();
+        let wall = loc { x: start.x + 1, y: start.y };
+        let perma = loc { x: start.x + 2, y: start.y };
+        for at in [wall, perma] {
+            assert!(engine::square_in_bounds_fully(at.x, at.y));
+        }
+        let budget = crate::params::value(crate::params::Param::vault_dig_max_commands);
+        assert_eq!(budget, if on { 10 } else { 0 });
+
+        crate::borg_cave::borg_init_cave(st);
+        st.cave.grid_mut(start.x, start.y).feat = FEAT_FLOOR as u8;
+        st.cave.grid_mut(wall.x, wall.y).feat = FEAT_GRANITE as u8;
+        st.cave.grid_mut(perma.x, perma.y).feat = FEAT_PERM as u8;
+        st.borg.c = start;
+        st.borg.status.vault = true;
+        st.borg.time.level = st.borg.time.now;
+        st.borg.power = i32::MAX / 2;
+        for (index, value) in [(BI_CLEVEL, 20), (BI_MAXCLEVEL, 20), (BI_CURHP, 150), (BI_MAXHP, 150), (BI_LIGHT, 2), (BI_FOOD, 6), (BI_DIG, 1000)] {
+            st.borg.trait_[index as usize] = value;
+        }
+        st.danger = Default::default();
+        st.kills.nxt = 1;
+        st.kills.cnt = 0;
+        st.takes.nxt = 1;
+        st.takes.cnt = 0;
+
+        let mut commands = 0;
+        let mut ended_at = None;
+        for think in 0..60 {
+            if !crate::borg_flow_misc::borg_flow_vault(st, 20) {
+                ended_at = Some(think);
+                break;
+            }
+            let keys: Vec<_> = st.io.queued_keys().into_iter().map(|key| key as u8).collect();
+            assert_eq!(keys, b"T6", "think {think}: the dig is eastward");
+            commands += 1;
+            while !st.io.queued_keys().is_empty() {
+                borg_inkey(st, true);
+            }
+            st.borg.time.now += 1;
+        }
+        if on {
+            assert_eq!((commands, ended_at), (10, Some(10)), "ten commands, then the wall is left");
+            assert!(crate::borg_flow_misc::vault_dig_exhausted(st, wall));
+            // The budget is per grid and per level: another level digs again.
+            st.borg.time.level += 1;
+            assert!(!crate::borg_flow_misc::vault_dig_exhausted(st, wall));
+            assert!(crate::borg_flow_misc::borg_flow_vault(st, 20), "a new level may dig the wall");
+        } else {
+            assert_eq!((commands, ended_at), (60, None), "no budget: the dig repeats at every think");
+        }
+
+        println!("vault-dig-budget passed: {} (#1587)", if on { "on" } else { "off" });
         std::process::exit(0);
     }
 }

@@ -793,6 +793,56 @@ class StaleKoboldDoorTest(unittest.TestCase):
 
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class GraniteDigLoopTest(unittest.TestCase):
+    """#1587: the two granite digging loops, against the engine's terrain.
+
+    Case A: a stair flight's first step `+4` into a remembered kobold in a
+    granite grid. The engine's "You chip away futilely" must forget the
+    record (futile_dig_forgets_target) and replan; with 0 the same `+4`
+    repeats. Case B: vault excavation at one diggable granite wall issues
+    `T6` at every think; vault_dig_max_commands leaves the wall after that
+    many commands, with 0 it never does.
+    """
+
+    def run_case(self, case, setting, value, passed, *, race="8", player_class="6", depth="1"):
+        with tempfile.TemporaryDirectory(prefix="granite-dig-") as directory:
+            paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+            for path in paths.values():
+                path.mkdir()
+            config = (ROOT / "harness/pborg.yaml").read_text()
+            config, changed = re.subn(fr"^{setting}: .*$", f"{setting}: {value}", config, flags=re.M)
+            self.assertEqual(changed, 1, setting)
+            write_pborg_config(paths["user"], config)
+            shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+            env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
+            env.update(BORG_CORE="borg-rs", BORG_CORE_TRACE="off", BORG_TEST_STAIR_HANDOFF=case)
+            result = subprocess.run(
+                [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                 "--", "-seed", "101", "-race", race, "-class", player_class, "-menu-letters",
+                 "-start-depth", depth, "-keys", "250"],
+                cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(passed, result.stdout)
+
+    def test_a_futile_dig_forgets_the_stale_target_and_the_flight_replans(self):
+        self.run_case("stale-kobold-granite-on", "borg_param_futile_dig_forgets_target", 1,
+                      "stale-kobold-granite passed: on (#1587)")
+
+    def test_without_the_switch_the_futile_alter_repeats(self):
+        self.run_case("stale-kobold-granite-off", "borg_param_futile_dig_forgets_target", 0,
+                      "stale-kobold-granite passed: off (#1587)")
+
+    def test_vault_excavation_leaves_a_wall_when_its_dig_budget_is_spent(self):
+        self.run_case("vault-dig-budget-on", "borg_param_vault_dig_max_commands", 10,
+                      "vault-dig-budget passed: on (#1587)")
+
+    def test_without_a_budget_the_vault_dig_repeats(self):
+        self.run_case("vault-dig-budget-off", "borg_param_vault_dig_max_commands", 0,
+                      "vault-dig-budget passed: off (#1587)")
+
+
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class WandAttackProbeTest(unittest.TestCase):
     """#1475: the wand attack simulation against a real target, with an empty
     wand as the smallest pile beside a charged stack."""

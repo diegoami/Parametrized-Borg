@@ -93,6 +93,54 @@ pub struct FlowMiscState {
     /// The rubble grid the last `T`unnel keypress aimed at (#1353): the
     /// "You have removed the rubble" message clears only this grid.
     pub dug_rubble: Option<loc>,
+    /// borg-reborn-rs (#1587): the `T`unnel commands vault excavation has
+    /// spent on each wall grid, on the level they were spent.
+    pub vault_digs: Vec<VaultDig>,
+}
+
+/// borg-reborn-rs (#1587): one wall grid vault excavation has dug at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VaultDig {
+    pub at: loc,
+    /// `time.level` of the level the commands were spent on.
+    pub level: BorgTime,
+    /// `T`unnel commands issued at the grid. The engine repeats each for up
+    /// to 99 turns while nothing disturbs the player (cmd-cave.c, `T` repeats
+    /// 99 times).
+    pub commands: i32,
+}
+
+/// borg-reborn-rs (#1587): the most wall grids kept (a vault has a few
+/// hundred wall grids, only the few dug at matter).
+const VAULT_DIGS_KEPT: usize = 64;
+
+impl FlowMiscState {
+    /// The `T`unnel commands spent at `at` on the level `level`.
+    pub fn vault_dig_commands(&self, at: loc, level: BorgTime) -> i32 {
+        self.vault_digs.iter().find(|d| d.at == at && d.level == level).map_or(0, |d| d.commands)
+    }
+
+    /// Count one more `T`unnel command at `at` on `level`; entries of other
+    /// levels are dropped. Returns the commands spent there so far.
+    pub fn vault_dig_spend(&mut self, at: loc, level: BorgTime) -> i32 {
+        self.vault_digs.retain(|d| d.level == level);
+        if let Some(d) = self.vault_digs.iter_mut().find(|d| d.at == at) {
+            d.commands += 1;
+            return d.commands;
+        }
+        if self.vault_digs.len() >= VAULT_DIGS_KEPT {
+            self.vault_digs.remove(0);
+        }
+        self.vault_digs.push(VaultDig { at, level, commands: 1 });
+        1
+    }
+}
+
+/// borg-reborn-rs (#1587): has vault excavation spent its budget
+/// (`vault_dig_max_commands`, 0 = no budget) on the wall grid `at`?
+pub fn vault_dig_exhausted(st: &BorgState, at: loc) -> bool {
+    let max = crate::params::value(crate::params::Param::vault_dig_max_commands);
+    max > 0 && st.flow_misc.vault_dig_commands(at, st.borg.time.level) >= max
 }
 
 /// `borg_timer(t)`: game turns since `t`.
@@ -1066,6 +1114,12 @@ pub fn borg_flow_vault(st: &mut BorgState, nearness: i32) -> bool {
 
             let feat = u32::from(st.cave.grid(x, y).feat);
 
+            // borg-reborn-rs (#1587): a wall already dug at for its budget
+            // is left, whatever the chance of the engine's last turn.
+            if vault_dig_exhausted(st, loc { x, y }) {
+                continue;
+            }
+
             /* only deal with excavatable walls */
             if feat != FEAT_RUBBLE
                 && feat != FEAT_QUARTZ
@@ -1723,5 +1777,22 @@ mod tests {
         assert_eq!(st.flow_misc.track_vein.x.len(), 100);
         borg_free_flow_misc(&mut st);
         assert!(st.flow_misc.track_shop_x.is_empty() && st.flow_misc.track_vein.x.is_empty());
+    }
+
+    /// #1587: the vault dig budget counts per grid and per level.
+    #[test]
+    fn vault_digs_count_per_grid_and_level() {
+        let mut f = FlowMiscState::default();
+        let (a, b) = (loc { x: 40, y: 20 }, loc { x: 41, y: 20 });
+        assert_eq!(f.vault_dig_commands(a, 7), 0);
+        assert_eq!((f.vault_dig_spend(a, 7), f.vault_dig_spend(a, 7), f.vault_dig_spend(b, 7)), (1, 2, 1));
+        assert_eq!((f.vault_dig_commands(a, 7), f.vault_dig_commands(b, 7)), (2, 1));
+        assert_eq!(f.vault_dig_commands(a, 8), 0, "another level starts again");
+        assert_eq!(f.vault_dig_spend(a, 8), 1);
+        assert_eq!(f.vault_digs.len(), 1, "the old level's grids are dropped");
+        for x in 0..(2 * VAULT_DIGS_KEPT as i32) {
+            f.vault_dig_spend(loc { x, y: 1 }, 8);
+        }
+        assert_eq!(f.vault_digs.len(), VAULT_DIGS_KEPT, "the oldest are forgotten");
     }
 }
