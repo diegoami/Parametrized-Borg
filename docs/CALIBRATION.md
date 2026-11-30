@@ -7879,8 +7879,8 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
   of the way at four times the threshold; k = 4 is flat until about 1.5 times, then
   steep, then flat. One value for every category, the copies and the gear.
 - **`town_ccw_only_gold`** and **`town_no_clw_gold`** (#1574; gold; compiled 0,
-  **shipped 2000 and 1000** (owner, 2026-11-30: "ship it on at 2000 and 1000, and
-  it stays on"); per class with `@<class>`). The healing tiers. Cure Critical
+  **shipped 2500 and 1000** (owner, 2026-11-30: "ship it on ..., and it stays on",
+  then "merge with settings 1000 / 2500"); per class with `@<class>`). The healing tiers. Cure Critical
   Wounds (object.txt: cost 200, heal 60, cures blindness, cuts, poison, stun,
   amnesia, confusion) covers Cure Serious Wounds (70: heal 40, blindness, cuts,
   confusion), Cure Light Wounds (20: heal 20, blindness, cuts and confusion
