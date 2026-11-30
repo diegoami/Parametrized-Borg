@@ -198,6 +198,17 @@ fn keep_restock_potions() -> bool {
     crate::params::value(crate::params::Param::junk_keep_restock_potions) != 0
 }
 
+/// #1619 (A1·1, A1·3): the one predicate every pack cleanup asks before it
+/// takes `copies` of a healing potion stack: removing them would leave fewer
+/// potions than the restock minimum counts on, which would start a return to
+/// town and a buy-back (`borg_healing_restock::keeps_for_restock`). Each scan
+/// asks it with the quantity it removes, so the pick goes on to another stack:
+/// the whole stack for `borg_drop_hole` and `hole_keeps`, one copy for
+/// `borg_drop_slow`, its surplus picker `supply_surplus` and `borg_drop_junk`.
+fn keeps_restock_copies(st: &BorgState, slot: usize, copies: i32) -> bool {
+    keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, slot, copies)
+}
+
 /// `OPT(player, birth_randarts)`
 fn randarts() -> bool {
     engine::player_opt(OPT_birth_randarts)
@@ -984,6 +995,12 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
             if ccw_spare.is_some_and(|spare| spare < 1) && is_ccw(slot) || refused(slot) {
                 return None;
             }
+            // #1619 (A1·1): in the dungeon one copy leaves, and a healing
+            // potion the restock minimum counts on is not that copy: the
+            // pick goes on to another stack instead of starting a return.
+            if st.borg.tr(BI_CDEPTH) != 0 && keeps_restock_copies(st, slot, 1) {
+                return None;
+            }
             let (excess, target) = supplies.discard_surplus(st, slot)?;
             let copy = SupplyCopy {
                 slot, excess, target,
@@ -1500,6 +1517,12 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
             continue;
         }
 
+        // #1619 (A1·3): the scan destroys one copy; not one the restock
+        // minimum counts on (as the other dungeon cleanups).
+        if keeps_restock_copies(st, i as usize, 1) {
+            continue;
+        }
+
         /* dont crush the swap */
         if is_swap(st, i) {
             continue;
@@ -1981,7 +2004,7 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         }
         // borg-reborn-rs (#1593): the healing potions the restock minimum counts on
         // are never the slot this cleanup gives up, in either pass.
-        if keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, i as usize, i32::from(item.iqty)) {
+        if keeps_restock_copies(st, i as usize, i32::from(item.iqty)) {
             continue;
         }
 
@@ -2265,7 +2288,7 @@ fn hole_keeps(st: &BorgState, slot: usize, reserves: Option<&crate::borg_town_ca
         || crate::borg_town_home::keep_in_dungeon(st, slot, released)
         // Review of #1602 at a8e8a52d (P2): the make-way candidates leave the
         // restock minimum's potions too, as the regular scan does.
-        || keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, slot, i32::from(item.iqty))
+        || keeps_restock_copies(st, slot, i32::from(item.iqty))
         || keeps_restore_life(st, slot, true, false)
         || item.art_idx != 0
         || tval == TV_FOOD && st.borg.tr(BI_FOOD) < 5
@@ -2354,7 +2377,7 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
             continue;
         }
         // borg-reborn-rs (#1593): as in `borg_drop_hole`.
-        if keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, i as usize, i32::from(item.iqty)) {
+        if keeps_restock_copies(st, i as usize, 1) {
             continue;
         }
 

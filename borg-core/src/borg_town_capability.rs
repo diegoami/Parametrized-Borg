@@ -3056,12 +3056,16 @@ fn acquirable(stock: &Stock, sval: i32, want: i32, pools: &mut Pools) -> Acquire
         .collect();
     offers.sort_by_key(|(_, c)| (c.price, c.shop, c.slot));
     let mut got = Acquired::default();
-    let mut opened = false;
+    // #1621 (A4·23): a slot is opened once per stack class (`Candidate::class`:
+    // the wares that stack together, and a Home stack of its own, whose note
+    // keeps it from stacking with another), not once per kind: two Home stacks
+    // of one kind marked differently take two pack slots.
+    let mut opened: Vec<u16> = Vec::new();
     for (i, c) in offers {
         if got.copies >= want { break; }
         let home = usize::from(c.shop) == crate::borg_store::BORG_HOME;
         if home && pools.home <= 0 { continue; }
-        let opens = if opened { 0 } else { c.slots_cost.max(0) };
+        let opens = if opened.contains(&c.class) { 0 } else { c.slots_cost.max(0) };
         if opens > pools.slots { continue; }
         let price = if home { 0 } else { i64::from(c.price.max(0)) };
         let by = |pool: i64, each: i64| if each <= 0 { i64::from(i32::MAX) } else { (pool / each).max(0) };
@@ -3073,7 +3077,7 @@ fn acquirable(stock: &Stock, sval: i32, want: i32, pools: &mut Pools) -> Acquire
         if c.is_black_market() { pools.market -= n * price; }
         pools.weight = pools.weight.saturating_sub(n * i64::from(c.weight));
         pools.slots -= opens;
-        opened |= opens > 0;
+        if opens > 0 { opened.push(c.class); }
         if home { pools.home -= 1; }
         got.copies += n as i32;
         got.picks.push((i, n as i32));
@@ -4284,6 +4288,36 @@ mod tests {
         assert_eq!(tier(vec![tier_potion(5, T_CCW, 230, 5)], two).discard, vec![3, 5], "two stacks free the slot");
         let stacking = crate::borg_town_stock::Candidate { slots_cost: 0, ..tier_potion(5, T_CCW, 230, 5) };
         assert_eq!(tier(vec![stacking], full).discard, vec![3], "a copy that stacks needs only the room the pack lacks");
+    }
+
+    /// #1621 (A4·1): the weight left decides whether a carried lesser stack must go
+    /// for the replacement. With no weight left the CLW goes to make room for the CCW;
+    /// where the weight does not bind (overloaded shopping, and the carry cost, which
+    /// prices the load: `shadow`'s `unlimited_weight`) nothing is sold for it.
+    #[test]
+    fn the_tier_sells_a_carried_cure_for_weight_only_where_weight_binds() {
+        let wares = || vec![tier_potion(5, T_CCW, 230, 5)];
+        let held = |weight: i64| TierFacts { weight, lesser: vec![stack(3, T_CLW, 4)], ..tier_facts(5000, 1) };
+        assert_eq!(tier(wares(), held(0)).discard, vec![3], "no weight left: the CLW goes for it");
+        assert!(tier(wares(), held(i64::MAX)).discard.is_empty(), "no weight limit: nothing goes");
+        assert_eq!(tier(wares(), held(i64::MAX)).capped.len(), 3, "and the lesser kinds are still capped");
+    }
+
+    /// #1621 (A4·23): two Home stacks of one kind that do not stack (their notes
+    /// differ: distinct stack classes) take a pack slot each; stacks of one class
+    /// (wares that stack together) take one between them.
+    #[test]
+    fn differently_marked_home_stacks_take_a_slot_each() {
+        use crate::borg_town_stock::Candidate;
+        let home = |slot: u8, class: u16| Candidate { shop: 7, slot, class, ..tier_potion(7, T_CCW, 0, 1) };
+        let one_free = || TierFacts { slots: 1, lesser: vec![stack(3, T_CLW, 4)], home_moves: 2, ..tier_facts(2000, 2) };
+        let marked = tier(vec![home(1, 2), home(2, 3)], one_free());
+        assert_eq!(marked.discard, vec![3], "the second stack needs a slot: the CLW stack goes");
+        let alike = tier(vec![home(1, 2), home(2, 2)], one_free());
+        assert!(alike.discard.is_empty(), "stacks that merge need one slot");
+        let mut pools = Pools { gold: 0, market: 0, weight: i64::MAX, slots: 1, home: 2 };
+        let stock = Stock { candidates: vec![home(1, 2), home(2, 3)], ..Stock::default() };
+        assert_eq!(acquirable(&stock, T_CCW, 2, &mut pools).copies, 1, "one slot, one marked stack");
     }
 
     /// #1574: the capped kinds keep only their allowance, and an urgent purchase keeps
