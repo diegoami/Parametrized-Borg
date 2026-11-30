@@ -791,7 +791,7 @@ pub(crate) fn borg_discard_town_consumable(st: &mut BorgState) -> bool {
     }
     let Some(slot) = (0..pack_size() as usize).find(|&slot| {
         let item = &st.items.items[slot];
-        harmful_item(item, engine::kind_effects)
+        harmful_carried(item)
             && !crate::borg_item::item_note(st, item).windows(2).any(|mark| matches!(mark, b"!d" | b"!*"))
             && engine::inven_object(&st.access, slot).is_some_and(|item| !item.marked_ignored())
     }) else {
@@ -868,10 +868,25 @@ fn harmful_item(item: &borg_item, effects: impl FnOnce(usize) -> Vec<(u16, i32)>
         })
 }
 
+/// borg-reborn-rs (#1656): `harmful_item`, except a kind the core has a use
+/// rule for (`used`, a switch of `LIFTED` on). The shipped
+/// `item_use_emergency_mushroom` lets the town planner buy the Mushroom of
+/// Emergency as the 200-HP heal; its `TIMED_INC:IMAGE` (object.txt) made the
+/// town discard drop the copy it had just paid for, and the dungeon discard
+/// would drop it as well. With the switch off the kind is harmful again.
+fn harmful_unused(item: &borg_item, effects: impl FnOnce(usize) -> Vec<(u16, i32)>, used: impl FnOnce(u32, i32) -> bool) -> bool {
+    harmful_item(item, effects) && !used(u32::from(item.tval), i32::from(item.sval))
+}
+
+/// `harmful_unused` with the engine's kind effects and the core's use rules.
+fn harmful_carried(item: &borg_item) -> bool {
+    harmful_unused(item, engine::kind_effects, crate::borg_town_capability::lifted)
+}
+
 fn harmful_item_drop(st: &BorgState, make_room: bool) -> Option<SurplusDrop> {
     let keep_throwables = !make_room && st.borg.tr(BI_CDEPTH) != 0;
     let slot = st.items.items[..pack_size() as usize].iter().position(|item| {
-        harmful_item(item, engine::kind_effects) && (!keep_throwables || !retain_for_throwing(st, item))
+        harmful_carried(item) && (!keep_throwables || !retain_for_throwing(st, item))
     })?;
     Some(SurplusDrop { slot, quantity: st.items.items[slot].iqty, sell_first: false })
 }
@@ -1194,7 +1209,7 @@ fn harmful_ignore_blocked(st: &mut BorgState, slot: usize) -> Option<bool> {
 
 pub(crate) fn drop_surplus(st: &mut BorgState, drop: SurplusDrop) -> bool {
     let item = &st.items.items[drop.slot];
-    if harmful_item(item, engine::kind_effects)
+    if harmful_carried(item)
         && engine::kind(item.kind as usize).ignore == 0
     {
         if crate::params::value(crate::params::Param::junk_harmful_ignore_off_shop) != 0 {
@@ -3367,6 +3382,21 @@ mod tests {
             }
             assert_eq!(pack.iter().position(harmful), None);
         }
+    }
+
+    #[test]
+    fn a_harmful_kind_the_core_uses_is_not_discarded() {
+        use crate::headers::list_effects_h::{EF_HEAL_HP, EF_TIMED_INC};
+        use crate::headers::list_player_timed_h::TMD_IMAGE;
+        // object.txt: Mushroom of Emergency (#1656).
+        let emergency = borg_item {
+            tval: TV_MUSHROOM as u8, sval: 7, kind: 1, iqty: 1, aware: true, flavour_aware: true,
+            ..blank_item()
+        };
+        let effects = |_| vec![(EF_TIMED_INC as u16, TMD_IMAGE as i32), (EF_HEAL_HP as u16, 200)];
+        assert!(harmful_unused(&emergency, effects, |_, _| false));
+        assert!(!harmful_unused(&emergency, effects, |tval, sval| (tval, sval) == (TV_MUSHROOM, 7)));
+        assert!(harmful_unused(&emergency, effects, |tval, sval| (tval, sval) == (TV_MUSHROOM, 8)));
     }
 
     #[test]

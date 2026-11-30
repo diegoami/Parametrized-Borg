@@ -1447,8 +1447,9 @@ const LIFTED: &[(u32, &str, Param)] = &[
     (TV_SCROLL, "Dispel Undead", Param::attack_dispel_undead_scroll),
 ];
 
-/// `LIFTED`'s kind (`tval`, `sval`) has its switch on.
-fn lifted(tval: u32, sval: i32) -> bool {
+/// `LIFTED`'s kind (`tval`, `sval`) has its switch on. The junk policy does
+/// not discard such a kind as harmful (#1656).
+pub(crate) fn lifted(tval: u32, sval: i32) -> bool {
     use std::sync::OnceLock;
     static KINDS: OnceLock<Vec<(u32, i32, Param)>> = OnceLock::new();
     KINDS.get_or_init(|| LIFTED.iter()
