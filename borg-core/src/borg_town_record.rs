@@ -346,7 +346,10 @@ impl PlanRecord {
         if let Some(model) = &self.capability {
             if self.schema >= 9 { field(out,"available"); arr(out,&model.available,|o,r| ints(o,&r[..])); }
             if let Some(p) = &model.packing {
-                field(out, "packing"); ints(out, &[p.block,p.used]);
+                // #1652: the extra-allocation pricing as two more fields, only
+                // when on, so a record without it is unchanged.
+                field(out, "packing");
+                match p.extra { Some([percent, reserve]) => ints(out, &[p.block, p.used, percent, reserve]), None => ints(out, &[p.block, p.used]) }
                 field(out, "quiver_classes"); arr(out, &p.classes, |o,r| ints(o,&r[..]));
             }
             field(out, "capability_curves");
@@ -582,8 +585,10 @@ impl PlanRecord {
             let model = crate::borg_town_capability::Model {
                 available: if schema >= 9 { rows("available")?.into_iter().map(|r| fixed(r,"available ware")).collect::<Result<_,_>>()? } else { Vec::new() },
                 packing: if schema >= 9 {
-                    let header = fixed::<2>(j.get("packing")?.ints()?, "packing")?;
-                    Some(crate::borg_town_packing::Packing { block: header[0], used: header[1],
+                    let header = j.get("packing")?.ints()?;
+                    let extra = match header.len() { 4 => Some([header[2], header[3]]), 2 => None,
+                        _ => return Err("packing: 2 or 4 fields".into()) };
+                    Some(crate::borg_town_packing::Packing { block: header[0], used: header[1], extra,
                         classes: rows("quiver_classes")?.into_iter().map(|r| fixed(r,"quiver class")).collect::<Result<_,_>>()? })
                 } else { None },
                 curves: rows("capability_curves")?.into_iter().map(|r| fixed(r, "capability curve")).collect::<Result<_, _>>()?,
@@ -1937,7 +1942,7 @@ mod tests {
         record.storing = Some(crate::borg_town_utility::Storing::default().to_array());
         record.capability = Some(crate::borg_town_capability::Model {
             available: Vec::new(),
-            packing: Some(crate::borg_town_packing::Packing { block: 40, used: 0, classes: Vec::new() }),
+            packing: Some(crate::borg_town_packing::Packing { block: 40, used: 0, classes: Vec::new(), extra: None }),
             curves: (0..53).map(|id| [id, 0, 0, 0, 0]).collect(),
             supplies: Vec::new(),
         });
@@ -1965,7 +1970,7 @@ mod tests {
         curves[TAIL_POLICY] = [TAIL_POLICY as i64, 50, 1000, 25, 25];
         record.capability = Some(crate::borg_town_capability::Model {
             available: Vec::new(),
-            packing: Some(crate::borg_town_packing::Packing { block: 40, used: 0, classes: Vec::new() }),
+            packing: Some(crate::borg_town_packing::Packing { block: 40, used: 0, classes: Vec::new(), extra: None }),
             curves, supplies: Vec::new(),
         });
         let mut line = v2_prefix(&stock, &traits(), 300).replacen("\"v\":4", &format!("\"v\":{PLAN_SCHEMA}"), 1);
@@ -1973,6 +1978,31 @@ mod tests {
         line.push('}');
         let (parsed, _) = replay_parts(&line).unwrap();
         assert_eq!(parsed.capability.as_ref().map(|m| m.tails()), Some([50, 25, 25, 25]), "the same percents back (a row with no flag: before #1433)");
+    }
+
+    /// #1652: the extra-allocation pricing travels with the record (two more
+    /// `packing` fields, only when on), so a replay prices the ammunition as
+    /// the visit did; a record without them reads as off.
+    #[test]
+    fn a_record_carries_the_extra_allocation_pricing() {
+        use crate::borg_town_capability::NAMES;
+        let stock = stock();
+        let (_, mut record) = produce(&stock, 300, &traits(), &[], &[]);
+        record.schema = PLAN_SCHEMA;
+        record.storing = Some(crate::borg_town_utility::Storing::default().to_array());
+        for extra in [None, Some([30, 40])] {
+            record.capability = Some(crate::borg_town_capability::Model {
+                available: Vec::new(),
+                packing: Some(crate::borg_town_packing::Packing { block: 40, used: 124, classes: Vec::new(), extra }),
+                curves: (0..NAMES.len()).map(|id| [id as i64, 0, 0, 0, 0]).collect(), supplies: Vec::new(),
+            });
+            let mut line = v2_prefix(&stock, &traits(), 300).replacen("\"v\":4", &format!("\"v\":{PLAN_SCHEMA}"), 1);
+            record.push_fields(&mut line);
+            line.push('}');
+            assert_eq!(line.contains("\"packing\":[40,124,30,40]"), extra.is_some(), "{line}");
+            let (parsed, _) = replay_parts(&line).unwrap();
+            assert_eq!(parsed.capability.and_then(|m| m.packing).and_then(|p| p.extra), extra);
+        }
     }
 
     #[test]

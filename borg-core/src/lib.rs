@@ -93,6 +93,7 @@ mod borg_town_gate_reserve; // borg-reborn-rs (#1417): the Home gate reserve
 mod borg_town_carry; // borg-reborn-rs (#1577): the speed cost of carried weight
 pub(crate) mod borg_town_capability;
 pub(crate) mod borg_town_packing;
+mod borg_town_quiver; // borg-reborn-rs (#1652): the quiver's extra pack allocations
 pub(crate) mod borg_town_budget;
 pub(crate) mod borg_town_dispose;
 pub(crate) mod borg_town_dump;

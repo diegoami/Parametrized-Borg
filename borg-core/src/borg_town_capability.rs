@@ -1904,6 +1904,26 @@ impl Model {
         })
     }
 
+    /// borg-reborn-rs (#1652): `keeps_exploration_supply` for several stacks
+    /// removed together: `(slot, copies)`, their units summed per supply.
+    pub(crate) fn keeps_exploration_supplies(&self, removed: &[(usize, i64)]) -> bool {
+        let mut sum = BTreeMap::<usize, i64>::new();
+        for &(slot, copies) in removed {
+            for (cap, units) in self.units(PACK, slot as i64, copies.max(0)) { *sum.entry(cap).or_default() += units; }
+        }
+        sum.into_iter().any(|(cap, units)| units > 0 && self.exploration_target(cap)
+            .is_some_and(|target| self.curves[cap][3] - units < target))
+    }
+
+    /// borg-reborn-rs (#1652): what removing these `(slot, copies)` together
+    /// costs on the supply curves, never below zero.
+    pub(crate) fn removal_loss_of(&self, removed: &[(usize, i64)]) -> i64 {
+        let units: Vec<_> = removed.iter().flat_map(|&(slot, copies)| self.units(PACK, slot as i64, copies.max(0)))
+            .map(|(cap, n)| (cap, -n)).collect();
+        if units.is_empty() { return 0; }
+        (-self.gain(&units)).max(0)
+    }
+
     /// This ware can cover one of the missing supplies. The caller moves
     /// one unit and observes the new kit before relaxing the limit again.
     pub(crate) fn supplies_shortfall(&self, shop: u8, slot: u8) -> bool {
@@ -3364,7 +3384,17 @@ pub(crate) fn shared_groups_with(groups: Vec<crate::borg_town_solve::Group>, inp
         }
         choice.slots = slots.len() as i32;
         if let Some(p) = &model.packing { p.reprice(&mut choice, candidates); }
-        choice.value = model.gain(&units) + choice.picks.iter().map(|&(i,_)| gear.get(&i).copied().unwrap_or(0)).sum::<i64>()
+        // #1652: the copies of ammunition past the first quiver allocation and
+        // the class reserve are worth the class's percent.
+        let gain = match model.packing.as_ref().and_then(|p| p.extra_copies(&choice.picks, candidates)) {
+            Some((extra, percent)) => {
+                let full = crate::borg_town_packing::Packing::full_value_picks(&choice.picks, candidates, extra);
+                let base: Vec<_> = full.iter().flat_map(|&(i, n)| { let c = &candidates[i]; model.units(i64::from(c.shop), i64::from(c.slot), i64::from(n)) }).collect();
+                crate::borg_town_quiver::scaled_value(model.gain(&base), model.gain(&units), percent)
+            }
+            None => model.gain(&units),
+        };
+        choice.value = gain + choice.picks.iter().map(|&(i,_)| gear.get(&i).copied().unwrap_or(0)).sum::<i64>()
             + learned.len() as i64 * knowledge * UNIT
             - crate::borg_town_utility::burden(space, choice.slots, if load.is_some() { 0 } else { choice.weight }, limits.pack_slots, carry);
         choice

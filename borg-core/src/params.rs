@@ -601,7 +601,8 @@ parameters! {
     junk_discard_harmful_in_town => (0, "flag", 0, 1, "borg_junk.rs:786", "#1253: drop known harmful consumables from the pack at the first safe opportunity in town, before shopping and ordinary inventory work."),
     junk_harmful_ignore_off_shop => (0, "flag", 0, 1, "borg_junk.rs:1200", "#1481: a known harmful stack is ignored only where Angband then drops it. On a shop entrance (obj-ignore.c:ignore_drop skips shop squares) the Borg first steps to clear floor, or leaves the turn to other actions; a stack already marked ignored is dropped, never sent through the ignore menu again (its first entry then unignores it). 0 = #1256's ignore wherever the Borg stands, which on the Alchemist's entrance toggled the mark at one game turn."),
     town_loadout_power_loss => (0, "equipment power", 0, 100_000, "borg_town_recall_loadout.rs:59", "#1239: with town_shop_overloaded disabled, allow a viable exchange to make room for urgent supplies at this equipment power cost. Zero disables the Recall-first trial."),
-    town_quiver_trim_reserve => (0, "usable quivered ammunition", 0, 999, "borg_town_live.rs:1330", "#1168/#1272: keep this many compatible quivered shots during town trimming. Plain surplus goes first. With junk_exploration_first, slot or weight pressure can then free whole stacks of known ordinary enchanted ammunition while preserving the usable reserve and special stacks. Zero disables this trim."),
+    town_quiver_trim_reserve => (0, "usable quivered ammunition", 0, 999, "borg_town_live.rs:1330", "#1168/#1272: keep this many compatible quivered shots during town trimming. Plain surplus goes first. With junk_exploration_first, slot or weight pressure can then free whole stacks of known ordinary enchanted ammunition while preserving the usable reserve and special stacks. Zero disables this trim (not #1652's allocation trim, town_quiver_extra_slot_percent, whose floor is this reserve and which runs at 0 too)."),
+    town_quiver_extra_slot_percent => (100, "percent", 0, 100, "borg_town_quiver.rs:35", "#1652: the share of its value that quivered ammunition keeps past the quiver's first pack allocation (40 units, constants.txt:138 carry-cap:quiver-slot-size; obj-gear.c:pack_slots_used:257-295 counts the units of all quiver entries together) and past the class reserve (town_quiver_trim_reserve, town_ranger_arrows_max, town_ranged_reserve). Below 100, (1) in town, when the planner leaves a slot-opening purchase out for want of a pack slot, the cheapest set of whole known ordinary quiver stacks whose removal frees at least one allocation (keeping one) is dropped, weakest first and held until done, if its shooting value at this percent (the supply model's loss) is below what the best such purchase adds; a stack whose removal leaves the quiver in as many allocations earns nothing; and (2) the copies a purchase adds past the first allocation and the reserve are worth this percent of their value. Per class with __<class>, by shooting skill (class.txt skill-shoot). 100 = today's play: no such trim, no scaling."),
     town_home_reject_unwanted => (1, "flag", 0, 1, "borg_town_capability.rs:1530", "#1049: sell or drop known kinds explicitly excluded from purchases, and clear them from Home. Zero retains the earlier storage policy."),
     town_home_reserve => (0, "flag", 0, 1, "borg_town_home.rs:96", "#1241: give useful gear and devices first claim on Home space, clear replaceable surplus and inferior gear, and consider shopping for reserves. Zero preserves the prior policy."),
     town_home_stack_limit => (0, "Home stacks per known consumable kind", 0, 24, "borg_town_utility.rs:375", "#1048: stop depositing additional Home stacks and dispose of surplus when the carried reserve is covered. Zero disables the limit."),
@@ -3672,6 +3673,37 @@ mod tests {
     /// #520: precedence (default < borg.txt < class line < environment <
     /// class environment), the `__CLASS` environment form, and the legacy
     /// aliases' "general value" sentinels.
+    /// #1652: the shipped `town_quiver_extra_slot_percent` of each class is its
+    /// shooting skill at CL25 (class.txt `skill-shoot:base:increment`, the
+    /// skill `base + increment * level / 10`, player-calcs.c) in percent of
+    /// the best shooter's, the Ranger's.
+    #[test]
+    fn quiver_extra_slot_percent_follows_the_shooting_skill() {
+        let class_txt = include_str!("../../engine/angband/lib/gamedata/class.txt");
+        let mut skill = BTreeMap::new();
+        let mut name = String::new();
+        for line in class_txt.lines() {
+            if let Some(n) = line.strip_prefix("name:") { name = n.trim().to_lowercase(); }
+            if let Some(v) = line.strip_prefix("skill-shoot:") {
+                let (base, inc) = v.split_once(':').unwrap();
+                let (base, inc): (i32, i32) = (base.parse().unwrap(), inc.parse().unwrap());
+                skill.insert(name.clone(), base + inc * 25 / 10);
+            }
+        }
+        let best = *skill.values().max().unwrap();
+        assert_eq!(skill["ranger"], best);
+        let text = shipped_parameters();
+        let shipped = parse(&text, &BTreeMap::new(), SPECS).unwrap();
+        let p = Param::town_quiver_extra_slot_percent;
+        assert_eq!(SPECS[p as usize].default, 100, "compiled off");
+        assert_eq!(shipped[p as usize].value, 100, "off unless a class sets it");
+        for class in CLASSES {
+            let expected = skill[class] * 100 / best;
+            let value = class_value(&shipped, p, class).map_or(100, |(v, _)| v);
+            assert_eq!(value, expected, "{class}");
+        }
+    }
+
     #[test]
     fn class_values_override_the_common_value() {
         let p = Param::town_heal_reserve_hp_percent;
