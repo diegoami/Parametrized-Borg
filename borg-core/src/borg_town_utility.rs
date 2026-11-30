@@ -3615,6 +3615,26 @@ mod make_way_tests {
         // The old snapshot, capped by the live weight (no copy fits): nothing moves.
         let capped = [kit[0], kit[1], kit[2], potions(0)];
         assert_eq!(run(&capped), [Disposition::Keep; 4]);
+        // Re-review of b02223d6 (P2): a full pack (no slot now, the native carry
+        // capacity 0 before the fix) whose plan frees one: the row records the
+        // stack as carriable once a slot frees, and the exchange stands.
+        let full = |carry| [kit[0], kit[1], kit[2], KitItem { home_room: Some([carry, 0, 3]), ..potions(3) }];
+        let run_full = |kit: &[KitItem]| {
+            let mut inp = input(kit, Vec::new(), &m);
+            inp.limits.pack_slots = 0;
+            inp.limits.weight = 2;
+            step(&StepInput { storing: Some(storing), capability: Some(&m), ..inp }).dispositions
+        };
+        assert_eq!(run_full(&full(3)), [Disposition::Keep, Disposition::Store, Disposition::Keep, Disposition::Take]);
+        assert_eq!(run_full(&full(0)), [Disposition::Keep; 4], "the old row: nothing moves");
+        // An unavailable Home stack (the old weight-capped `available` row) is
+        // skipped whatever the plan frees.
+        let mut blocked = m.clone();
+        blocked.available.push([7, 4, 0]);
+        let mut inp = input(&kit, Vec::new(), &blocked);
+        inp.limits.pack_slots = 5;
+        inp.limits.weight = 2;
+        assert_eq!(step(&StepInput { storing: Some(storing), capability: Some(&blocked), ..inp }).dispositions, [Disposition::Keep; 4]);
     }
 
     #[test]

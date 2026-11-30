@@ -359,6 +359,10 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
                     || (!redundant_home_gear && crate::borg_town_live::home_moved(st, it, true))
                     || retained_at_home);
                 let carry = if blocked { 0 } else { offer.carry_capacity() };
+                // #1556 (re-review of b02223d6, P2): a full pack carries none now,
+                // but a slot the plan frees would take the stack; the planner
+                // counts the slots, the executor the kit's capacity.
+                let carry = if !blocked && carry == 0 && engine::pack_slots_free() <= 0 { i32::from(it.iqty) } else { carry };
                 let acquire = if live { crate::borg_town_live::acquisition_room(st, it.tval, it.kind) }
                     else { i32::from(it.iqty) };
                 // borg-reborn-rs (#1556, review of 04165184, P2): the copies before
@@ -875,8 +879,11 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     for (slot, item) in st.store.shops[BORG_HOME].ware.iter().enumerate() {
         if item.iqty == 0 { continue; }
         // borg-reborn-rs (#1239): reserve saved gear for the loadout pass.
+        // #1556 (re-review of b02223d6, P2): not the live weight cap: the planner
+        // bounds a withdrawal by the weight its own disposals leave, and the
+        // executor by the kit's.
         let available = (!live || crate::borg_town_live::acquisition_room(st, item.tval, item.kind) > 0
-                && crate::borg_town_live::shopping_weight_capacity(st, item.weight) > 0)
+                && !crate::borg_town_live::departure_trimming(st))
             && item.aware && !unsuitable(item.tval, item.sval) && !(live && crate::borg_town_live::buy_rejected(st, 7, slot))
             && !(live && (crate::borg_town_live::home_moved(st, item, true)
                 || crate::borg_town_live::retained_home_gear(st, slot)));

@@ -1371,8 +1371,14 @@ fn shortfalls_with(st: &BorgState, depth: i32, spell_stat: impl Fn() -> i32) -> 
         let Some(reason) = reason else { break };
         reached = n;
         let r = reason.requirement;
-        if CONSUMABLE_REQUIREMENTS.contains(&r.name) && r.required > r.actual && !out.iter().any(|(name, _)| *name == r.name) {
-            out.push((r.name, r.required - r.actual));
+        // Re-review of b02223d6 (P2): a requirement asked again deeper (the DL26
+        // teleports after DL10's) keeps its largest shortage.
+        if CONSUMABLE_REQUIREMENTS.contains(&r.name) && r.required > r.actual {
+            let missing = r.required - r.actual;
+            match out.iter_mut().find(|(name, _)| *name == r.name) {
+                Some(entry) => entry.1 = entry.1.max(missing),
+                None => out.push((r.name, missing)),
+            }
         }
         // Relax the last read first, low then high (a minimum passes low, a
         // level from which a check applies passes high); when the check still
@@ -1441,6 +1447,11 @@ mod tests {
         }
         let short = shortfalls_with(&st, 26, || -1);
         assert!(short.iter().any(|(name, _)| *name == "cure_serious_or_critical"), "{short:?}");
+        // Re-review of b02223d6 (P2): no teleports at DL26: the DL26 count, not
+        // the DL10 one the scan met first.
+        let teleports = short.iter().find(|(name, _)| *name == "teleports").map(|&(_, n)| n);
+        assert_eq!(teleports, Some(value(Param::prepared_dl26_min_teleports)), "{short:?}");
+        assert!(value(Param::prepared_dl26_min_teleports) > value(Param::prepared_dl10_min_teleports));
     }
 
     #[test]
