@@ -730,10 +730,32 @@ fn note_with(st: &mut BorgState, prefix: &[u8], text: &[u8], suffix: &[u8]) {
 
 /// Leave the level if necessary (or bored)
 /// Scumming defined in borg_prepared.
-pub fn borg_leave_level(st: &mut BorgState, mut bored: bool) -> bool {
+pub fn borg_leave_level(st: &mut BorgState, bored: bool) -> bool {
     if crate::borg_healing_restock::returning(st) {
-        return crate::borg_healing_restock::follow_return(st);
+        let followed = crate::borg_healing_restock::follow_return(st);
+        // borg-reborn-rs (#1625): a healing return that found no route (or
+        // already probed this think) leaves the exit to the ordinary choice,
+        // which rises, recalls or dives as for any other need to go up. A
+        // Recall already read is waited for.
+        if followed
+            || !crate::borg_healing_restock::route_fallback()
+            || st.borg.goal.recalling != 0
+        {
+            return followed;
+        }
+        // The healing return has its own lifetime (`rising_to_town`): the
+        // town flag the ordinary choice sets for it ("restock healing
+        // potions" is a reason to return) must not outlive the reserve.
+        let rising = st.borg.goal.rising;
+        let left = leave_level_choice(st, bored);
+        st.borg.goal.rising = rising;
+        return left;
     }
+    leave_level_choice(st, bored)
+}
+
+/// The ordinary choice of `borg_leave_level` (`borg_leave_level` in C).
+fn leave_level_choice(st: &mut BorgState, mut bored: bool) -> bool {
     let mut g = 0;
     let mut try_not_to_descend = false;
 

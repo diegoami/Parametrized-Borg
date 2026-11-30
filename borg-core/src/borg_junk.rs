@@ -710,6 +710,15 @@ pub(crate) fn borg_dispose_cursed_spare(st: &mut BorgState) -> Option<CursedSpar
     Some(CursedSpareAction::Drop)
 }
 
+/// #1626: `step_to_drop_floor` for the quiver dump and the make-way drop,
+/// when `junk_clear_floor_quiver_makeway` is on; `None` (drop here) when off.
+fn clear_floor_before_drop(st: &mut BorgState) -> Option<bool> {
+    if crate::params::value(crate::params::Param::junk_clear_floor_quiver_makeway) == 0 {
+        return None;
+    }
+    step_to_drop_floor(st)
+}
+
 fn drop_ignored_pack_stack(st: &mut BorgState, slot: i32) {
     borg_keypress(st, key(b'{'));
     borg_keypress(st, letter(slot));
@@ -1285,6 +1294,90 @@ pub(crate) fn check_cursed_spares(st: &mut BorgState) -> ! {
     let arrival = surplus_drop(st, false).expect("town arrival should clear the cursed weapon");
     assert_eq!((arrival.slot, arrival.quantity, arrival.sell_first), (0, 1, false));
     println!("#1231 cursed spare actions passed");
+    std::process::exit(0);
+}
+
+/// #1626: the dungeon quiver dump on plain floor with a glyph underfoot
+/// steps to the one clear grid next to it first (`junk_clear_floor_quiver_makeway`
+/// on), or drops where it stands (off, the earlier play); on clear floor it
+/// drops at once either way.
+#[cfg(feature = "test-cursed-spares")]
+pub(crate) fn check_quiver_dump_floor(st: &mut BorgState) -> ! {
+    use crate::borg_io::borg_flush;
+    use crate::headers::list_terrain_h::FEAT_GRANITE;
+
+    let on = crate::params::value(crate::params::Param::junk_clear_floor_quiver_makeway) != 0;
+    let (x, y) = (st.borg.c.x, st.borg.c.y);
+    st.borg.goal.recalling = 0;
+    st.borg.trait_[BI_CDEPTH as usize] = 1;
+    st.borg.trait_[BI_CURHP as usize] = 100;
+    st.borg.trait_[BI_MAXHP as usize] = 100;
+    st.borg.trait_[BI_ISHUNGRY as usize] = 0;
+    st.borg.trait_[BI_ISWEAK as usize] = 0;
+    st.borg.trait_[BI_ISCONFUSED as usize] = 0;
+    st.borg.trait_[BI_AMMO_TVAL as usize] = TV_ARROW as i32;
+    st.borg.antibounce_count = 0;
+    st.borg.time.level = st.borg.time.now;
+    st.items.items.fill(crate::borg_item::blank_item());
+    // Wrong-launcher ammo with bonuses, in the first quiver slot.
+    let slot = quiver_start();
+    st.items.items[slot as usize] = borg_item { tval: TV_SHOT as u8, iqty: 27, to_h: 1, to_d: 2,
+        aware: true, ..crate::borg_item::blank_item() };
+    st.kills.cnt = 0;
+    st.kills.nxt = 1;
+    st.danger = Default::default();
+
+    // Granite on every side, but the first direction's grid: plain, in view.
+    let first = |direction: usize| (x + i32::from(engine::ddx_ddd(direction)), y + i32::from(engine::ddy_ddd(direction)));
+    for direction in 0..8 {
+        let (nx, ny) = first(direction);
+        let grid = st.cave.grid_mut(nx, ny);
+        grid.feat = FEAT_GRANITE as u8;
+        grid.info = 0;
+        grid.kill = 0;
+    }
+    let (cx, cy) = first(0);
+    let clear = st.cave.grid_mut(cx, cy);
+    clear.feat = FEAT_FLOOR as u8;
+    clear.trap = false;
+    clear.glyph = false;
+    clear.info |= crate::borg_cave_view::BORG_VIEW;
+    st.cave.grid_mut(x, y).feat = FEAT_FLOOR as u8;
+    st.cave.grid_mut(x, y).trap = false;
+
+    let dump = {
+        let mut keys = vec![u32::from(b'{'), u32::from(b'|'), digit(0)];
+        keys.extend(b"borg ignore".iter().copied().map(u32::from));
+        keys.extend([KC_ENTER, u32::from(b'd'), u32::from(b'|'), digit(0), u32::from(b'*'), KC_ENTER]);
+        keys
+    };
+
+    // Clear floor underfoot: dropped at once, as before.
+    st.cave.grid_mut(x, y).glyph = false;
+    assert!(borg_dump_quiver(st));
+    assert_eq!(st.io.queued_keys(), dump, "clear floor: the dump is queued where the Borg stands");
+    borg_flush(st);
+    st.borg.antibounce_count = 0;
+
+    // A glyph underfoot scatters a drop (obj-pile.c:drop_find_grid).
+    st.cave.grid_mut(x, y).glyph = true;
+    assert!(borg_dump_quiver(st));
+    if on {
+        assert_eq!(st.io.queued_keys(), [digit(i32::from(engine::ddd(0)))],
+            "a glyph underfoot: step to the clear grid first, no inscription or drop");
+    } else {
+        assert_eq!(st.io.queued_keys(), dump, "setting off: dropped on the glyph, as before");
+    }
+    borg_flush(st);
+    st.borg.antibounce_count = 0;
+
+    // No clear grid next to the glyph: with the setting on nothing is dropped.
+    st.cave.grid_mut(cx, cy).feat = FEAT_GRANITE as u8;
+    if on {
+        assert!(!borg_dump_quiver(st), "no clear grid: wait");
+        assert!(st.io.queued_keys().is_empty());
+    }
+    println!("#1626 quiver dump floor passed: {}", if on { "on" } else { "off" });
     std::process::exit(0);
 }
 
@@ -2101,6 +2194,12 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         let scan_loss = (b_i >= 0).then(|| model.loss_of(crate::borg_town_capability::PACK, i64::from(b_i),
             i64::from(st.items.items[b_i as usize].iqty)));
         if scan_loss.is_none_or(|other| loss < other) {
+            // borg-reborn-rs (#1626): as the ordinary drop below, this one is
+            // ignored where it lands; on a trap, a glyph or a pile the stack
+            // scatters and the walk picks it up again into the freed slot.
+            if let Some(stepped) = clear_floor_before_drop(st) {
+                return stepped;
+            }
             note_desc(st, "# Dropping a stack another carried stack covers, to make room for a missing supply ", slot as i32, ".");
             drop_ignored_pack_stack(st, slot as i32);
             return true;
@@ -2625,6 +2724,15 @@ pub fn borg_dump_quiver(st: &mut BorgState) -> bool {
 
     /* No item */
     if b_i >= 0 {
+        // borg-reborn-rs (#1626): this drop is ignored where it lands, and
+        // `off_floor` accepts a trap, a glyph or a pile, which scatter it
+        // (obj-pile.c:drop_find_grid); `pickup_always` then takes the stack
+        // back into the quiver on the Borg's next crossing. Step to clear
+        // floor first, as `drop_surplus` does (#1397).
+        if let Some(stepped) = clear_floor_before_drop(st) {
+            return stepped;
+        }
+
         /* Log */
         note_desc(st, "# Dumping ", b_i, ".  Bad ammo in quiver.");
 
