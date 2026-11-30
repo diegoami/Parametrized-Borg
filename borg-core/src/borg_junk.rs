@@ -875,7 +875,11 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
     // copies a trip relies on only while the pack is encumbered.
     let by_value = crate::params::value(crate::params::Param::junk_drop_by_value) != 0;
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
-    let encumbered = allowance < 0;
+    // borg-reborn-rs (#1577): in town with the carry cost, the pack is
+    // encumbered while its load costs speed, and a drop must regain a speed
+    // point for more than the copies lose (below).
+    let speed = crate::borg_town_carry::live(st).filter(|_| st.borg.tr(BI_CDEPTH) == 0);
+    let encumbered = if speed.is_some() { crate::borg_town_carry::slowed(st) > 0 } else { allowance < 0 };
     // Review of #1476 (P1): the next depth band's Cure Critical Wounds are a
     // hard floor, whether or not the prepared valuation row is active.
     let ccw_spare = by_value.then(|| {
@@ -923,7 +927,17 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
     // that the targets let go and the weight still asks for: up to the
     // departure room, a protected copy only up to the carry allowance.
     let mut quantity = 1;
-    if by_value && st.borg.tr(BI_CDEPTH) == 0 {
+    if let Some(kit) = speed {
+        // The fewest copies that reach a lower band for more than they lose.
+        let mut most = i64::from(st.items.items[drop.slot].iqty);
+        if is_ccw(drop.slot) { most = most.min(ccw_spare.unwrap_or(most)); }
+        let most = supplies.removable_copies(st, drop.slot, most);
+        let each_loss = if by_value { drop.loss } else { 0 };
+        let (copies, _, _) = kit.best_cut(0, drop.weight, i32::try_from(most).unwrap_or(0),
+            |n| each_loss.saturating_mul(i64::from(n)))?;
+        if exploration_first() && supplies.keeps_exploration_supply(drop.slot, copies.clamp(1, 255) as u8) { return None; }
+        quantity = copies.clamp(1, 255) as u8;
+    } else if by_value && st.borg.tr(BI_CDEPTH) == 0 {
         let room = if drop.protected && !only_protected { 0 } else { crate::borg_town_utility::departure_room().weight };
         let weight = drop.weight.max(1);
         let mut most = ((room - allowance).max(1) + weight - 1) / weight;
@@ -2358,6 +2372,26 @@ fn enchanted_quiver_stack(
     }).min_by_key(|(score, _)| *score).map(|(_, slot)| slot)
 }
 
+/// borg-reborn-rs (#1577, re-review of #1583, P2): whether dropping the quiver
+/// stack at `slot` releases a pack slot: the engine rounds the quiver's units
+/// up across stacks (obj-gear.c:pack_slots_used), as `enchanted_quiver_stack`
+/// counts them.
+pub(crate) fn quiver_frees_slot(st: &BorgState, slot: usize) -> bool {
+    let start = quiver_start() as usize;
+    let Some(quiver) = st.items.items.get(start..quiver_end() as usize) else { return false };
+    let sizes = engine::z_info();
+    quiver_releases_slot(quiver, slot.wrapping_sub(start), u32::from(sizes.quiver_slot_size), u32::from(sizes.thrown_quiver_mult))
+}
+
+fn quiver_releases_slot(quiver: &[borg_item], index: usize, slot_size: u32, thrown_mult: u32) -> bool {
+    let Some(dropped) = quiver.get(index) else { return false };
+    let units_of = |item: &borg_item| u32::from(item.iqty)
+        * if matches!(u32::from(item.tval), TV_SHOT | TV_ARROW | TV_BOLT) { 1 } else { thrown_mult };
+    let units: u32 = quiver.iter().map(units_of).sum();
+    let size = slot_size.max(1);
+    (units - units_of(dropped)).div_ceil(size) < units.div_ceil(size)
+}
+
 pub(crate) fn town_enchanted_quiver_surplus(st: &BorgState, shortfall: i64, need_slot: bool) -> Option<usize> {
     use crate::params::{value, Param};
     let reserve = value(Param::town_quiver_trim_reserve);
@@ -2834,6 +2868,23 @@ fn planned_pack_excess(st: &mut BorgState, whole_stack: bool) -> Option<SurplusD
         }
     }
     None
+}
+
+/// borg-reborn-rs (#1577, re-review of #1583, P2): a quiver stack releases a
+/// pack slot only when the rounded units drop.
+#[cfg(test)]
+mod quiver_slot_tests {
+    use super::*;
+
+    #[test]
+    fn a_stack_frees_a_slot_only_when_the_rounded_units_drop() {
+        let arrows = |qty: u8| borg_item { tval: TV_ARROW as u8, iqty: qty, ..crate::borg_item::blank_item() };
+        // 40 units a slot: 50 + 25 = 75 units, two slots.
+        let quiver = [arrows(50), arrows(25)];
+        assert!(!quiver_releases_slot(&quiver, 1, 40, 5), "50 still takes two slots");
+        assert!(quiver_releases_slot(&quiver, 0, 40, 5), "25 takes one");
+        assert!(!quiver_releases_slot(&quiver, 7, 40, 5), "no stack there");
+    }
 }
 
 #[cfg(test)]

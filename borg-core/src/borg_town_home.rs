@@ -358,7 +358,9 @@ pub(crate) fn classify(st: &BorgState, item: &borg_item, can_decurse: bool, gain
     }
     if let Some(worn) = gear_slot(item).and_then(|slot| st.items.items.get(slot)) {
         let allowance = st.borg.tr(BI_CARRY) / 2;
-        let tight_carry = allowance > 0 && st.borg.tr(BI_WEIGHT) >= allowance;
+        // borg-reborn-rs (#1577): with the carry cost, tight while the load costs speed.
+        let tight_carry = if crate::borg_town_carry::enabled() { crate::borg_town_carry::slowed(st) > 0 }
+            else { allowance > 0 && st.borg.tr(BI_WEIGHT) >= allowance };
         let role = gear(item, worn, can_decurse, gain, tight_carry);
         return if role == Role::Ordinary && item.ident && !item.cursed {
             Role::Renewable

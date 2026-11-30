@@ -15,6 +15,9 @@ GAME = ROOT / "build/rust-test/game/angband"
 
 
 @unittest.skipUnless(GAME.is_file(), "test-town-loadout build required")
+# #1577: this file checks the town weight allowance (BI_CARRY / 2) that the
+# speed carry cost replaces; pin the compiled default (0). The carry cost's own
+# native cases are #1598.
 class TownRecallLoadoutTest(unittest.TestCase):
     def run_case(self, case):
         with tempfile.TemporaryDirectory(prefix="town-loadout-") as directory:
@@ -30,6 +33,7 @@ class TownRecallLoadoutTest(unittest.TestCase):
                 BORG_TEST_TOWN_RECALL_LOADOUT=case,
                 BORG_PARAM_TOWN_SHOP_OVERLOADED="0",
                 BORG_PARAM_TOWN_LOADOUT_POWER_LOSS="3000",
+                BORG_PARAM_TOWN_CARRY_SPEED_COST="0",
                 BORG_PARAM_TOWN_QUIVER_TRIM_RESERVE__PRIEST="20" if case == "trim" else "0",
                 BORG_PARAM_TOWN_RECALL_URGENT_DEPTH="5",
                 BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1",

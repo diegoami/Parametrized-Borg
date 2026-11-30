@@ -1255,7 +1255,8 @@ pub fn borg_power_dynamic(st: &mut BorgState) -> i32 {
     }
 
     // HACK: Apply "encumbrance" from weight
-    if st.borg.tr(BI_WEIGHT) > st.borg.tr(BI_CARRY) / 2 {
+    // borg-reborn-rs (#1577): not in a durable try-on (`borg_town_carry::durable`).
+    if st.borg.tr(BI_WEIGHT) > st.borg.tr(BI_CARRY) / 2 && !crate::borg_town_carry::durable() {
         // *HACK* when testing items, the borg puts them in the last empty
         // slot so this is POSSIBLY just a test item
         let mut item = None;
