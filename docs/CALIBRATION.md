@@ -6922,10 +6922,10 @@ Word of Recall, weight 5).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_departure_free_weight` | 0 | tenths of a pound | 0–10000 | `borg_town_utility.rs:323` |
-| `town_departure_free_slots` | 0 | slots | 0–23 | `borg_town_utility.rs:324` |
+| `town_departure_free_weight` | 0 | tenths of a pound | 0–10000 | `borg_town_utility.rs:330` |
+| `town_departure_free_slots` | 0 | slots | 0–23 | `borg_town_utility.rs:331` |
 | `town_store_keep_min` | 0 | copies | 0–99 | `borg_town_utility.rs:372` |
-| `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:296` |
+| `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:300` |
 | `town_recall_curve_scale_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1511` |
 
 ## Word of Recall on shallow trips (#984)
@@ -6964,7 +6964,7 @@ switches below are off by default, which reproduces today's play.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:295` |
+| `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:299` |
 | `caution_recall_dl1_hold_up` | 0 | flag | 0–1 | `borg_caution.rs:9325` |
 
 ## Town Word of Recall destination (#1281)
@@ -9318,7 +9318,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1472` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1394` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1412` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -10190,7 +10190,7 @@ weaker digger, a worn combat weapon).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1091` |
+| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1094` |
 
 [Handover](handover/2026-11-28-1464-one-digger.md)
 
@@ -10543,7 +10543,7 @@ hypothesis: no zoo comparison yet.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_overlap_make_way` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:335` |
+| `town_overlap_make_way` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:339` |
 
 [Handover](handover/2026-11-29-1556-overlap-slots.md)
 

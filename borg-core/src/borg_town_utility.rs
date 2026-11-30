@@ -114,6 +114,10 @@ pub struct Utility {
     /// borg-reborn-rs (review of #1583, P2): the kit rows `speed_group` shed
     /// together; the live adapter carries out all of them or none.
     pub(crate) speed_group: Vec<usize>,
+    /// borg-reborn-rs (second re-review of #1583, P2): every kit row moved for
+    /// speed (a speed cut or a group member): the live executor moves its
+    /// planned copies in one command, one Home move a stack.
+    pub(crate) speed_moves: Vec<usize>,
 }
 impl Utility {
     pub fn of(st: &BorgState, kit: &[KitItem], cure_spell: bool) -> Self {
@@ -163,7 +167,7 @@ impl Utility {
             space_weight: i64::from(st.cfg(BORG_TOWN_W_SPACE)).max(0),
             gold_weight: i64::from(st.cfg(BORG_TOWN_W_GOLD)).max(0) * UNIT,
             recall_reserve: i64::from(crate::params::value(crate::params::Param::town_recall_reserve)).max(0),
-            made_way: Vec::new(), way_pair: None, speed_group: Vec::new() }
+            made_way: Vec::new(), way_pair: None, speed_group: Vec::new(), speed_moves: Vec::new() }
     }
 
     pub fn total(&self, need: Need, amount: i64) -> i64 {
@@ -357,10 +361,6 @@ pub(crate) struct Storing {
     /// #1556: `town_overlap_make_way`. Recorded in bit 2 of the
     /// `only_overweight` slot of a plan record's `storing` row.
     pub(crate) make_way: bool,
-    /// borg-reborn-rs (re-review of #1583, P2): no `speed_group` in this solve:
-    /// the live visit cancelled the group, so its weight prices nothing. Not
-    /// recorded (a replay solves as the plan record's first solve did).
-    pub(crate) no_speed_group: bool,
 }
 
 impl Storing {
@@ -375,7 +375,6 @@ impl Storing {
             home_stack_limit: param(Param::town_home_stack_limit),
             slot_groups: crate::borg_town_home_budget::enabled(),
             make_way: make_way_enabled(),
-            no_speed_group: false,
         }
     }
 
@@ -392,7 +391,6 @@ impl Storing {
             only_overweight: a[3] & 1 != 0,
             slot_groups: a[3] & 2 != 0,
             make_way: a[3] & 4 != 0,
-            no_speed_group: false,
             room: Room { weight: a[0], slots: a[1] as i32 },
             keep_min: a[2] as i32,
             recall_reserve: a[4] as i32,
@@ -1032,6 +1030,7 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
         // #1577: a move made for speed takes the copies that reach the band.
         let speed_cut = pays.filter(|_| action != Disposition::Keep && !worthless && !stash_for_later && !worth_more_at_home)
             .map(|(copies, _, _)| copies);
+        if speed_cut.is_some() && !split_drop { u.speed_moves.push(i); }
         let (it, weight) = if let Some(n) = speed_cut.filter(|&n| n < it.qty) {
             trimmed = KitItem { qty: n, proceeds: whole.proceeds * i64::from(n) / i64::from(whole.qty), ..*it };
             (&trimmed, i64::from(it.weight) * i64::from(n))
@@ -1089,7 +1088,7 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
     }
     // borg-reborn-rs (#1577): stacks no one of which regains a point alone,
     // shed together when they cross a band for more than they lose.
-    if let Some(kit) = kit_load.filter(|_| !storing.no_speed_group) {
+    if let Some(kit) = kit_load {
         speed_group(input, u, &kit, &speed_pool, &mut home_free, (&mut out, &mut copies, &mut freed), (&mut pack_counts, &mut home_counts, limit));
     }
     // borg-reborn-rs (#1556): a short fundamental supply that needs a slot the
@@ -1314,6 +1313,7 @@ fn speed_group(input: &StepInput, u: &mut Utility, kit: &crate::borg_town_carry:
     }
     let Some((_, take)) = best else { return };
     u.speed_group = pool.iter().zip(&take).filter(|(_, &(n, _))| n > 0).map(|(c, _)| c.index).collect();
+    u.speed_moves.extend(u.speed_group.iter().copied());
     for (c, &(n, store)) in pool.iter().zip(&take) {
         if n <= 0 { continue; }
         let whole = &input.kit[c.index];
@@ -3903,16 +3903,22 @@ mod carry_tests {
         let out = shed(&[a, b], 1215, 1_000_000 * UNIT);
         assert!(out.iter().all(|d| *d != Disposition::Keep), "{out:?}");
         assert_eq!(shed(&[a, b], 1215, 1), [Disposition::Keep, Disposition::Keep], "not for a cheap point");
-        // Re-review of #1583 (P2): the live visit cancelled the group; the
-        // solve without it keeps both and frees no weight for the purchases.
+        // Second re-review of #1583 (P2): moved for speed, both carry their
+        // planned copies in one command each.
         let st = state(1215);
         let t = traits(1215);
         let kit = [a, b];
         let inp = input(&kit, &t, carry(1_000_000 * UNIT));
         let mut u = Utility::of(&st, &kit, false);
-        let (out, freed, _) = dispositions_by(&inp, &mut u, &st, Storing { no_speed_group: true, ..storing() });
-        assert_eq!((out, freed.weight), (vec![Disposition::Keep, Disposition::Keep], 0));
-        assert!(u.speed_group.is_empty());
+        dispositions_by(&inp, &mut u, &st, storing());
+        assert_eq!(u.speed_moves, vec![0, 1]);
+        // A stack the live visit cannot move is left out of the kit (the live
+        // re-solve): the other alone regains nothing and stays.
+        let alone = [a];
+        let inp = input(&alone, &t, carry(1_000_000 * UNIT));
+        let mut u = Utility::of(&st, &alone, false);
+        let (out, freed, _) = dispositions_by(&inp, &mut u, &st, storing());
+        assert_eq!((out, freed.weight), (vec![Disposition::Keep], 0));
     }
 
     /// Review of #1583 (P1): one Home slot, two stacks no shop buys, each with

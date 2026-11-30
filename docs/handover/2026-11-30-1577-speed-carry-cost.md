@@ -149,3 +149,21 @@ here:
 - Home rings were priced on one finger: the organizer prices a Home ring on
   each finger it can go on (an empty one included) and offers it when one
   pays. By inspection (the organizer needs the engine).
+
+**Second re-review of c568459d** (owner-supplied, relayed on PR #1583, comment
+7266839926; three P2), fixed here:
+
+- Grouped deposits budgeted one Home move a stack, but the executor moved one
+  copy a move: every move made for speed (a speed cut or a group member,
+  `StepOutput::speed_moves`) now carries its planned copies in one command
+  (`finish` in `borg_town_shadow`), so a stack is one move, as budgeted.
+- A barred move still subsidized purchases (any barred deposit, not only a
+  cancelled group): with the carry cost the live adapter takes the stacks the
+  visit bars out of the kit (their weight and slots still count, as an active
+  swap's) and solves again, until the plan's moves are ones the visit can make;
+  the action comes from that plan (`plan_kit`, `plan_out`). This replaces
+  `Storing::no_speed_group`. Test: the group's stacks are speed moves, and one
+  stack left alone regains nothing and stays. The re-solve is live only (by
+  inspection).
+- A Home ring could pass on a finger it cannot go on: only the fingers
+  `borg_item_wear::allows_ranked_wear` allows are priced. By inspection.

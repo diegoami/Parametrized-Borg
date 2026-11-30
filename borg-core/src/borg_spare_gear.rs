@@ -685,7 +685,10 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
             // offered when one of them pays.
             Some(kit) if include_home => ware.iter().map(|item| {
                 if item.iqty == 0 { return false; }
-                slots.clone().any(|destination| {
+                // Second re-review of #1583 (P2): only a finger it can go on.
+                let legal: Vec<usize> = slots.clone()
+                    .filter(|&destination| crate::borg_item_wear::allows_ranked_wear(item, &st.items.items[destination])).collect();
+                legal.into_iter().any(|destination| {
                     let (gain, wear) = crate::borg_town_carry::worn_effect(st, item, destination);
                     let value = crate::borg_town_utility::Utility::of(st, &[], false).power(gain);
                     value > kit.worn_added(0, i64::from(item.weight), wear)

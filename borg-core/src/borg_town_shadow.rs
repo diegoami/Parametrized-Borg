@@ -1044,18 +1044,31 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     };
     let out = step(&input);
     let mut disposal = None;
+    // The plan the live action comes from, and its kit: the step's, or a
+    // re-solve's (below).
+    let mut plan_kit: Vec<KitItem> = kit.clone();
+    let mut plan_out = out.clone();
     let (paction, mut act, for_need, now) = if live {
         // Do not undo this visit's Home moves (borg-rs#90). The recorded
         // step output stays as solved; only the executed choice is barred.
-        let (mut chosen_from, cancelled) = live_choice(st, &kit, &stock, &out);
-        // borg-reborn-rs (re-review of #1583, P2): a cancelled speed group
-        // freed no weight, so the purchases and withdrawals are chosen from a
-        // solve without it (`Storing::no_speed_group`), on the actual kit.
-        if cancelled {
-            let again = step(&StepInput { storing: Some(crate::borg_town_utility::Storing { no_speed_group: true, ..storing }),
-                candidates: input.candidates.clone(), urgent: input.urgent.clone(), ..input });
-            chosen_from = live_choice(st, &kit, &stock, &again).0;
+        let (mut chosen_from, _) = live_choice(st, &kit, &stock, &out);
+        // borg-reborn-rs (re-reviews of #1583, P2): with the carry cost, a move
+        // the visit bars (a refused or out-of-budget deposit, a cancelled speed
+        // group) frees no weight, so the purchases and withdrawals must not be
+        // priced on it. The barred stacks leave the kit (their weight and slots
+        // still count, as an active swap's do) and the step is solved again,
+        // until the plan's moves are ones the visit can make.
+        if carry.is_some() {
+            for _ in 0..kit.len() {
+                let barred: Vec<usize> = (0..plan_kit.len()).filter(|&i| plan_out.dispositions.get(i).is_some_and(|d| *d != Disposition::Keep)
+                    && chosen_from.dispositions.get(i) == Some(&Disposition::Keep)).collect();
+                if barred.is_empty() { break; }
+                plan_kit = plan_kit.iter().enumerate().filter(|(i, _)| !barred.contains(i)).map(|(_, k)| *k).collect();
+                plan_out = step(&StepInput { kit: &plan_kit, candidates: input.candidates.clone(), urgent: input.urgent.clone(), ..input });
+                chosen_from = live_choice(st, &plan_kit, &stock, &plan_out).0;
+            }
         }
+        let kit = &plan_kit;
         {
             let facts = crate::borg_town_budget::Facts::of(st);
             // #939 re-review: an urgent ware that cannot be carried must not
@@ -1116,26 +1129,31 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
             _ => None,
         };
         let replenishing = paction == action::TAKE_HOME && !now
-            && kit.iter().enumerate().any(|(i, item)| item.place == Place::Home && usize::from(item.slot) == slot
-                && out.copies.get(i).is_some_and(|&qty| qty > 0));
+            && plan_kit.iter().enumerate().any(|(i, item)| item.place == Place::Home && usize::from(item.slot) == slot
+                && plan_out.copies.get(i).is_some_and(|&qty| qty > 0));
         // borg-reborn-rs (#1239): unload the solver's full surplus quantity.
         let unloading = departure && matches!(paction, action::STORE | action::SELL)
-            && kit.iter().enumerate().any(|(i, item)| item.place == Place::Pack && usize::from(item.slot) == slot
-                && out.copies.get(i).is_some_and(|&qty| qty > 0));
+            && plan_kit.iter().enumerate().any(|(i, item)| item.place == Place::Pack && usize::from(item.slot) == slot
+                && plan_out.copies.get(i).is_some_and(|&qty| qty > 0));
         let policy_cleanup = paction == action::SELL_HOME && reserve_on;
         // #1556 (re-review of 75fc7129, P1): the make-way exchange moves the whole
         // stack that gives way, and the whole Home stack it is for, in one command,
         // as `WayPair` priced them.
-        let exchange = out.made_way.as_ref().is_some_and(|pair| {
+        let exchange = plan_out.made_way.as_ref().is_some_and(|pair| {
             use crate::borg_town_utility::WaySource;
-            let gives = &kit[pair.disposal];
+            let gives = &plan_kit[pair.disposal];
             let gives_way = gives.place == Place::Pack && usize::from(gives.slot) == slot
                 && matches!(paction, action::STORE | action::SELL);
-            let taken = matches!(pair.source, WaySource::Home(j) if kit[j].place == Place::Home
-                && usize::from(kit[j].slot) == slot && paction == action::TAKE_HOME);
+            let taken = matches!(pair.source, WaySource::Home(j) if plan_kit[j].place == Place::Home
+                && usize::from(plan_kit[j].slot) == slot && paction == action::TAKE_HOME);
             gives_way || taken
         });
-        if paction != action::DROP_HOME && !replenishing && !policy_cleanup && !unloading && !exchange
+        // Second re-review of #1583 (P2): a move made for speed carries its
+        // planned copies in one command, one Home move a stack, as priced.
+        let speed_move = matches!(paction, action::STORE | action::SELL)
+            && plan_out.speed_moves.iter().any(|&i| plan_kit.get(i)
+                .is_some_and(|k| k.place == Place::Pack && usize::from(k.slot) == slot));
+        if paction != action::DROP_HOME && !replenishing && !policy_cleanup && !unloading && !exchange && !speed_move
             && !selling.is_some_and(|item| crate::borg_town_live::batch_home_disposal(st, item))
         {
             act[2] = executed_copies(paction, act[2]);

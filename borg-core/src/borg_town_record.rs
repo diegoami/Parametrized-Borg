@@ -784,6 +784,9 @@ pub struct StepOutput {
     /// together for speed (`borg_town_utility::speed_group`): all or none.
     /// Not recorded: the step recomputes it.
     pub(crate) speed_group: Vec<usize>,
+    /// borg-reborn-rs (second re-review of #1583, P2): the kit rows moved for
+    /// speed, executed whole in one command (`Utility::speed_moves`).
+    pub(crate) speed_moves: Vec<usize>,
 }
 
 /// A state the usefulness function can read: the traits, the power, and
@@ -1125,7 +1128,7 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
         if !acquired { return step_with(input, false); }
     }
     StepOutput { revision: input.revision, ranged_purchase, home_purchase, groups, solution, plan, solve: solve_row, displaced, dispositions, freed, copies,
-        made_way: pair, speed_group: std::mem::take(&mut utility.speed_group) }
+        made_way: pair, speed_group: std::mem::take(&mut utility.speed_group), speed_moves: std::mem::take(&mut utility.speed_moves) }
 }
 
 /// Reserve purchases use the ordinary purse and Black Market cap. They are
@@ -1718,7 +1721,7 @@ mod tests {
     #[test]
     fn the_storing_settings_travel_with_a_v14_record() {
         use crate::borg_town_utility::{Room, Storing};
-        let storing = Storing { only_overweight: false, room: Room { weight: 50, slots: 2 }, keep_min: 3, recall_reserve: 2, recall_floor: 200, home_stack_limit: 2, slot_groups: false, make_way: false, no_speed_group: false };
+        let storing = Storing { only_overweight: false, room: Room { weight: 50, slots: 2 }, keep_min: 3, recall_reserve: 2, recall_floor: 200, home_stack_limit: 2, slot_groups: false, make_way: false };
         assert_eq!(Storing::from_array(storing.to_array()), storing);
         // #1435: the slot groups ride in bit 1 of the overweight slot.
         let grouped = Storing { only_overweight: true, slot_groups: true, ..storing };
