@@ -2921,6 +2921,8 @@ borg_param_caution_blind_true_seeing: 1
 # potion.
 borg_param_item_use_cure_light_staff: 1
 borg_param_item_use_second_sight: 1
+# #1558: a potion or mushroom before a staff or rod for the same need.
+borg_param_item_use_consumables_first: 1
 borg_param_item_use_emergency_mushroom: 1
 borg_param_item_use_restoration_rod: 1
 borg_param_attack_dragons_breath_wand: 1
