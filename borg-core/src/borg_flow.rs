@@ -286,7 +286,8 @@ fn active_retreat_grids(st: &mut BorgState, why: i32) -> Vec<loc> {
     }
     let depth = st.borg.tr(BI_CDEPTH);
     let window = crate::borg_caution::flight_retreat_ticks();
-    let threshold = crate::borg_caution::retreat_danger_threshold(st);
+    // #1581: the unboosted avoidance, so a bravery boost does not reopen it.
+    let threshold = crate::borg_caution::retreat_hold_threshold(st);
     let mut retreats = std::mem::take(&mut st.flow.retreats);
     retreats.retain_mut(|retreat| {
         if retreat.state == RetreatLanding::Pending

@@ -6716,7 +6716,7 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
     // 1293-1303). Below it the cast heals 10 HP and cures fear, so HERO
     // never appears and every think cast it again, at full HP, until the
     // mana was gone. Below that level the spell is a fear cure, not a boost.
-    let hero_spell = heroism_spell_boosts(st.borg.tr(BI_CLEVEL), borg_heroism_level(st));
+    let hero_spell = heroism_spell_boosts_now(st);
     let order = boost_order(
         st.borg.tr(BI_ISAFRAID) != 0 && st.borg.tr(BI_CRSFEAR) == 0,
         st.borg.temp.fast,
@@ -6766,11 +6766,34 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
 }
 
 /// borg-reborn-rs (#883): whether the Heroism spell sets HERO at this
-/// character level (`hero_level`: `borg_heroism_level`). Duration
-/// `B+dS` with `B = S = PLAYER_LEVEL - (hero_level - 1)`: at `hero_level`
-/// it is 1+1d1, below it no HERO at all (class.txt:767-777).
-fn heroism_spell_boosts(clevel: i32, hero_level: i32) -> bool {
-    clevel >= hero_level
+/// character level (`hero_level`: `borg_heroism_level`) for long enough
+/// to be seen. Duration `B+dS` with `B = S = PLAYER_LEVEL - (hero_level -
+/// 1)` (class.txt:767-777, 1293-1303): none below `hero_level`, at least
+/// `B + 1` world ticks from it (2 at `hero_level`).
+///
+/// Review of #1584: the world (and every timed effect) ticks once every 10
+/// game turns (game-world.c:1079-1080) and the player gains
+/// `extract_energy[speed]` energy a game turn (game-world.c:1092, :136-139)
+/// against `move_energy` 100 an action (constants.txt:125). Slowed to speed
+/// 100 (5 a turn), two ticks pass between actions, so a 2-tick HERO is gone
+/// before the next think and the cast would be made again and again. The
+/// spell counts only when its shortest duration outlasts the ticks to the
+/// next action. `energy` is the energy gained a game turn.
+pub(crate) fn heroism_spell_boosts(clevel: i32, hero_level: i32, energy: i32) -> bool {
+    const MOVE_ENERGY: i32 = 100;
+    if clevel < hero_level {
+        return false;
+    }
+    let shortest = clevel - hero_level + 2;
+    let game_turns = (MOVE_ENERGY + energy.max(1) - 1) / energy.max(1);
+    let ticks = (game_turns + 9) / 10;
+    shortest > ticks
+}
+
+/// `heroism_spell_boosts` for the Borg now: its class, level and speed.
+pub(crate) fn heroism_spell_boosts_now(st: &BorgState) -> bool {
+    let speed = engine::player_combat_speed().clamp(0, 199) as usize;
+    heroism_spell_boosts(st.borg.tr(BI_CLEVEL), borg_heroism_level(st), i32::from(engine::extract_energy(speed)))
 }
 
 /// borg-reborn-rs (#719, owner): with `caution_cornered_throw_first`, a
@@ -7488,6 +7511,54 @@ pub(crate) fn flight_retreat_ticks() -> i32 {
 /// strategic-retreat threshold.
 pub(crate) fn retreat_danger_threshold(st: &BorgState) -> i32 {
     i32::from(st.borg.avoidance) / p(Param::caution_retreat_danger_divisor)
+}
+
+/// borg-reborn-rs (#1581): the danger at which a held retreat grid (#932)
+/// opens again. It reads the unboosted avoidance: the lower of the
+/// avoidance and the current HP, which is what `boost_bravery` resets the
+/// avoidance to. A stuck Borg's boost (`boost_bravery_2`: four times the max
+/// HP) is there to accept more danger along the way, not to undo a retreat
+/// from a grid where nothing changed. Priest `Borg261130012454` (CL16, HP 110,
+/// borg-cemetery#185): with the avoidance boosted to 440 the cutoff rose
+/// from 36 to 146, above the doorway's 136, and the up-stair route stepped
+/// back through it after every rest.
+pub(crate) fn retreat_hold_threshold(st: &BorgState) -> i32 {
+    retreat_hold_threshold_with(
+        i32::from(st.borg.avoidance),
+        st.borg.tr(BI_CURHP),
+        p(Param::caution_retreat_danger_divisor),
+    )
+}
+
+/// The arithmetic of `retreat_hold_threshold`.
+fn retreat_hold_threshold_with(avoidance: i32, curhp: i32, divisor: i32) -> i32 {
+    avoidance.min(curhp.max(0)) / divisor.max(1)
+}
+
+#[cfg(test)]
+mod retreat_hold_threshold_tests {
+    use super::retreat_hold_threshold_with as cut;
+
+    /// #1581: Priest Borg261130012454's doorway, danger 136, HP 110,
+    /// divisor 3: held at the normal avoidance and under every boost.
+    #[test]
+    fn a_bravery_boost_does_not_open_a_held_retreat_grid() {
+        let doorway = 136;
+        assert_eq!(cut(110, 110, 3), 36, "normal avoidance");
+        assert_eq!(cut(220, 110, 3), 36, "boost_bravery_1: twice the HP");
+        assert_eq!(cut(440, 110, 3), 36, "boost_bravery_2: four times the max HP");
+        assert_eq!(cut(30000, 110, 3), 36, "boost_bravery_3");
+        assert!(doorway > cut(440, 110, 3), "the doorway stays held");
+        assert!(doorway <= 440 / 3, "where the boosted avoidance opened it");
+    }
+
+    #[test]
+    fn the_hold_still_opens_when_the_danger_falls() {
+        assert!(30 <= cut(440, 110, 3), "danger 30 is below the cutoff: open");
+        assert_eq!(cut(20, 110, 3), 6, "an avoidance below the HP is kept");
+        assert_eq!(cut(110, 0, 3), 0, "HP 0");
+        assert_eq!(cut(110, 110, 0), 110, "divisor 0 reads as 1");
+    }
 }
 
 /// #932 (review of #964): the danger of a held grid, over the horizon the
@@ -8629,12 +8700,29 @@ mod cornered_tests {
     #[test]
     fn heroism_spell_boosts_only_from_the_level_it_sets_hero() {
         // #883: Priest 399497898 at CL6 cast it five times at full HP.
-        let b = super::heroism_spell_boosts;
+        // #1584 review: the stairs prep reads the same test.
+        let b = |clevel, level| super::heroism_spell_boosts(clevel, level, 10);
         assert!(!b(6, 20), "priest CL6: heal and fear cure only");
         assert!(!b(19, 20));
         assert!(b(20, 20), "priest CL20: 1+1d1 turns of HERO");
         assert!(!b(14, 15) && b(15, 15), "paladin from CL15");
         assert!(!b(50, 99), "no other class has the spell");
+    }
+
+    /// Review of #1584: energy a game turn is `extract_energy[speed]`
+    /// (game-world.c:68-89): 10 at normal speed, 5 at speed 100, 1 at
+    /// speed 60 or below.
+    #[test]
+    fn heroism_counts_only_when_it_outlasts_the_next_action() {
+        let b = super::heroism_spell_boosts;
+        assert!(b(20, 20, 10), "normal speed: 1 tick to the next action, HERO 2");
+        assert!(!b(20, 20, 5), "speed 100: 2 ticks, a 2-tick HERO is gone");
+        assert!(b(21, 20, 5), "CL21: HERO at least 3");
+        assert!(!b(15, 15, 5) && b(16, 15, 5), "paladin, slowed");
+        assert!(!b(20, 20, 9) && b(20, 20, 10), "9 a turn needs 12 game turns: 2 ticks");
+        assert!(!b(25, 20, 1) && b(30, 20, 1), "speed 60: 10 ticks between actions");
+        assert!(b(30, 20, 49), "fast: one tick");
+        assert!(!b(19, 20, 49), "below the level, never");
     }
 
     #[test]
