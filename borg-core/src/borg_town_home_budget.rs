@@ -945,6 +945,34 @@ pub(crate) fn deposit_fits(st: &BorgState, item: &borg_item, qty: i32) -> bool {
     !enabled() || capability_of(st, item).is_none() || supply_room(st, item, qty)
 }
 
+/// Re-review of #1583 at 2a1e3d35 (P2): whether a group's Home deposits fit
+/// one after another, each against the Home the earlier ones left: a deposit
+/// merges into the room left in a stack (`home_merge` on the running stacks) or
+/// opens a stack, within the native slots (`store_inven_max`) and, for a
+/// supply the budget governs, its group's stacks (`supply_room`'s count).
+pub(crate) fn deposits_fit(st: &BorgState, deposits: &[(borg_item, i32)]) -> bool {
+    let budget = enabled().then(|| Budget::of(st.borg.tr(BI_MAXDEPTH)).supply);
+    let home: Vec<borg_item> = st.store.shops[BORG_HOME].ware.iter().filter(|w| w.iqty > 0).copied().collect();
+    deposits_fit_in(home, deposits, usize::from(engine::z_info().store_inven_max), budget,
+        |w| capability_of(st, w).is_some(), home_merge)
+}
+
+fn deposits_fit_in(mut home: Vec<borg_item>, deposits: &[(borg_item, i32)], slots: usize, supply: Option<usize>,
+    governed: impl Fn(&borg_item) -> bool, merge: impl Fn(&borg_item, &borg_item, i32) -> bool) -> bool {
+    for &(item, qty) in deposits {
+        if let Some(w) = home.iter_mut().find(|w| merge(w, &item, qty)) {
+            w.iqty = w.iqty.saturating_add(u8::try_from(qty).unwrap_or(u8::MAX));
+            continue;
+        }
+        if home.len() >= slots { return false; }
+        if let Some(cap) = supply.filter(|_| governed(&item)) {
+            if home.iter().filter(|w| governed(w)).count() >= cap { return false; }
+        }
+        home.push(borg_item { iqty: u8::try_from(qty).unwrap_or(u8::MAX), ..item });
+    }
+    true
+}
+
 /// #1442: whether a gear swap may add a gear stack at Home.
 pub(crate) fn gear_room(st: &BorgState) -> bool {
     gear_fits(st)
@@ -961,6 +989,23 @@ mod tests {
 
     fn budget(gear: usize, supply: usize) -> Budget {
         Budget { gear, supply, borrow_free: false, margin: 25, cooldown_visits: 3, max_moves: 8 }
+    }
+
+    #[test]
+    fn group_deposits_share_the_room_of_a_stack() {
+        // Re-review of #1583 at 2a1e3d35 (P2): two deposits that each merge into
+        // the same Home stack on their own, when the first fills it and the
+        // supply budget has no room for a new stack.
+        let potion = |kind, n| borg_item { iqty: n, kind, aware: true, ..crate::borg_item::blank_item() };
+        let merge = |w: &borg_item, it: &borg_item, qty: i32| w.kind == it.kind && i32::from(w.iqty) + qty <= 40;
+        let all = |_: &borg_item| true;
+        let home = vec![potion(1, 30)];
+        let pair = [(potion(1, 8), 8), (potion(1, 8), 8)];
+        assert!(!deposits_fit_in(home.clone(), &pair, 24, Some(1), all, merge), "the second opens a stack the budget refuses");
+        assert!(deposits_fit_in(home.clone(), &pair, 24, Some(2), all, merge), "a free supply stack takes it");
+        assert!(deposits_fit_in(home.clone(), &pair[..1], 24, Some(1), all, merge), "either alone merges");
+        assert!(!deposits_fit_in(home.clone(), &pair, 1, None, all, merge), "the native slots too");
+        assert!(deposits_fit_in(home, &[(potion(1, 4), 4), (potion(1, 4), 4)], 24, Some(1), all, merge), "both merge");
     }
 
     #[test]

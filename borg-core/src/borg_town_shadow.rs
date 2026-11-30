@@ -794,8 +794,7 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
                 let slot = usize::from(k.slot);
                 let item = &st.items.items[slot];
                 match chosen_from.dispositions.get(i) {
-                    Some(Disposition::Store) => !crate::borg_town_home_budget::deposit_fits(st, item, qty)
-                        || !engine::inven_object(&st.access, slot).is_some_and(|o| o.store_accepts_quantity(BORG_HOME, qty)),
+                    Some(Disposition::Store) => !engine::inven_object(&st.access, slot).is_some_and(|o| o.store_accepts_quantity(BORG_HOME, qty)),
                     Some(Disposition::Sell) => k.sell_shop < 0 || crate::borg_town_live::sale_rejected(st, i16::from(k.sell_shop), item)
                         || !engine::inven_object(&st.access, slot).is_some_and(|o| o.store_accepts_quantity(usize::from(k.sell_shop as u8), qty)),
                     _ => false,
@@ -804,17 +803,18 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
             // Re-review of #1583 at 3a64d082 (P2): the destinations' room across
             // the whole group, not each move on its own against one snapshot
             // (store.c:store_check_num: a free stock slot takes a new stack, a
-            // full stock only a merge). The Home's slots are counted
-            // (`store_inven_max`): its deposits that would open a stack must fit
-            // the free ones. Re-review of #1583 at 3d8be19b (P2): so must each
-            // shop's: the sales that merge into none of its stacks
+            // full stock only a merge). Re-review of #1583 at 3d8be19b (P2): each
+            // shop's sales: those that merge into none of its stacks
             // (`merges_into_shop`, store.c:854) against its free stock slots
             // (`store_free_slots`, store.c:841), across the group.
-            let home_free = i64::from(engine::z_info().store_inven_max)
-                - st.store.shops[BORG_HOME].ware.iter().filter(|w| w.iqty > 0).count() as i64;
-            let opening = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Store)
-                && kit.get(i).is_some_and(|k| !st.store.shops[BORG_HOME].ware.iter()
-                    .any(|w| w.iqty > 0 && crate::borg_town_home_budget::home_merge(w, &st.items.items[usize::from(k.slot)], 1)))).count() as i64;
+            // Re-review of #1583 at 2a1e3d35 (P2): the deposits one after another,
+            // each against the Home the earlier ones left (a stack's merge room is
+            // spent once), within the native slots and the supply budget.
+            let deposits: Vec<(borg_item, i32)> = out.speed_group.iter()
+                .filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Store))
+                .filter_map(|&i| kit.get(i).map(|k| (st.items.items[usize::from(k.slot)],
+                    out.copies.get(i).copied().filter(|&n| n > 0).unwrap_or(k.qty)))).collect();
+            let home_fits = crate::borg_town_home_budget::deposits_fit(st, &deposits);
             let sales: Vec<(usize, bool)> = out.speed_group.iter()
                 .filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Sell))
                 .filter_map(|&i| kit.get(i).filter(|k| k.sell_shop >= 0).map(|k| {
@@ -825,7 +825,7 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
                     (shop, merges)
                 })).collect();
             let crowded = shops_crowded(&sales, |shop| engine::store_free_slots(&st.access, shop));
-            let unfit = unfit || opening > home_free || crowded;
+            let unfit = unfit || !home_fits || crowded;
             if barred || unfit || i64::try_from(stores).unwrap_or(i64::MAX) > i64::from(crate::borg_town_home_budget::moves_remaining(st)) {
                 for &i in &out.speed_group { if let Some(d) = chosen_from.dispositions.get_mut(i) { *d = Disposition::Keep; } }
                 cancelled = true;
