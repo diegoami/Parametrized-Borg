@@ -7667,7 +7667,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:5499` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:5500` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1953` |
 
 ## Grouped monster messages (#915)
@@ -9494,7 +9494,7 @@ one at that point. Not measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1081` |
+| `light_spare_lanterns` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1152` |
 
 ### Partial torches burn first (#1546)
 
@@ -9522,7 +9522,7 @@ measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1340` |
+| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1435` |
 
 With `light_drop_partial_torches` (owner, #1546: "dump half consumed, plain
 torches ... if they are wielding better light sources"), a plain partly used
@@ -9542,7 +9542,40 @@ is worn. Not measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_drop_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1095` |
+| `light_drop_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1166` |
+
+### Lights by the class's vision (#1589)
+
+A light is judged by what the character sees with (`light_class_vision`, code
+default 0, shipped 1, RULES 28). A Lantern of Shadows is `TAKES_FUEL |
+LIGHT_3` with `LIGHT[-4]` (`ego_item.txt:136-143`), so `calc_light` counts -1
+for it (`player-calcs.c:1615-1644`). A Ranger had one in the pack for a
+million game turns beside its Everburning Lantern: the spare-light coverage
+helper (`covers_spare_light`) only asks whether the worn light covers its
+secondary properties, and `best_light` only asks that the other gear's light
+plus the spare's stay above 0.
+
+- A class that needs light (every class but the Necromancer) takes a light as
+  a replacement or an illumination backup (`best_light`: the wear, restore,
+  cursed-light and departure paths) only if it gives positive light
+  (`LightSuit::Lit`). A known, clean spare that does not is a useless light
+  (`useless_light`): `surplus_light` releases it in town (the pack-gear
+  disposal: sold, else dropped) and in the dungeon (the safe drop), and the
+  junk and Home cleanups treat it like #1540's light-only light.
+- The Necromancer sees by unlight while the kit's light is at most 1, as far
+  as `2 + level / 6 - cur_light` squares (`cave-view.c:771-779`), and its spells
+  fail 25 points more on a lit square (`player-spell.c:416-419`). `borg_notice`
+  floors its light trait at 1, so `borg_power_equipment` could not tell the
+  Shadows lantern (-1) from an empty slot (0). `necromancer_light` reads the
+  worn kit's `cur_light` while the trait is at most 1, so the wear trial, the
+  shop try-on, the Home ranking and the town loadout all see the larger sight:
+  a Lantern of Shadows with fuel is worn over an empty slot, and a plain
+  lantern (3), which would end Unlight vision, still is not (#1540). The Borg's
+  own light map keeps the floored radius.
+
+| parameter | default | unit | range | source |
+|---|---|---|---|---|
+| `light_class_vision` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1075` |
 
 ### Recall-first trial
 

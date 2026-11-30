@@ -1373,8 +1373,9 @@ pub(crate) fn unwanted_home_item(st: &BorgState, item: &borg_item) -> bool {
     param(Param::town_home_reject_unwanted) != 0
         && item.kind != 0 && item.aware && item.flavour_aware
         && (refused_kind(st, u32::from(item.tval), i32::from(item.sval))
-            // borg-reborn-rs (#1540): a known light-only light, ego or not.
-            || crate::borg_light::unlight_dead_weight(st, item))
+            // borg-reborn-rs (#1540): a known light-only light, ego or not;
+            // (#1589) or a light that gives a lit class no light.
+            || crate::borg_light::useless_light(st, item))
 }
 
 /// borg-reborn-rs (#761, owner): what a ware supplies, with the flavour-unseen
