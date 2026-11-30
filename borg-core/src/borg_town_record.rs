@@ -1273,12 +1273,17 @@ fn first_action_with_room(
     ] };
     for (place, d) in order {
         let home_disposal = place == Place::Home && d == Disposition::Sell;
+        // borg-reborn-rs (#1574, reviews of df3b50ff and 30a5f200, P2): an unwanted pack
+        // stack (a refused kind, a lesser cure of the healing tier) is the first pack
+        // disposal, sold or dropped, before any other pack sale.
+        let unwanted_first = place == Place::Pack && d == Disposition::Sell;
         let selected = kit.iter().enumerate().filter(|(i, k)| {
             let disposition = out.dispositions.get(*i);
             let copies = out.copies.get(*i).copied().filter(|&qty| qty > 0);
             let joins = k.home_room.zip(copies).map_or(k.joins_pack, |([_, merge, _], qty)| qty <= merge);
             k.place == place
-                && (disposition == Some(&d) || home_disposal && disposition == Some(&Disposition::Drop))
+                && (disposition == Some(&d) || home_disposal && disposition == Some(&Disposition::Drop)
+                    || unwanted_first && k.home_unwanted && disposition == Some(&Disposition::Drop))
                 && !(place == Place::Pack && d == Disposition::Store && home_slots.is_some_and(|n| n <= 0))
                 && !(place == Place::Home && pack_slots.is_some_and(|n| n <= 0) && !joins)
         }).min_by_key(|(i, k)| {
@@ -1287,7 +1292,7 @@ fn first_action_with_room(
             } else if out.revision >= 23 && home_disposal {
                 k.home_role.rank()
             } else { 0 };
-            (!(home_disposal && k.home_unwanted), rank, *i)
+            (!((home_disposal || unwanted_first) && k.home_unwanted), rank, *i)
         });
         if let Some((i, k)) = selected {
             let (code, at) = match (place, out.dispositions[i]) {
@@ -1967,6 +1972,26 @@ mod tests {
             action::LEAVE,
         ];
         assert_eq!(codes, [0, 1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    /// #1574 (reviews of df3b50ff and 30a5f200, P2): an unwanted pack stack goes first,
+    /// dropped when no shop buys it, before an unrelated pack sale.
+    #[test]
+    fn an_unwanted_pack_stack_is_the_first_pack_disposal() {
+        let stock = stock();
+        let (line, _) = produce(&stock, 300, &traits(), &[], &[]);
+        let (_, mut out) = replay(&line).unwrap();
+        let sale = KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place: Place::Pack, slot: 0, kind: 1, qty: 1,
+            weight: 1, need: -1, reduction: 0, power: 0, proceeds: 10,
+            sell_shop: 4, unknown: false, unknown_flavour: false,
+            just_bought: false, cursed_spare: false, fuel: 0, serves: 0 };
+        let cure = KitItem { slot: 3, kind: 2, sell_shop: -1, proceeds: 0, home_unwanted: true, ..sale };
+        let kit = [sale, cure];
+        out.dispositions = vec![Disposition::Sell, Disposition::Drop];
+        let (code, at, _, _) = first_executable_action(&stock.candidates, &[], &out, &[], &kit, 5, 1, i64::MAX);
+        assert_eq!((code, at[1]), (action::DROP, 3), "the unwanted cure, though dropped");
+        let kit = [sale, KitItem { home_unwanted: false, ..cure }];
+        assert_eq!(first_executable_action(&stock.candidates, &[], &out, &[], &kit, 5, 1, i64::MAX).0, action::SELL, "otherwise the sale first");
     }
 
     #[test]

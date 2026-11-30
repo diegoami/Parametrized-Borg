@@ -380,7 +380,129 @@ pub(crate) fn refused_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
         || stat_trade_refused(st, tval, sval)
         || (param(Param::town_refused_kind_policy) != 0
             && unlight_refused(st.borg.tr(BI_CLASS), &st.item_val, tval, sval))
+        || covered_cure_kind(st, tval, sval)
         || untargeted_weapon_enchant(st, tval, sval)
+}
+
+/// borg-reborn-rs (#1557): the afflictions a durable protection prevents, so
+/// a cure carried for them has no use: blindness, confusion and fear by the
+/// object flag `PROT_BLIND`, `PROT_CONF` and `PROT_FEAR`, and poisoning by a
+/// permanent poison resistance (`player_timed.txt`: `fail:1:PROT_BLIND`,
+/// `fail:1:PROT_CONF`, `fail:1:PROT_FEAR`, `fail:2:POIS`). Every source of the
+/// four checks the failure (`player-timed.c:player_inc_check:925-974`; no
+/// `TIMED_INC_NO_RES` names them in `lib/gamedata/`). Stun is not here: a trap
+/// stuns through `PROT_STUN` (`trap.txt`: `TIMED_INC_NO_RES:STUN`), and cuts
+/// have no protection. The flags are the race's and class's
+/// (`player.c:player_flags:303-313`, the warrior's `BRAVERY_30` included) and
+/// the worn gear's, read again at every call, so taking off the gear brings
+/// the cure back. Not `BI_RBLIND`: the trait also counts perfect saves with
+/// light and dark resistance (`borg_trait`), which the engine does not.
+/// Not `BI_RPOIS` either (review of #1565, #1145): a worn item that is not
+/// fully known can carry the engine's exposure marker, a known poison
+/// resistance of 1 written by `equip_learn_element`
+/// (`obj-knowledge.c:2131-2160`) while the rune is unknown, with no real
+/// resistance behind it. So poison counts as covered only by the race's own
+/// resistance (`player->race->el_info`) or a worn item's whose resistance is
+/// real: the item is fully known (`item.ident`: its `el_info` is the
+/// object's, `borg_item_analyze`), or the player knows the poison rune
+/// (`engine::player_knows_element_rune`; re-review of #1565: an item with the
+/// rune known and another property still unknown), and not while a worn item
+/// shows a poison vulnerability.
+/// Temporary protection (`OPP_POIS`, `OPP_CONF`) does not count. An
+/// affliction already on the character keeps its cure.
+/// [poison, confusion, blindness, fear]; all false with `town_covered_cures` 0.
+pub(crate) fn covered_afflictions(st: &BorgState) -> [bool; 4] {
+    use crate::headers::list_object_flags_h::{OF_PROT_BLIND, OF_PROT_CONF, OF_PROT_FEAR};
+    if param(Param::town_covered_cures) == 0 { return [false; 4]; }
+    let race = engine::player_flags();
+    let start = crate::borg_item::inven_wield() as usize;
+    let end = (crate::borg_item::quiver_start() as usize).min(st.items.items.len());
+    let durable = |flag: u32| engine::flag_has(&race, flag as i32)
+        || st.items.items.get(start..end).is_some_and(|worn| worn.iter()
+            .any(|i| i.iqty > 0 && engine::flag_has(&i.flags, flag as i32)));
+    let free = |timed: u32| engine::player_timed(timed) <= 0;
+    let pois = crate::headers::list_elements_h::ELEM_POIS;
+    let worn = st.items.items.get(start..end).unwrap_or(&[]);
+    let rune = engine::player_knows_element_rune(pois);
+    let resists_poison = verified_poison_resistance(engine::player_race_res_level(pois),
+        worn.iter().filter(|i| i.iqty > 0).map(|i| (i.ident || rune, i.el_info[pois as usize].res_level)));
+    [resists_poison && free(TMD_POISONED),
+     durable(OF_PROT_CONF) && free(TMD_CONFUSED),
+     durable(OF_PROT_BLIND) && free(TMD_BLIND),
+     durable(OF_PROT_FEAR) && free(TMD_AFRAID)]
+}
+
+/// borg-reborn-rs (review of #1565): poison resistance the engine really
+/// grants, from the race's level and each worn item's (real, level), where
+/// real means the item is fully known or the poison rune is: the race's or a
+/// real item's above 0, and no worn item below 0. Any other item adds nothing
+/// (its 1 may be the exposure marker) but its known vulnerability still
+/// counts.
+fn verified_poison_resistance(race: i16, worn: impl Iterator<Item = (bool, i16)>) -> bool {
+    let mut resist = race > 0;
+    for (ident, level) in worn {
+        if level < 0 { return false; }
+        if ident && level > 0 { resist = true; }
+    }
+    resist
+}
+
+/// The timed effect `timed` is one `covered_afflictions` names as covered.
+fn covered_timed(covered: [bool; 4], timed: u32) -> bool {
+    match timed {
+        TMD_POISONED => covered[0], TMD_CONFUSED => covered[1],
+        TMD_BLIND => covered[2], TMD_AFRAID => covered[3], _ => false,
+    }
+}
+
+/// borg-reborn-rs (#1557): the effect is a role the planner no longer values:
+/// a cure (`CURE` or `TIMED_DEC`) of a covered affliction, or the timed
+/// telepathy of a Second Sight mushroom (`object.txt`: `TIMED_INC:TELEPATHY`,
+/// the only kind that grants it), which the core never eats for: both of its
+/// use sites cure blindness (`borg_item_use`, `item_use_second_sight`).
+/// `telepathy_idle` is `town_covered_cures` on.
+fn idle_role(covered: [bool; 4], telepathy_idle: bool, effect: u32, subtype: i32) -> bool {
+    match effect {
+        EF_CURE | EF_TIMED_DEC => subtype >= 0 && covered_timed(covered, subtype as u32),
+        EF_TIMED_INC => telepathy_idle && subtype >= 0 && subtype as u32 == TMD_TELEPATHY,
+        _ => false,
+    }
+}
+
+/// borg-reborn-rs (#1557): a kind whose only roles are cures of covered
+/// afflictions (with the idle telepathy and a mushroom's or potion's few
+/// points of food, `NOURISH:INC_BY`, which buys nothing): a Second Sight
+/// mushroom with `PROT_BLIND`, a Potion of Boldness with `PROT_FEAR`, a
+/// Potion of Neutralize Poison with poison resistance. Any other effect (the
+/// healing of a Cure Light Wounds, the mana of a Clear Mind, the cures still
+/// uncovered) keeps the kind. A pure function of the effect list.
+fn covered_only(effects: &[(u16, i32)], covered: [bool; 4]) -> bool {
+    let cures = effects.iter().any(|&(e, sub)| matches!(u32::from(e), EF_CURE | EF_TIMED_DEC)
+        && idle_role(covered, true, u32::from(e), sub));
+    cures && effects.iter().all(|&(e, sub)| idle_role(covered, true, u32::from(e), sub)
+        || (u32::from(e) == EF_NOURISH && sub == 0))
+}
+
+/// borg-reborn-rs (#1557): the potion or mushroom kind (`tval`, `sval`) is
+/// refused because current protection covers every role it has
+/// (`covered_only`): the shop's offers, a pack or Home copy (sold or dropped
+/// in town with `town_home_reject_unwanted`) and the floor (with
+/// `town_refused_kind_policy`) follow `refused_kind`. Always false with
+/// `town_covered_cures` 0.
+fn covered_cure_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
+    use std::sync::OnceLock;
+    static KINDS: OnceLock<Vec<(u32, i32, Vec<(u16, i32)>)>> = OnceLock::new();
+    if param(Param::town_covered_cures) == 0 || !matches!(tval, TV_POTION | TV_MUSHROOM) { return false; }
+    let covered = covered_afflictions(st);
+    if !covered.iter().any(|&c| c) { return false; }
+    KINDS.get_or_init(|| (1..engine::k_max()).filter_map(|k| {
+        let kind = engine::kind(k);
+        let t = kind.tval as u32;
+        matches!(t, TV_POTION | TV_MUSHROOM).then(|| (t, i32::from(kind.sval),
+            engine::kind_effect_values(k, 0).into_iter().map(|(e, sub, _)| (e, sub)).collect()))
+    }).collect())
+        .iter().find(|(t, s, _)| (*t, *s) == (tval, sval))
+        .is_some_and(|(_, _, effects)| covered_only(effects, covered))
 }
 
 /// borg-reborn-rs (#1572): a weapon-enchant scroll (object.txt: Enchant
@@ -1594,6 +1716,13 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         && (sval == st.item_val.sv_mush_restoring || sval == st.item_val.sv_mush_purging);
     let restore_reserve = effects.iter().any(|&(e, sub, _)| u32::from(e) == EF_RESTORE_STAT && (0..5).contains(&sub)
         && restore_reserved(reserve_kind, st.borg.tr(BI_CSTR + sub as u32)));
+    // borg-reborn-rs (#1557): a cure of an affliction current protection
+    // prevents, and the Second Sight's telepathy, supply nothing; the rest of
+    // the item (healing, an uncovered cure, mana) keeps its rows. Its prepared
+    // rows follow (`PREPARED` below), and so does the multi-cure bonus.
+    let covered = covered_afflictions(st);
+    let telepathy_idle = param(Param::town_covered_cures) != 0;
+    effects.retain(|&(e, sub, _)| !idle_role(covered, telepathy_idle, u32::from(e), sub));
     effects.retain(|&(e, sub, _)| {
         if (0..5).contains(&sub) {
             if u32::from(e) == EF_RESTORE_STAT { return st.borg.tr(BI_ISFIXSTR + sub as u32) > 0; }
@@ -1623,7 +1752,8 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         }
         // borg-reborn-rs (#1137): a Neutralize Poison is one copy on its own row
         // (and still one on the shared poison row, as a CCW is).
-        if prepared_neutralize_on(st) && tval == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_poison {
+        if prepared_neutralize_on(st) && tval == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_poison
+            && !covered[0] {
             out.push((PREP_NEUTRALIZE, UNIT));
         }
     }
@@ -2711,6 +2841,324 @@ fn cap_candidates(candidates: &mut [crate::borg_town_stock::Candidate], cap_of: 
     }
 }
 
+/// borg-reborn-rs (#1574, owner, 2026-11-29: "as long as you have the money, you just
+/// buy all CCW and forget about CLW, CSW, Cure poison potions unless you cannot cover
+/// your needs"): the healing tiers of a visit. Cure Critical Wounds (object.txt: heal
+/// 60, cures blindness, cuts, poison, stun, amnesia and confusion) covers what Cure
+/// Serious Wounds (heal 40, blindness, cuts, confusion), Cure Light Wounds (heal 20,
+/// blindness, cuts and confusion reduced) and Neutralize Poison do.
+///
+/// Both tiers read the gold left (owner, 2026-11-30: "what is left"): the purse after
+/// the urgent needs and the gold reserve (`Budget::gold`), less what the basics still
+/// cost after the urgent purchases (`basics_cost`). The reserve is the prepared Cure
+/// Critical Wounds row's target in copies (`town_prepared_ccw` and the purse's extra
+/// copies; at least one). A lesser kind gives way entirely only when the better
+/// potions, carried or acquirable this visit under the solver's own limits (the gold
+/// left, the Black Market budget, the weight and the pack slots past the departure
+/// room, a Home move: `acquirable`), cover the reserve; the carried lesser stacks that
+/// must go for them to fit are named (`discard`), and only their room is counted.
+/// Otherwise the lesser kinds keep the copies any feasible plan fills the reserve with.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct CureTier {
+    /// The potion svals whose offers are limited to `allow`.
+    pub(crate) capped: Vec<i32>,
+    /// (candidate index, copies) of the capped kinds' offers the visit may take; an
+    /// offer of a capped kind not listed gets none.
+    pub(crate) allow: Vec<(usize, i32)>,
+    /// The pack slots of the carried lesser stacks that go so the replacement fits.
+    pub(crate) discard: Vec<u8>,
+}
+
+impl CureTier {
+    pub(crate) fn any(&self) -> bool { !self.capped.is_empty() }
+
+    /// The copies the candidate `i` (of a potion of `sval`) may give, or None when its
+    /// kind is not capped.
+    pub(crate) fn allowed(&self, i: usize, tval: u32, sval: i32) -> Option<i32> {
+        (tval == TV_POTION && self.capped.contains(&sval))
+            .then(|| self.allow.iter().filter(|&&(j, _)| j == i).map(|&(_, n)| n).sum())
+    }
+}
+
+/// A carried stack of a lesser kind.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct LesserStack { slot: u8, sval: i32, weight: i64 }
+
+/// The facts the tier is decided from.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+struct TierFacts {
+    /// The gold left.
+    left: i64,
+    /// What the Black Market may take of it.
+    market: i64,
+    /// The weight left past the departure room (tenth-pounds).
+    weight: i64,
+    /// The pack slots free past the departure room (negative: short of it).
+    slots: i32,
+    /// The carried lesser stacks, the least worth first: CLW, Neutralize Poison, CSW.
+    lesser: Vec<LesserStack>,
+    /// The Home moves left; each Home stack withdrawn takes one.
+    home_moves: i32,
+    /// The reserve, in potions.
+    target: i32,
+    carried_ccw: i32,
+    carried_csw: i32,
+}
+
+/// The potion svals the tier reads.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct TierKinds { ccw: i32, csw: i32, clw: i32, neutralize: i32 }
+
+/// The tier of a visit with `budget` to spend; off (both thresholds 0) it is empty.
+/// `unlimited_weight`: the weight does not bind (overloaded shopping, and the
+/// exploration restock, which buys past the allowance). A Home candidate stands for its
+/// whole stack (the planner's own Home candidates carry 1 for "available").
+pub(crate) fn cure_tier(st: &BorgState, stock: &Stock, budget: &crate::borg_town_budget::Budget,
+                        trip: &crate::borg_town_usefulness::Trip, unlimited_weight: bool) -> CureTier {
+    let ccw_from = i64::from(param(Param::town_ccw_only_gold));
+    let clw_from = i64::from(param(Param::town_no_clw_gold));
+    if ccw_from <= 0 && clw_from <= 0 { return CureTier::default(); }
+    let v = &st.item_val;
+    let urgent: Vec<&crate::borg_town_stock::Candidate> = budget.urgent.iter()
+        .filter_map(|purchase| stock.candidates.get(purchase.candidate)).collect();
+    let left = budget.gold - basics_cost(st, stock, trip, &urgent);
+    let market = crate::borg_town_budget::black_market_budget(left, budget.black_market_reserve,
+        budget.black_market_percentage, i64::from(st.cfg(BORG_TOWN_PLAN + 9)));
+    let model = resupply_model(st, &Stock::default());
+    let target = model.curves.get(PREP_CCW).map_or(0, |r| (-r[2]).max(0) / UNIT);
+    let pack = &st.items.items[..crate::borg_item::inven_wield() as usize];
+    let carried = |sval: i32| pack.iter()
+        .filter(|it| it.iqty > 0 && it.aware && u32::from(it.tval) == TV_POTION && i32::from(it.sval) == sval)
+        .map(|it| i32::from(it.iqty)).sum::<i32>();
+    let order = [v.sv_potion_cure_light, v.sv_potion_cure_poison, v.sv_potion_cure_serious];
+    let mut lesser: Vec<LesserStack> = pack.iter().enumerate()
+        .filter(|(_, it)| it.iqty > 0 && it.aware && u32::from(it.tval) == TV_POTION && order.contains(&i32::from(it.sval)))
+        .map(|(slot, it)| LesserStack { slot: slot as u8, sval: i32::from(it.sval), weight: i64::from(it.weight) * i64::from(it.iqty) })
+        .collect();
+    lesser.sort_by_key(|s| (order.iter().position(|&o| o == s.sval), s.slot));
+    let room = crate::borg_town_utility::departure_room();
+    let facts = TierFacts {
+        left, market,
+        weight: if unlimited_weight { i64::MAX } else { budget.weight - room.weight },
+        slots: budget.pack_slots - room.slots,
+        lesser,
+        home_moves: if crate::borg_town_home_budget::moves_left(st) { crate::borg_town_home_budget::moves_remaining(st).max(0) } else { 0 },
+        target: i32::try_from(target).unwrap_or(i32::MAX).max(1),
+        carried_ccw: carried(v.sv_potion_cure_critical),
+        carried_csw: carried(v.sv_potion_cure_serious),
+    };
+    let mut whole = stock.clone();
+    for c in whole.candidates.iter_mut().filter(|c| usize::from(c.shop) == crate::borg_store::BORG_HOME && c.qty > 0) {
+        c.qty = i32::from(st.store.shops[crate::borg_store::BORG_HOME].ware[usize::from(c.slot)].iqty);
+    }
+    let kinds = TierKinds { ccw: v.sv_potion_cure_critical, csw: v.sv_potion_cure_serious,
+        clw: v.sv_potion_cure_light, neutralize: v.sv_potion_cure_poison };
+    cure_tier_of(&whole, &facts, ccw_from, clw_from, kinds)
+}
+
+/// `cure_tier` with its facts given, for the tests.
+fn cure_tier_of(stock: &Stock, f: &TierFacts, ccw_from: i64, clw_from: i64, k: TierKinds) -> CureTier {
+    let ccw_tier = ccw_from > 0 && f.left >= ccw_from;
+    if !ccw_tier && !(clw_from > 0 && f.left >= clw_from) { return CureTier::default(); }
+    let n = f.target.max(1);
+    let base = Pools { gold: f.left, market: f.market, weight: f.weight, slots: f.slots, home: f.home_moves };
+    // The better kinds, and the lesser stacks that may go for them.
+    let better: &[i32] = if ccw_tier { &[k.ccw] } else { &[k.ccw, k.csw] };
+    let carried_better = f.carried_ccw + if ccw_tier { 0 } else { f.carried_csw };
+    let eligible: Vec<LesserStack> = f.lesser.iter().copied()
+        .filter(|s| ccw_tier || s.sval == k.clw).collect();
+    // The fewest stacks whose going lets the better kinds cover the reserve and leaves
+    // the room the purchase needs; among as many, the least worth first (review of
+    // 24a9dbdc, P2, 1: any set, not only a prefix of the order). Every set of k stacks
+    // frees k slots, and the k heaviest the most weight, so they show whether k can
+    // do; then each stack, the least worth first, is kept in the set when the set can
+    // still be completed with the heaviest of the rest (review of badd525b, P3: no
+    // enumeration of the subsets, no cutoff).
+    let fits = |freed: &[LesserStack]| {
+        let mut pools = Pools { slots: base.slots + freed.len() as i32,
+            weight: base.weight.saturating_add(freed.iter().map(|s| s.weight).sum()), ..base };
+        let got: i32 = better.iter().map(|&sval| {
+            acquirable(stock, sval, (n - carried_better).max(0), &mut pools).copies
+        }).sum::<i32>();
+        // `acquirable` keeps every slot it opens within the pools.
+        carried_better + got >= n && pools.slots >= 0
+    };
+    let heaviest = |from: &[LesserStack], count: usize| {
+        let mut by_weight = from.to_vec();
+        by_weight.sort_by_key(|s| std::cmp::Reverse(s.weight));
+        by_weight.truncate(count);
+        by_weight
+    };
+    if let Some(size) = (0..=eligible.len()).find(|&k| fits(&heaviest(&eligible, k))) {
+        let mut chosen: Vec<LesserStack> = Vec::new();
+        for (i, &s) in eligible.iter().enumerate() {
+            if chosen.len() == size { break; }
+            let mut trial = chosen.clone();
+            trial.push(s);
+            let rest = heaviest(&eligible[i + 1..], size - trial.len());
+            if trial.len() + rest.len() == size && fits(&[trial.clone(), rest].concat()) { chosen = trial; }
+        }
+        let capped = if ccw_tier { vec![k.csw, k.clw, k.neutralize] } else { vec![k.clw] };
+        return CureTier { capped, allow: Vec::new(), discard: chosen.iter().map(|s| s.slot).collect() };
+    }
+    // Not covered: nothing carried goes. The lesser kinds keep the copies of every
+    // feasible plan on today's room (review of 48e12f72, P2, 3: two CSW can fill the
+    // reserve in the slot one CCW would take): CCW, then CSW, then CLW; CSW, then CLW;
+    // CLW alone.
+    let capped = if ccw_tier { vec![k.csw, k.clw] } else { vec![k.clw] };
+    let plans: [&[i32]; 3] = [&[k.ccw, k.csw, k.clw], &[k.csw, k.clw], &[k.clw]];
+    let mut best: Option<(i32, usize, Vec<(usize, i32)>)> = None;
+    for (p, plan) in plans.iter().enumerate() {
+        let mut pools = base;
+        let mut have = f.carried_ccw + f.carried_csw;
+        let mut allow = Vec::new();
+        for &sval in plan.iter() {
+            let got = acquirable(stock, sval, (n - have).max(0), &mut pools);
+            have += got.copies;
+            if sval != k.ccw { allow.extend(got.picks); }
+        }
+        // The first plan that fills the most: CCW first when it does as well.
+        if best.as_ref().is_none_or(|(most, _, _)| have.min(n) > *most) { best = Some((have.min(n), p, allow)); }
+    }
+    let Some((_, plan, allow)) = best else { return CureTier::default() };
+    // Review of 24a9dbdc (P2, 3): a plan without CCW (or CSW) fills more in the room
+    // left, so none is taken (a Home withdrawal would run first and fill that room).
+    // Review of badd525b (P2): every cure kind the winning plan skips is capped too.
+    let mut capped = capped;
+    for &kind in &[k.ccw, k.csw, k.clw] {
+        if !plans[plan].contains(&kind) && !capped.contains(&kind) { capped.push(kind); }
+    }
+    let allow = allow.into_iter().filter(|(i, _)| stock.candidates.get(*i)
+        .is_some_and(|c| capped.contains(&i32::from(c.sval)))).collect();
+    CureTier { capped, allow, discard: Vec::new() }
+}
+
+/// What the visit can still spend on the better potions.
+#[derive(Clone, Copy, Debug)]
+struct Pools { gold: i64, market: i64, weight: i64, slots: i32, home: i32 }
+
+/// The copies `acquirable` found, and the offers they come from.
+#[derive(Debug, Default)]
+struct Acquired { copies: i32, picks: Vec<(usize, i32)> }
+
+/// The copies of a potion of `sval`, at most `want`, the visit can acquire from the
+/// pools, cheapest first (the Home's are free, one Home move per stack); the pools
+/// pay for them. A copy that does not stack into a carried one opens a slot, once.
+fn acquirable(stock: &Stock, sval: i32, want: i32, pools: &mut Pools) -> Acquired {
+    let mut offers: Vec<(usize, &crate::borg_town_stock::Candidate)> = stock.candidates.iter().enumerate()
+        .filter(|(_, c)| u32::from(c.tval) == TV_POTION && i32::from(c.sval) == sval && c.qty > 0)
+        .collect();
+    offers.sort_by_key(|(_, c)| (c.price, c.shop, c.slot));
+    let mut got = Acquired::default();
+    let mut opened = false;
+    for (i, c) in offers {
+        if got.copies >= want { break; }
+        let home = usize::from(c.shop) == crate::borg_store::BORG_HOME;
+        if home && pools.home <= 0 { continue; }
+        let opens = if opened { 0 } else { c.slots_cost.max(0) };
+        if opens > pools.slots { continue; }
+        let price = if home { 0 } else { i64::from(c.price.max(0)) };
+        let by = |pool: i64, each: i64| if each <= 0 { i64::from(i32::MAX) } else { (pool / each).max(0) };
+        let mut n = i64::from(c.qty.min(want - got.copies)).min(by(pools.weight, i64::from(c.weight)));
+        n = n.min(by(pools.gold, price));
+        if c.is_black_market() { n = n.min(by(pools.market, price)); }
+        if n <= 0 { continue; }
+        pools.gold -= n * price;
+        if c.is_black_market() { pools.market -= n * price; }
+        pools.weight = pools.weight.saturating_sub(n * i64::from(c.weight));
+        pools.slots -= opens;
+        opened |= opens > 0;
+        if home { pools.home -= 1; }
+        got.copies += n as i32;
+        got.picks.push((i, n as i32));
+    }
+    got
+}
+
+/// borg-reborn-rs (#1574; reviews of df3b50ff and 30a5f200): what the basics still
+/// lacking cost at the cheapest shop, after the urgent purchases (`urgent`, already paid
+/// from `Budget::gold`): the Phase Door and Recall reserves, the trip's food
+/// (`borg_town_food_trip` rations against `BI_FOOD`), and the light's fuel to the light
+/// goal (`fuel_goal`): torches for a lit torch, Flasks of Oil for a lantern.
+fn basics_cost(st: &BorgState, stock: &Stock, trip: &crate::borg_town_usefulness::Trip,
+               urgent: &[&crate::borg_town_stock::Candidate]) -> i64 {
+    let v = &st.item_val;
+    let bought = |tval: u32, sval: i32| urgent.iter()
+        .filter(|c| u32::from(c.tval) == tval && i32::from(c.sval) == sval).count() as i32;
+    let ware_fuel = |c: &crate::borg_town_stock::Candidate|
+        i64::from(st.store.shops[usize::from(c.shop)].ware[usize::from(c.slot)].timeout.max(0));
+    let phase_reserve = param(Param::town_phase_reserve).max(crate::borg_kit::start_phase_reserve());
+    let food = (trip.food_trip - st.borg.tr(BI_FOOD) - bought(TV_FOOD, v.sv_food_ration)).max(0);
+    let goal = crate::borg_light::fuel_goal(st, Journey::of(st));
+    let urgent_torch: i64 = urgent.iter().filter(|c| u32::from(c.tval) == TV_LIGHT && i32::from(c.sval) == v.sv_light_torch)
+        .map(|c| ware_fuel(c)).sum();
+    let fuel = if let Some(turns) = crate::borg_light::torch_fuel_turns(st) {
+        let short = (goal - i64::from(turns) - urgent_torch).max(0);
+        cheapest(stock, TV_LIGHT, v.sv_light_torch, |c| {
+            let each = ware_fuel(c);
+            (each > 0).then(|| (short + each - 1) / each * i64::from(c.price))
+        })
+    } else if let Some(turns) = crate::borg_light::lantern_fuel_turns(st) {
+        let each = i64::from(crate::borg_light::FLASK_TURNS);
+        let flasks = ((goal - i64::from(turns) + each - 1) / each).max(0) - i64::from(bought(TV_FLASK, v.sv_flask_oil));
+        cheapest(stock, TV_FLASK, v.sv_flask_oil, |c| Some(flasks.max(0) * i64::from(c.price)))
+    } else { 0 };
+    let reserve = |sval: i32, copies: i32| staple_shortfall_cost(stock, TV_SCROLL, sval, copies - bought(TV_SCROLL, sval));
+    reserve(v.sv_scroll_phase_door, phase_reserve)
+        + reserve(v.sv_scroll_word_of_recall, param(Param::town_recall_reserve))
+        + cheapest(stock, TV_FOOD, v.sv_food_ration, |c| Some(i64::from(food) * i64::from(c.price)))
+        + fuel
+}
+
+/// The least of `cost` over the shops offering the kind (not the Home); 0 when none.
+fn cheapest(stock: &Stock, tval: u32, sval: i32, cost: impl Fn(&crate::borg_town_stock::Candidate) -> Option<i64>) -> i64 {
+    stock.candidates.iter()
+        .filter(|c| usize::from(c.shop) != crate::borg_store::BORG_HOME
+            && u32::from(c.tval) == tval && i32::from(c.sval) == sval && c.qty > 0)
+        .filter_map(cost).min().unwrap_or(0)
+}
+
+/// What the copies a reserve still lacks cost at the cheapest shop offering the kind
+/// (the pack's copies are the candidate's `stack_count`); 0 when none is offered.
+fn staple_shortfall_cost(stock: &Stock, tval: u32, sval: i32, reserve: i32) -> i64 {
+    cheapest(stock, tval, sval, |c| Some(i64::from((reserve - c.stack_count).max(0)) * i64::from(c.price)))
+}
+
+/// #1574: the capped kinds' offers keep only the copies `allow` gives them, at a shop
+/// or the Home (a Home candidate's 1 stays 1 while any copy is allowed: the copies are
+/// the Home stack's `home_room` carry, `tier_kit`); the urgent purchases (`urgent`,
+/// candidate indices) stay, as a need the character has now.
+pub(crate) fn tier_stock(stock: &mut Stock, tier: &CureTier, urgent: &[usize]) {
+    for (i, c) in stock.candidates.iter_mut().enumerate() {
+        if urgent.contains(&i) { continue; }
+        if let Some(allowed) = tier.allowed(i, u32::from(c.tval), i32::from(c.sval)) { c.qty = c.qty.min(allowed); }
+    }
+}
+
+/// #1574 (review of 48e12f72, P2, 1 and 2): the kit side of the tier. The carried
+/// stacks the tier names go (`home_unwanted`, sold or dropped), and a Home stack of a
+/// capped kind carries no more than its allowance (`home_room`'s carry, which the
+/// withdrawal reads), so a Home move takes only the copies the tier left open.
+pub(crate) fn tier_kit(st: &BorgState, stock: &Stock, tier: &CureTier, kit: &mut [KitItem]) {
+    for k in kit.iter_mut() {
+        match k.place {
+            Place::Pack => {
+                let it = &st.items.items[usize::from(k.slot)];
+                if tier.discard.contains(&k.slot) && it.kind == k.kind && it.aware && !k.unknown_flavour {
+                    k.home_unwanted = true;
+                }
+            }
+            Place::Home => {
+                let Some(i) = stock.candidates.iter().position(|c| usize::from(c.shop) == crate::borg_store::BORG_HOME && c.slot == k.slot) else { continue };
+                let c = &stock.candidates[i];
+                if let (Some(allowed), Some(room)) = (tier.allowed(i, u32::from(c.tval), i32::from(c.sval)), k.home_room.as_mut()) {
+                    room[0] = room[0].min(allowed);
+                }
+            }
+        }
+    }
+}
+
 /// borg-reborn-rs (#1504, review of 0498d529, P2): the Cure Critical Wounds row's own
 /// target (without the purse's extras) is carried, or the row is off.
 fn ccw_covered(model: &Model) -> bool {
@@ -2915,6 +3363,90 @@ mod tests {
         assert_eq!(super::ranged_reserves(0, 3, true), (3, 2));
     }
     use super::*;
+
+    /// #1557: the object.txt effects (effect, subtype) of the kinds the rule
+    /// weighs: Second Sight, Boldness, Neutralize Poison, Clear Mind, Cure
+    /// Light and Critical Wounds, Fast Recovery.
+    fn kinds_1557() -> [(&'static str, Vec<(u16, i32)>); 7] {
+        let e = |x: u32| x as u16;
+        let nourish = (e(EF_NOURISH), 0);
+        [("Second Sight", vec![(e(EF_CURE), TMD_BLIND as i32), (e(EF_TIMED_INC), TMD_TELEPATHY as i32), nourish]),
+         ("Boldness", vec![(e(EF_CURE), TMD_AFRAID as i32)]),
+         ("Neutralize Poison", vec![(e(EF_CURE), TMD_POISONED as i32)]),
+         ("Clear Mind", vec![(e(EF_RESTORE_MANA), 0), (e(EF_CURE), TMD_CONFUSED as i32), (e(EF_CURE), TMD_AFRAID as i32),
+             (e(EF_CURE), TMD_IMAGE as i32), (e(EF_TIMED_INC), TMD_OPP_CONF as i32), nourish]),
+         ("Cure Light Wounds", vec![(e(EF_HEAL_HP), 0), (e(EF_CURE), TMD_BLIND as i32), (e(EF_TIMED_DEC), TMD_CUT as i32),
+             (e(EF_TIMED_DEC), TMD_CONFUSED as i32), nourish]),
+         ("Cure Critical Wounds", vec![(e(EF_HEAL_HP), 0), (e(EF_CURE), TMD_BLIND as i32), (e(EF_CURE), TMD_CUT as i32),
+             (e(EF_CURE), TMD_POISONED as i32), (e(EF_CURE), TMD_STUN as i32), (e(EF_CURE), TMD_AMNESIA as i32),
+             (e(EF_CURE), TMD_CONFUSED as i32), nourish]),
+         ("Fast Recovery", vec![(e(EF_HEAL_HP), 0), (e(EF_CURE), TMD_STUN as i32), (e(EF_CURE), TMD_CUT as i32),
+             (e(EF_CURE), TMD_POISONED as i32), (e(EF_CURE), TMD_BLIND as i32), nourish])]
+    }
+
+    /// #1557: `kinds_1557` is object.txt's effect list for each kind.
+    #[test]
+    fn covered_cures_kinds_match_object_txt() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/angband/lib/gamedata/object.txt")).unwrap();
+        let name = |e: u16| match u32::from(e) {
+            EF_CURE => "CURE", EF_TIMED_DEC => "TIMED_DEC", EF_TIMED_INC => "TIMED_INC", EF_NOURISH => "NOURISH",
+            EF_HEAL_HP => "HEAL_HP", EF_RESTORE_MANA => "RESTORE_MANA", _ => "?" };
+        for (kind, fx) in kinds_1557() {
+            let block = text.split("\nname:").find(|b| b.starts_with(&format!("{kind}\ntype:mushroom"))
+                || b.starts_with(&format!("{kind}\ntype:potion"))).unwrap_or_else(|| panic!("{kind}"));
+            let effects: Vec<&str> = block.lines().filter_map(|l| l.strip_prefix("effect:"))
+                .map(|l| l.split(':').next().unwrap()).collect();
+            assert_eq!(effects, fx.iter().map(|&(e, _)| name(e)).collect::<Vec<_>>(), "{kind}");
+        }
+    }
+
+    /// Review of #1565: an exposure marker on unidentified gear is not
+    /// poison resistance.
+    #[test]
+    fn covered_cures_poison_needs_verified_resistance() {
+        assert!(!verified_poison_resistance(0, [(false, 1)].into_iter()), "the exposure marker");
+        assert!(verified_poison_resistance(0, [(true, 1)].into_iter()),
+            "a fully known item, or one whose poison rune the player knows");
+        assert!(verified_poison_resistance(1, std::iter::empty()), "the race");
+        assert!(!verified_poison_resistance(1, [(false, -1)].into_iter()), "a known vulnerability cancels it");
+        assert!(!verified_poison_resistance(0, std::iter::empty()));
+    }
+
+    /// #1557: which kinds are refused under which protection
+    /// ([poison, confusion, blindness, fear]).
+    #[test]
+    fn covered_cures_refuse_only_kinds_with_no_role_left() {
+        let refused = |covered: [bool; 4]| kinds_1557().into_iter()
+            .filter(|(_, fx)| covered_only(fx, covered)).map(|(name, _)| name).collect::<Vec<_>>();
+        assert!(refused([false; 4]).is_empty(), "an unprotected character refuses none");
+        assert_eq!(refused([false, false, true, false]), vec!["Second Sight"], "a Dwarf (PROT_BLIND)");
+        assert_eq!(refused([false, false, false, true]), vec!["Boldness"], "PROT_FEAR");
+        assert_eq!(refused([true, false, false, false]), vec!["Neutralize Poison"], "poison resistance");
+        assert_eq!(refused([true; 4]), vec!["Second Sight", "Boldness", "Neutralize Poison"],
+            "Clear Mind keeps its mana, the wound potions their healing, Fast Recovery its healing");
+        // Taking the protection off (the flags are re-read) brings the kind back.
+        assert!(refused([false, true, false, true]).iter().all(|&n| n == "Boldness"));
+    }
+
+    /// #1557: a multi-effect item loses only the covered roles.
+    #[test]
+    fn covered_cures_keep_the_other_roles() {
+        let kept = |name: &str, covered: [bool; 4], telepathy: bool| {
+            let fx = kinds_1557().into_iter().find(|(n, _)| *n == name).unwrap().1;
+            fx.into_iter().filter(|&(e, sub)| !idle_role(covered, telepathy, u32::from(e), sub)).collect::<Vec<_>>()
+        };
+        let e = |x: u32| x as u16;
+        let blind = [false, false, true, false];
+        assert_eq!(kept("Cure Light Wounds", blind, true).len(), 4, "only CURE:BLIND goes");
+        assert!(!kept("Cure Light Wounds", blind, true).contains(&(e(EF_CURE), TMD_BLIND as i32)));
+        assert!(kept("Cure Light Wounds", blind, true).contains(&(e(EF_TIMED_DEC), TMD_CONFUSED as i32)),
+            "an uncovered cure stays");
+        assert_eq!(kept("Clear Mind", [false, true, false, true], true).len(), 4, "mana, hallucination, OPP_CONF, food");
+        assert_eq!(kept("Second Sight", [false; 4], true).len(), 2, "unprotected: the cure stays, the telepathy goes");
+        assert_eq!(kept("Second Sight", [false; 4], false).len(), 3, "switch off: as before");
+        assert_eq!(kept("Fast Recovery", [true; 4], true).len(), 4, "stun and cut stay: no protection covers them here");
+    }
+
     fn model() -> Model {
         Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 100 * UNIT, UNIT, 0, 0]).collect(), supplies: Vec::new() }
     }
@@ -3596,6 +4128,169 @@ mod tests {
         set_row(&mut m, [WEALTH_POLICY as i64, wealth_ramp(10_000, 5000, 100), UNIT, 0, 0]);
         assert_eq!(m.gear_percent(), 50, "half the percent at twice the threshold");
         assert!(m.valid() && m.curves.len() == WEALTH_POLICY + 1 && m.curves[MULTI_CURE][1] == 0, "the rows before it are defaults");
+    }
+
+    const T_CCW: i32 = 30;
+    const T_CSW: i32 = 20;
+    const T_CLW: i32 = 10;
+    const T_NEUT: i32 = 40;
+    const T_KINDS: TierKinds = TierKinds { ccw: T_CCW, csw: T_CSW, clw: T_CLW, neutralize: T_NEUT };
+
+    fn tier_potion(shop: u8, sval: i32, price: i32, qty: i32) -> crate::borg_town_stock::Candidate {
+        crate::borg_town_stock::Candidate { shop, slot: sval as u8, kind: sval as u32, tval: TV_POTION as u8, sval: sval as u8,
+            price, qty, weight: 4, slots_cost: 1, stack_count: 0, class: 1 }
+    }
+
+    fn tier_facts(left: i64, target: i32) -> TierFacts {
+        TierFacts { left, market: left, weight: 10_000, slots: 5, lesser: Vec::new(), home_moves: 5, target,
+            carried_ccw: 0, carried_csw: 0 }
+    }
+
+    fn tier(wares: Vec<crate::borg_town_stock::Candidate>, f: TierFacts) -> CureTier {
+        cure_tier_of(&Stock { candidates: wares, ..Stock::default() }, &f, 2000, 1000, T_KINDS)
+    }
+
+    fn stack(slot: u8, sval: i32, weight: i64) -> LesserStack { LesserStack { slot, sval, weight } }
+
+    /// #1574 (owner: "over 2k, you just buy CCW. Once you are over 1k, no CLW, when you
+    /// can buy CSW"): the tiers read the gold left; with the reserve covered and room
+    /// to spare, the lesser kinds are not bought and nothing carried goes.
+    #[test]
+    fn the_cure_tiers_follow_the_gold_left() {
+        let both = || vec![tier_potion(5, T_CSW, 80, 5), tier_potion(5, T_CCW, 230, 5)];
+        assert_eq!(tier(both(), tier_facts(999, 2)), CureTier::default(), "below both thresholds");
+        let carrying = TierFacts { lesser: vec![stack(0, T_CLW, 20)], ..tier_facts(1000, 2) };
+        let over_1k = tier(both(), carrying.clone());
+        assert_eq!((over_1k.capped, over_1k.allow, over_1k.discard), (vec![T_CLW], vec![], vec![]), "over 1k: no CLW, room to spare");
+        let over_2k = tier(both(), TierFacts { left: 2000, ..carrying });
+        assert_eq!((over_2k.capped, over_2k.discard), (vec![T_CSW, T_CLW, T_NEUT], vec![]), "over 2k: CCW only");
+        let off = cure_tier_of(&Stock { candidates: both(), ..Stock::default() }, &tier_facts(100_000, 2), 0, 0, T_KINDS);
+        assert_eq!(off, CureTier::default(), "0 = off");
+    }
+
+    /// Owner, 2026-11-30 ("only if there are spare slots, otherwise discard"); review of
+    /// 48e12f72 (P2, 1): with no room for the replacement, the fewest stacks go, the
+    /// least worth first, and only their weight is counted.
+    #[test]
+    fn only_the_stacks_the_replacement_needs_go() {
+        let ccw = || vec![tier_potion(5, T_CCW, 230, 5)];
+        let short = TierFacts { slots: 0, lesser: vec![stack(4, T_CLW, 4), stack(2, T_NEUT, 8), stack(1, T_CSW, 40)], ..tier_facts(3000, 2) };
+        assert_eq!(tier(ccw(), short.clone()).discard, vec![4], "one slot: the CLW stack");
+        let behind = TierFacts { slots: -1, ..short.clone() };
+        assert_eq!(tier(ccw(), behind).discard, vec![4, 2], "two slots: CLW, then Neutralize Poison");
+        // Two CCW weigh 8, 6 more than is left: the CLW stack frees only 4, the
+        // Neutralize Poison alone 8 (review of 24a9dbdc, P2, 1: any subset, not a prefix).
+        let heavy = TierFacts { weight: 2, ..short.clone() };
+        assert_eq!(tier(ccw(), heavy).discard, vec![2], "one stack that frees enough, not two");
+        let heavier = TierFacts { weight: -10, ..short.clone() };
+        assert_eq!(tier(ccw(), heavier).discard, vec![1], "one heavy CSW stack before two lighter ones");
+        let light = TierFacts { weight: -3, lesser: vec![stack(4, T_CLW, 4), stack(2, T_NEUT, 8), stack(1, T_CSW, 5)], ..short.clone() };
+        assert_eq!(tier(ccw(), light).discard, vec![4, 2], "no single stack frees enough: the least worth pair");
+        let hopeless = TierFacts { weight: -100, ..short.clone() };
+        let t = tier(ccw(), hopeless);
+        assert!(t.discard.is_empty() && t.capped == vec![T_CSW, T_CLW], "no fit: nothing goes, the fallback stays");
+        // Review of badd525b (P3): no cutoff; a heavy stack past the 16th is found.
+        let mut many: Vec<LesserStack> = (0..20).map(|i| stack(i, T_CLW, 1)).collect();
+        many.push(stack(30, T_CSW, 50));
+        let crowded = TierFacts { weight: -20, lesser: many, ..short.clone() };
+        assert_eq!(tier(ccw(), crowded).discard, vec![30], "the one heavy stack at the end");
+        let clw_tier = TierFacts { left: 1500, slots: 0, lesser: vec![stack(2, T_CSW, 4), stack(4, T_CLW, 4)], ..tier_facts(0, 2) };
+        assert_eq!(tier(ccw(), clw_tier).discard, vec![4], "over 1k only CLW may go");
+    }
+
+    /// Reviews of df3b50ff (P2, 1) and 48e12f72 (P2, 3): not covered, the lesser kinds
+    /// keep the copies of the plan that fills the most: two CSW in the one slot a CCW
+    /// would take.
+    #[test]
+    fn the_fallback_fills_the_reserve_in_the_room_left() {
+        let wares = vec![tier_potion(5, T_CCW, 230, 1), tier_potion(5, T_CSW, 80, 1), tier_potion(5, T_CLW, 20, 9)];
+        let one_ccw = tier(wares, tier_facts(3000, 3));
+        assert_eq!(one_ccw.capped, vec![T_CSW, T_CLW]);
+        assert_eq!(one_ccw.allow, vec![(1, 1), (2, 1)], "the only CSW, and one CLW for the last copy");
+        assert!(one_ccw.discard.is_empty(), "no replacement covers the reserve");
+        let one_slot = TierFacts { slots: 1, ..tier_facts(3000, 2) };
+        let t = tier(vec![tier_potion(5, T_CCW, 230, 1), tier_potion(5, T_CSW, 80, 5)], one_slot);
+        assert_eq!(t.allow, vec![(1, 2)], "two CSW fill the reserve in one slot");
+        assert!(t.capped.contains(&T_CCW), "and no CCW takes that slot first (review of 24a9dbdc, P2, 3)");
+        let home_ccw = TierFacts { slots: 1, ..tier_facts(3000, 2) };
+        let t = tier(vec![tier_potion(7, T_CCW, 0, 1), tier_potion(5, T_CSW, 80, 5)], home_ccw);
+        let mut stock = Stock { candidates: vec![tier_potion(7, T_CCW, 0, 1), tier_potion(5, T_CSW, 80, 5)], ..Stock::default() };
+        tier_stock(&mut stock, &t, &[]);
+        assert_eq!(stock.candidates.iter().map(|c| c.qty).collect::<Vec<_>>(), vec![0, 2], "the Home CCW is not withdrawn");
+        // Review of badd525b (P2): over 1k, a CLW-only plan blocks the Home CSW too.
+        let wares = vec![tier_potion(7, T_CSW, 0, 1), tier_potion(5, T_CLW, 20, 2)];
+        let t = tier(wares.clone(), TierFacts { left: 1500, slots: 1, ..tier_facts(0, 2) });
+        let mut stock = Stock { candidates: wares, ..Stock::default() };
+        tier_stock(&mut stock, &t, &[]);
+        assert_eq!(stock.candidates.iter().map(|c| c.qty).collect::<Vec<_>>(), vec![0, 2], "two CLW, the CSW skipped");
+        assert!(t.capped.contains(&T_CSW) && t.capped.contains(&T_CCW));
+        let roomy = tier(vec![tier_potion(5, T_CCW, 230, 1), tier_potion(5, T_CSW, 80, 5)], tier_facts(3000, 2));
+        assert!(!roomy.capped.contains(&T_CCW) && roomy.allow == vec![(1, 1)], "with room, CCW first and one CSW");
+        let sold_out = tier(vec![tier_potion(5, T_CCW, 230, 0), tier_potion(5, T_CSW, 80, 5)], tier_facts(3000, 2));
+        assert_eq!(sold_out.allow, vec![(1, 2)], "no CCW: two CSW");
+    }
+
+    /// Review of 30a5f200 (P2, 1): the allowance goes to the offers the count found
+    /// acquirable, not to the first in stock order: a Black Market CSW past its budget
+    /// gets none, the Home's free copy keeps it.
+    #[test]
+    fn the_allowance_goes_to_the_acquirable_offer() {
+        let wares = vec![tier_potion(6, T_CSW, 900, 3), tier_potion(7, T_CSW, 0, 1)];
+        let t = tier(wares.clone(), TierFacts { market: 500, ..tier_facts(3000, 1) });
+        assert_eq!(t.allow, vec![(1, 1)], "the Home's copy");
+        let mut stock = Stock { candidates: wares, ..Stock::default() };
+        tier_stock(&mut stock, &t, &[]);
+        assert_eq!(stock.candidates.iter().map(|c| c.qty).collect::<Vec<_>>(), vec![0, 1]);
+    }
+
+    /// Reviews of df3b50ff (P2, 2) and 30a5f200 (P2, 2): only what the visit can
+    /// acquire counts: the Black Market's own budget, the weight and the pack slots past
+    /// the departure room, and a Home move.
+    #[test]
+    fn only_an_acquirable_replacement_counts() {
+        let market = TierFacts { market: 500, ..tier_facts(5000, 2) };
+        assert_eq!(tier(vec![tier_potion(6, T_CCW, 900, 5)], market).capped.len(), 2, "the Black Market budget cannot pay");
+        let home = vec![tier_potion(7, T_CCW, 0, 2)];
+        assert_eq!(tier(home.clone(), tier_facts(2000, 2)).capped.len(), 3, "the Home's copies, with a move left");
+        assert_eq!(tier(home, TierFacts { home_moves: 0, ..tier_facts(2000, 2) }).capped.len(), 2, "no Home move left");
+        // Review of 24a9dbdc (P2, 2): each Home stack takes a move.
+        let two_stacks = vec![crate::borg_town_stock::Candidate { slot: 1, ..tier_potion(7, T_CCW, 0, 1) },
+            crate::borg_town_stock::Candidate { slot: 2, ..tier_potion(7, T_CCW, 0, 1) }];
+        assert_eq!(tier(two_stacks.clone(), TierFacts { home_moves: 1, ..tier_facts(2000, 2) }).capped.len(), 2, "one move, one stack");
+        assert_eq!(tier(two_stacks, TierFacts { home_moves: 2, ..tier_facts(2000, 2) }).capped.len(), 3, "two moves, both stacks");
+        // One free slot and a two-slot departure room: one past it short; one lesser
+        // stack going leaves no slot for a new CCW stack, two do.
+        let full = TierFacts { slots: -1, lesser: vec![stack(3, T_CLW, 4)], ..tier_facts(5000, 2) };
+        assert!(tier(vec![tier_potion(5, T_CCW, 230, 5)], full.clone()).discard.is_empty(), "the new stack still does not fit");
+        let two = TierFacts { lesser: vec![stack(3, T_CLW, 4), stack(5, T_CLW, 4)], ..full.clone() };
+        assert_eq!(tier(vec![tier_potion(5, T_CCW, 230, 5)], two).discard, vec![3, 5], "two stacks free the slot");
+        let stacking = crate::borg_town_stock::Candidate { slots_cost: 0, ..tier_potion(5, T_CCW, 230, 5) };
+        assert_eq!(tier(vec![stacking], full).discard, vec![3], "a copy that stacks needs only the room the pack lacks");
+    }
+
+    /// #1574: the capped kinds keep only their allowance, and an urgent purchase keeps
+    /// its copies; other kinds are untouched.
+    #[test]
+    fn the_tier_caps_the_candidates() {
+        let mut stock = Stock { candidates: vec![tier_potion(5, T_CSW, 80, 3), tier_potion(6, T_CSW, 240, 3),
+            tier_potion(5, T_CLW, 20, 4), tier_potion(5, T_CCW, 230, 1)], ..Stock::default() };
+        let tier = CureTier { capped: vec![T_CSW, T_CLW], allow: vec![(0, 2)], discard: Vec::new() };
+        tier_stock(&mut stock, &tier, &[2]);
+        let qty: Vec<i32> = stock.candidates.iter().map(|c| c.qty).collect();
+        assert_eq!(qty, vec![2, 0, 4, 1], "two CSW at the first shop; the urgent CLW stays; CCW untouched");
+    }
+
+    /// #1574 (owner, 2026-11-30: "what is left"): the Phase Door and Recall copies a
+    /// reserve still lacks are paid first, at the cheapest shop offering them.
+    #[test]
+    fn the_staples_still_lacking_come_off_the_gold_left() {
+        use crate::borg_town_stock::Candidate;
+        let scroll = |shop: u8, price: i32, carried: i32| Candidate { shop, slot: 0, kind: 9, tval: TV_SCROLL as u8, sval: 9,
+            price, qty: 10, weight: 5, slots_cost: 0, stack_count: carried, class: 1 };
+        let stock = Stock { candidates: vec![scroll(5, 20, 1), scroll(1, 15, 1), scroll(7, 0, 1)], ..Stock::default() };
+        assert_eq!(staple_shortfall_cost(&stock, TV_SCROLL, 9, 5), 4 * 15, "four lacking at the cheaper shop, not the Home");
+        assert_eq!(staple_shortfall_cost(&stock, TV_SCROLL, 9, 1), 0, "the reserve is carried");
+        assert_eq!(staple_shortfall_cost(&stock, TV_SCROLL, 8, 5), 0, "nobody sells it");
     }
 
     /// #1511 (review of 2ebe873d, P1): the cap is on the candidates, so the live
