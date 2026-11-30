@@ -477,6 +477,10 @@ borg_param_town_stat_trade_floor: 1
 # kinds, the refused stat trades, an Unlight class's Light scroll and torch)
 # across the shop, the pack and Home, and the floor. Shipped on (RULES 28).
 borg_param_town_refused_kind_policy: 1
+# #1572: a weapon-enchant scroll (To-Hit, To-Dam, *Enchant Weapon*) is neither
+# bought nor kept while the enchanter has no target for it in the current weapon,
+# launcher, swap weapon or ammo; a carried or stored copy is sold or dropped.
+borg_param_town_weapon_enchant_targets: 1
 # #1373, #1374: drink a known Potion of Experience, and a known Potion of
 # *Enlightenment* (which then also leaves the never-used kinds), on purpose.
 # Shipped on (RULES 28).

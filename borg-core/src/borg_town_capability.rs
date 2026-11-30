@@ -372,11 +372,73 @@ fn stat_trade_refused(st: &BorgState, tval: u32, sval: i32) -> bool {
 /// Unlight class (the Necromancer, the only `PF_UNLIGHT` class in class.txt),
 /// a Wooden Torch or a Scroll of Light (#1273). It does not read the stack's
 /// knowledge: a caller asks it of a known kind.
+/// borg-reborn-rs (#1572): under `town_weapon_enchant_targets`, also a
+/// weapon-enchant scroll (To-Hit, To-Dam, *Enchant Weapon*) while nothing in
+/// the kit is a target the enchanter would read it on.
 pub(crate) fn refused_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
     worthless(tval, sval)
         || stat_trade_refused(st, tval, sval)
         || (param(Param::town_refused_kind_policy) != 0
             && unlight_refused(st.borg.tr(BI_CLASS), &st.item_val, tval, sval))
+        || untargeted_weapon_enchant(st, tval, sval)
+}
+
+/// borg-reborn-rs (#1572): a weapon-enchant scroll (object.txt: Enchant
+/// Weapon To-Hit, `ENCHANT:TOHIT`; To-Dam, `ENCHANT:TODAM`; *Enchant
+/// Weapon*, `ENCHANT:TOBOTH`) with no target in the current weapon, launcher,
+/// swap weapon or ammo: the town neither buys nor keeps one for a possible
+/// later upgrade, and a copy in the pack or Home is sold or dropped. Only the
+/// target is read, not the gates that delay a read (blindness, confusion, the
+/// level timer, light), so a scroll with a target is kept until it can be
+/// read. *Enchant Weapon* is judged at the target it grants, as if held
+/// (review of #1575), to hit or to dam.
+/// borg-reborn-rs (#1579): and the armour scrolls (Enchant Armour,
+/// `ENCHANT:TOAC`; *Enchant Armour*, judged as if held) while no worn armour
+/// is a target of `borg_enchant_to_a`, so a weapon target that turns the
+/// shared enchantment row on gives them no value.
+fn untargeted_weapon_enchant(st: &BorgState, tval: u32, sval: i32) -> bool {
+    use crate::borg_item_enchant::{armour_enchant_target, star_weapon_enchant_target, weapon_enchant_target};
+    param(Param::town_weapon_enchant_targets) != 0
+        && weapon_enchant_without_target(&st.item_val, tval, sval, |scroll| match scroll {
+            WeaponScroll::ToHit => weapon_enchant_target(st, true),
+            WeaponScroll::ToDam => weapon_enchant_target(st, false),
+            WeaponScroll::Star => star_weapon_enchant_target(st),
+            WeaponScroll::Armour => armour_enchant_target(st, false),
+            WeaponScroll::StarArmour => armour_enchant_target(st, true),
+        })
+}
+
+/// borg-reborn-rs (#1572, #1579): the enchant scroll kinds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum WeaponScroll { ToHit, ToDam, Star, Armour, StarArmour }
+
+/// borg-reborn-rs (#1572): `untargeted_weapon_enchant` with the target test
+/// given (`target(kind)`); any other kind is not refused here.
+fn weapon_enchant_without_target(
+    iv: &crate::borg_item_val::ItemValState, tval: u32, sval: i32, target: impl Fn(WeaponScroll) -> bool,
+) -> bool {
+    if tval != TV_SCROLL || sval < 0 { return false; }
+    let kind = if sval == iv.sv_scroll_enchant_weapon_to_hit { WeaponScroll::ToHit }
+        else if sval == iv.sv_scroll_enchant_weapon_to_dam { WeaponScroll::ToDam }
+        else if sval == iv.sv_scroll_star_enchant_weapon { WeaponScroll::Star }
+        else if sval == iv.sv_scroll_enchant_armor { WeaponScroll::Armour }
+        else if sval == iv.sv_scroll_star_enchant_armor { WeaponScroll::StarArmour }
+        else { return false };
+    !target(kind)
+}
+
+/// borg-reborn-rs (#1572, review of #1575, #1579): is the shared enchantment
+/// row worth anything? C's test is the three need traits; under
+/// `town_weapon_enchant_targets` it is the enchanters' own targets
+/// (`targets`: a plain or star scroll's, weapon or armour), so a swap weapon
+/// that is the only target gives its scroll a value and a need with no
+/// target gives none. Each scroll kind is refused without its own target
+/// (`untargeted_weapon_enchant`), so the row a weapon target turns on gives
+/// an armour scroll nothing, and the other way round.
+fn enchant_row_wanted(needs: [i32; 3], policy: bool, targets: impl FnOnce() -> bool) -> bool {
+    let [armour, to_hit, to_dam] = needs;
+    if !policy { return armour + to_hit + to_dam > 0; }
+    targets()
 }
 
 /// borg-reborn-rs (#1375): an Unlight class (class.txt: `PF_UNLIGHT`, the
@@ -2099,6 +2161,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             (STAPLE_FOOD, free(Param::town_staple_food), RATION_NUTRITION * UNIT),
             (STAPLE_LIGHT, if lantern { 0 } else { free(Param::town_staple_light) }, cfg(BORG_TOWN_LIGHT_TURNS).max(1) * UNIT)] {
             let (w, d) = row(copies, units);
+            let d = if id == STAPLE_FOOD { food_knee_demand(d, food_demand) } else { d };
             curve(id, w, d);
         }
     } else if count > STAPLE_LIGHT {
@@ -2196,7 +2259,17 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         curve(DIG, 0, support_demand);
     }
     curve(CURSE, if t(BI_FIRST_CURSED) > 0 { cfg(BORG_TOWN_W_RESTORE) * UNIT } else { 0 }, -UNIT);
-    curve(ENCHANT, if t(BI_NEED_ENCHANT_TO_A) + t(BI_NEED_ENCHANT_TO_H) + t(BI_NEED_ENCHANT_TO_D) > 0 { cfg(BORG_TOWN_W_SUPPORT) * UNIT } else { 0 }, UNIT);
+    // borg-reborn-rs (#1572, review of #1575): the weapon part follows the enchanter's targets.
+    let enchant_wanted = enchant_row_wanted(
+        [t(BI_NEED_ENCHANT_TO_A), t(BI_NEED_ENCHANT_TO_H), t(BI_NEED_ENCHANT_TO_D)].map(|n| n as i32),
+        param(Param::town_weapon_enchant_targets) != 0,
+        || {
+            use crate::borg_item_enchant::{armour_enchant_target, star_weapon_enchant_target, weapon_enchant_target};
+            weapon_enchant_target(st, true) || weapon_enchant_target(st, false) || star_weapon_enchant_target(st)
+                || armour_enchant_target(st, false) || armour_enchant_target(st, true)
+        },
+    );
+    curve(ENCHANT, if enchant_wanted { cfg(BORG_TOWN_W_SUPPORT) * UNIT } else { 0 }, UNIT);
     curve(RECHARGE, cfg(BORG_TOWN_W_SUPPORT) * UNIT, -UNIT);
     curve(RECHARGE_TARGET, 0, UNIT);
     for (cap, resistance) in [(FIRE, BI_RFIRE), (COLD, BI_RCOLD), (RESPOIS, BI_RPOIS), (ACID, BI_RACID), (ELEC, BI_RELEC)] {
@@ -4172,6 +4245,12 @@ mod tests {
         assert_eq!(food_curve(3, 2 * UNIT, 150), (3 * ready, -(RATION_NUTRITION * ready)));
         assert_eq!(food_curve(3, 8 * UNIT, 150), (3 * 12 * UNIT, RATION_NUTRITION * 12 * UNIT));
         assert_eq!(scale_percent(20_000, 150), 30_000, "the light goal: 20,000 reserve turns become 30,000");
+        // #1564 (re-review of 8843324a, P2): a trip of exactly five rations
+        // (borg_town_trip_turns 15000 at 3000 a ration) is the floor, as one
+        // turn shorter is; a sixth ration's worth is a curve.
+        assert_eq!(food_curve(3, 5 * UNIT, 100), food_curve(3, 5 * UNIT - 1, 100));
+        assert_eq!(food_curve(3, 5 * UNIT, 100), (3 * READY_FOOD * UNIT, -(RATION_NUTRITION * READY_FOOD * UNIT)));
+        assert!(food_curve(3, 5 * UNIT + 1, 100).1 > 0);
     }
     #[test]
     fn food_uses_actual_nutrition_and_crunch_is_only_a_message() {
@@ -4195,6 +4274,51 @@ mod tests {
         // a fill-to level at or under the hungry grade adds nothing
         assert!(effect_supply(&[(EF_NOURISH as u16, 3, 15)], 20, 1000).is_empty());
         assert!(effect_supply(&[(EF_NOURISH as u16, 3, 10)], 20, 1000).is_empty());
+    }
+    /// #1564: the food floor counts Remove Hunger scrolls and food together.
+    /// Five scrolls (35 nutrition each when read Hungry) cover the five-ration
+    /// floor, so a ration on offer adds nothing; four leave a gap that one ration
+    /// closes, and a second adds nothing. With no food at all, a ration is worth
+    /// its share of the floor.
+    #[test]
+    fn remove_hunger_scrolls_cover_the_food_floor_before_rations_are_bought() {
+        let scroll = effect_supply(&[(EF_NOURISH as u16, 3, 50)], 20, 1000)[0].1;
+        let ration = effect_supply(&[(EF_NOURISH as u16, 0, 30)], 20, 1000)[0].1;
+        let mut m = staple_model();
+        let (w_food, demand) = food_curve(3, 2 * UNIT, 100);
+        m.curves[FOOD] = [FOOD as i64, w_food, demand, 0, 0];
+        let buy = |m: &Model| m.gain(&[(FOOD, ration)]);
+        assert!(buy(&m) > 0, "no food and no scrolls: a ration is needed");
+        m.curves[FOOD][3] = 5 * scroll;
+        assert_eq!(buy(&m), 0, "five scrolls cover the floor: no ration");
+        m.curves[FOOD][3] = 4 * scroll;
+        assert!(buy(&m) > 0, "four scrolls leave a gap");
+        m.curves[FOOD][3] += ration;
+        assert_eq!(buy(&m), 0, "one ration closes it");
+        // Review of 08f40938, P2: with the shipped knee (town_staple_food 4,
+        // town_staple_decay_percent 80) the floor is still physical: four
+        // scrolls and a Hard Biscuit (10) are 150, so a biscuit or a ration on
+        // offer adds nothing; three scrolls and a biscuit (115) still buy.
+        let biscuit = effect_supply(&[(EF_NOURISH as u16, 0, 10), (EF_CRUNCH as u16, 0, 0)], 20, 1000)[0].1;
+        // A record scored before (the knee at four copies) replays as scored: 144,
+        // so a biscuit was worth buying then.
+        m.curves[STAPLE_FOOD] = [STAPLE_FOOD as i64, knee_row(80, ration), -4 * ration, 0, 0];
+        m.curves[FOOD][3] = 4 * scroll + biscuit;
+        assert_eq!(decayed(150 * UNIT, 4 * ration, ration, 80), 144 * UNIT, "the knee alone credits 144");
+        assert!(m.gain(&[(FOOD, biscuit)]) > 0, "an older record keeps its knee");
+        // The live model starts the knee at the floor.
+        assert_eq!(food_knee_demand(-4 * ration, demand), demand);
+        assert_eq!(food_knee_demand(-6 * ration, demand), -6 * ration, "more free copies than the floor stay");
+        assert_eq!(food_knee_demand(-4 * ration, 10 * ration), -4 * ration, "past the floor: the knee as set");
+        assert_eq!(food_knee_demand(UNIT, demand), UNIT, "no knee stays off");
+        m.curves[STAPLE_FOOD][2] = food_knee_demand(-4 * ration, demand);
+        assert_eq!(m.gain(&[(FOOD, biscuit)]), 0, "the floor is met: no biscuit");
+        assert_eq!(buy(&m), 0, "the floor is met: no ration");
+        m.curves[FOOD][3] = 3 * scroll + biscuit;
+        assert!(buy(&m) > 0, "115 of 150: a ration");
+        // Past the floor (a long trip's positive demand) the knee decays as before.
+        m.curves[FOOD] = [FOOD as i64, w_food, 10 * ration, 6 * ration, 0];
+        assert!(m.value(FOOD, &m.curves[FOOD].clone(), 6 * ration) < coverage(&m.curves[FOOD], 6 * ration));
     }
     #[test]
     fn replenishment_competes_with_existing_and_substitute_stock() {
@@ -4941,11 +5065,22 @@ fn first_cure_count() -> i64 { i64::from(param(Param::town_first_cure)).max(0) }
 fn food_curve(w_food: i64, rations: i64, percent: i32) -> (i64, i64) {
     let rations = scale_percent(rations, percent);
     let ready = scale_percent(READY_FOOD * UNIT, percent);
-    if rations < ready {
+    // #1564 (re-review of 8843324a, P2): five rations exactly is still the floor.
+    if rations <= ready {
         (w_food * ready, -(RATION_NUTRITION * ready))
     } else {
         (w_food * rations, RATION_NUTRITION * rations)
     }
+}
+
+/// borg-reborn-rs (#1564, review of 08f40938, P2; re-review of 8843324a, P1): the
+/// food knee's demand (its free copies, negative) starts no lower than the food
+/// floor while the floor is a requirement, so the floor is met in physical
+/// nutrition: four Remove Hunger scrolls and a Hard Biscuit (150) meet the
+/// five-ration floor, not 144 of it. Set in the live model, so a recorded model
+/// replays with the knee it was scored with.
+fn food_knee_demand(knee: i64, food_demand: i64) -> i64 {
+    if knee < 0 && food_demand < 0 { knee.min(food_demand) } else { knee }
 }
 
 fn scale_percent(value: i64, percent: i32) -> i64 {
@@ -5068,6 +5203,50 @@ mod recall_value_tests {
         assert!(!refused(necromancer, &iv, TV_SCROLL, 5), "any other scroll");
         assert!(!refused(necromancer, &iv, TV_POTION, 17), "a potion of the same sval");
         assert!(!refused(mage, &iv, TV_SCROLL, 17) && !refused(mage, &iv, TV_LIGHT, 2), "a class that sees by light");
+    }
+
+    /// #1572: a weapon-enchant scroll is refused only while its own kind has
+    /// no target; the other kinds and Enchant Armour do not count.
+    #[test]
+    fn a_weapon_enchant_scroll_is_refused_only_without_a_target_for_its_kind() {
+        use super::{weapon_enchant_without_target as refused, WeaponScroll};
+        use crate::headers::list_tvals_h::{TV_POTION, TV_SCROLL};
+        let mut iv = kinds();
+        (iv.sv_scroll_enchant_weapon_to_hit, iv.sv_scroll_enchant_weapon_to_dam) = (20, 21);
+        (iv.sv_scroll_star_enchant_weapon, iv.sv_scroll_enchant_armor) = (22, 23);
+        let none = |_| false;
+        let only = |kind: WeaponScroll| move |k| k == kind;
+        assert!(refused(&iv, TV_SCROLL, 20, none) && refused(&iv, TV_SCROLL, 21, none)
+            && refused(&iv, TV_SCROLL, 22, none), "no target: all three go");
+        assert!(!refused(&iv, TV_SCROLL, 20, only(WeaponScroll::ToHit)) && refused(&iv, TV_SCROLL, 21, only(WeaponScroll::ToHit)),
+            "a to-hit target keeps To-Hit only");
+        assert!(refused(&iv, TV_SCROLL, 20, only(WeaponScroll::ToDam)) && !refused(&iv, TV_SCROLL, 21, only(WeaponScroll::ToDam)),
+            "a to-dam target keeps To-Dam only");
+        assert!(!refused(&iv, TV_SCROLL, 22, only(WeaponScroll::Star)) && refused(&iv, TV_SCROLL, 20, only(WeaponScroll::Star)),
+            "a target only above the plain-scroll target keeps *Enchant Weapon* alone");
+        iv.sv_scroll_star_enchant_armor = 24;
+        assert!(refused(&iv, TV_SCROLL, 23, none) && refused(&iv, TV_SCROLL, 24, none), "#1579: armour scrolls without a target go");
+        let weapons = |k: WeaponScroll| matches!(k, WeaponScroll::ToHit | WeaponScroll::ToDam | WeaponScroll::Star);
+        assert!(refused(&iv, TV_SCROLL, 23, weapons) && !refused(&iv, TV_SCROLL, 20, weapons),
+            "#1579: a weapon-only kit keeps no Enchant Armour");
+        assert!(!refused(&iv, TV_SCROLL, 23, only(WeaponScroll::Armour)) && refused(&iv, TV_SCROLL, 24, only(WeaponScroll::Armour)),
+            "an armour target at the plain target keeps Enchant Armour");
+        assert!(!refused(&iv, TV_POTION, 20, none), "a potion of the same sval");
+        let unknown = crate::borg_item_val::ItemValState { sv_scroll_enchant_weapon_to_hit: -1, ..kinds() };
+        assert!(!refused(&unknown, TV_SCROLL, -1, none), "an unresolved kind is never matched");
+    }
+
+    /// #1572 (review of #1575): under the switch the enchantment row follows
+    /// the enchanter's weapon targets, not the weapon need traits; the armour
+    /// need still turns it on.
+    #[test]
+    fn the_enchantment_row_follows_the_weapon_targets_under_the_switch() {
+        use super::enchant_row_wanted as wanted;
+        assert!(!wanted([0, 0, 0], false, || true) && wanted([0, 3, 0], false, || false), "off: C's need traits");
+        assert!(wanted([0, 0, 0], true, || true), "a swap weapon is the only target: the row is on");
+        assert!(!wanted([0, 3, 5], true, || false), "a weapon need with no target: off");
+        assert!(!wanted([4, 0, 0], true, || false), "#1579: an armour need with no target: off");
+        assert!(wanted([4, 0, 0], false, || false), "off: the armour need still counts");
     }
 
     /// #1374 (review): *Enlightenment* is worth a drink in town only while
