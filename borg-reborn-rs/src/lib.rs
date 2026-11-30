@@ -1,7 +1,7 @@
 //! The Angband Borg reborn.
 //!
 //! An automatic player for Angband 4.2.6, linked into upstream's own Borg
-//! seam (`do_cmd_borg`, `inkey_hack`) by our build (docs/SPEC.md §3,
+//! seam (`do_cmd_pborg`, `inkey_hack`) by our build (docs/SPEC.md §3,
 //! docs/ENGINE.md). The layers this crate holds or will hold are described
 //! in `docs/ARCHITECTURE.md`:
 //!
@@ -47,7 +47,7 @@ pub mod world;
 pub const BORG_NAME: &str = "borg-reborn-rs";
 
 /// The upstream Angband commit every Borg in the family plays.
-pub const ENGINE_PIN: &str = "574b618c3bfec595f3503a58f8e488b1c4ae3a46";
+pub const ENGINE_PIN: &str = "c14fa18b0c94c29904ce834f243a5d2af1152935";
 
 #[cfg(test)]
 mod tests {

@@ -420,6 +420,71 @@ pub fn solve_cash(groups: &[Group], limits: &Limits, gold_weight: i64) -> Soluti
     }
 }
 
+/// borg-reborn-rs (#1577): as [`solve_cash`], with no weight limit and the
+/// whole basket's carry cost (`borg_town_carry::Load`) subtracted from its
+/// value: a single-group change is taken while it raises value less the cash
+/// loss less the carry cost, from the cash solution and from an empty basket,
+/// and the better of the two is kept. So a valuable supply still wins when it
+/// slows the Borg, and a low-value spare loses to the lighter kit. The value
+/// reported is that objective; `optimal` is not claimed while the load costs
+/// anything (the dual ignores it).
+pub fn solve_load(groups: &[Group], limits: &Limits, gold_weight: i64, load: &crate::borg_town_carry::Load) -> Solution {
+    let free = Limits { weight: i64::MAX, ..*limits };
+    let base = solve_cash(groups, &free, gold_weight);
+    let cash = Cash { gold: limits.gold.max(0), weight: gold_weight.max(0) };
+    let gold = limits.gold.max(0);
+    let slot_limit = limits.pack_slots.max(0);
+    let objective = |chosen: &[usize]| -> (i64, i64) {
+        let (gross, c, _, w) = totals(groups, chosen);
+        let picks = chosen.iter().enumerate().flat_map(|(g, &o)| groups[g].options[o].picks.iter().copied());
+        let carried = load.cost(w, picks);
+        (gross - cash.loss(c) - carried, carried)
+    };
+    let improve = |mut chosen: Vec<usize>| -> Vec<usize> {
+        // Each change raises the objective strictly, so the loop ends.
+        loop {
+            let (now, _) = objective(&chosen);
+            let (_, c, s, _) = totals(groups, &chosen);
+            let mut pick: Option<(usize, usize, (i64, i64, i32))> = None;
+            for g in 0..chosen.len() {
+                let o = chosen[g];
+                let cur = &groups[g].options[o];
+                for (j, alt) in groups[g].options.iter().enumerate() {
+                    let (nc, ns) = (c - cur.cost + alt.cost, s - cur.slots + alt.slots);
+                    if j == o || nc > gold || ns > slot_limit { continue; }
+                    chosen[g] = j;
+                    let (next, _) = objective(&chosen);
+                    chosen[g] = o;
+                    let key = (next - now, -(alt.cost - cur.cost), -(alt.slots - cur.slots));
+                    if key.0 > 0 && pick.is_none_or(|(_, _, k)| key > k) { pick = Some((g, j, key)); }
+                }
+            }
+            let Some((g, j, _)) = pick else { break };
+            chosen[g] = j;
+        }
+        chosen
+    };
+    let from_cash = improve(base.chosen.clone());
+    let from_empty = improve(vec![0; groups.len()]);
+    let chosen = if objective(&from_empty).0 > objective(&from_cash).0 { from_empty } else { from_cash };
+    let (value, carried) = objective(&chosen);
+    let (_, cost, slots, weight) = totals(groups, &chosen);
+    Solution {
+        chosen,
+        value,
+        cost,
+        slots,
+        weight,
+        lambda: base.lambda,
+        bound: base.bound,
+        optimal: base.optimal && carried == 0 && value >= base.bound,
+        gold_exact: base.gold_exact,
+        slots_met: slots <= limits.pack_slots,
+        weight_met: true,
+        weight_repaired: false,
+    }
+}
+
 /// Build the groups from the stock, after the budget's urgent needs.
 ///
 /// * An option's Black Market copies may spend the configured percentage of
@@ -1005,6 +1070,32 @@ mod tests {
     /// A value table: `cap` copies, `per` each (flat then capped).
     fn capped(cap: i32, per: i64) -> impl Fn(&Candidate, i32) -> i64 {
         move |_, n| per * i64::from(n.min(cap))
+    }
+
+    /// #1103 (review of #1112, F2): the purse threshold across the urgent and
+    /// the ordinary path in one stock. A level-12 Borg (threshold 4800) whose only
+    /// poison cure is at the Black Market, beside an ordinary Black Market ware:
+    /// at 1000 gold the urgent cure is bought and the ordinary ware is not in the
+    /// solver's tables; at 5000 both are.
+    #[test]
+    fn the_threshold_closes_the_ordinary_black_market_buy_and_not_the_urgent_one() {
+        use crate::borg_town_budget::{black_market_share, urgent_market_allows};
+        use crate::borg_town_usefulness::Need;
+        let t = town([&[], &[], &[], &[], &[], &[], &[item(4, 1, 225), item(1, 2, 60)], &[]]);
+        let s = build(&t, &[]);
+        let plan = |gold: i64| {
+            let f = Facts { gold, pack_capacity: 23, home_capacity: 24, carry: 2000, weight: 0 };
+            let mut b = Budget::build_with_reserve(&f, &s, &[Need::Poison], 0, |c| {
+                if urgent_market_allows(c, gold, 500, 60) && c.kind == 4 { vec![Need::Poison] } else { Vec::new() }
+            });
+            b.black_market_reserve = 500;
+            b.black_market_percentage = black_market_share(60, gold, 12, 6000, 100);
+            let ordinary = groups(&s, &b, 10, |_| None, capped(4, 50)).iter().flat_map(|g| &g.options)
+                .flat_map(|o| &o.picks).any(|&(i, _)| s.candidates[i].kind == 1);
+            (b.urgent.len(), b.unmet.len(), ordinary)
+        };
+        assert_eq!(plan(1000), (1, 0, false), "the urgent cure is bought, the ordinary ware is not offered");
+        assert_eq!(plan(5000), (1, 0, true), "above the threshold both are");
     }
 
     /// The cap closes before the 1x copies run out: the 3x price is

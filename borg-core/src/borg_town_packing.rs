@@ -22,7 +22,12 @@ pub fn quiver_units(st: &BorgState) -> i64 {
 }
 pub fn reserved(st: &BorgState) -> i32 {
     let block = i64::from(crate::engine::z_info().quiver_slot_size).max(1);
-    (quiver_units(st) as u64).div_ceil(block as u64) as i32
+    slots_for_units(quiver_units(st), block)
+}
+/// obj-gear.c:pack_slots_used: the quiver's units fill whole blocks and one
+/// more slot for any remainder, whatever number of entries (stacks) hold them.
+pub fn slots_for_units(units: i64, block: i64) -> i32 {
+    (units.max(0) as u64).div_ceil(block.max(1) as u64) as i32
 }
 impl Packing {
     pub fn of(st: &BorgState, stock: &Stock) -> Self {
@@ -42,8 +47,8 @@ impl Packing {
     pub fn room(&self, class: u16) -> Option<i64> { self.classes.iter().find(|r| r[0] == i64::from(class)).map(|r| r[1]) }
     /// Do not model multiple new quiver blocks as one pack slot. Existing
     /// joins are bounded by their real capacity; other ammo classes are
-    /// conservatively bounded to one block and charged one slot. Live
-    /// execution buys one then refreshes these facts.
+    /// bounded to one block (`slots` then charges their units on the aggregate).
+    /// Live execution buys one then refreshes these facts.
     pub fn bound(&self, groups: Vec<Group>, candidates: &[Candidate]) -> Vec<Group> {
         groups.into_iter().map(|mut g| {
             if let GroupKey::Class(class) = g.key {
@@ -63,8 +68,13 @@ impl Packing {
         for &(i,n) in picks {
             let c = &candidates[i];
             match self.room(c.class) {
-                Some(room) if room > 0 => joined += i64::from(n),
-                Some(_) => { ordinary.insert(c.class); },
+                // #1622 (A3·11): the quiver's slots are charged on the aggregate
+                // units (obj-gear.c:pack_slots_used: ceil(units / block)), so a
+                // copy of an ammunition kind with no stack to join takes an empty
+                // quiver entry and costs a pack slot only where the units pass a
+                // block boundary, not an ordinary slot of its own. (More than
+                // `quiver_size` entries would spill into the pack: not modeled.)
+                Some(_) => joined += i64::from(n),
                 None if c.slots_cost > 0 => { ordinary.insert(c.class); },
                 None => {},
             }
@@ -87,6 +97,36 @@ mod tests {
         assert_eq!(p.slots(&[(0,38)],&cs),0);
         let p=Packing {block:40,used:39,classes:vec![[0,20]]};
         assert_eq!(p.slots(&[(0,1)],&cs),0);assert_eq!(p.slots(&[(0,2)],&cs),1);
+    }
+    #[test]
+    fn the_quiver_takes_slots_by_units_not_by_entries() {
+        // #1622 (A3·1): an ordinary arrow and an enchanted one are two entries and
+        // 2 units: one pack slot, as the game counts it (23 slots, 22 used).
+        assert_eq!(slots_for_units(2, 40), 1);
+        assert_eq!(slots_for_units(0, 40), 0);
+        assert_eq!(slots_for_units(40, 40), 1);
+        assert_eq!(slots_for_units(41, 40), 2);
+        // Three kinds of 30 are 90 units: three slots; of 20, two.
+        assert_eq!(slots_for_units(90, 40), 3);
+        assert_eq!(slots_for_units(60, 40), 2);
+    }
+    #[test]
+    fn a_new_ammunition_kind_fits_in_a_block_the_quiver_already_pays_for() {
+        // #1622 (A3·11): one arrow in the quiver (a 40-unit block paid), a bolt
+        // with no stack to join: 39 units are free, so 1 to 39 bolts cost no
+        // slot, and the 40th crosses into a second block.
+        let p = Packing { block: 40, used: 1, classes: vec![[0, 0]] };
+        let cs = [c(0)];
+        assert_eq!(p.slots(&[(0, 1)], &cs), 0);
+        assert_eq!(p.slots(&[(0, 39)], &cs), 0);
+        assert_eq!(p.slots(&[(0, 40)], &cs), 1);
+        // An empty quiver: the first copy opens the first block.
+        let p = Packing { block: 40, used: 0, classes: vec![[0, 0]] };
+        assert_eq!(p.slots(&[(0, 1)], &cs), 1);
+        // Two new kinds of 20 in a block with 39 free: one block between them.
+        let p = Packing { block: 40, used: 1, classes: vec![[0, 0], [1, 0]] };
+        assert_eq!(p.slots(&[(0, 20), (1, 19)], &[c(0), c(1)]), 0);
+        assert_eq!(p.slots(&[(0, 20), (1, 20)], &[c(0), c(1)]), 1);
     }
     #[test]
     fn different_ammunition_kinds_share_reserved_quiver_room_once() {

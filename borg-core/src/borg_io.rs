@@ -298,12 +298,18 @@ pub fn borg_inkey(st: &mut BorgState, take: bool) -> keycode_t {
 
 /// Forget all queued keys (`borg_flush`).
 pub fn borg_flush(st: &mut BorgState) {
+    st.fight_attack.pending_unseen.clear();
+    borg_flush_keys(st);
+}
+
+/// Clear queued input after the message parser classifies the failure.
+pub(crate) fn borg_flush_keys(st: &mut BorgState) {
     crate::borg_caution::unseen_bump_cancel_shot(st); // #781 review: command cancelled
     st.io.key_tail = st.io.key_head;
     st.io.queued_direction = 0;
     // borg-reborn-rs (#551, review of #594): the flag belongs to the queued
     // `v`; flushed with it, or the next item command would be answered `r`.
-    st.borg.fox_revert = false;
+    st.borg.shape_revert = false;
 }
 
 /// Remember a direction in case the game asks (`borg_queue_direction`).

@@ -112,20 +112,115 @@ UNIT = 1000
 W_GOLD, W_SPACE = 14, 22  # indices in the record's params (borg_h order from borg_town_plan)
 
 
-def coverage(row, amount):
-    # borg_town_capability::coverage
+def _rows(*names):
+    return {CAPS.index(n) for n in names}
+
+
+# borg_town_capability: the rows that take a tail past their requirement, and
+# the policy row that records the percents a plan was scored with (#1474).
+TAIL_POLICY = CAPS.index('tail policy') if 'tail policy' in CAPS else None
+# #1504 (review of 0498d529, P3): the multi-cure bonus is earned on the pack plus the Home
+# (Model::gain), so the audit scores a purchase against both.
+MULTI_CURE = CAPS.index('multi-cure bonus') if 'multi-cure bonus' in CAPS else None
+
+
+def held(curves, cap):
+    """The units a purchase is scored against: the pack, and for the multi-cure
+    bonus the pack plus the Home."""
+    return curves[cap][3] + (curves[cap][4] if cap == MULTI_CURE else 0)
+PREP_CCW = CAPS.index('prepared: Cure Critical Wounds')
+# Detect Invisible takes no tail since #1433 (owner, 2026-11-29), but a plan
+# recorded before took the shared one on it: the policy row says which.
+PREP_INVISIBLE = CAPS.index('prepared: detect invisible')
+INVISIBLE_UNTAILED = 1 << 40
+PREP_SHARED = _rows('prepared: poison cure', 'prepared: remove curse',
+                    'prepared: confusion cure', 'prepared: fear cure', 'prepared: Neutralize Poison')
+REQUIREMENT_TAIL = (_rows('device: attack charges', 'device: escape charges', 'device: detection charges',
+                          'device: control charges', 'first cure', 'restore stat reserve', 'identify runes',
+                          'gain experience', 'remove curse', 'recharging')
+                    | set(range(CAPS.index('strength'), CAPS.index('strength') + 5))
+                    | set(range(CAPS.index('book 0'), CAPS.index('book 0') + 9)))
+
+
+def tails_of(curves):
+    """The four tail percents of a record's policy row: [Cure Critical
+    Wounds, the other prepared rows, the rest, Detect Invisible]; zeros for a
+    record without it (an older record, or every tail off). Detect Invisible's
+    is the shared one unless the row is flagged INVISIBLE_UNTAILED (#1433)."""
+    if TAIL_POLICY is None or len(curves) <= TAIL_POLICY:
+        return (0, 0, 0, 0)
+    row = curves[TAIL_POLICY]
+    return (row[1], row[3], row[4], 0 if row[2] >= INVISIBLE_UNTAILED else row[3])
+
+
+def tail_percent(cap, tails):
+    if cap == PREP_CCW:
+        return tails[0]
+    if cap == PREP_INVISIBLE:
+        return tails[3] if len(tails) > 3 else 0
+    if cap in PREP_SHARED:
+        return tails[1]
+    if cap in REQUIREMENT_TAIL:
+        return tails[2]
+    return 0
+
+
+def coverage(row, amount, tails=(0, 0, 0, 0)):
+    # borg_town_capability::coverage_with
     if amount <= 0 or row[1] <= 0:
         return 0
     if row[2] < 0:
-        return row[1] * min(amount, -row[2]) // -row[2]
+        target = -row[2]
+        value = row[1] * min(amount, target) // target
+        percent = tail_percent(row[0], tails)
+        if amount > target and percent > 0:
+            extra = amount - target
+            value += row[1] * percent // 100 * extra // (target + extra)
+        return value
     return row[1] * amount // (amount + max(row[2], 1))
+
+
+# borg_town_capability::STAPLES: a capability with a knee row of its own sees
+# its amount `decayed` (Phase Door, oil, food, light), and so does the audit.
+KNEE_UNIT = 128
+STAPLES = {CAPS.index(c): CAPS.index(k) for c, k in (
+    ('phase', 'staple: Phase Door'), ('thrown oil', 'staple: oil'),
+    ('nutrition', 'staple: food'), ('light turns', 'staple: light'))}
+
+
+def decayed(amount, free, copy, decay):
+    # borg_town_capability::decayed
+    if copy <= 0 or amount <= free:
+        return amount
+    one = 1_000_000
+    seen = at = free
+    keep = one
+    for _ in range(200):
+        if at >= amount:
+            break
+        nxt = min(at + copy, amount)
+        keep = max(keep * decay // 100, 1)
+        seen += (nxt - at) * keep // one
+        at = nxt
+    return seen + (amount - at) * keep // one
+
+
+def value(curves, cap, amount, tails):
+    """borg_town_capability::Model::value: the coverage of `amount` on
+    capability `cap`, through its staple knee when the record has one."""
+    row = curves[cap]
+    knee = curves[STAPLES[cap]] if cap in STAPLES and STAPLES[cap] < len(curves) else None
+    if knee is not None and knee[2] < 0:
+        amount = decayed(amount, -knee[2], knee[1] // KNEE_UNIT, knee[1] % KNEE_UNIT)
+    return coverage(row, amount, tails)
 
 
 def leave_steps(path):
     """At each departure from town (plan action LEAVE), price one more copy
     of every affordable shop ware (shops 0-5) with the record's own curves:
     its marginal gain, the pack-slot burden, and the gold-retention loss
-    (borg_town_solve::Cash). The binding reason is:
+    (borg_town_solve::Cash). An estimate, not a replay of the solver; the
+    reason is the closest label, and `cash` says how much gold retention cost:
     'demand met' - no ware adds more than its slot costs;
     'gold kept'  - some ware adds value, but less than spending its price loses;
     'priced out' - the wares that add value cost more than the purse."""
@@ -138,6 +233,7 @@ def leave_steps(path):
         if r.get('paction') != 7 or 'capability_curves' not in r:
             continue
         curves, gold = r['capability_curves'], r['gold']
+        tails = tails_of(curves)
         p = r.get('configured_params') or r['params']
         w_gold, w_space = p[W_GOLD] * UNIT, p[W_SPACE] * UNIT
         free = r['limits'][1]
@@ -146,13 +242,17 @@ def leave_steps(path):
             if scope <= 5:
                 supplies[(scope, slot)].append((cap, n))
         price = {(s, w[0]): w[4] for s, ws in r['shops'] for w in ws if s <= 5}
+        # #1511 (review of 0498d529, P3): an offer the cap left none of (the model's
+        # `available` column, recorded with schema 9) is not on offer; the live solver
+        # was not given it either. A record without the column offers everything.
+        capped = {(a[0], a[1]) for a in r.get('available', []) if a[2] <= 0}
         opens = {(w[0], w[1]): w[4] for w in r.get('wares', [])}  # slots_cost: 0 joins a stack
         best = None  # (net, cap, price, cash)
         reason = 'demand met'
         for key, sup in supplies.items():
-            if key not in price:
+            if key not in price or key in capped:
                 continue
-            gain = sum(coverage(curves[c], curves[c][3] + n) - coverage(curves[c], curves[c][3]) for c, n in sup)
+            gain = sum(value(curves, c, held(curves, c) + n, tails) - value(curves, c, held(curves, c), tails) for c, n in sup)
             net = gain - w_space * opens.get(key, 1) // (max(free, 0) + 1)
             if net <= 0:
                 continue
@@ -162,7 +262,7 @@ def leave_steps(path):
                     reason = 'priced out'
                 continue
             cash = w_gold * cost // (gold - cost + 1)
-            cap = max(sup, key=lambda cn: coverage(curves[cn[0]], curves[cn[0]][3] + cn[1]) - coverage(curves[cn[0]], curves[cn[0]][3]))[0]
+            cap = max(sup, key=lambda cn: value(curves, cn[0], held(curves, cn[0]) + cn[1], tails) - value(curves, cn[0], held(curves, cn[0]), tails))[0]
             if best is None or net - cash > best[0] - best[3]:
                 best = (net, cap, cost, cash)
             reason = 'gold kept'
