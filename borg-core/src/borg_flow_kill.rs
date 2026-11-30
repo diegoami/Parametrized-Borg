@@ -903,7 +903,7 @@ fn borg_new_kill(st: &mut BorgState, r_idx: u32, y: i32, x: i32) -> i32 {
         // Note
         note(st, &[b"# Too many monsters"]);
 
-        // Pick a random monster
+        // The tracking scans visit active slots 1..nxt.
         n = engine::randint0((i32::from(st.kills.nxt) - 1) as u32) + 1;
 
         // Kill it
