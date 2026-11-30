@@ -904,7 +904,7 @@ fn zero_sale_fixture(st: &mut BorgState) {
         engine::setup_test_zero_sale(st, "zero-sale");
         crate::borg_item::borg_find_all_items(st);
         crate::borg_trait::borg_notice(st, true);
-        assert_eq!(crate::borg_town_live::home_melee_spares(), 2, "the shipped cap");
+        assert_eq!(crate::borg_town_live::home_melee_spares(), 2, "the #1448 cap this case sets (#1586 ships 0)");
         assert!(engine::player_opt(crate::headers::list_options_h::OPT_birth_no_selling), "the game's default");
         let slot = st.items.items[..wield].iter().position(artifact).expect("the Glaive of Pain in the pack");
         let item = st.items.items[slot];
