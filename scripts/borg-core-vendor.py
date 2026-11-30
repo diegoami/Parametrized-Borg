@@ -86,7 +86,8 @@ HOOKED = {
     'src/borg_flow.rs',  # #551: a Druid's flight step casts Fox Form first; #1361, #1464: carried_digger_skill restores the teleport readiness
     'build.rs',  # #328: receiving recorder integrity checker path
     'src/headers/option_h.rs',  # #328: receiving upstream player_options ABI
-    'src/headers/game_event_h.rs', 'src/headers/init_h.rs',  # #1591: the engine's c14fa18b layout (borg-rs v16's headers, until #1585 moves PIN)
+    'src/borg_fight_perm.rs',  # review of #1584: no Heroism that expires before the next action (#1604)
+    'src/borg_town_stock.rs',  # #1589: a light that gives the class no light is not counted (#1604)
 
     'Cargo.toml', 'src/borg_power.rs', 'src/borg_item_use.rs', 'src/borg_fight_defend.rs', 'src/borg_fight_attack.rs', 'src/borg_caution.rs', 'src/borg_danger.rs', 'src/borg_escape.rs', 'src/borg_recover.rs', 'src/borg_io.rs', 'src/borg_commands.rs', 'src/borg_init.rs', 'src/borg_messages.rs', 'src/borg_think.rs',
     'src/borg_messages_react.rs',  # #1213: remove the unknown-item Recall prompt exception
