@@ -6062,7 +6062,7 @@ still run on their existing paths.
 | `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1147` |
 | `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1163` |
 | `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1143` |
-| `restock_dl6_min_phase_door` | 1 | 0 (#1606) | count | 0–999 | `borg_prepared.rs:1135` |
+| `restock_dl6_min_phase_door` | 1 | 0 (#1606) | count | 0–999 | `borg_prepared.rs:1175` |
 | `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1160` |
 | `restock_dl6_min_cures` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1162` |
 | `restock_dl6_min_depth` | 6 | 6 | depth | 0–127 | `borg_prepared.rs:1132` |

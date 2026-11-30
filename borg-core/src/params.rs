@@ -505,7 +505,7 @@ parameters! {
     restock_dl2_min_fuel => (2, "count", 0, 999, "borg_prepared.rs:1147", "Minimum fuel."),
     restock_dl2_min_food => (3, "count", 0, 999, "borg_prepared.rs:1163", "Minimum food."),
     restock_dl2_min_depth => (2, "depth", 0, 127, "borg_prepared.rs:1143", "First checked depth for the restock DL2 checks."),
-    restock_dl6_min_phase_door => (1, "count", 0, 999, "borg_prepared.rs:1135", "Minimum phase door."),
+    restock_dl6_min_phase_door => (1, "count", 0, 999, "borg_prepared.rs:1175", "Minimum phase door."),
     restock_dl6_cures_until_clevel => (30, "level", 0, 50, "borg_prepared.rs:1160", "Character level at which the cures check stops."),
     restock_dl6_min_cures => (1, "count", 0, 999, "borg_prepared.rs:1162", "Minimum cures."),
     restock_dl6_min_depth => (6, "depth", 0, 127, "borg_prepared.rs:1132", "First checked depth for the restock DL6 checks."),

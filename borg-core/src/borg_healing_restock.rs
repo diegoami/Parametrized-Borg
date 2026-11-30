@@ -853,7 +853,13 @@ pub(crate) mod fixture {
             "the old cure check does not restart the deferred trip at DL6"
         );
         // #1606: Phase Door is no longer required (restock_dl6_min_phase_door
-        // ships 0); food still is, from DL2.
+        // ships 0), so none at DL6 does not return to town; food still is,
+        // from DL2.
+        st.borg.trait_[BI_APHASE as usize] = 0;
+        assert!(
+            crate::borg_prepared::borg_must_return_to_town(st).is_none(),
+            "no Phase Door is required from DL6"
+        );
         st.borg.trait_[BI_FOOD as usize] = 0;
         assert!(
             crate::borg_prepared::borg_must_return_to_town(st).is_some(),
