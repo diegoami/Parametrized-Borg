@@ -950,11 +950,33 @@ pub(crate) fn deposit_fits(st: &BorgState, item: &borg_item, qty: i32) -> bool {
 /// merges into the room left in a stack (`home_merge` on the running stacks) or
 /// opens a stack, within the native slots (`store_inven_max`) and, for a
 /// supply the budget governs, its group's stacks (`supply_room`'s count).
+///
+/// Review of #1602 at a8e8a52d (P2): the Home's descriptions (ODESC_STORE) carry
+/// no inscription, so each stack is seeded with its native one (`noted`); the
+/// caller passes the deposits likewise.
 pub(crate) fn deposits_fit(st: &BorgState, deposits: &[(borg_item, i32)]) -> bool {
     let budget = enabled().then(|| Budget::of(st.borg.tr(BI_MAXDEPTH)).supply);
-    let home: Vec<borg_item> = st.store.shops[BORG_HOME].ware.iter().filter(|w| w.iqty > 0).copied().collect();
+    let native = engine::store_stock(&st.access, BORG_HOME);
+    let home: Vec<borg_item> = st.store.shops[BORG_HOME].ware.iter().enumerate().filter(|(_, w)| w.iqty > 0)
+        .map(|(i, w)| noted(w, native.get(i).map_or(&b""[..], |o| o.note()))).collect();
     deposits_fit_in(home, deposits, usize::from(engine::z_info().store_inven_max), budget,
         |w| capability_of(st, w).is_some(), home_merge)
+}
+
+/// Review of #1602 at a8e8a52d (P2): `item` with its description's inscription
+/// replaced by `note` (none when empty), as `inscription` reads it.
+pub(crate) fn noted(item: &borg_item, note: &[u8]) -> borg_item {
+    let mut out = *item;
+    let len = out.desc.len();
+    let cut = out.desc.iter().position(|&c| c == 0 || c as u8 == b'{').unwrap_or(len);
+    for c in out.desc[cut..].iter_mut() { *c = 0; }
+    if !note.is_empty() {
+        let text = [&b"{"[..], note, &b"}"[..]].concat();
+        if cut + text.len() < len {
+            for (i, &b) in text.iter().enumerate() { out.desc[cut + i] = b as core::ffi::c_char; }
+        }
+    }
+    out
 }
 
 fn deposits_fit_in(mut home: Vec<borg_item>, deposits: &[(borg_item, i32)], slots: usize, supply: Option<usize>,
@@ -1031,6 +1053,25 @@ mod tests {
         assert!(deposits_fit_in(home.clone(), &pair, 24, Some(2), all, merge), "a free supply stack takes it");
         let same = [(named("Potions {a}", 2), 2), (named("Potions {a}", 2), 2)];
         assert!(deposits_fit_in(home, &same, 24, Some(1), all, merge), "the same inscription merges");
+    }
+
+    #[test]
+    fn an_inscribed_home_stack_takes_no_deposit_inscribed_otherwise() {
+        // Review of #1602 at a8e8a52d (P2): the Home stack is already {a} (its
+        // store description shows none; `noted` seeds it). A {b} deposit opens a
+        // stack, refused while the supply budget is full; an {a} or uninscribed
+        // one merges.
+        let potion = |n| borg_item { iqty: n, kind: 1, aware: true, ..crate::borg_item::blank_item() };
+        let base = |n| noted(&potion(n), b"");
+        let merge = |w: &borg_item, it: &borg_item, qty: i32| stackable(w, it) && i32::from(w.iqty) + qty <= 40;
+        let all = |_: &borg_item| true;
+        let home = vec![noted(&potion(10), b"a")];
+        assert_eq!(inscription(&home[0]), b"{a}".to_vec());
+        assert!(!deposits_fit_in(home.clone(), &[(noted(&potion(2), b"b"), 2)], 24, Some(1), all, merge));
+        assert!(deposits_fit_in(home.clone(), &[(noted(&potion(2), b"a"), 2)], 24, Some(1), all, merge));
+        assert!(deposits_fit_in(home.clone(), &[(base(2), 2)], 24, Some(1), all, merge));
+        // Unseeded (the old snapshot), the {b} deposit looked like a merge.
+        assert!(deposits_fit_in(vec![base(10)], &[(noted(&potion(2), b"b"), 2)], 24, Some(1), all, merge));
     }
 
     #[test]

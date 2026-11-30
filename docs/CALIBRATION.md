@@ -9400,7 +9400,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1656` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1506` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1511` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9593,8 +9593,8 @@ remain independent.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:182` |
-| `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:186` |
+| `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:197` |
+| `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:201` |
 | `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:140` |
 | `restock_healing_repeat_turns` | 0 | game turns | 0–1000000 | `borg_healing_restock.rs:216` |
 
@@ -9791,7 +9791,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2742` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2745` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 

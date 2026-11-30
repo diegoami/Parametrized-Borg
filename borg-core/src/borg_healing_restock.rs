@@ -24,6 +24,10 @@ enum Phase {
     },
     Shopping,
     Deferred,
+    /// #1593 (review of #1602 at a8e8a52d, P2): a return held as a repeat
+    /// (`restock_healing_repeat_turns`). Unlike `Deferred` (a failed visit) it
+    /// ends when the reserve runs out or the window passes (`release_hold`).
+    Held,
 }
 
 #[derive(Default)]
@@ -86,6 +90,16 @@ impl Restock {
             })
     }
 
+    /// Review of #1602 at a8e8a52d (P2): a repeat hold ends when the reserve
+    /// is spent (`held` 0: a depletion always returns) or the repeat window
+    /// has passed (or a new maximum depth was reached); the reserve is then
+    /// judged as a stocked one.
+    fn release_hold(&mut self, held: i32, now: i32, max_depth: i32, window: i32) {
+        if self.phase == Phase::Held && (held == 0 || !self.repeats_return(now, max_depth, window)) {
+            self.phase = Phase::Stocked;
+        }
+    }
+
     fn observe_reserve(&mut self, held: i32, minimum: i32, gold: i32) {
         let old = self.phase;
         self.phase = match old {
@@ -93,6 +107,7 @@ impl Restock {
             // Keep a committed return across levels while still short.
             Phase::Returning { .. } => old,
             Phase::Shopping => Phase::Deferred,
+            Phase::Held => old,
             // A reserve that ran out calls for one visit even when town's
             // offers or the Borg's ability to fund them are uncertain.
             Phase::Stocked if held == 0 => Phase::Returning { started_with: held },
@@ -201,7 +216,9 @@ pub(crate) fn observe_dungeon(st: &mut BorgState) {
     let held = carried_potions(st);
     let gold = st.borg.tr(BI_GOLD);
     let mark = (engine::game_turn(), st.borg.tr(BI_MAXDEPTH));
+    let window = value(Param::restock_healing_repeat_turns);
     let restock = &mut st.think_dungeon.healing_restock;
+    restock.release_hold(held, mark.0, mark.1, window);
     let old = restock.phase;
     restock.observe_reserve(held, minimum(), gold);
     let new = restock.phase;
@@ -215,15 +232,15 @@ pub(crate) fn observe_dungeon(st: &mut BorgState) {
     if matches!(old, Phase::Returning { .. }) && new == Phase::Stocked {
         clear_stair_route(st);
     } else if !matches!(old, Phase::Returning { .. }) && returning(st) {
-        let (now, deepest) = (engine::game_turn(), st.borg.tr(BI_MAXDEPTH));
-        let window = value(Param::restock_healing_repeat_turns);
+        let (now, deepest) = mark;
         let restock = &mut st.think_dungeon.healing_restock;
         // A depletion (no potion left) always returns: only a shortfall is held.
         if held > 0 && restock.repeats_return(now, deepest, window) {
             // #1593: the last trip was too recent to have been spent on
-            // anything: hold, as after a failed visit. Noted once.
-            restock.phase = Phase::Deferred;
-            if old != Phase::Deferred {
+            // anything: hold (`Held`, review of #1602: not `Deferred`, so a
+            // depletion or the end of the window ends it). Noted once.
+            restock.phase = Phase::Held;
+            if old != Phase::Held {
                 crate::borg_io::borg_note(
                     st,
                     &format!(
@@ -273,7 +290,7 @@ pub(crate) fn return_requirement(st: &BorgState) -> Option<(i32, i32)> {
 }
 
 pub(crate) fn deferred(st: &BorgState) -> bool {
-    st.think_dungeon.healing_restock.phase == Phase::Deferred
+    matches!(st.think_dungeon.healing_restock.phase, Phase::Deferred | Phase::Held)
 }
 
 pub(crate) fn follow_return(st: &mut BorgState) -> bool {
@@ -336,7 +353,7 @@ pub(crate) fn observe_town(st: &mut BorgState) {
         departure_stock: held,
     };
     restock.phase = match restock.phase {
-        Phase::Returning { .. } | Phase::Shopping | Phase::Deferred => Phase::Shopping,
+        Phase::Returning { .. } | Phase::Shopping | Phase::Deferred | Phase::Held => Phase::Shopping,
         _ if held > 0 => Phase::Stocked,
         _ => Phase::NoReserve,
     };
@@ -434,6 +451,37 @@ mod tests {
         assert!(!quaff_for_room_spends_minimum(3, 1, 2));
         // The lone copy of a short reserve.
         assert!(quaff_for_room_spends_minimum(2, 1, 2));
+    }
+
+    #[test]
+    fn a_repeat_hold_ends_on_depletion_or_when_the_window_passes() {
+        // Review of #1602 at a8e8a52d (P2): the hold is its own phase. Within
+        // the window, a short reserve stays held; spending the last potion, or
+        // the window passing, makes the reserve stocked again, from which a
+        // depletion returns at once.
+        let held = || Restock { phase: Phase::Held, last_return: Some((1_000, 5)), ..Default::default() };
+        let mut r = held();
+        r.release_hold(1, 2_000, 5, 5000);
+        assert!(r.phase == Phase::Held, "a shortfall within the window stays held");
+        r.observe_reserve(1, 2, 1_000_000);
+        assert!(r.phase == Phase::Held, "and gold does not end it");
+        let mut r = held();
+        r.release_hold(0, 2_000, 5, 5000);
+        r.observe_reserve(0, 2, 0);
+        assert!(r.phase == Phase::Returning { started_with: 0 }, "a depletion returns");
+        let mut r = held();
+        r.release_hold(1, 7_000, 5, 5000);
+        assert!(r.phase == Phase::Stocked, "the window passed");
+        let mut r = held();
+        r.release_hold(1, 2_000, 6, 5000);
+        assert!(r.phase == Phase::Stocked, "a new maximum depth");
+        let mut r = held();
+        r.observe_reserve(2, 2, 0);
+        assert!(r.phase == Phase::Stocked, "the reserve back to its minimum");
+        // A failed visit (`Deferred`) is unchanged: it waits for gold.
+        let mut r = Restock { phase: Phase::Deferred, ..Default::default() };
+        r.release_hold(0, 2_000, 5, 5000);
+        assert!(r.phase == Phase::Deferred);
     }
 
     #[test]

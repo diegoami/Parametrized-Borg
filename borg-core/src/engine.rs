@@ -1673,6 +1673,21 @@ fn quantity_in_stack(quantity: i32, number: i32) -> bool {
     quantity > 0 && quantity <= number
 }
 
+impl<'a> StoreObject<'a> {
+    /// Review of #1602 at a8e8a52d (P2): `quark_str(obj->note)`, the stack's
+    /// inscription, as bytes ("" without one). The Borg's store descriptions
+    /// (ODESC_STORE) leave it out. The slice lives as long as the handle's
+    /// `access` borrow (#1483).
+    pub(crate) fn note(self) -> &'a [u8] {
+        // SAFETY: the handle borrows a live stock object; quark_str returns a
+        // NUL-terminated string owned by the quark table.
+        unsafe {
+            let q = (*self.0).note;
+            if q == 0 { b"" } else { c_bytes(crate::headers::z_quark_h::quark_str(q)) }
+        }
+    }
+}
+
 impl StoreObject<'_> {
     /// #1448: the capacity of the receiving shop for `quantity` copies of this
     /// (Home) stack, as the sale command would split it (store_check_num).

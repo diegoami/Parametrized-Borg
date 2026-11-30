@@ -2085,6 +2085,9 @@ fn hole_keeps(st: &BorgState, slot: usize, reserves: Option<&crate::borg_town_ca
         || crate::borg_light::keep_fuel_stack(st, slot)
         || crate::borg_ranged::keep_stack(st, slot)
         || crate::borg_town_home::keep_in_dungeon(st, slot, released)
+        // Review of #1602 at a8e8a52d (P2): the make-way candidates leave the
+        // restock minimum's potions too, as the regular scan does.
+        || keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, slot, i32::from(item.iqty))
         || keeps_restore_life(st, slot, true, false)
         || item.art_idx != 0
         || tval == TV_FOOD && st.borg.tr(BI_FOOD) < 5
