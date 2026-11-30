@@ -3417,7 +3417,8 @@ mod tests {
             (Param::town_oil_curve_scale_percent, [100, 100, 150, 150, 100, 125, 125, 50, 100]),
             (Param::town_staple_clw, [7, 6, 5, 6, 5, 5, 6, 7, 7]),
             (Param::town_staple_csw, [6, 5, 5, 5, 5, 6, 6, 6, 6]),
-            (Param::town_staple_phase, [8, 6, 6, 6, 6, 8, 8, 11, 8]),
+            // #1606: two more full-value Phase Doors for every class.
+            (Param::town_staple_phase, [10, 8, 8, 8, 8, 10, 10, 13, 10]),
             (Param::town_staple_oil, [15, 10, 9, 8, 14, 11, 10, 6, 14]),
             (Param::town_departure_free_weight, [150, 60, 80, 90, 70, 120, 100, 110, 135]),
             (Param::town_quiver_trim_reserve, [55, 30, 40, 45, 35, 50, 60, 70, 40]),
