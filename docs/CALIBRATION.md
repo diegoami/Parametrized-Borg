@@ -1021,8 +1021,8 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_confusion_cure_when_stuck` | 0 | flag | 0–1 | `borg_caution.rs:2352` |
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2226` |
-| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:6050` |
-| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:6043` |
+| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:6080` |
+| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:6073` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:2421` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:2424` |
 | `town_csw_reserve_percent` | 0 | percent | 0–1000 | `borg_town_capability.rs:2508` |
@@ -1361,7 +1361,7 @@ The registry now holds **2280** parameters (2276 before; four added).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_ranged_reserve` | 0 | count | 0–100 | `borg_town_capability.rs:2034` |
+| `town_ranged_reserve` | 0 | count | 0–100 | `borg_town_capability.rs:2060` |
 | `town_hunt` | 0 | flag | 0–1 | `borg_town_hunt.rs:22` |
 | `town_hunt_ranged_bonus_percent` | 0 | percent | 0–1000 | `borg_town_hunt.rs:198` |
 | `town_hunt_min_hp_percent` | 0 | percent of max HP | 0–100 | `borg_town_hunt.rs:140` |
@@ -3420,7 +3420,7 @@ digger 500 gold.
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:2315` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1784` |
 | `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1875` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:5575` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:5605` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -6725,7 +6725,7 @@ The shipped `harness/borg.txt` sets `town_light_reserve_turns = 20000`.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_light_reserve_turns` | 0 | turns | 0–60000 | `borg_town_capability.rs:2044` |
+| `town_light_reserve_turns` | 0 | turns | 0–60000 | `borg_town_capability.rs:2070` |
 | `town_lantern_upgrade_power` | 0 | power | 0–100000 | `borg_town_shadow.rs:185` |
 
 The reserve target is the larger of the configured amount and planned
@@ -7594,7 +7594,7 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1948` |
 | `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:2291` |
 | `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:2292` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:5616` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:5646` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7668,7 +7668,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:5794` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:5824` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:2305` |
 
 ## Grouped monster messages (#915)
@@ -7996,7 +7996,7 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2679` |
+| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2699` |
 | `town_wealth_healing_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2107` |
 | `town_wealth_healing_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2123` |
 | `town_wealth_healing_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:2107` |
@@ -8018,13 +8018,13 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 | `town_wealth_all_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2130` |
 | `town_wealth_gear_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2157` |
 | `town_wealth_gear_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2157` |
-| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2797` |
-| `town_recall_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2796` |
-| `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2803` |
-| `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2798` |
+| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2817` |
+| `town_recall_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2822` |
+| `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2829` |
+| `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2824` |
 | `town_multicure_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2048` |
-| `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2924` |
-| `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2925` |
+| `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2944` |
+| `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2945` |
 | `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2251` |
 | `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:2252` |
 | `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:2252` |
@@ -8144,9 +8144,9 @@ These are P9 candidates. The shipped settings are neutral during P8.
 |---|---|---|---|---|
 | `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:332` |
 | `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:333` |
-| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:6044` |
+| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:6074` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1811` |
-| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:5624` |
+| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:5654` |
 | `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2263` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1675` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:270` |
@@ -9401,7 +9401,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1656` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1514` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1539` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9416,6 +9416,53 @@ cannot be selected. Zero disables this trim.
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
 | `town_quiver_trim_reserve` | 0 | usable quivered ammunition | 0–999 | `borg_town_live.rs:1330` |
+
+## Extra quiver allocations by shooting skill (#1652)
+
+Angband charges the quiver one pack slot per 40 units of all its entries
+together (`constants.txt` `carry-cap:quiver-slot-size`,
+`obj-gear.c:pack_slots_used`): 124 shots in eight stacks take four slots, and
+dropping a stack frees one only when the units left fall below a multiple of
+40. The CL25 Mage of #1652 carried 124 sling shots (51.8 lb) and fired four in
+the last 100,000 game ticks; its 30-shot trim reserve is a floor and leaves
+room for any stock above it.
+
+`town_quiver_extra_slot_percent` is the share of its value that ammunition
+keeps once it lies past the quiver's first allocation and the class reserve
+(the largest of `town_quiver_trim_reserve`, `town_ranger_arrows_max` and
+`town_ranged_reserve`). Below 100 it is read twice
+(`borg_town_quiver.rs`):
+
+- **Giving way.** When the town planner leaves a slot-opening purchase out for
+  want of a pack slot (the solve's slot penalty above 0), the live visit takes
+  the most that purchase adds over its group's choice, net of the slot's
+  opportunity cost (`borg_town_shadow::blocked_slot_value`; an ammunition
+  purchase does not count). The cheapest set of whole quiver stacks whose
+  removal lowers the quiver by exactly one allocation is then dropped, one
+  stack a think, if its loss on the supply model at the class's percent is
+  below that value. Only known ordinary ammunition (no ego, artifact, curse
+  or inscription) is eligible; a set never cuts into the reserve, the trip's
+  exploration targets or the first allocation; of sets with the same loss the
+  weaker shots go. A stack whose removal leaves as many allocations earns
+  nothing. The trimmed kind is not bought back on the same visit (#1239).
+- **Buying.** The copies of a purchase that land past the first allocation
+  and the reserve are worth the class's percent of what they add
+  (`Packing::extra_copies`), so a cheap top-up into an extra allocation loses
+  to a better ware when the slots bind. A plan record carries the percent and
+  the reserve as two more `packing` fields, only when on.
+
+Shipped per class by shooting skill at CL25 (`skill-shoot` base + increment ×
+25 / 10, against the Ranger's 72 + 112; a unit test checks the values against
+`class.txt`): Warrior 90, Mage 30, Druid 62, Priest 46, Necromancer 30,
+Paladin 67, Rogue 76, Ranger 100 (off), Blackguard 39. A hypothesis, not
+measured (RULES 14, 28). Not covered: the dungeon's full-pack drop
+(`borg_drop_hole`) and the Home withdrawals of the make-way rule (#1556), which
+do not consider quiver allocations; partial stacks are not dropped (the
+drop inscribes the whole stack `borg ignore`).
+
+| parameter | default | shipped | unit | range | source |
+|---|---:|---|---|---|---|
+| `town_quiver_extra_slot_percent` | 100 | 100; per class above | percent | 0–100 | `borg_town_quiver.rs:32` |
 
 ## Town-arrival unloading and weight-limited shopping (#1256)
 
@@ -9466,7 +9513,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1655` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1704` |
 
 ### Spare lanterns (#1413)
 
@@ -10465,7 +10512,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:960` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:851` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:895` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10762,7 +10809,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2160` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2210` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 

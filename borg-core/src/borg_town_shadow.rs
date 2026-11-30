@@ -599,6 +599,30 @@ pub(crate) struct LivePlan {
     /// borg-reborn-rs (#1473): the plan's first sale, drop or Home deposit of
     /// a pack item, ahead of any purchase (`live_disposal` only).
     pub disposal: Option<TownAction>,
+    /// borg-reborn-rs (#1652): what a pack slot would buy now: the most a
+    /// slot-opening option the plan left out for want of a slot adds over its
+    /// group's chosen option (`blocked_slot_value`); 0 when the slots did not
+    /// bind. An extra quiver allocation gives way for less.
+    pub slot_value: i64,
+}
+
+/// borg-reborn-rs (#1652): the value of the best slot-opening option the
+/// solve left out because the pack slots bound (`Solution::lambda` above 0),
+/// over the option its group chose, among those the gold left could pay for.
+/// The values are the solver's, net of the slot's own opportunity cost
+/// (`borg_town_utility::burden`). An option that buys ammunition is not
+/// counted: a quiver stack never gives way to more ammunition.
+fn blocked_slot_value(out: &crate::borg_town_record::StepOutput, candidates: &[crate::borg_town_stock::Candidate], gold: i64) -> i64 {
+    use crate::headers::list_tvals_h::{TV_ARROW, TV_BOLT, TV_SHOT};
+    if out.solution.lambda <= 0 { return 0; }
+    let gold_left = gold - out.solution.cost;
+    let ammo = |o: &crate::borg_town_solve::Choice| o.picks.iter()
+        .any(|&(i, _)| candidates.get(i).is_some_and(|c| matches!(u32::from(c.tval), TV_ARROW | TV_BOLT | TV_SHOT)));
+    out.groups.iter().zip(&out.solution.chosen).filter_map(|(g, &chosen)| {
+        let now = g.options.get(chosen)?;
+        g.options.iter().filter(|o| o.slots > now.slots && o.cost - now.cost <= gold_left && !ammo(o))
+            .map(|o| o.value - now.value).max()
+    }).max().unwrap_or(0).max(0)
 }
 
 /// #1317: the live planner's kit, for the native town fixtures.
@@ -1269,6 +1293,7 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
         },
         gold: budget.gold,
         disposal,
+        slot_value: if live && crate::borg_town_quiver::enabled() { blocked_slot_value(&plan_out, &stock.candidates, budget.gold) } else { 0 },
     };
     if file.is_none() { return chosen; }
     let rec = PlanRecord {

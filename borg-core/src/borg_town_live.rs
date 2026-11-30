@@ -831,6 +831,50 @@ fn enchanted_quiver_trim(st: &BorgState, required_weight: i64) -> Option<TownAct
         .map(|slot| quiver_drop(st, slot))
 }
 
+/// borg-reborn-rs (#1652): the planner left a slot-opening purchase out for
+/// want of a pack slot (`LivePlan::slot_value`): the extra quiver allocation
+/// whose shots are worth the least, at the class's percent
+/// (`town_quiver_extra_slot_percent`), gives way if they are worth less than
+/// that purchase (`borg_town_quiver::release_one_allocation`). One whole
+/// stack a think; the next think plans again. Never below the class reserve
+/// or the trip's exploration supply, never the quiver's first allocation.
+fn allocation_trim(st: &mut BorgState, slot_value: i64) -> Option<TownAction> {
+    let (slot, release) = allocation_release(st, slot_value)?;
+    borg_note(st, &format!("# Quiver gives way: {} stack(s) free an allocation (shots worth {}, the slot {})",
+        release.entries.len(), release.loss, slot_value));
+    Some(quiver_drop(st, slot))
+}
+
+/// The quiver slot `allocation_trim` drops first, and the whole release.
+fn allocation_release(st: &BorgState, slot_value: i64) -> Option<(usize, crate::borg_town_quiver::Release)> {
+    use crate::borg_town_quiver::{extra_percent, release_one_allocation, reserve, Entry};
+    use crate::headers::list_tvals_h::{TV_ARROW, TV_BOLT, TV_SHOT};
+    if !crate::borg_town_quiver::enabled() || slot_value <= 0 { return None; }
+    let start = crate::borg_item::quiver_start() as usize;
+    let quiver = st.items.items.get(start..crate::borg_item::quiver_end() as usize)?;
+    let sizes = crate::engine::z_info();
+    let thrown = u32::from(sizes.thrown_quiver_mult).max(1);
+    let ammo_tval = st.borg.tr(crate::borg_headers::borg_trait_h::BI_AMMO_TVAL);
+    let entries: Vec<Entry> = quiver.iter().map(|item| {
+        let ammo = matches!(u32::from(item.tval), TV_SHOT | TV_ARROW | TV_BOLT);
+        Entry {
+            units: u32::from(item.iqty) * if ammo { 1 } else { thrown },
+            usable: if crate::borg_junk::usable_quiver_ammo(item, ammo_tval) { u32::from(item.iqty) } else { 0 },
+            eligible: ammo && item.iqty > 0 && item.aware && item.ident && !item.cursed && !item.curses.contains(&true)
+                && item.ego_idx == 0 && item.art_idx == 0 && item.to_h >= 0 && item.to_d >= 0 && item.weight > 0
+                && !item.desc.contains(&(b'{' as core::ffi::c_char)),
+            rank: crate::borg_ranged::missile_damage_twice(item, 0),
+        }
+    }).collect();
+    let supplies = crate::borg_town_capability::carried_supplies(st);
+    let loss = |set: &[usize]| {
+        let removed: Vec<(usize, i64)> = set.iter().map(|&i| (start + i, i64::from(quiver[i].iqty))).collect();
+        (!supplies.keeps_exploration_supplies(&removed)).then(|| supplies.removal_loss_of(&removed))
+    };
+    let release = release_one_allocation(&entries, u32::from(sizes.quiver_slot_size), reserve(), extra_percent(), slot_value, loss)?;
+    Some((start + release.entries[0], release))
+}
+
 /// borg-reborn-rs (#1577, review of #1583, P2): with the carry cost, a quiver
 /// stack dropped for weight must regain a speed point (its whole weight
 /// reaching the band) for more than its ammunition loses
@@ -1287,6 +1331,11 @@ fn choose_plan(st: &mut BorgState) -> bool {
     }
     let plan = crate::borg_town_shadow::live_plan(st);
     let a = plan.action;
+    // #1652: a purchase the pack has no slot for: an extra quiver allocation
+    // gives way first.
+    if !no_sale && !plan.urgent_action && !loadout_pending(st) {
+        if let Some(trim) = allocation_trim(st, plan.slot_value) { return set_action(st, trim); }
+    }
     let recall_first = recall_loadout::enabled(st);
     // After urgent shopping, clear redundant gear before optional purchases
     // can consume the rest of this town visit.
@@ -1698,7 +1747,8 @@ pub fn execute_outside(st: &mut BorgState) -> bool {
     }
     if slot >= crate::borg_item::quiver_start() as usize {
         let reserve = crate::params::value(crate::params::Param::town_quiver_trim_reserve);
-        if reserve == 0 || a.at[2] != qty { clear(st); return false; }
+        // #1652: the allocation trim drops whole stacks with the reserve at 0 too.
+        if reserve == 0 && !crate::borg_town_quiver::enabled() || a.at[2] != qty { clear(st); return false; }
         // borg-reborn-rs (#1397): never drop from a shop entrance or stairs.
         let (enchanted, kind) = (item.to_h != 0 || item.to_d != 0, item.kind);
         if let Some(stepped) = drop_floor_step(st) { clear(st); return stepped; }
