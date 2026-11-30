@@ -128,6 +128,8 @@ class TownUnloadSparesTest(unittest.TestCase):
         log = self.first_visit(FULL_PACK, params={"BORG_PARAM_TOWN_HOME_GEAR_SLOTS": "0"})
         self.assertIn("You are wearing a Leather Shield [8,+3]", log)
         self.assertNotRegex(log, r"You drop 2 Leather Shields")
+        # The displaced shield is not stored: Home has no gear slot.
+        self.assertNotRegex(log, r"You drop a Wicker Shield \[2,\+0\] \([a-w]\)\.")
 
     def test_a_full_pack_keeps_one_copy_in_town_mode_1(self):
         # Re-review of #1578: town_shop_overloaded 1 runs the ranked cleanup on
@@ -136,6 +138,15 @@ class TownUnloadSparesTest(unittest.TestCase):
                                                   "BORG_PARAM_TOWN_SHOP_OVERLOADED": "1"})
         self.assertIn("You are wearing a Leather Shield [8,+3]", log)
         self.assertNotRegex(log, r"You (?:drop|had) 2 Leather Shields")
+
+    def test_spares_home_refuses_are_dropped_in_town_mode_1(self):
+        # Fourth review of #1578: in mode 1 the ranked cleanup's stash keeps the
+        # gear cap too, before the planner records its Home budget.
+        log = self.first_visit(SPARES, params={"BORG_PARAM_TOWN_HOME_GEAR_SLOTS": "0",
+                                               "BORG_PARAM_TOWN_SHOP_OVERLOADED": "1"})
+        for name in (r"Wicker Shield \[2,\+2\]", r"Robe \[2,\+0\]", r"Sling"):
+            self.assertRegex(log, rf"You drop an? {name}[^\n]*\{{borg ignore surplus", name)
+            self.assertNotRegex(log, rf"You drop an? {name}[^\n{{]*\([a-w]\)\.", name)
 
     def test_off_keeps_the_earlier_cleanup(self):
         log = self.first_visit(SPARES, unload=False)

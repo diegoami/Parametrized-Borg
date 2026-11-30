@@ -1753,6 +1753,9 @@ fn organize_gear(st: &mut BorgState) -> Option<TownAction> {
                     if entry.stash > 0 && stash.is_none()
                         && crate::borg_town_home_budget::moves_left(st)
                         && !crate::borg_town_home_budget::outside(st, item)
+                        // #1573 (fourth review of #1578): the early cleanup runs
+                        // before the planner records its Home budget; keep the cap.
+                        && (!unload_active(st) || home_gear_room(st, slot, entry.stash))
                         && !crate::borg_junk::is_swap(st, slot as i32)
                         && !sale_rejected(st, BORG_HOME as i16, item)
                         && crate::engine::inven_object(&st.access, slot)
@@ -1903,18 +1906,26 @@ fn home_takes_spare(st: &BorgState, slot: usize, qty: u8) -> bool {
     item.aware && !item.needs_ident && crate::borg_town_home_budget::moves_left(st)
         && !crate::borg_town_home_budget::outside(st, item)
         && !sale_rejected(st, BORG_HOME as i16, item)
-        && crate::engine::inven_object(&st.access, slot).is_some_and(|o| {
-            let merges = crate::engine::store_stock(&st.access, BORG_HOME).into_iter()
-                .any(|home| o.merges_into(home, i32::from(qty)));
-            crate::borg_town_home_budget::gear_room_for(st, merges)
-                && o.store_accepts_quantity(BORG_HOME, i32::from(qty))
-        })
+        && home_gear_room(st, slot, qty)
+        && crate::engine::inven_object(&st.access, slot)
+            .is_some_and(|o| o.store_accepts_quantity(BORG_HOME, i32::from(qty)))
 }
 
 /// #1416: a released melee weapon is over the cap of spare melee weapons at
 /// Home and in the pack together, so Home has no room for it.
 fn over_melee_cap(item: &borg_item) -> bool {
     home_melee_spares() > 0 && crate::borg_spare_gear::melee_weapon(item)
+}
+
+/// #1573 (reviews of #1578): `qty` copies of the pack piece in `slot` fit the
+/// #1435 gear group at Home: the deposit merges into a Home stack by the
+/// engine's own test (`CarriedObject::merges_into`), or the group has a slot.
+fn home_gear_room(st: &BorgState, slot: usize, qty: u8) -> bool {
+    crate::engine::inven_object(&st.access, slot).is_some_and(|o| {
+        let merges = crate::engine::store_stock(&st.access, BORG_HOME).into_iter()
+            .any(|home| o.merges_into(home, i32::from(qty)));
+        crate::borg_town_home_budget::gear_room_for(st, merges)
+    })
 }
 
 /// #1573 (review of #1578): while the unload applies, an identified spare the
