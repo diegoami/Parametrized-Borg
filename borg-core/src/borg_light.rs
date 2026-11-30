@@ -900,8 +900,15 @@ pub(crate) fn torch_fuel_turns(st: &BorgState) -> Option<i32> {
     {
         return None;
     }
-    Some(light_stack_turns(equipped) + st.items.items[..inven_wield() as usize]
-        .iter().map(light_stack_turns).sum::<i32>())
+    Some(torch_reserve_turns(equipped, &st.items.items[..inven_wield() as usize], light_suit(st)))
+}
+
+/// The turns of usable light a worn torch has behind it: its own stack and
+/// each carried light the class can use. A Lantern of Shadows adds nothing to
+/// a Ranger's reserve (#1589, re-review): its fuel gives the Ranger no light.
+fn torch_reserve_turns(equipped: &BorgItem, pack: &[BorgItem], suit: LightSuit) -> i32 {
+    light_stack_turns(equipped)
+        + pack.iter().filter(|item| counts_for(suit, item)).map(light_stack_turns).sum::<i32>()
 }
 
 /// borg-reborn-rs (#1574, review of 30a5f200, P2, 4): fuel available to a character
@@ -972,22 +979,33 @@ pub(crate) fn keep_fuel_stack(st: &BorgState, slot: usize) -> bool {
     if has_flag(equipped, OF_NO_FUEL) || engine::player_has(crate::headers::list_player_flags_h::PF_UNLIGHT) {
         return false;
     }
-    let lantern = has_flag(equipped, OF_TAKES_FUEL);
-    let fuel = |item: &BorgItem| {
-        if lantern && !item.cursed && u32::from(item.tval) == TV_FLASK
-            && i32::from(item.sval) == st.item_val.sv_flask_oil
-        {
-            i32::from(item.pval.max(0)) * i32::from(item.iqty)
-        } else {
-            light_stack_turns(item)
-        }
-    };
     let pack = &st.items.items[..inven_wield() as usize];
-    if fuel(&pack[slot]) == 0 { return false; }
-    let remaining = fuel(equipped) + pack.iter().enumerate()
-        .filter(|(index, _)| *index != slot).map(|(_, item)| fuel(item)).sum::<i32>();
+    let Some(remaining) = fuel_without(equipped, pack, slot, st.item_val.sv_flask_oil, light_suit(st)) else {
+        return false;
+    };
     let goal = fuel_goal(st, crate::borg_town_utility::Journey::of(st));
     i64::from(remaining) < goal
+}
+
+/// The turns of fuel the kit keeps without the stack in `slot`, or `None` when
+/// that stack has none to keep. Oil counts for a worn lantern that gives the
+/// class light (#1589, re-review: not for a Lantern of Shadows, whose light a
+/// Ranger cannot use), and a carried light the class cannot use counts for
+/// nothing.
+fn fuel_without(equipped: &BorgItem, pack: &[BorgItem], slot: usize, oil: i32, suit: LightSuit) -> Option<i32> {
+    let lantern = has_flag(equipped, OF_TAKES_FUEL) && counts_for(suit, equipped);
+    let fuel = |item: &BorgItem| {
+        if lantern && !item.cursed && u32::from(item.tval) == TV_FLASK && i32::from(item.sval) == oil {
+            i32::from(item.pval.max(0)) * i32::from(item.iqty)
+        } else if counts_for(suit, item) {
+            light_stack_turns(item)
+        } else {
+            0
+        }
+    };
+    if fuel(&pack[slot]) == 0 { return None; }
+    Some(fuel(equipped) + pack.iter().enumerate()
+        .filter(|(index, _)| *index != slot).map(|(_, item)| fuel(item)).sum::<i32>())
 }
 
 // borg-reborn-rs (#1235): share the refuel check when choosing a lantern to wear.
@@ -1411,8 +1429,17 @@ pub(crate) fn skip_floor_lantern(st: &BorgState, kidx: usize) -> bool {
     }
     let worn = &st.items.items[inven_light() as usize];
     let pack = &st.items.items[..inven_wield() as usize];
-    lantern_fuel_on_hand(worn, pack, st.item_val.sv_flask_oil, i64::from(engine::z_info().fuel_lamp))
-        .is_some_and(|fuel| fuel >= fuel_goal(st, crate::borg_town_utility::Journey::of(st)))
+    skips_floor_lantern(
+        light_suit(st), worn, pack, st.item_val.sv_flask_oil, i64::from(engine::z_info().fuel_lamp),
+        fuel_goal(st, crate::borg_town_utility::Journey::of(st)),
+    )
+}
+
+/// The carried fuel meets `goal`, for a worn lantern that gives the class
+/// light: oil poured into a Lantern of Shadows lights a Ranger nothing, so a
+/// working floor lantern stays worth the walk (#1589, re-review).
+fn skips_floor_lantern(suit: LightSuit, worn: &BorgItem, pack: &[BorgItem], oil: i32, capacity: i64, goal: i64) -> bool {
+    counts_for(suit, worn) && lantern_fuel_on_hand(worn, pack, oil, capacity).is_some_and(|fuel| fuel >= goal)
 }
 
 /// borg-reborn-rs (#1235): a clean torch that will be consumed when its fuel runs out.
@@ -3107,6 +3134,45 @@ mod class_vision_tests {
         assert!(!can_use_cursed_lantern_fuel(&worn, &pack, 0, 1, 3, 15000, LightSuit::Lit));
         assert!(can_use_cursed_lantern_fuel(&lantern(1200), &pack, 0, 1, 3, 15000, LightSuit::Lit),
             "a plain worn lantern is still refuelled");
+    }
+
+    #[test]
+    fn a_carried_lantern_of_shadows_is_no_reserve_for_a_rangers_torch() {
+        // Re-review of #1594: a worn torch with 4,000 turns and a fuelled
+        // Lantern of Shadows in the pack. For a goal of 10,000 turns the
+        // reserve is short for a Ranger; it was not (4,000 + 7,500).
+        let worn = torch(4000);
+        let pack = [shadows(7500)];
+        assert_eq!(torch_reserve_turns(&worn, &pack, LightSuit::Any), 11500, "the earlier play");
+        assert_eq!(torch_reserve_turns(&worn, &pack, LightSuit::Lit), 4000);
+        // A working lantern and torch still count.
+        let pack = [lantern(7500), torch(1000)];
+        assert_eq!(torch_reserve_turns(&worn, &pack, LightSuit::Lit), 4000 + 7500 + 1000);
+    }
+
+    #[test]
+    fn a_worn_lantern_of_shadows_is_no_receiver_for_oil_or_a_floor_lantern() {
+        // Re-review of #1594: a Ranger wearing a Lantern of Shadows with oil
+        // in the pack. The oil does not light it, so a working floor lantern
+        // is still worth the walk and the oil is no kept reserve.
+        let mut flask = blank_item();
+        flask.iqty = 3;
+        flask.tval = TV_FLASK as u8;
+        flask.sval = 1;
+        flask.pval = 7500;
+        let pack = [flask];
+        let worn = shadows(500);
+        assert!(skips_floor_lantern(LightSuit::Any, &worn, &pack, 1, 15000, 20000), "the earlier play");
+        assert!(!skips_floor_lantern(LightSuit::Lit, &worn, &pack, 1, 15000, 20000));
+        assert!(skips_floor_lantern(LightSuit::Lit, &lantern(500), &pack, 1, 15000, 20000),
+            "a worn lantern that lights is still refuelled from the oil");
+        assert_eq!(fuel_without(&worn, &pack, 0, 1, LightSuit::Any), Some(500));
+        assert_eq!(fuel_without(&worn, &pack, 0, 1, LightSuit::Lit), None, "the oil is no reserve to keep");
+        assert_eq!(fuel_without(&lantern(500), &pack, 0, 1, LightSuit::Lit), Some(500));
+        // A carried Lantern of Shadows is no fuel donor's stack to keep either.
+        let spare = [shadows(7500), lantern(3000)];
+        assert_eq!(fuel_without(&torch(500), &spare, 0, 1, LightSuit::Lit), None);
+        assert_eq!(fuel_without(&torch(500), &spare, 1, 1, LightSuit::Lit), Some(500));
     }
 
     #[test]
