@@ -10541,3 +10541,50 @@ focused planner converts the floor to millihitpoints for its expected
 damage. Both compute landing and blow count from the same route.
 The historical Phase P2 table records the old message-feedback parameter
 at its original snapshot.
+
+## Unload spare equipment in town (#1573)
+
+With `town_unload_spares` the live town planner clears the pack's spare
+equipment at the first chance of a visit, before the arrival unload and the
+urgent purchases (`borg_town_live::unload_spare`). Before it, the gear
+cleanup (`organize_gear`) waited behind every urgent purchase, and a regular
+backup stayed in the pack whenever Home had no room. The step first runs
+that ranked cleanup (wear an upgrade, make Home room for a backup under the
+#1435 budget, release what the plan releases, an identified piece to Home
+first), then takes each pack piece of an equipment slot (weapons,
+launchers, armour, rings, amulets) still carried, except:
+
+- the active weapon or armour swap (`borg_junk::is_swap`);
+- the upgrade the ranked gear plan wears next, and while that upgrade waits
+  any piece that beats the worn one (`gear_plan`);
+- one copy of a stack that beats the worn piece while a full pack keeps the
+  plan from wearing it (review of #1578), also when the ranked cleanup
+  (the melee cap included) would release every copy: the other copies leave,
+  and with one left the plan wears it;
+- lights (their fuel and light reserve, #1546), diggers (the engine wields a
+  carried one to tunnel, cmd-cave.c:534-583), throwing weapons (#1200), the
+  One Ring, and a piece with an inscription of the player's own.
+
+Where it goes:
+
+| piece | first | else |
+|---|---|---|
+| identified | Home (`STORE`), while Home takes it: the native store has room, the #1435 budget has a free gear slot or the deposit merges into a Home stack (the engine's own `object_mergeable` in `OSTACK_PACK` mode, as store.c:847 asks for the Home), keeps it inside and has moves left | dropped; a melee weapon the #1416 cap releases is sold or given to a shop first |
+| unidentified (`needs_ident` or unaware) | the first shop that takes it by the native buy lists (store.txt:43-87: the General Store and the Armoury also take cloaks; the Black Market takes anything), whose sale teaches its runes (store.c:532-534 and 1948-1952, 0 gold under `birth_no_selling`) | dropped |
+
+A melee weapon the #1416 cap releases does not go to Home: the cap counts
+Home and pack together. A refused deposit or sale is remembered for the
+visit (`sale_rejected`), so the next decision drops the piece, and a piece
+stored this visit is not released from Home again before the visit ends. The
+step needs the ranked gear plan (`town_gear_home_backups`) and is off while
+the Recall-first loadout is on (`town_shop_overloaded` 0 or 1 with
+`town_loadout_power_loss`), which wears a lighter carried piece. Owner rule
+of 2026-11-30, shipped on in `harness/pborg.yaml` as the fix of an observed
+defect (RULES 28); not measured. 0 restores the earlier cleanup. Recorded
+case: Borg Cemetery [PR #184](https://github.com/diegoami/borg-cemetery/pull/184).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_unload_spares` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
+
+[Handover](handover/2026-11-30-1573-unload-spares.md)

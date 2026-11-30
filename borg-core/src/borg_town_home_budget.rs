@@ -863,6 +863,13 @@ pub(crate) fn gear_fits(st: &BorgState) -> bool {
     gear < budget.gear
 }
 
+/// #1573 (review of #1578): whether a gear deposit fits the gear group at
+/// Home: it merges into a Home stack (`merges`, the engine's own test,
+/// `CarriedObject::merges_into`; third review of #1578), or a slot is free.
+pub(crate) fn gear_room_for(st: &BorgState, merges: bool) -> bool {
+    !enabled() || merges || gear_fits(st)
+}
+
 /// The inscription an object carries: what follows the `{` of its description.
 fn inscription(item: &borg_item) -> Vec<u8> {
     let desc: Vec<u8> = item.desc.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
