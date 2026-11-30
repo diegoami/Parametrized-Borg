@@ -1036,6 +1036,11 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
             if qty <= 0 { continue; }
             taken.qty = qty;
         }
+        // borg-reborn-rs (#1574, review of 48e12f72, P2, 2): a withdrawal takes no more
+        // than the Home stack's carry, which the healing tier lowers to its allowance;
+        // the split goes with the disposition, as a short-kit withdrawal's does.
+        let carry_split = withdrawal.is_none() && it.home_room.is_some_and(|[carry, _, _]| carry > 0 && carry < it.qty);
+        if carry_split { taken.qty = it.home_room.map_or(it.qty, |[carry, _, _]| carry); }
         let it = &taken;
         let weight = i64::from(it.weight) * i64::from(it.qty);
         let need = usize::try_from(it.need).ok().and_then(|n| Need::ALL.get(n)).copied();
@@ -1052,7 +1057,7 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
         let wearable_upgrade = it.home_role.gear() && it.power > 0;
         if !input.departure && slots - room.slots >= opening && weight <= weight_room && (wearable_upgrade || value - cost > future_loss) {
             out[i] = Disposition::Take;
-            if withdrawal.is_some() {
+            if withdrawal.is_some() || carry_split {
                 copies.resize(input.kit.len(), 0);
                 copies[i] = it.qty;
             }
@@ -2635,6 +2640,20 @@ mod tests {
         let (_, freed, _) = dispositions_by(&inp, &mut u, &st,
             Storing { only_overweight: true, room: Room { weight: 0, slots: 2 }, keep_min: 3, ..Storing::default() });
         assert_eq!(freed.pack_slots, 2, "two stacks, not their surplus");
+    }
+
+    /// #1574 (review of 48e12f72, P2, 2): a Home stack whose carry the healing tier
+    /// lowered is withdrawn only to that many copies, and the split travels with it.
+    #[test]
+    fn a_withdrawal_takes_no_more_than_the_home_carry() {
+        let mut st = state(29, 20, 200);
+        st.core.cfg[BORG_TOWN_TARGET_DEPTH as usize] = 30;
+        let kit = [KitItem { qty: 3, home_room: Some([1, 0, 3]), ..recall(Place::Home) }];
+        let mut inp = input(&kit);
+        inp.limits.weight = 40;
+        let mut u = Utility::of(&st, &kit, false);
+        let (out, _, copies) = dispositions_by(&inp, &mut u, &st, Storing::default());
+        assert_eq!((out, copies), (vec![Disposition::Take], vec![1]), "one copy of three");
     }
 
     /// #859: a withdrawal from the Home leaves the departure room free.
