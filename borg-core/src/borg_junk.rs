@@ -96,13 +96,56 @@ fn return_guard() -> bool {
     crate::params::value(crate::params::Param::junk_keep_return_supplies) != 0
 }
 
-/// #1603 (owner: "do a general guard"): with the removal being simulated (the
-/// pack and its traits as they would be without it), whether a supply check
-/// (`borg_prepared::supply_return`) would send the Borg back to town when it
-/// does not now (`returns_now`). Every return reason at once: light, fuel, food,
-/// Phase Door, the per-depth cure counts, Heal and *Healing*, the kit.
-fn sends_home(st: &BorgState, returns_now: bool) -> bool {
-    return_guard() && !returns_now && crate::borg_prepared::supply_return(st)
+/// #1603 (owner: "do a general guard"): with the removal of `dropped` copies of
+/// pack stack `slot` being simulated (the pack and its traits as they would be
+/// without them), whether a supply check (`borg_prepared::supply_return`) would
+/// send the Borg back to town when it does not now (`returns_now`). Every return
+/// reason at once: light, fuel, food, Phase Door, the per-depth cure counts, Heal
+/// and *Healing*, the kit, or the dynamic formulas. Review of #1605 (P2): when
+/// only some copies of a staff or wand leave, their charges go with them
+/// (`charges_left`), so the traits are read again with the split.
+fn sends_home(st: &mut BorgState, slot: usize, dropped: u8, returns_now: bool) -> bool {
+    if !return_guard() || returns_now {
+        return false;
+    }
+    let item = st.items.items[slot];
+    let left = charges_left(item.tval, item.pval, item.iqty.saturating_add(dropped), dropped);
+    if item.iqty == 0 || left == item.pval {
+        return crate::borg_prepared::supply_return(st);
+    }
+    st.items.items[slot].pval = left;
+    crate::borg_trait::borg_notice(st, true);
+    let home = crate::borg_prepared::supply_return(st);
+    st.items.items[slot].pval = item.pval;
+    home
+}
+
+/// Review of #1605 (P2): the charges a staff or wand stack of `number` keeps
+/// when `dropped` of its copies leave (obj-util.c:960-979, `distribute_charges`:
+/// they take `pval * dropped / number`; all of them leave the pval alone).
+fn charges_left(tval: u8, pval: i16, number: u8, dropped: u8) -> i16 {
+    let charged = matches!(u32::from(tval), TV_STAFF | TV_WAND);
+    if !charged || number == 0 || dropped == 0 || dropped >= number {
+        return pval;
+    }
+    let change = i32::from(pval) * i32::from(dropped) / i32::from(number);
+    pval - change as i16
+}
+
+/// #1603 (review of #1605, P2): `sends_home` for a stack chosen without the
+/// scan's simulation (the make-way pick, the full-pack spare): its `dropped`
+/// copies leave, the traits are read, then the stack and the traits come back.
+fn removal_sends_home(st: &mut BorgState, slot: usize, dropped: u8, returns_now: bool) -> bool {
+    if !return_guard() || returns_now {
+        return false;
+    }
+    let saved = st.items.items[slot];
+    st.items.items[slot].iqty = saved.iqty.saturating_sub(dropped);
+    crate::borg_trait::borg_notice(st, true);
+    let home = sends_home(st, slot, dropped, returns_now);
+    st.items.items[slot] = saved;
+    crate::borg_trait::borg_notice(st, true);
+    home
 }
 
 /// `z_info->pack_size`
@@ -1484,7 +1527,7 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
         /* Evaluate the inventory */
         let p = borg_power(st);
         // #1603: whether this removal would send the Borg back to town.
-        let sends_home = sends_home(st, returns_now);
+        let sends_home = sends_home(st, i as usize, 1, returns_now);
 
         /* Restore the item */
         from_safe(st, i, i);
@@ -1764,6 +1807,9 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         // clear floor only (`step_to_drop_floor`); with no such grid next
         // to the Borg it stays, and the scan below looks for other room.
         let partial = crate::borg_light::partial_torch_drop_slot(st).map(|slot| slot as i32);
+        // #1603 (review of #1605, P2): nor a spare whose loss would send the
+        // Borg back to town (a torch the kit's light turns count on).
+        let spare = spare.filter(|&slot| !removal_sends_home(st, slot as usize, st.items.items[slot as usize].iqty, returns_now));
         let spare = match spare {
             Some(slot) if Some(slot) == partial => match step_to_drop_floor(st) {
                 None => Some(slot),
@@ -1809,13 +1855,7 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         }).map(|i| (i, i64::from(st.items.items[i].iqty))).collect();
         if let Some(slot) = model.redundant_pack_stack(&eligible, &occupied) {
             // #1603: nor a covered stack whose loss would send the Borg back to town.
-            let saved = st.items.items[slot];
-            st.items.items[slot].iqty = 0;
-            crate::borg_trait::borg_notice(st, true);
-            let sends_home = sends_home(st, returns_now);
-            st.items.items[slot] = saved;
-            crate::borg_trait::borg_notice(st, true);
-            if !sends_home {
+            if !removal_sends_home(st, slot, st.items.items[slot].iqty, returns_now) {
                 let loss = model.loss_of(crate::borg_town_capability::PACK, slot as i64, i64::from(st.items.items[slot].iqty));
                 way_drop = Some((slot, loss, model));
             }
@@ -1951,7 +1991,7 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         /* Evaluate the inventory */
         let mut p = borg_power(st);
         // #1603: whether this removal would send the Borg back to town.
-        let sends_home = sends_home(st, returns_now);
+        let sends_home = sends_home(st, i as usize, 0, returns_now);
 
         /* Restore the item */
         from_safe(st, i, i);
@@ -2278,7 +2318,7 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
         /* Evaluate the inventory */
         let mut p = borg_power(st);
         // #1603: whether this removal would send the Borg back to town.
-        let sends_home = sends_home(st, returns_now);
+        let sends_home = sends_home(st, i as usize, 1, returns_now);
 
         /* Restore the item */
         add_iqty(st, i, 1);
@@ -2971,6 +3011,21 @@ mod quiver_slot_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_staff_takes_its_share_of_the_charges() {
+        // Review of #1605 (P2): two Staves of Teleportation with 2 charges; one
+        // staff dropped takes 1 (obj-util.c:960-979), so 1 is left, below a
+        // two-use floor. A wand splits alike; a potion, a whole stack, or no
+        // copy dropped leaves the pval alone.
+        let staff = TV_STAFF as u8;
+        assert_eq!(charges_left(staff, 2, 2, 1), 1);
+        assert_eq!(charges_left(TV_WAND as u8, 9, 3, 1), 6);
+        assert_eq!(charges_left(staff, 5, 2, 1), 3, "the engine rounds the dropped share down");
+        assert_eq!(charges_left(staff, 2, 2, 2), 2, "the whole stack");
+        assert_eq!(charges_left(staff, 2, 2, 0), 2);
+        assert_eq!(charges_left(TV_POTION as u8, 0, 5, 1), 0);
+    }
     use crate::borg_headers::borg_item_h::{BORG_CURSE_AIR_SWING, BORG_CURSE_PARALYSIS};
     use crate::borg_item::blank_item;
     use crate::borg_light::light_slot;

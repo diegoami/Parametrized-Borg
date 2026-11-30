@@ -43,3 +43,18 @@ the replay of #1593's save are reported in the PR.
   simulated removing the whole stack (or one copy, in `borg_drop_junk` and
   `borg_drop_slow`). Removing fewer copies never makes a count lower, so the
   guard holds for it.
+
+## Review of #1605 at `67b6cd20`: three P2 fixes
+
+- **Charge split.** A one-copy drop of a staff or wand left its charges in the
+  simulated stack. `sends_home` now reads the traits with the engine's split
+  (`charges_left`, `obj-util.c:960-979`). Test:
+  `a_dropped_staff_takes_its_share_of_the_charges`.
+- **Dynamic formulas.** `supply_return` now runs `restock` itself, the same
+  active rule as the live decision (static checks or dynamic formulas, and the
+  kit). The unit test goes through `supply_return_by` with the static checks,
+  because the test binary has no engine for the formulas.
+- **Full-pack spare.** `borg_drop_hole`'s early drop of an inferior spare or a
+  partly used torch had no guard. The chosen spare now gets
+  `removal_sends_home` (remove, read, check, restore) before it is dropped or
+  stepped toward.

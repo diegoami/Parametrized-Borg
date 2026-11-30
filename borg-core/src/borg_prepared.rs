@@ -1282,21 +1282,27 @@ fn borg_timer(st: &BorgState, time_in: i32) -> i32 {
     st.borg.time.now - time_in
 }
 
-/// #1603: whether a supply check would send the Borg back to town, read only:
-/// `restock`'s static checks (light, fuel, food, Phase Door, the per-depth cure
-/// counts, Heal and *Healing*) and the kit's, as `borg_must_return_to_town`
-/// runs them at the current depth (the cure checks honor a deferred or held
-/// healing trip), without its time-on-level wait. The dungeon cleanups ask it
-/// with a removal simulated (`borg_junk::sends_home`). The healing restock's
-/// own minimum is guarded apart (`borg_healing_restock::keeps_for_restock`).
-pub(crate) fn supply_return(st: &BorgState) -> bool {
+/// #1603: whether a supply check would send the Borg back to town:
+/// `borg_must_return_to_town`'s own active rule at the current depth (`restock`:
+/// its static checks, or the dynamic formulas when those are on, and the kit's;
+/// review of #1605, P2), without its time-on-level wait. The cure checks honor a
+/// deferred or held healing trip. `restock` changes nothing but `ready_morgoth`'s
+/// -1 to 0, as the live decision does. The dungeon cleanups ask it with a removal
+/// simulated (`borg_junk::sends_home`). The healing restock's own minimum is
+/// guarded apart (`borg_healing_restock::keeps_for_restock`).
+pub(crate) fn supply_return(st: &mut BorgState) -> bool {
+    supply_return_by(st, |st, depth, check_cures| restock(st, depth, check_cures).is_some())
+}
+
+/// `supply_return` with the active rule given (a test has no engine for the
+/// dynamic formulas).
+fn supply_return_by(st: &mut BorgState, rule: impl FnOnce(&mut BorgState, i32, bool) -> bool) -> bool {
     let depth = st.borg.tr(BI_CDEPTH);
     if depth == 0 || st.borg.tr(BI_KING) != 0 {
         return false;
     }
     let check_cures = !crate::borg_healing_restock::deferred(st);
-    let static_checks = st.cfg(BORG_USES_DYNAMIC_CALCS) == 0 && restock_static(st, depth, check_cures, value).is_some();
-    static_checks || crate::borg_kit::restock(st).is_some()
+    rule(st, depth, check_cures)
 }
 
 /// Does the Borg need to go back to town (`borg_must_return_to_town`)?
@@ -1479,22 +1485,25 @@ mod tests {
         // take any of them away (what a cleanup's simulated removal does to the
         // traits) and it is.
         use super::*;
+        // The static checks, as `restock` runs them with dynamic formulas off.
+        let supply_return = |st: &mut BorgState| supply_return_by(st, |st, depth, cures|
+            restock_static(st, depth, cures, value).is_some() || crate::borg_kit::restock(st).is_some());
         let mut st = BorgState::default();
         st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
         st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
         let kit = [(BI_LIGHT, 2), (BI_FOOD, 5), (BI_APHASE, 1), (BI_ACLW, 1), (BI_MAXCLEVEL, 5), (BI_CDEPTH, 6)];
         for (index, actual) in kit { st.borg.trait_[index as usize] = actual; }
-        assert!(!supply_return(&st), "a stocked kit stays");
+        assert!(!supply_return(&mut st), "a stocked kit stays");
         for index in [BI_LIGHT, BI_FOOD, BI_APHASE, BI_ACLW] {
             let had = st.borg.trait_[index as usize];
             st.borg.trait_[index as usize] = 0;
-            assert!(supply_return(&st), "without trait {index}");
+            assert!(supply_return(&mut st), "without trait {index}");
             st.borg.trait_[index as usize] = had;
-            assert!(!supply_return(&st), "and back");
+            assert!(!supply_return(&mut st), "and back");
         }
         st.borg.trait_[BI_CDEPTH as usize] = 0;
         st.borg.trait_[BI_FOOD as usize] = 0;
-        assert!(!supply_return(&st), "never in town");
+        assert!(!supply_return(&mut st), "never in town");
     }
 
     #[test]

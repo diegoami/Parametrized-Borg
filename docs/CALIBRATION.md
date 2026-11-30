@@ -9632,7 +9632,7 @@ remain independent.
 |---|---|---|---|---|
 | `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:197` |
 | `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:201` |
-| `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:155` |
+| `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:198` |
 | `restock_healing_repeat_turns` | 0 | game turns | 0–1000000 | `borg_healing_restock.rs:216` |
 
 #1593: the dungeon pack cleanups (`borg_drop_hole`, `borg_drop_slow`) used to
@@ -9830,7 +9830,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2791` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2831` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10463,7 +10463,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:897` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:940` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:843` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
@@ -10869,10 +10869,14 @@ supply differently from the check, or not at all.
 The owner's rule (2026-11-30: "do a general guard"): every cleanup that prices
 a stack by simulating its removal now also asks the supply checks, with the
 removal in place, through `borg_prepared::supply_return`. That is
-`borg_must_return_to_town`'s static and kit checks, read only and without its
+`borg_must_return_to_town`'s own active rule (`restock`: the static checks, or
+the dynamic formulas when those are on, and the kit's), without its
 time-on-level wait. The cleanups are `borg_drop_junk`, `borg_drop_hole` and
-`borg_drop_slow`, and `borg_drop_hole`'s make-way pick gets a simulation of
-its own. A stack whose removal would send the Borg home, when nothing sends
+`borg_drop_slow`. Two picks that simulated nothing get a simulation of their
+own: `borg_drop_hole`'s make-way pick and its full-pack spare (an inferior
+spare or a partly used torch). When only some copies of a staff or wand
+leave, they take their share of the charges, as the engine splits them
+(`obj-util.c:960-979`), before the check. A stack whose removal would send the Borg home, when nothing sends
 it home now, is skipped. One check covers every return reason, including ones
 added later. When a check already fails, the cleanups are unchanged. The
 healing restock's own minimum stays guarded by `junk_keep_restock_potions`.
