@@ -63,7 +63,7 @@ include("${ENGINE}/sources.cmake")
 list(TRANSFORM ANGBAND_CORE_SOURCES PREPEND "${TREE}/")
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/game")
-add_compile_options(-Wall -Wextra -pedantic -Wno-unused-parameter)
+add_compile_options("$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-pedantic;-Wno-unused-parameter>")
 
 # #823/#824: macOS and Windows packages carry no OpenSSL of their own; link
 # libcrypto statically there (Linux links the system's libcrypto.so.3).
@@ -93,6 +93,12 @@ target_compile_definitions(angband PRIVATE
 # Windows: upstream's main.c (not main-win.c) in console mode, as its own
 # GCU and test frontends build it; borgh and gcu register through it.
 if(WIN32)
+    enable_language(RC)
+    set(icon_dir "${ENGINE}/frontend/windows")
+    target_sources(angband PRIVATE "${icon_dir}/p-borg.rc")
+    target_include_directories(angband PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${icon_dir}>")
+    set_source_files_properties("${icon_dir}/p-borg.rc" PROPERTIES
+        OBJECT_DEPENDS "${icon_dir}/p-borg.ico")
     target_compile_definitions(angband PRIVATE WIN32_CONSOLE_MODE)
 endif()
 if(SUPPORT_GCU AND WIN32)
@@ -100,7 +106,7 @@ if(SUPPORT_GCU AND WIN32)
     # --static), not the DLL import library upstream's detection finds.
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(NCURSESW REQUIRED ncursesw)
-    target_compile_options(angband PRIVATE ${NCURSESW_STATIC_CFLAGS})
+    target_compile_options(angband PRIVATE "$<$<COMPILE_LANGUAGE:C>:${NCURSESW_STATIC_CFLAGS}>")
     target_compile_definitions(angband PRIVATE USE_GCU USE_NCURSES HAVE_USE_DEFAULT_COLORS
         NCURSES_STATIC MSYS2_ENCODING_WORKAROUND)
     # After the objects that use it (link order), with its own static deps.
