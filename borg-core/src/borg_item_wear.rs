@@ -1080,6 +1080,11 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
             continue;
         }
 
+        // borg-reborn-rs (#1546): the worn torch, then the partial ones, burn first.
+        if crate::borg_light::torch_waits(st, item) {
+            continue;
+        }
+
         /* Do not consider wearing this item if I worn it already this level,
          * I might be stuck in a loop.
          */
@@ -1536,6 +1541,11 @@ fn borg_best_stuff_aux(st: &mut BorgState, n: i32, test: &mut [u16], best: &mut 
             if u32::from(item.tval) == TV_LIGHT && i32::from(item.sval) == st.item_val.sv_light_torch
                 && !burning_torch(item)
             {
+                continue;
+            }
+
+            // borg-reborn-rs (#1546): the worn torch, then the partial ones, burn first.
+            if crate::borg_light::torch_waits(st, item) {
                 continue;
             }
 
