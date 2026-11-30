@@ -735,8 +735,10 @@ fn thrust_damage_with(
     }
 
     /* Limit damage to twice maximal hitpoints */
-    if dam > i32::from(kill.power) * param(Param::attack_melee_overkill_multiplier) && !rf(r, RF_UNIQUE) {
-        dam = i32::from(kill.power) * param(Param::attack_melee_overkill_multiplier);
+    // borg-reborn-rs (#1585): borg-rs v16, a monster can still be alive at
+    // zero HP, so the cap counts at least one.
+    if !rf(r, RF_UNIQUE) {
+        dam = dam.min(i32::from(kill.power.max(1)) * param(Param::attack_melee_overkill_multiplier));
     }
 
     /*
@@ -1658,8 +1660,10 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
     }
 
     /* Limit damage to twice maximal hitpoints */
-    if dam > i32::from(kill.power) * param(Param::attack_ranged_overkill_multiplier) && !rf(r, RF_UNIQUE) {
-        dam = i32::from(kill.power) * param(Param::attack_ranged_overkill_multiplier);
+    // borg-reborn-rs (#1585): borg-rs v16, a monster can still be alive at
+    // zero HP, so the cap counts at least one.
+    if !rf(r, RF_UNIQUE) {
+        dam = dam.min(i32::from(kill.power.max(1)) * param(Param::attack_ranged_overkill_multiplier));
     }
 
     /* give a small bonus for whacking a unique */
@@ -1899,7 +1903,8 @@ fn borg_launch_bolt_aux_hack(
     let p2 = borg_danger_one_kill(st, dy, dx, param(Param::attack_bolt_sleep_danger_horizon), i, true, false);
 
     /* Avoid waking most "hard" sleeping monsters */
-    if !kill.awake && p2 > avoid(st) / param(Param::attack_bolt_sleep_danger_divisor) && d < i32::from(kill.power) {
+    if !kill.awake && p2 > avoid(st) / param(Param::attack_bolt_sleep_danger_divisor) && d <= i32::from(kill.power) {
+        // borg-reborn-rs (#1585): borg-rs v16, a monster left at zero HP is alive.
         return expected_score(-999, belief);
     }
 
@@ -1931,8 +1936,9 @@ fn borg_launch_bolt_aux_hack(
     st.fight_attack.kill_acc += kill_fraction(d, i32::from(kill.power))
         * (f64::from(belief.unwrap_or(100)) / 100.0);
 
-    /* Extra "bonus" if attack kills */
-    if d >= i32::from(kill.power) {
+    /* Extra bonus for damage that takes the monster below zero HP
+     * (borg-reborn-rs #1585: borg-rs v16) */
+    if d > i32::from(kill.power) {
         d *= param(Param::attack_bolt_kill_multiplier);
     }
 
