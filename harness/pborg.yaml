@@ -298,6 +298,14 @@ borg_param_junk_drop_by_value: 1
 borg_param_town_store_keep_min: 3
 # #1048: keep Home space for different consumables once the carried reserve is covered.
 borg_param_town_home_stack_limit: 2
+# #1654: a Home stack the pack already covers (a surplus over the stack limit,
+# a replaceable Renewable or Common stack, a spare book copy) was withdrawn and
+# sold for 0 under birth_no_selling while the Home had free slots: a level-37
+# Mage lost 160 Phase Door (borg-zoo#886). At 1 such a stack leaves only when
+# the sale pays gold or the Home has no free slot; unwanted, harmful and
+# over-budget stock is cleared as before. A fix, shipped on (RULES 28), not
+# measured; 0 = the earlier play.
+borg_param_town_home_keep_unpaid: 1
 # #1049: clear known kinds the town planner deliberately excludes from purchases.
 borg_param_town_home_reject_unwanted: 1
 # #1253: discard known harmful consumables on a safe turn in town.

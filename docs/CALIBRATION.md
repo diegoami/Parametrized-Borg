@@ -2032,7 +2032,7 @@ object with less value at home, untile they are not overcarrying again".
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:370` |
+| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:373` |
 
 ## No detection prayer by panel at low level (#685)
 
@@ -11049,3 +11049,26 @@ needs a full pack, a Rod and a Staff of Curing, and a missing fundamental.
 [Handover #1623](handover/2026-11-30-1623-haste-counted-once.md) ·
 [#1625](handover/2026-11-30-1625-healing-return-no-route.md) ·
 [#1626](handover/2026-11-30-1626-quiver-makeway-clear-floor.md)
+
+## Home supplies withdrawn and sold for nothing (#1654)
+
+A level-37 Gnome Mage (borg-zoo#886) carried 6 Phase Door with four Home
+stacks of 40. With `birth_no_selling` (a sale pays 0, `store.c:store_will_buy`)
+the planner withdrew each stack and sold it to the Alchemist: first the two
+over `town_home_stack_limit` 2 (`prune_home`, the surplus of #1048), then
+the last two as replaceable Renewable stock (`prune_low_priority_home`, #1241).
+The Home had 2 to 8 free slots at each withdrawal; 160 scrolls went for nothing, the
+pack stayed at 6. With `town_home_keep_unpaid` such a stack (a surplus over
+the limit, a Renewable or Common stack, a spare book copy) leaves only when
+the sale pays gold or the Home has no free slot, and a part of a stack, which
+frees none, only when it pays. Known unwanted kinds, harmful (Reject) stock
+and stacks outside the Home slot budget (Overflow) are cleared as before. The
+switch travels in bit 3 of the plan record's `storing` row. Unit test
+`an_unpaid_home_disposal_waits_until_the_home_needs_the_slot`; the save of
+#1654 replayed locally keeps the 160 scrolls at Home. Not measured.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_home_keep_unpaid` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:381` |
+
+[Handover #1654](handover/2026-11-30-1654-home-keep-unpaid.md)

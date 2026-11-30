@@ -361,6 +361,9 @@ pub(crate) struct Storing {
     /// #1556: `town_overlap_make_way`. Recorded in bit 2 of the
     /// `only_overweight` slot of a plan record's `storing` row.
     pub(crate) make_way: bool,
+    /// #1654: `town_home_keep_unpaid`. Recorded in bit 3 of the
+    /// `only_overweight` slot of a plan record's `storing` row.
+    pub(crate) keep_unpaid: bool,
 }
 
 impl Storing {
@@ -375,6 +378,7 @@ impl Storing {
             home_stack_limit: param(Param::town_home_stack_limit),
             slot_groups: crate::borg_town_home_budget::enabled(),
             make_way: make_way_enabled(),
+            keep_unpaid: param(Param::town_home_keep_unpaid) != 0,
         }
     }
 
@@ -382,7 +386,8 @@ impl Storing {
     /// only_overweight, recall_reserve, recall_floor, home_stack_limit]`.
     pub(crate) fn to_array(self) -> [i64; 7] {
         [self.room.weight, i64::from(self.room.slots), i64::from(self.keep_min),
-            i64::from(self.only_overweight) | i64::from(self.slot_groups) << 1 | i64::from(self.make_way) << 2,
+            i64::from(self.only_overweight) | i64::from(self.slot_groups) << 1 | i64::from(self.make_way) << 2
+                | i64::from(self.keep_unpaid) << 3,
             i64::from(self.recall_reserve), i64::from(self.recall_floor), i64::from(self.home_stack_limit)]
     }
 
@@ -391,6 +396,7 @@ impl Storing {
             only_overweight: a[3] & 1 != 0,
             slot_groups: a[3] & 2 != 0,
             make_way: a[3] & 4 != 0,
+            keep_unpaid: a[3] & 8 != 0,
             room: Room { weight: a[0], slots: a[1] as i32 },
             keep_min: a[2] as i32,
             recall_reserve: a[4] as i32,
@@ -460,6 +466,21 @@ fn home_disposal_copies(input: &StepInput, u: &Utility, item: &KitItem) -> i32 {
     if blocked || full_pack && !item.joins_pack { 0 } else { item.qty }
 }
 
+/// borg-reborn-rs (#1654): with `town_home_keep_unpaid` (`Storing::keep_unpaid`), a Home stack the
+/// pack covers (a surplus over `town_home_stack_limit`, a replaceable
+/// Renewable or Common stack) is withdrawn for disposal only when the sale
+/// pays gold or the Home needs the slot: the withdrawal is the slot's only
+/// return. Under `birth_no_selling` a sale pays 0 (store.c:store_will_buy
+/// and the kit's `proceeds`), so with a free Home slot the disposal changed
+/// neither the carried supply nor the wallet and threw the Home's copies
+/// away (a level-37 Mage sold 160 Phase Door for 0 with two to eight Home
+/// slots free). A part of a stack frees no slot. `freed` counts the slots
+/// this solve's earlier disposals already free.
+fn unpaid_home_disposal(on: bool, input: &StepInput, item: &KitItem, qty: i32, freed: &Freed) -> bool {
+    on && item.proceeds * i64::from(qty) / i64::from(item.qty.max(1)) <= 0
+        && (qty < item.qty || input.home_slots + freed.home_slots > 0)
+}
+
 fn change_home_stock(u: &mut Utility, item: &KitItem, sign: i64) {
     if let Some(model) = &mut u.capability { model.change_home(item, sign); }
     if let Some(need) = usize::try_from(item.need).ok().and_then(|n| u.home.get_mut(n)) {
@@ -469,7 +490,7 @@ fn change_home_stock(u: &mut Utility, item: &KitItem, sign: i64) {
 
 /// Clear deliberately unwanted stock ahead of small duplicate stacks.
 /// After the withdrawal, the carried stack is sold or dropped.
-fn prune_home(input: &StepInput, u: &mut Utility, limit: usize, minimum: i32,
+fn prune_home(input: &StepInput, u: &mut Utility, limit: usize, minimum: i32, keep_unpaid: bool,
     pack: &BTreeMap<u32, i32>, home: &mut BTreeMap<u32, usize>,
     dispositions: (&mut [Disposition], &mut Vec<i32>, &mut Freed),
 ) {
@@ -498,6 +519,9 @@ fn prune_home(input: &StepInput, u: &mut Utility, limit: usize, minimum: i32,
         { continue; }
         let qty = home_disposal_copies(input, u, item);
         if qty <= 0 { continue; }
+        // #1654: a known unwanted kind is cleared as before; a surplus stack
+        // the pack covers stays while the Home has room and the sale pays 0.
+        if !item.home_unwanted && unpaid_home_disposal(keep_unpaid, input, item, qty, freed) { continue; }
         out[i] = if item.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
         let proceeds = item.proceeds * i64::from(qty) / i64::from(item.qty);
         if qty == item.qty {
@@ -518,7 +542,7 @@ fn prune_home(input: &StepInput, u: &mut Utility, limit: usize, minimum: i32,
 /// borg-reborn-rs (#1241): clear one low-priority stack per solve. Native room describes this
 /// withdrawal; the next solve will see the actual pack and Home again.
 fn prune_low_priority_home(
-    input: &StepInput, u: &mut Utility, out: &mut [Disposition],
+    input: &StepInput, u: &mut Utility, keep_unpaid: bool, out: &mut [Disposition],
     copies: &mut Vec<i32>, freed: &mut Freed,
 ) {
     let mut stock: Vec<_> = input.kit.iter().enumerate().filter(|(i, item)| {
@@ -564,6 +588,12 @@ fn prune_low_priority_home(
             qty = 0;
         }
         if qty <= 0 {
+            continue;
+        }
+        // #1654: Reject and Overflow stock is cleared as before; a replaceable
+        // stack (and a book's extra copies) stays while the sale pays 0 and
+        // the Home has room.
+        if !matches!(item.home_role, Role::Reject | Role::Overflow) && unpaid_home_disposal(keep_unpaid, input, item, qty, freed) {
             continue;
         }
         out[i] = if item.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
@@ -776,10 +806,10 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
     let (mut pack_counts, mut home_counts) = if limit > 0 { home_stock(input.kit) } else { Default::default() };
     // borg-reborn-rs (#1239): let the loadout pass make room at Home.
     if !input.departure && (limit > 0 || input.kit.iter().any(|item| item.home_unwanted)) {
-        prune_home(input, u, limit, keep_min, &pack_counts, &mut home_counts, (&mut out, &mut copies, &mut freed));
+        prune_home(input, u, limit, keep_min, storing.keep_unpaid, &pack_counts, &mut home_counts, (&mut out, &mut copies, &mut freed));
     }
     if input.revision >= 21 && !input.departure {
-        prune_low_priority_home(input, u, &mut out, &mut copies, &mut freed);
+        prune_low_priority_home(input, u, storing.keep_unpaid, &mut out, &mut copies, &mut freed);
     }
     let mut home_free = input.home_slots + freed.home_slots;
     let target = storing_target(input, u, room);
@@ -3058,6 +3088,53 @@ mod tests {
                 assert_eq!(dispositions_by(&inp, &mut u, &st, storing).0[3], Disposition::Keep);
             }
         }
+    }
+
+    /// #1654 (borg-zoo#886): a level-37 Mage carrying 6 Phase Door with four
+    /// Home stacks of 40 and the Home not full. Under `birth_no_selling` the
+    /// sale pays 0, so with `keep_unpaid` no stack leaves the Home: not the
+    /// two over `home_stack_limit` (`prune_home`), not the replaceable rest
+    /// (`prune_low_priority_home`). A full Home still frees one slot; a sale
+    /// that pays, and a harmful stack, go as before.
+    #[test]
+    fn an_unpaid_home_disposal_waits_until_the_home_needs_the_slot() {
+        use crate::borg_town_record::PLAN_SCHEMA;
+        let st = state(9, 26, 198);
+        let pack = KitItem { home_role: Role::Renewable, home_limited: true, kind: 185, qty: 6, weight: 5,
+            need: index(Need::Escape) as i8, sell_shop: 4, proceeds: 0, ..recall(Place::Pack) };
+        let home = KitItem { place: Place::Home, slot: 13, qty: 40, ..pack };
+        let kit_of = |home: KitItem| [pack, home, KitItem { slot: 14, ..home }, KitItem { slot: 15, ..home },
+            KitItem { slot: 16, ..home }];
+        let solve = |kit: &[KitItem], home_slots: i32, keep_unpaid: bool| {
+            let storing = Storing { keep_min: 3, home_stack_limit: 2, keep_unpaid, ..Storing::default() };
+            let mut inp = input(kit);
+            inp.revision = PLAN_SCHEMA;
+            inp.storing = Some(storing);
+            inp.home_slots = home_slots;
+            let mut u = Utility::of(&st, kit, false);
+            let (actions, freed, _) = dispositions_by(&inp, &mut u, &st, storing);
+            (actions, freed)
+        };
+        // The Home rows; the carried stack's own disposition is not this rule's.
+        let sold = |actions: &[Disposition]| actions[1..].iter().filter(|&&a| a == Disposition::Sell).count();
+        let kit = kit_of(home);
+
+        let (before, _) = solve(&kit, 2, false);
+        assert!(sold(&before) >= 1, "the earlier play sells Home Phase Door for 0: {before:?}");
+
+        let (after, freed) = solve(&kit, 2, true);
+        assert_eq!(after[1..], [Disposition::Keep; 4], "the Home has room and the sale pays nothing");
+        assert_eq!((freed.home_slots, freed.gold), (0, 0));
+
+        let (full, freed) = solve(&kit, 0, true);
+        assert_eq!(sold(&full), 1, "a full Home frees one slot, no more: {full:?}");
+        assert_eq!(freed.home_slots, 1);
+
+        let paid = kit_of(KitItem { proceeds: 600, ..home });
+        assert_eq!(solve(&paid, 2, true).0, solve(&paid, 2, false).0, "a sale that pays is unchanged");
+
+        let reject = kit_of(KitItem { home_role: Role::Reject, home_limited: false, kind: 300, ..home });
+        assert_eq!(solve(&reject, 2, true).0, solve(&reject, 2, false).0, "harmful stock is cleared as before");
     }
 
     /// #859 (review F1): the plan's first action stores the surplus the
