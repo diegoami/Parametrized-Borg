@@ -107,3 +107,12 @@ The review (relayed on the PR) found:
   is now computed once, before Level 6, as `conserve_heal_pots`. The Rod of
   Healing (500 HP, only cuts and stun) and the 200-HP Emergency mushroom
   (#1509) are not the potion's equals and keep their places.
+
+### Fourth review of #1569
+
+- **Level 6 could drink the potion with no usable staff,** ahead of a
+  castable Healing spell that would have acted. The early quaff now also
+  needs `device_would_fire` for the Staff of Healing (carried, charged, within
+  `item_use_staff_use_max_failure`): `level6_potion_before_staff(eligible,
+  staff_ready)`, unit-tested. Without a ready staff the chain runs as written,
+  and Level 7 drinks the potion later.

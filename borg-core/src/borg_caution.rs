@@ -721,7 +721,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // (`caution_heal_potion_min_loss`) and the reserve above. The Rod of
     // Healing (HEAL_HP 500, only CUT and STUN) and the 200-HP Emergency
     // mushroom (#1509) are not its equals and keep their places.
-    let potion_before_staff = level6_potion_before_staff(crate::borg_item_use::consumables_first(),
+    let potion_before_staff = level6_potion_eligible(crate::borg_item_use::consumables_first(),
         conserve_heal_pots, pct_down, p(Param::caution_heal_potion_min_loss));
 
     // Heal step one (200hp)
@@ -734,7 +734,12 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             || borg_activate_item(st, st.act.heal1)
             || borg_activate_item(st, st.act.heal2)
             || borg_activate_item(st, st.act.heal3)
-            || (potion_before_staff && borg_quaff_potion(st, st.item_val.sv_potion_healing))
+            // Re-review of #1569: only when the staff would fire too (carried,
+            // charged, within its failure limit), so a potion is never spent
+            // early in place of the Healing spell that would have acted.
+            || (level6_potion_before_staff(potion_before_staff,
+                    crate::borg_item_use::device_would_fire(st, TV_STAFF, st.item_val.sv_staff_healing))
+                && borg_quaff_potion(st, st.item_val.sv_potion_healing))
             || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
             || borg_spell_fail(st, HEALING, allow_fail)
             // borg-reborn-rs (#1509): a 200-HP mushroom, after the rest.
@@ -7057,12 +7062,21 @@ pub(crate) fn run_desperate_walk_budget_regression(st: &mut BorgState, case: &st
     std::process::exit(0);
 }
 
-/// borg-reborn-rs (#1558, review of #1569): Healing Level 6 drinks a Potion
-/// of Healing before the Staff of Healing: only with
-/// `item_use_consumables_first`, not while the heal pots are kept for the end
-/// game (`conserve`), and only past the potion's own loss gate (Level 7's).
-fn level6_potion_before_staff(first: bool, conserve: bool, pct_down: i32, potion_min_loss: i32) -> bool {
+/// borg-reborn-rs (#1558, review of #1569): a Potion of Healing may be drunk
+/// in Healing Level 6: only with `item_use_consumables_first`, not while the
+/// heal pots are kept for the end game (`conserve`), and only past the
+/// potion's own loss gate (Level 7's).
+fn level6_potion_eligible(first: bool, conserve: bool, pct_down: i32, potion_min_loss: i32) -> bool {
     first && !conserve && pct_down > potion_min_loss
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): the eligible potion is drunk
+/// before the Staff of Healing only when the staff would fire itself
+/// (`device_would_fire`): the preference applies when both are usable.
+/// Without a ready staff the chain goes on as written (the Healing spell, the
+/// Emergency mushroom) and Level 7 drinks the potion later.
+fn level6_potion_before_staff(eligible: bool, staff_ready: bool) -> bool {
+    eligible && staff_ready
 }
 
 /// borg-reborn-rs (#749): enough HP lost for a Recall buy-time cure: at
@@ -8059,10 +8073,14 @@ mod tests {
     /// #1558, review of #1569: Level 6's potion keeps the reserve.
     #[test]
     fn level6_potion_keeps_the_reserve() {
-        assert!(level6_potion_before_staff(true, false, 60, 50));
-        assert!(!level6_potion_before_staff(false, false, 60, 50), "switch off: the staff first, as before");
-        assert!(!level6_potion_before_staff(true, true, 60, 50), "the heal pots kept for the end game");
-        assert!(!level6_potion_before_staff(true, false, 50, 50), "not past the potion's own gate");
+        assert!(level6_potion_eligible(true, false, 60, 50));
+        assert!(!level6_potion_eligible(false, false, 60, 50), "switch off: the staff first, as before");
+        assert!(!level6_potion_eligible(true, true, 60, 50), "the heal pots kept for the end game");
+        assert!(!level6_potion_eligible(true, false, 50, 50), "not past the potion's own gate");
+        // Re-review of #1569: both usable, or the chain as written.
+        assert!(level6_potion_before_staff(true, true));
+        assert!(!level6_potion_before_staff(true, false), "no ready staff: the Healing spell keeps its turn");
+        assert!(!level6_potion_before_staff(false, true));
     }
 
     #[test]
