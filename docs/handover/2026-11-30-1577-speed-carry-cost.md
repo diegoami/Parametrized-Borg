@@ -167,3 +167,17 @@ here:
   inspection).
 - A Home ring could pass on a finger it cannot go on: only the fingers
   `borg_item_wear::allows_ranked_wear` allows are priced. By inspection.
+
+**Third re-review of d3a4a936** (owner-supplied, relayed on PR #1583, comment
+7267526638; two P2), fixed here:
+
+- The group preflight checked one copy, not the planned deposit: each member's
+  whole planned move (its copies, in one command) is now checked before the
+  first is made, a deposit against the Home's native capacity and the visit's
+  Home budget (`store_accepts_quantity`, `deposit_fits`), a sale against the
+  shop's refusals and capacity; any that fails cancels the group (and the
+  re-solve prices without it). By inspection (live only).
+- A Home ring could still qualify on the wrong finger: the engine fills an
+  empty finger before it lets an occupied one be replaced, so the price is
+  read on an empty finger when there is one, else on the fingers the ring can
+  replace. By inspection (the organizer needs the engine).

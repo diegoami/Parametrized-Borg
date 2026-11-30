@@ -781,7 +781,23 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
         if !out.speed_group.is_empty() {
             let barred = out.speed_group.iter().any(|&i| chosen_from.dispositions.get(i) == Some(&Disposition::Keep));
             let stores = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Store)).count();
-            if barred || stores > crate::borg_town_home_budget::moves_remaining(st) {
+            // Third re-review of #1583 (P2): each member's whole planned move
+            // (its copies, `copies`, executed in one command) must be one the
+            // Home or the shop takes now, before the first of them is made.
+            let unfit = out.speed_group.iter().any(|&i| {
+                let Some(k) = kit.get(i).filter(|k| k.place == Place::Pack) else { return true };
+                let qty = out.copies.get(i).copied().filter(|&n| n > 0).unwrap_or(k.qty);
+                let slot = usize::from(k.slot);
+                let item = &st.items.items[slot];
+                match chosen_from.dispositions.get(i) {
+                    Some(Disposition::Store) => !crate::borg_town_home_budget::deposit_fits(st, item, qty)
+                        || !engine::inven_object(&st.access, slot).is_some_and(|o| o.store_accepts_quantity(BORG_HOME, qty)),
+                    Some(Disposition::Sell) => k.sell_shop < 0 || crate::borg_town_live::sale_rejected(st, i16::from(k.sell_shop), item)
+                        || !engine::inven_object(&st.access, slot).is_some_and(|o| o.store_accepts_quantity(usize::from(k.sell_shop as u8), qty)),
+                    _ => false,
+                }
+            });
+            if barred || unfit || stores > crate::borg_town_home_budget::moves_remaining(st) {
                 for &i in &out.speed_group { if let Some(d) = chosen_from.dispositions.get_mut(i) { *d = Disposition::Keep; } }
                 cancelled = true;
             }

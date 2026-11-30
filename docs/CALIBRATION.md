@@ -9318,7 +9318,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1472` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1416` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1439` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -10190,7 +10190,7 @@ weaker digger, a worn combat weapon).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1094` |
+| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1099` |
 
 [Handover](handover/2026-11-28-1464-one-digger.md)
 

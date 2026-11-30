@@ -686,8 +686,13 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
             Some(kit) if include_home => ware.iter().map(|item| {
                 if item.iqty == 0 { return false; }
                 // Second re-review of #1583 (P2): only a finger it can go on.
-                let legal: Vec<usize> = slots.clone()
-                    .filter(|&destination| crate::borg_item_wear::allows_ranked_wear(item, &st.items.items[destination])).collect();
+                // Third re-review of #1583 (P2): the finger the wear command will
+                // use: an empty one first (the engine fills it before it lets an
+                // occupied one be replaced), else one the ring can replace.
+                let empty: Vec<usize> = slots.clone().filter(|&destination| st.items.items[destination].iqty == 0).collect();
+                let legal: Vec<usize> = if empty.is_empty() {
+                    slots.clone().filter(|&destination| crate::borg_item_wear::allows_ranked_wear(item, &st.items.items[destination])).collect()
+                } else { empty };
                 legal.into_iter().any(|destination| {
                     let (gain, wear) = crate::borg_town_carry::worn_effect(st, item, destination);
                     let value = crate::borg_town_utility::Utility::of(st, &[], false).power(gain);
