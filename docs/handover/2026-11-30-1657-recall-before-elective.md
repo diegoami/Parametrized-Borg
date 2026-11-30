@@ -40,3 +40,15 @@
   still does not count, so a poorer Borg with two Recalls can still take the
   stairs; whether the floor should give way for the departure copy is the
   owner's call.
+
+## Checks run
+
+- CI's cargo commands: `fmt --check -p borg-reborn-rs`, `clippy --workspace
+  --all-targets -D warnings`, `test --workspace --exclude borg-core`, `test
+  --release -p borg-core` (1281 passed).
+- `scripts/check-param-citations.py`: 0 wrong (after `--fix`).
+- `engine/tests/test_core_profile_contract.py` and
+  `test_inventory_parameters.py` pass (after `scripts/setup.sh` put the
+  Cemetery tools at their pin).
+- Smoke on the default core: 4/4 identical to `smoke-borg-rs` (every game stays
+  above DL8, where the switch has no effect); no re-record.
