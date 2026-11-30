@@ -25,9 +25,9 @@ back by a stock floor (`borg_quaff_crit` keeps `item_use_ccw_min_stock`)
 returns false, and the chain goes on to the device. The Recall and teleport chains (review below) read
 scrolls, and an unreadable scroll leaves the device as the fallback.
 
-Left out on purpose: Healing Level 6 (the Rod of Healing before the 200-HP
-Emergency mushroom, #1509), the Recall wait and the questor heal, where the
-device heals more than the consumable. Healing Levels 7 to 9 are converted in
+Left out on purpose: the Rod of Healing and the Emergency mushroom in Healing
+Level 6, the Recall wait and the questor heal, where the device heals more than
+the consumable. Healing Levels 7 to 9 are converted in
 the re-review below. The cheap
 cure chains (activations and spells only, no staff or rod) are left alone.
 The confusion chain is converted in the review fixes below.
@@ -95,3 +95,15 @@ The review (relayed on the PR) found:
   unique-reserve potions keep their own gate, last.
 - The branch now has `track-p` at `33fa860c` merged in, and the citations are
   refreshed.
+
+### Third review of #1569
+
+- **Healing Level 6 used the Staff of Healing before an eligible Potion of
+  Healing.** The two are equals (`object.txt`: `HEAL_HP` 300+m35 and the same
+  six cures). Under the switch, Level 6 now drinks the potion just before the
+  staff when Level 7 could (`level6_potion_before_staff`, unit-tested): past
+  `caution_heal_potion_min_loss` and outside the end-game reserve. That
+  reserve was the bail-out after Level 6, `caution_conserve_heal_depth`, and
+  is now computed once, before Level 6, as `conserve_heal_pots`. The Rod of
+  Healing (500 HP, only cuts and stun) and the 200-HP Emergency mushroom
+  (#1509) are not the potion's equals and keep their places.

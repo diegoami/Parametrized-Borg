@@ -706,6 +706,24 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         return true;
     }
 
+    // Generally continue to heal.  But if we are preparing for the end
+    // game uniques, then bail out (below, after Level 6) in order to save our
+    // heal pots. (unless morgoth is dead)
+    // Priests won't need to bail, they have good heal spells.
+    let conserve_heal_pots = st.borg.tr(BI_MAXDEPTH) >= p(Param::caution_conserve_heal_depth)
+        && st.borg.tr(BI_KING) == 0
+        && st.borg.near.unique == 0
+        && st.borg.tr(BI_CLASS) != CLASS_PRIEST;
+    // borg-reborn-rs (#1558, review of #1569): the Potion of Healing is the
+    // Staff of Healing's equal (object.txt: HEAL_HP 300+m35 and the same six
+    // cures), so under `item_use_consumables_first` Level 6 drinks it before
+    // the staff, when Level 7 could: its loss gate
+    // (`caution_heal_potion_min_loss`) and the reserve above. The Rod of
+    // Healing (HEAL_HP 500, only CUT and STUN) and the 200-HP Emergency
+    // mushroom (#1509) are not its equals and keep their places.
+    let potion_before_staff = level6_potion_before_staff(crate::borg_item_use::consumables_first(),
+        conserve_heal_pots, pct_down, p(Param::caution_heal_potion_min_loss));
+
     // Heal step one (200hp)
     if pct_down >= p(Param::caution_heal_device_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
@@ -716,6 +734,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             || borg_activate_item(st, st.act.heal1)
             || borg_activate_item(st, st.act.heal2)
             || borg_activate_item(st, st.act.heal3)
+            || (potion_before_staff && borg_quaff_potion(st, st.item_val.sv_potion_healing))
             || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
             || borg_spell_fail(st, HEALING, allow_fail)
             // borg-reborn-rs (#1509): a 200-HP mushroom, after the rest.
@@ -732,14 +751,8 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         return true;
     }
 
-    // Generally continue to heal.  But if we are preparing for the end
-    // game uniques, then bail out here in order to save our heal pots.
-    // (unless morgoth is dead)
-    // Priests won't need to bail, they have good heal spells.
-    if st.borg.tr(BI_MAXDEPTH) >= p(Param::caution_conserve_heal_depth)
-        && st.borg.tr(BI_KING) == 0
-        && st.borg.near.unique == 0
-        && st.borg.tr(BI_CLASS) != CLASS_PRIEST
+    // Bail out here to save the heal pots (`conserve_heal_pots`, above).
+    if conserve_heal_pots
     {
         // Bail out to save the heal pots for Morgoth
         return false;
@@ -7044,6 +7057,14 @@ pub(crate) fn run_desperate_walk_budget_regression(st: &mut BorgState, case: &st
     std::process::exit(0);
 }
 
+/// borg-reborn-rs (#1558, review of #1569): Healing Level 6 drinks a Potion
+/// of Healing before the Staff of Healing: only with
+/// `item_use_consumables_first`, not while the heal pots are kept for the end
+/// game (`conserve`), and only past the potion's own loss gate (Level 7's).
+fn level6_potion_before_staff(first: bool, conserve: bool, pct_down: i32, potion_min_loss: i32) -> bool {
+    first && !conserve && pct_down > potion_min_loss
+}
+
 /// borg-reborn-rs (#749): enough HP lost for a Recall buy-time cure: at
 /// least `min_percent` of the max HP (0 = C: any loss, even none).
 fn recall_cure_hurt_enough(lost: i32, max_hp: i32, min_percent: i32) -> bool {
@@ -8035,6 +8056,15 @@ mod tests {
     // borg-reborn-rs#458: lava does 100+1d100 fire damage a turn, so
     // backing away onto it killed full-HP low-level Borgs. (`back_away`
     // itself needs the engine, so the test is on its lava rule.)
+    /// #1558, review of #1569: Level 6's potion keeps the reserve.
+    #[test]
+    fn level6_potion_keeps_the_reserve() {
+        assert!(level6_potion_before_staff(true, false, 60, 50));
+        assert!(!level6_potion_before_staff(false, false, 60, 50), "switch off: the staff first, as before");
+        assert!(!level6_potion_before_staff(true, true, 60, 50), "the heal pots kept for the end game");
+        assert!(!level6_potion_before_staff(true, false, 50, 50), "not past the potion's own gate");
+    }
+
     #[test]
     fn lava_is_a_forbidden_step_without_fire_immunity() {
         let mut st = BorgState::default();
