@@ -1219,8 +1219,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:2140` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2149` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2670` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2670` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2675` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2675` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1563` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2099` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2080` |
@@ -1543,8 +1543,8 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2677` |
-| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2678` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2682` |
+| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2683` |
 | `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2679` |
 | `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2680` |
 | `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2681` |
@@ -8602,8 +8602,8 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2706` |
-| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2707` |
+| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2711` |
+| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2712` |
 | `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2708` |
 | `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2709` |
 | `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2710` |
@@ -10907,7 +10907,9 @@ monster in the grid before it digs (`cmd-cave.c`, `do_cmd_alter_aux`), so a
 zero chance of digging means no monster is there. With
 `futile_dig_forgets_target` the handler forgets the record at the grid the
 Borg acted on (`goal.g`, set by `borg_play_step`) whatever the goal, and ends
-the goal so the flow is replanned. A legitimate melee target never gets the
+the goal so the flow is replanned. The message is trusted only while the Borg is not confused: a confused
+alter goes in a random direction 75% of the time (`player-util.c:1353-1376`),
+so it may be about a grid the Borg did not aim at. A legitimate melee target never gets the
 message, and a nonzero chance prints "You tunnel into ..." instead, which the
 handler does not touch.
 
@@ -10924,8 +10926,15 @@ With `vault_dig_max_commands`, ordinary vault excavation (`GOAL_VAULT`) counts
 its `T` commands per wall grid and per level (`FlowMiscState::vault_digs`).
 At the budget, `borg_play_step` ends the goal, and `borg_flow_vault` no longer
 lists that grid, so the flow takes another wall or ends. Stone to Mud, when
-the Borg has it, is tried before the dig and is never counted. The budget does
-not touch digging for other goals.
+the Borg has it, is tried before the dig and is never counted. A command while
+confused is not counted either (the engine digs a random neighbour). The budget
+does not touch digging for other goals. It is a backstop, not the whole fix: the
+inherited handler for "You tunnel into the granite wall." (and the quartz and
+magma ones) never matches, because the engine's message ends with a "with your
+hands", "with your weapon" or "with your swap digger" clause
+(`cmd-cave.c:629-630`); the recorded log is exactly that form. Repairing the
+handler would also clear the goal after the first command of any digging goal,
+which is a wider change left to the owner (see the handover).
 
 Shipped at 10 commands, about 1,000 digs: 90% for a granite chance of 4 in
 1600 per turn, 26% for a chance of 1. **Hypothesis**: no measurement chose
@@ -10946,6 +10955,6 @@ Both ship on in `harness/pborg.yaml`, fixes of loops rather than tunings.
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `futile_dig_forgets_target` | 0 | 1 | flag | 0–1 | `borg_messages.rs:946` |
-| `vault_dig_max_commands` | 0 | 10 | count | 0–1000 | `borg_flow_misc.rs:142` |
+| `vault_dig_max_commands` | 0 | 10 | count | 0–1000 | `borg_flow_misc.rs:129` |
 
 [Handover](handover/2026-11-30-1587-granite-dig-loops.md)

@@ -31,7 +31,31 @@ and B; the evidence is in borg-cemetery PR 186 and 189, not copied here).
   count (`borg_flow_misc.rs`). `engine::set_test_terrain` also sets granite.
 - `docs/CALIBRATION.md` section with both parameters.
 
+## Review of #1612 (MCode, MiniMax M3.1 Flash)
+
+- Finding 1 (confusion) fixed: neither the forgetting nor the command count
+  applies while the Borg is confused, since the engine alters a random
+  direction 75% of the time (`player-util.c:1353-1376`).
+- Finding 3 fixed: the count is a per-level map with no cap, so no spent budget
+  is forgotten.
+- Finding 4: the test docstring now says what is asserted.
+- Finding 5: the PR body's attribution footer was removed. The commit trailer
+  is in published history (RULES 4, 5): for the owner.
+- Finding 7: the issue is labelled `in progress`.
+
 ## Not done, for the owner
+
+- **The dead handlers (review finding 2).** `borg_messages.rs` matches
+  "You tunnel into the granite wall." (and the quartz and magma veins) exactly,
+  but the engine's message always ends with a "with your ..." clause
+  (`cmd-cave.c:629-630`), so the inherited anti-bounce reset and goal clear
+  never fire. Repairing them (a prefix match) would clear the goal after the
+  first command of every digging goal, a wider change than #1587 asks, and the
+  case B fixture would have to be rewritten against it. This PR keeps the budget
+  as a backstop and leaves the handlers alone. Say if you want them repaired
+  (a new issue).
+- **The branch name (finding 6).** The session was required to use
+  `claude/dazzling-fermat-ie6t6f`; renaming it needs the owner's permission.
 
 - **10 is a hypothesis.** No measurement chose it; the zoo can compare other
   budgets. It is about 1,000 digs, 90% for a granite chance of 4 in 1600 and

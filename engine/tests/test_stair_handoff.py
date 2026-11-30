@@ -798,8 +798,10 @@ class GraniteDigLoopTest(unittest.TestCase):
 
     Case A: a stair flight's first step `+4` into a remembered kobold in a
     granite grid. The engine's "You chip away futilely" must forget the
-    record (futile_dig_forgets_target) and replan; with 0 the same `+4`
-    repeats. Case B: vault excavation at one diggable granite wall issues
+    record (futile_dig_forgets_target) and replan; with 0 the record stays
+    (the 577-repeat loop of the recorded game is not reproduced: the
+    fixture's CL5 character reads an escape scroll at the next think).
+    Case B: vault excavation at one diggable granite wall issues
     `T6` at every think; vault_dig_max_commands leaves the wall after that
     many commands, with 0 it never does.
     """

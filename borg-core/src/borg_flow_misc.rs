@@ -94,45 +94,32 @@ pub struct FlowMiscState {
     /// "You have removed the rubble" message clears only this grid.
     pub dug_rubble: Option<loc>,
     /// borg-reborn-rs (#1587): the `T`unnel commands vault excavation has
-    /// spent on each wall grid, on the level they were spent.
-    pub vault_digs: Vec<VaultDig>,
+    /// spent on each wall grid of the level `vault_digs_level` (`time.level`).
+    /// No cap: a level's map bounds the grids, so no spent budget is ever
+    /// forgotten while the Borg stays on the level.
+    pub vault_digs: std::collections::HashMap<(i32, i32), i32>,
+    pub vault_digs_level: BorgTime,
 }
-
-/// borg-reborn-rs (#1587): one wall grid vault excavation has dug at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VaultDig {
-    pub at: loc,
-    /// `time.level` of the level the commands were spent on.
-    pub level: BorgTime,
-    /// `T`unnel commands issued at the grid. The engine repeats each for up
-    /// to 99 turns while nothing disturbs the player (cmd-cave.c, `T` repeats
-    /// 99 times).
-    pub commands: i32,
-}
-
-/// borg-reborn-rs (#1587): the most wall grids kept (a vault has a few
-/// hundred wall grids, only the few dug at matter).
-const VAULT_DIGS_KEPT: usize = 64;
 
 impl FlowMiscState {
     /// The `T`unnel commands spent at `at` on the level `level`.
     pub fn vault_dig_commands(&self, at: loc, level: BorgTime) -> i32 {
-        self.vault_digs.iter().find(|d| d.at == at && d.level == level).map_or(0, |d| d.commands)
+        if self.vault_digs_level != level {
+            return 0;
+        }
+        self.vault_digs.get(&(at.x, at.y)).copied().unwrap_or(0)
     }
 
-    /// Count one more `T`unnel command at `at` on `level`; entries of other
-    /// levels are dropped. Returns the commands spent there so far.
+    /// Count one more `T`unnel command at `at` on `level`; the counts of
+    /// another level are dropped. Returns the commands spent there so far.
     pub fn vault_dig_spend(&mut self, at: loc, level: BorgTime) -> i32 {
-        self.vault_digs.retain(|d| d.level == level);
-        if let Some(d) = self.vault_digs.iter_mut().find(|d| d.at == at) {
-            d.commands += 1;
-            return d.commands;
+        if self.vault_digs_level != level {
+            self.vault_digs.clear();
+            self.vault_digs_level = level;
         }
-        if self.vault_digs.len() >= VAULT_DIGS_KEPT {
-            self.vault_digs.remove(0);
-        }
-        self.vault_digs.push(VaultDig { at, level, commands: 1 });
-        1
+        let spent = self.vault_digs.entry((at.x, at.y)).or_insert(0);
+        *spent += 1;
+        *spent
     }
 }
 
@@ -1779,7 +1766,8 @@ mod tests {
         assert!(st.flow_misc.track_shop_x.is_empty() && st.flow_misc.track_vein.x.is_empty());
     }
 
-    /// #1587: the vault dig budget counts per grid and per level.
+    /// #1587: the vault dig budget counts per grid and per level, and no
+    /// spent budget is forgotten on the level.
     #[test]
     fn vault_digs_count_per_grid_and_level() {
         let mut f = FlowMiscState::default();
@@ -1790,9 +1778,10 @@ mod tests {
         assert_eq!(f.vault_dig_commands(a, 8), 0, "another level starts again");
         assert_eq!(f.vault_dig_spend(a, 8), 1);
         assert_eq!(f.vault_digs.len(), 1, "the old level's grids are dropped");
-        for x in 0..(2 * VAULT_DIGS_KEPT as i32) {
+        for x in 0..200 {
             f.vault_dig_spend(loc { x, y: 1 }, 8);
         }
-        assert_eq!(f.vault_digs.len(), VAULT_DIGS_KEPT, "the oldest are forgotten");
+        assert_eq!(f.vault_dig_commands(a, 8), 1, "a spent count is kept however many grids follow");
+        assert_eq!(f.vault_digs.len(), 201);
     }
 }

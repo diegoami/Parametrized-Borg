@@ -943,7 +943,11 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
         // monster: the engine attacks one there before it digs
         // (cmd-cave.c do_cmd_alter_aux). The record is stale whatever the
         // goal was, a stair flight included, and the goal is replanned.
-        let futile_forgets = crate::params::value(crate::params::Param::futile_dig_forgets_target) != 0;
+        // A confused alter goes in a random direction 75% of the time
+        // (player-util.c player_confuse_dir), so the message is about a grid
+        // the Borg may not have aimed at: nothing is proved about `goal.g`.
+        let futile_forgets = crate::params::value(crate::params::Param::futile_dig_forgets_target) != 0
+            && st.borg.tr(BI_ISCONFUSED) == 0;
         // get rid of the goal monster we were chasing
         if i32::from(st.borg.goal.type_0) == GOAL_KILL || futile_forgets {
             let k = st.cave.grid(g.x, g.y).kill;

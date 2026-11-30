@@ -1921,7 +1921,12 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
                 st.borg.goal.type_0 = 0;
                 return false;
             }
-            if crate::params::value(crate::params::Param::vault_dig_max_commands) > 0 {
+            // A confused tunnel goes in a random direction 75% of the time
+            // (player-util.c player_confuse_dir), so it is no command spent
+            // at this grid.
+            if crate::params::value(crate::params::Param::vault_dig_max_commands) > 0
+                && st.borg.tr(BI_ISCONFUSED) == 0
+            {
                 let level = st.borg.time.level;
                 st.flow_misc.vault_dig_spend(loc { x, y }, level);
             }
