@@ -31,6 +31,11 @@ routine declined the drop after a turn spent walking into it.
 (`step_to_drop_floor` keeps `BI_CURHP / 20`); the inferior-spare calls pass 0,
 so a positive-danger neighbour is skipped and the routine defers when none is
 safe. The cursed spare keeps `BI_CURHP / 20`: its own gate is `BI_CURHP / 10`.
+The partial-stack branch of the ranked spare goes through `drop_surplus`, whose
+own step takes `BI_CURHP / 20`; the re-review of #1570 found it, so the routine
+now makes its zero-danger step before it hands the drop to `drop_surplus` (on
+clear floor `drop_surplus`'s step does nothing). `drop_surplus`'s other callers
+(the town drops, `borg_think_store`) have no zero-danger gate of their own.
 The other routines' gates are not stricter than the step's limit
 (`borg_drop_slow` and the early `borg_drop_hole` drops use `BI_CURHP / 20`).
 
