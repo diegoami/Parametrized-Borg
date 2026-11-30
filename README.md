@@ -3,8 +3,14 @@
 # borg-reborn-rs
 
 [Angband](https://github.com/angband/angband) 4.2.6 with a **Borg**: a
-computer player that plays the game for you while you watch. The Borg is
-written in Rust. The game is upstream Angband, unchanged.
+computer player that plays the game for you while you watch. The game is
+upstream Angband.
+
+- **CBorg** is Angband's upstream **C Borg**.
+- **PBorg** is the **Parametrized Borg** from Track P, built on the Rust
+  `borg-rs` core.
+- **RBorg** is the name for the **Reborn Borg** from Track R once that
+  redesign is playable.
 
 There are two ways to get it: download a ready package, or build it from
 this repository.
