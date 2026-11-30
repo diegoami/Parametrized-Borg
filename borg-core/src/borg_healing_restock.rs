@@ -32,8 +32,8 @@ pub(crate) struct Restock {
     route_attempt: Option<(i32, i32)>,
     stair_commit: Option<u32>,
     town: TownSupply,
-    /// #1593: the game turn and the maximum depth when the last return for
-    /// healing reached town.
+    /// #1593: the game turn and the maximum depth when the last visit for
+    /// healing restocked.
     last_return: Option<(i32, i32)>,
 }
 
@@ -200,10 +200,18 @@ pub(crate) fn observe_dungeon(st: &mut BorgState) {
     }
     let held = carried_potions(st);
     let gold = st.borg.tr(BI_GOLD);
+    let mark = (engine::game_turn(), st.borg.tr(BI_MAXDEPTH));
     let restock = &mut st.think_dungeon.healing_restock;
     let old = restock.phase;
     restock.observe_reserve(held, minimum(), gold);
     let new = restock.phase;
+    // #1593 (CI of #1596): the repeat window starts when a visit for healing
+    // restocked (`Shopping` to `Stocked`): a return cancelled in the dungeon (the
+    // reserve came back) or a visit that could not buy was no restock, and the
+    // next shortfall still returns.
+    if old == Phase::Shopping && new == Phase::Stocked {
+        restock.last_return = Some(mark);
+    }
     if matches!(old, Phase::Returning { .. }) && new == Phase::Stocked {
         clear_stair_route(st);
     } else if !matches!(old, Phase::Returning { .. }) && returning(st) {
@@ -320,7 +328,6 @@ pub(crate) fn observe_town(st: &mut BorgState) {
         .map(|(_, _, price, count)| (price, count))
         .collect();
     offers.sort_unstable_by_key(|&(price, _)| price);
-    let arrival = (engine::game_turn(), st.borg.tr(BI_MAXDEPTH));
     let restock = &mut st.think_dungeon.healing_restock;
     restock.stair_commit = None;
     restock.town = TownSupply {
@@ -328,12 +335,6 @@ pub(crate) fn observe_town(st: &mut BorgState) {
         departure_gold: gold,
         departure_stock: held,
     };
-    // #1593 (CI of #1596): the repeat window starts when a return for healing
-    // reaches town, not when it starts: a walk cancelled in the dungeon (the
-    // reserve came back) was no trip, and a later shortfall still returns.
-    if matches!(restock.phase, Phase::Returning { .. }) {
-        restock.last_return = Some(arrival);
-    }
     restock.phase = match restock.phase {
         Phase::Returning { .. } | Phase::Shopping | Phase::Deferred => Phase::Shopping,
         _ if held > 0 => Phase::Stocked,
