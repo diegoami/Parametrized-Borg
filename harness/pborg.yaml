@@ -255,7 +255,8 @@ borg_param_town_store_only_overweight: 1
 # for the switch's 0.
 
 borg_param_town_departure_free_weight: 100
-borg_param_town_departure_free_slots: 2
+# #1537: keep the weight buffer and Recall allowance. No fixed pack-slot target.
+borg_param_town_departure_free_slots: 0
 # #1168, #1199: plain shots to keep when trimming the quiver in town.
 # A reserve of 0 disables trimming. Class exceptions are below.
 borg_param_town_quiver_trim_reserve: 40
