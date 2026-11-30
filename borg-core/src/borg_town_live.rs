@@ -1738,8 +1738,13 @@ fn organize_gear(st: &mut BorgState) -> Option<TownAction> {
             match entry.source {
                 GearLocation::Pack(slot) => {
                     let item = &st.items.items[slot];
-                    if entry.release > 0 && release_pack.is_none() && !(pending && entry.beats_worn) {
-                        release_pack = pack_gear_disposal(st, slot, entry.release);
+                    // #1573 (re-review of #1578): one copy of a blocked upgrade stays.
+                    let release = if unload_active(st) {
+                        kept_upgrade_release(entry.release, item.iqty, entry.beats_worn, pending,
+                            crate::engine::pack_slots_free() == 0)
+                    } else { entry.release };
+                    if release > 0 && release_pack.is_none() && !(pending && entry.beats_worn) {
+                        release_pack = pack_gear_disposal(st, slot, release);
                     }
                     // A withdrawn inferior variant does not block storing
                     // the selected backup of the same kind.
@@ -1845,6 +1850,15 @@ enum SparePlan {
     Spare,
 }
 
+/// #1573 (re-review of #1578): the copies of a pack stack the ranked cleanup
+/// may release. A stack that beats the worn piece while no upgrade is chosen
+/// (`pending` false) and a full pack keeps the plan from wearing one (the
+/// stack would not leave its slot) keeps one copy, even when the melee cap
+/// releases every copy.
+fn kept_upgrade_release(release: u8, copies: u8, beats_worn: bool, pending: bool, pack_full: bool) -> u8 {
+    if beats_worn && !pending && pack_full && copies > 1 { release.min(copies - 1) } else { release }
+}
+
 fn spare_plan(st: &mut BorgState, slot: usize) -> SparePlan {
     use crate::borg_spare_gear::{gear_plan, planned_slot, GearLocation};
     let Some(group) = planned_slot(&st.items.items[slot]) else { return SparePlan::Spare; };
@@ -1912,11 +1926,12 @@ fn spare_home_deposit(st: &BorgState, slot: usize, qty: u8) -> Option<TownAction
 /// #1573 (review of #1578): the shops that buy a piece, by the Borg's table and
 /// by the native buy lists the table leaves out: the General Store buys
 /// lights and cloaks, the Armoury cloaks (lib/gamedata/store.txt:43, 48 and
-/// 84). The Black Market has no buy list (store.c:store_will_buy, 524-555).
+/// 84). The Black Market has no buy list and takes anything, whatever
+/// `birth_no_selling` (store.c:store_will_buy, 524-555; re-review of #1578).
 fn native_store_buys(item: &borg_item, shop: i32) -> bool {
     use crate::headers::list_tvals_h::{TV_CLOAK, TV_LIGHT};
     crate::borg_store_sell::borg_store_buys(item, shop) || match (shop, u32::from(item.tval)) {
-        (0, TV_LIGHT | TV_CLOAK) | (1, TV_CLOAK) => true,
+        (0, TV_LIGHT | TV_CLOAK) | (1, TV_CLOAK) | (6, _) => true,
         _ => false,
     }
 }
@@ -1949,8 +1964,10 @@ fn unload_spare(st: &mut BorgState) -> Option<TownAction> {
             && home_takes_spare(st, slot, qty);
         // A released piece leaves as the ranked cleanup releases it: to a shop
         // that takes it (#1448: 0 gold for a melee spare under the cap).
+        // #1416: a melee weapon the cap releases is sold in town; any other
+        // identified piece Home refuses is dropped (re-review of #1578).
         let gift = if !identified { native_gift(st, slot, qty) }
-            else if plan == SparePlan::Release { spare_sale(st, slot, &item, qty) } else { None };
+            else if plan == SparePlan::Release && over_melee_cap(&item) { spare_sale(st, slot, &item, qty) } else { None };
         let shop = gift.map(|a| a.at[0] as usize);
         let destination = spare_destination(identified, home_accepts, shop);
         let chosen = match destination {
@@ -1977,6 +1994,13 @@ fn native_gift(st: &BorgState, slot: usize, quantity: u8) -> Option<TownAction> 
 fn pack_gear_disposal(st: &BorgState, slot: usize, quantity: u8) -> Option<TownAction> {
     if let Some(deposit) = spare_home_deposit(st, slot, quantity) { return Some(deposit); }
     let item = &st.items.items[slot];
+    // #1573 (re-review of #1578): while the unload applies, an identified
+    // spare Home refuses is dropped, a melee weapon over the cap excepted.
+    if unload_active(st) && item.aware && !item.needs_ident && !over_melee_cap(item)
+        && spare_unload_kind(item, crate::borg_junk::is_swap(st, slot as i32))
+    {
+        return Some(TownAction { code: DROP_SURPLUS, at: [-1, slot as i64, i64::from(quantity), 0] });
+    }
     if crate::borg_spare_gear::teaches_on_sale(item) {
         return unknown_rune_gift(st, slot, quantity);
     }
@@ -2081,7 +2105,7 @@ mod tests {
         use SpareDestination::*;
         assert_eq!(spare_destination(true, true, None), Home);
         assert_eq!(spare_destination(true, false, None), Discard, "Home full or refused");
-        assert_eq!(spare_destination(true, false, Some(2)), Shop(2), "released, and Home refuses it");
+        assert_eq!(spare_destination(true, false, Some(2)), Shop(2), "a melee weapon over the #1416 cap, Home refusing");
         assert_eq!(spare_destination(true, true, Some(2)), Home, "Home first, released or not");
         assert_eq!(spare_destination(false, false, Some(2)), Shop(2), "unidentified (the transfer identifies it) or released");
         assert_eq!(spare_destination(false, true, Some(2)), Shop(2));
@@ -2100,6 +2124,19 @@ mod tests {
         assert!(native_store_buys(&piece(TV_LIGHT), 0));
         assert!(!native_store_buys(&cloak, 2) && !native_store_buys(&cloak, 5), "the weaponsmith and the Magic shop do not");
         assert!(native_store_buys(&piece(TV_SHIELD), 1) && !native_store_buys(&piece(TV_SHIELD), 0));
+        assert!(native_store_buys(&piece(TV_RING), 6), "the Black Market takes a ring");
+    }
+
+    /// Re-review of #1578 (P1): a full pack blocks the wear of a better stack;
+    /// the cleanup keeps one copy even when it would release them all.
+    #[test]
+    fn a_blocked_upgrade_keeps_one_copy() {
+        assert_eq!(kept_upgrade_release(2, 2, true, false, true), 1, "the melee cap released both");
+        assert_eq!(kept_upgrade_release(1, 2, true, false, true), 1);
+        assert_eq!(kept_upgrade_release(2, 2, true, false, false), 2, "pack room: the plan can wear one");
+        assert_eq!(kept_upgrade_release(2, 2, false, false, true), 2, "not better than the worn piece");
+        assert_eq!(kept_upgrade_release(1, 1, true, false, true), 1, "one copy leaves its slot when worn");
+        assert_eq!(kept_upgrade_release(2, 2, true, true, true), 2, "an upgrade is pending: the caller keeps it");
     }
 
     /// #1573: armour, shields, rings and launchers can be unloaded; lights,

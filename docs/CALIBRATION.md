@@ -10445,18 +10445,19 @@ launchers, armour, rings, amulets) still carried, except:
 - the upgrade the ranked gear plan wears next, and while that upgrade waits
   any piece that beats the worn one (`gear_plan`);
 - one copy of a stack that beats the worn piece while a full pack keeps the
-  plan from wearing it (review of #1578): the other copies leave, and with
-  one left the plan wears it;
+  plan from wearing it (review of #1578), also when the ranked cleanup
+  (the melee cap included) would release every copy: the other copies leave,
+  and with one left the plan wears it;
 - lights (their fuel and light reserve, #1546), diggers (the engine wields a
   carried one to tunnel, cmd-cave.c:534-583), throwing weapons (#1200), the
   One Ring, and a piece with an inscription of the player's own.
 
 Where it goes:
 
-| piece | first | then | else |
-|---|---|---|---|
-| identified | Home (`STORE`), while Home takes it: the native store has room, the #1435 budget has a free gear slot or the piece merges into a Home stack, keeps it inside and has moves left | released by the gear plan: a shop that takes it (#1448: 0 gold for a melee spare under the cap) | dropped |
-| unidentified (`needs_ident` or unaware) | the first shop that takes it by the native buy lists (store.txt:43-87: the General Store and the Armoury also take cloaks), whose sale teaches its runes (store.c:532-534 and 1948-1952, 0 gold under `birth_no_selling`) | | dropped |
+| piece | first | else |
+|---|---|---|
+| identified | Home (`STORE`), while Home takes it: the native store has room, the #1435 budget has a free gear slot or the piece merges into a Home stack (same variant, no recharging timeout: obj-pile.c:474-480), keeps it inside and has moves left | dropped; a melee weapon the #1416 cap releases is sold or given to a shop first |
+| unidentified (`needs_ident` or unaware) | the first shop that takes it by the native buy lists (store.txt:43-87: the General Store and the Armoury also take cloaks; the Black Market takes anything), whose sale teaches its runes (store.c:532-534 and 1948-1952, 0 gold under `birth_no_selling`) | dropped |
 
 A melee weapon the #1416 cap releases does not go to Home: the cap counts
 Home and pack together. A refused deposit or sale is remembered for the

@@ -855,7 +855,15 @@ pub(crate) fn gear_fits(st: &BorgState) -> bool {
 /// #1573 (review of #1578): whether `qty` copies of a gear piece fit the gear
 /// group at Home: they merge into a Home stack (no slot), or a slot is free.
 pub(crate) fn gear_room_for(st: &BorgState, item: &borg_item, qty: i32) -> bool {
-    !enabled() || st.store.shops[BORG_HOME].ware.iter().any(|w| home_merge(w, item, qty)) || gear_fits(st)
+    !enabled() || st.store.shops[BORG_HOME].ware.iter().any(|w| home_merge(w, item, qty) && timeouts_stack(w, item))
+        || gear_fits(st)
+}
+
+/// obj-pile.c:object_stackable (474-480): a recharging wearable never stacks,
+/// and two lights stack only with the same fuel.
+fn timeouts_stack(a: &borg_item, b: &borg_item) -> bool {
+    if u32::from(a.tval) == crate::headers::list_tvals_h::TV_LIGHT { a.timeout == b.timeout }
+    else { a.timeout == 0 && b.timeout == 0 }
 }
 
 /// The inscription an object carries: what follows the `{` of its description.
@@ -941,6 +949,20 @@ pub(crate) fn gear_room(st: &BorgState) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review of #1578 (P2): a recharging wearable never merges at Home;
+    /// lights merge only with the same fuel (obj-pile.c:474-480).
+    #[test]
+    fn recharging_gear_does_not_merge() {
+        use crate::headers::list_tvals_h::{TV_DRAG_ARMOR, TV_LIGHT};
+        let armour = borg_item { iqty: 1, tval: TV_DRAG_ARMOR as u8, ..crate::borg_item::blank_item() };
+        assert!(timeouts_stack(&armour, &armour));
+        assert!(!timeouts_stack(&armour, &borg_item { timeout: 40, ..armour }), "the carried suit recharges");
+        assert!(!timeouts_stack(&borg_item { timeout: 40, ..armour }, &armour), "the Home suit recharges");
+        let torch = borg_item { tval: TV_LIGHT as u8, timeout: 3000, ..armour };
+        assert!(timeouts_stack(&torch, &torch));
+        assert!(!timeouts_stack(&torch, &borg_item { timeout: 2000, ..torch }));
+    }
 
     fn supply(key: i64, slot: u8, score: i64, incumbent: bool) -> Entry {
         Entry { members: vec![slot as usize], group: Group::Supply, key: [key, 0, 0, 0, 0, 0, 0], incumbent,
