@@ -9607,9 +9607,11 @@ restock minimum counts on; the first pass of the full-pack cleanup then finds
 nothing and the second ranks every other stack, the ones `keep_in_dungeon`
 holds for town included. `restock_healing_repeat_turns` holds a return that
 comes too soon after the last visit that restocked (the phase turned from
-shopping to stocked), with no new maximum depth, as after a failed visit, and
-notes `# Restock loop`. A return cancelled in the dungeon or a visit that could
-not buy opens no window. Not measured (RULES 14).
+shopping to stocked), with no new maximum depth, and notes `# Restock loop`.
+The hold is its own phase, not a failed visit's: it does not wait for gold, and
+it ends when the last potion is spent (a depletion returns), when the window
+has passed, or at a new maximum depth. A return cancelled in the dungeon or a
+visit that could not buy opens no window. Not measured (RULES 14).
 
 The additive `healing_potions` field in `trace-core.jsonl` counts the
 known healing potions observed before the Borg's decision. It is available

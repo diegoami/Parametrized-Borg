@@ -945,57 +945,60 @@ pub(crate) fn deposit_fits(st: &BorgState, item: &borg_item, qty: i32) -> bool {
     !enabled() || capability_of(st, item).is_none() || supply_room(st, item, qty)
 }
 
+/// Review of #1602 at 33704229 (P2): a stack in the Home simulation, with its
+/// native inscription (`quark_str(obj->note)`) kept apart from the 80-byte
+/// description, which can cut a long one off.
+#[derive(Clone)]
+pub(crate) struct Noted {
+    pub(crate) item: borg_item,
+    pub(crate) note: Vec<u8>,
+}
+
+/// `object_stackable` (obj-pile.c:504) on simulated stacks: the same kind and
+/// variant (`stackable`'s rule), and inscriptions that are compatible: either
+/// has none or they are equal.
+fn noted_stackable(a: &Noted, b: &Noted) -> bool {
+    let device = matches!(u32::from(a.item.tval), TV_STAFF | TV_WAND | TV_ROD);
+    let same = if device { a.item.kind == b.item.kind } else { crate::borg_town_home::same_variant(&a.item, &b.item) };
+    same && (a.note.is_empty() || b.note.is_empty() || a.note == b.note)
+}
+
 /// Re-review of #1583 at 2a1e3d35 (P2): whether a group's Home deposits fit
 /// one after another, each against the Home the earlier ones left: a deposit
-/// merges into the room left in a stack (`home_merge` on the running stacks) or
-/// opens a stack, within the native slots (`store_inven_max`) and, for a
-/// supply the budget governs, its group's stacks (`supply_room`'s count).
-///
-/// Review of #1602 at a8e8a52d (P2): the Home's descriptions (ODESC_STORE) carry
-/// no inscription, so each stack is seeded with its native one (`noted`); the
-/// caller passes the deposits likewise.
-pub(crate) fn deposits_fit(st: &BorgState, deposits: &[(borg_item, i32)]) -> bool {
+/// merges into the room left in a stack or opens a stack, within the native
+/// slots (`store_inven_max`) and, for a supply the budget governs, its group's
+/// stacks (`supply_room`'s count). Review of #1602 (P2): every stack and
+/// deposit carries its native inscription (`Noted`); the caller passes the
+/// deposits' own.
+pub(crate) fn deposits_fit(st: &BorgState, deposits: &[(Noted, i32)]) -> bool {
     let budget = enabled().then(|| Budget::of(st.borg.tr(BI_MAXDEPTH)).supply);
     let native = engine::store_stock(&st.access, BORG_HOME);
-    let home: Vec<borg_item> = st.store.shops[BORG_HOME].ware.iter().enumerate().filter(|(_, w)| w.iqty > 0)
-        .map(|(i, w)| noted(w, native.get(i).map_or(&b""[..], |o| o.note()))).collect();
+    let home: Vec<Noted> = st.store.shops[BORG_HOME].ware.iter().enumerate().filter(|(_, w)| w.iqty > 0)
+        .map(|(i, w)| Noted { item: *w, note: native.get(i).map_or(Vec::new(), |o| o.note().to_vec()) }).collect();
     deposits_fit_in(home, deposits, usize::from(engine::z_info().store_inven_max), budget,
-        |w| capability_of(st, w).is_some(), home_merge)
+        |w| capability_of(st, w).is_some(),
+        |w, it, qty| w.item.iqty > 0 && noted_stackable(w, it)
+            && i32::from(w.item.iqty) + qty <= engine::kb_info()[usize::from(it.item.tval)].max_stack)
 }
 
-/// Review of #1602 at a8e8a52d (P2): `item` with its description's inscription
-/// replaced by `note` (none when empty), as `inscription` reads it.
-pub(crate) fn noted(item: &borg_item, note: &[u8]) -> borg_item {
-    let mut out = *item;
-    let len = out.desc.len();
-    let cut = out.desc.iter().position(|&c| c == 0 || c as u8 == b'{').unwrap_or(len);
-    for c in out.desc[cut..].iter_mut() { *c = 0; }
-    if !note.is_empty() {
-        let text = [&b"{"[..], note, &b"}"[..]].concat();
-        if cut + text.len() < len {
-            for (i, &b) in text.iter().enumerate() { out.desc[cut + i] = b as core::ffi::c_char; }
-        }
-    }
-    out
-}
-
-fn deposits_fit_in(mut home: Vec<borg_item>, deposits: &[(borg_item, i32)], slots: usize, supply: Option<usize>,
-    governed: impl Fn(&borg_item) -> bool, merge: impl Fn(&borg_item, &borg_item, i32) -> bool) -> bool {
-    for &(item, qty) in deposits {
-        if let Some(w) = home.iter_mut().find(|w| merge(w, &item, qty)) {
-            w.iqty = w.iqty.saturating_add(u8::try_from(qty).unwrap_or(u8::MAX));
+fn deposits_fit_in(mut home: Vec<Noted>, deposits: &[(Noted, i32)], slots: usize, supply: Option<usize>,
+    governed: impl Fn(&borg_item) -> bool, merge: impl Fn(&Noted, &Noted, i32) -> bool) -> bool {
+    for (deposit, qty) in deposits {
+        let qty = *qty;
+        if let Some(w) = home.iter_mut().find(|w| merge(w, deposit, qty)) {
+            w.item.iqty = w.item.iqty.saturating_add(u8::try_from(qty).unwrap_or(u8::MAX));
             // Re-review of #1583 at 30956b57 (P2): the merged stack takes the
             // deposit's inscription when it has one (obj-pile.c:592,
             // object_absorb_merge), so a later deposit inscribed otherwise
             // needs a stack of its own.
-            if !inscription(&item).is_empty() { w.desc = item.desc; }
+            if !deposit.note.is_empty() { w.note.clone_from(&deposit.note); }
             continue;
         }
         if home.len() >= slots { return false; }
-        if let Some(cap) = supply.filter(|_| governed(&item)) {
-            if home.iter().filter(|w| governed(w)).count() >= cap { return false; }
+        if let Some(cap) = supply.filter(|_| governed(&deposit.item)) {
+            if home.iter().filter(|w| governed(&w.item)).count() >= cap { return false; }
         }
-        home.push(borg_item { iqty: u8::try_from(qty).unwrap_or(u8::MAX), ..item });
+        home.push(Noted { item: borg_item { iqty: u8::try_from(qty).unwrap_or(u8::MAX), ..deposit.item }, note: deposit.note.clone() });
     }
     true
 }
@@ -1018,21 +1021,27 @@ mod tests {
         Budget { gear, supply, borrow_free: false, margin: 25, cooldown_visits: 3, max_moves: 8 }
     }
 
+    fn noted(kind: u32, n: u8, note: &str) -> Noted {
+        Noted { item: borg_item { iqty: n, kind, aware: true, ..crate::borg_item::blank_item() }, note: note.as_bytes().to_vec() }
+    }
+
+    fn merge_upto(limit: i32) -> impl Fn(&Noted, &Noted, i32) -> bool {
+        move |w: &Noted, it: &Noted, qty: i32| noted_stackable(w, it) && i32::from(w.item.iqty) + qty <= limit
+    }
+
     #[test]
     fn group_deposits_share_the_room_of_a_stack() {
         // Re-review of #1583 at 2a1e3d35 (P2): two deposits that each merge into
         // the same Home stack on their own, when the first fills it and the
         // supply budget has no room for a new stack.
-        let potion = |kind, n| borg_item { iqty: n, kind, aware: true, ..crate::borg_item::blank_item() };
-        let merge = |w: &borg_item, it: &borg_item, qty: i32| w.kind == it.kind && i32::from(w.iqty) + qty <= 40;
         let all = |_: &borg_item| true;
-        let home = vec![potion(1, 30)];
-        let pair = [(potion(1, 8), 8), (potion(1, 8), 8)];
-        assert!(!deposits_fit_in(home.clone(), &pair, 24, Some(1), all, merge), "the second opens a stack the budget refuses");
-        assert!(deposits_fit_in(home.clone(), &pair, 24, Some(2), all, merge), "a free supply stack takes it");
-        assert!(deposits_fit_in(home.clone(), &pair[..1], 24, Some(1), all, merge), "either alone merges");
-        assert!(!deposits_fit_in(home.clone(), &pair, 1, None, all, merge), "the native slots too");
-        assert!(deposits_fit_in(home, &[(potion(1, 4), 4), (potion(1, 4), 4)], 24, Some(1), all, merge), "both merge");
+        let home = vec![noted(1, 30, "")];
+        let pair = [(noted(1, 8, ""), 8), (noted(1, 8, ""), 8)];
+        assert!(!deposits_fit_in(home.clone(), &pair, 24, Some(1), all, merge_upto(40)), "the second opens a stack the budget refuses");
+        assert!(deposits_fit_in(home.clone(), &pair, 24, Some(2), all, merge_upto(40)), "a free supply stack takes it");
+        assert!(deposits_fit_in(home.clone(), &pair[..1], 24, Some(1), all, merge_upto(40)), "either alone merges");
+        assert!(!deposits_fit_in(home.clone(), &pair, 1, None, all, merge_upto(40)), "the native slots too");
+        assert!(deposits_fit_in(home, &[(noted(1, 4, ""), 4), (noted(1, 4, ""), 4)], 24, Some(1), all, merge_upto(40)), "both merge");
     }
 
     #[test]
@@ -1040,38 +1049,32 @@ mod tests {
         // Re-review of #1583 at 30956b57 (P2): an uninscribed Home stack takes
         // the first deposit's {a}, so a second deposit inscribed {b} no longer
         // merges, and the full supply budget refuses its new stack.
-        let named = |text: &str, n| {
-            let mut item = borg_item { iqty: n, kind: 1, aware: true, ..crate::borg_item::blank_item() };
-            for (i, b) in text.bytes().enumerate() { item.desc[i] = b as core::ffi::c_char; }
-            item
-        };
-        let merge = |w: &borg_item, it: &borg_item, qty: i32| stackable(w, it) && i32::from(w.iqty) + qty <= 40;
         let all = |_: &borg_item| true;
-        let home = vec![named("Potions", 10)];
-        let pair = [(named("Potions {a}", 2), 2), (named("Potions {b}", 2), 2)];
-        assert!(!deposits_fit_in(home.clone(), &pair, 24, Some(1), all, merge));
-        assert!(deposits_fit_in(home.clone(), &pair, 24, Some(2), all, merge), "a free supply stack takes it");
-        let same = [(named("Potions {a}", 2), 2), (named("Potions {a}", 2), 2)];
-        assert!(deposits_fit_in(home, &same, 24, Some(1), all, merge), "the same inscription merges");
+        let home = vec![noted(1, 10, "")];
+        let pair = [(noted(1, 2, "a"), 2), (noted(1, 2, "b"), 2)];
+        assert!(!deposits_fit_in(home.clone(), &pair, 24, Some(1), all, merge_upto(40)));
+        assert!(deposits_fit_in(home.clone(), &pair, 24, Some(2), all, merge_upto(40)), "a free supply stack takes it");
+        let same = [(noted(1, 2, "a"), 2), (noted(1, 2, "a"), 2)];
+        assert!(deposits_fit_in(home, &same, 24, Some(1), all, merge_upto(40)), "the same inscription merges");
     }
 
     #[test]
     fn an_inscribed_home_stack_takes_no_deposit_inscribed_otherwise() {
-        // Review of #1602 at a8e8a52d (P2): the Home stack is already {a} (its
-        // store description shows none; `noted` seeds it). A {b} deposit opens a
-        // stack, refused while the supply budget is full; an {a} or uninscribed
-        // one merges.
-        let potion = |n| borg_item { iqty: n, kind: 1, aware: true, ..crate::borg_item::blank_item() };
-        let base = |n| noted(&potion(n), b"");
-        let merge = |w: &borg_item, it: &borg_item, qty: i32| stackable(w, it) && i32::from(w.iqty) + qty <= 40;
+        // Reviews of #1602 at a8e8a52d and 33704229 (P2): the Home stack is
+        // already inscribed, its store description shows none, and the native
+        // inscription is kept whole, however long (60 bytes here, past what the
+        // 80-byte description holds after a long name). A deposit inscribed
+        // otherwise opens a stack, refused while the supply budget is full; one
+        // inscribed the same, or not at all, merges.
         let all = |_: &borg_item| true;
-        let home = vec![noted(&potion(10), b"a")];
-        assert_eq!(inscription(&home[0]), b"{a}".to_vec());
-        assert!(!deposits_fit_in(home.clone(), &[(noted(&potion(2), b"b"), 2)], 24, Some(1), all, merge));
-        assert!(deposits_fit_in(home.clone(), &[(noted(&potion(2), b"a"), 2)], 24, Some(1), all, merge));
-        assert!(deposits_fit_in(home.clone(), &[(base(2), 2)], 24, Some(1), all, merge));
-        // Unseeded (the old snapshot), the {b} deposit looked like a merge.
-        assert!(deposits_fit_in(vec![base(10)], &[(noted(&potion(2), b"b"), 2)], 24, Some(1), all, merge));
+        let long_a = "a".repeat(60);
+        let long_b = "b".repeat(60);
+        let home = vec![noted(1, 10, &long_a)];
+        assert!(!deposits_fit_in(home.clone(), &[(noted(1, 2, &long_b), 2)], 24, Some(1), all, merge_upto(40)));
+        assert!(deposits_fit_in(home.clone(), &[(noted(1, 2, &long_a), 2)], 24, Some(1), all, merge_upto(40)));
+        assert!(deposits_fit_in(home, &[(noted(1, 2, ""), 2)], 24, Some(1), all, merge_upto(40)));
+        // Without the Home stack's inscription (the old snapshot), it looked like a merge.
+        assert!(deposits_fit_in(vec![noted(1, 10, "")], &[(noted(1, 2, &long_b), 2)], 24, Some(1), all, merge_upto(40)));
     }
 
     #[test]

@@ -2447,9 +2447,10 @@ borg_param_restock_healing_min_potions: 2
 borg_param_junk_keep_restock_potions: 1
 # #1593: a return to town for a short healing reserve (not an empty one) that
 # starts within this many game turns of the last visit that restocked it, with
-# no new maximum depth, is held (the restock waits for gold, as after a failed visit) and
-# noted "# Restock loop". The loop of #1593 came round every 1500 to 2500 game
-# turns. 0 = no check. Needs restock_healing.
+# no new maximum depth, is held and noted "# Restock loop". The hold does not
+# wait for gold: it ends when the last potion is spent (a depletion returns),
+# when the window has passed, or at a new maximum depth. The loop of #1593 came
+# round every 1500 to 2500 game turns. 0 = no check. Needs restock_healing.
 borg_param_restock_healing_repeat_turns: 5000
 # #1597 (owner, 2026-11-30: "apply the same logic of removing duplicates and
 # leave staples"): the dungeon cleanups no longer hold for town a reserve stack

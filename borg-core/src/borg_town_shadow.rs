@@ -810,13 +810,13 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
             // Re-review of #1583 at 2a1e3d35 (P2): the deposits one after another,
             // each against the Home the earlier ones left (a stack's merge room is
             // spent once), within the native slots and the supply budget.
-            let deposits: Vec<(borg_item, i32)> = out.speed_group.iter()
+            let deposits: Vec<(crate::borg_town_home_budget::Noted, i32)> = out.speed_group.iter()
                 .filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Store))
                 .filter_map(|&i| kit.get(i).map(|k| {
                     let slot = usize::from(k.slot);
                     // Review of #1602 (P2): with its native inscription.
-                    let note = engine::inven_object(&st.access, slot).map_or(&b""[..], |o| o.note());
-                    (crate::borg_town_home_budget::noted(&st.items.items[slot], note),
+                    let note = engine::inven_object(&st.access, slot).map_or(Vec::new(), |o| o.note().to_vec());
+                    (crate::borg_town_home_budget::Noted { item: st.items.items[slot], note },
                         out.copies.get(i).copied().filter(|&n| n > 0).unwrap_or(k.qty))
                 })).collect();
             let home_fits = crate::borg_town_home_budget::deposits_fit(st, &deposits);
