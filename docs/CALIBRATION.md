@@ -10903,7 +10903,7 @@ no code changes. A hypothesis, not measured (RULES 14).
 | `town_staple_phase` | 6 (Warrior, Paladin, Rogue, Blackguard 8; Ranger 11) | 8 (10; 13) | two more full-value copies on the curve before the 80 percent decay |
 
 Phase Door was already outside #1556's fundamental supplies, and the depth
-gate asks for none. `town_phase_max` (15, Ranger 20) still ends the curve.
+gate asked for none until this change. `town_phase_max` (15, Ranger 20) still ends the curve.
 
 [Handover](handover/2026-11-30-1606-phase-door-not-required.md)
 
