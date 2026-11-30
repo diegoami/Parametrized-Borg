@@ -20,12 +20,12 @@ pub const PACK: i64 = 8;
 pub const HOME: i64 = 9;
 const LIGHT: usize = 0;
 const FOOD: usize = 1;
-const HEAL: usize = 2;
-const POISON: usize = 3;
-const PHASE: usize = 4;
-const RECALL: usize = 5;
+pub(crate) const HEAL: usize = 2;
+pub(crate) const POISON: usize = 3;
+pub(crate) const PHASE: usize = 4;
+pub(crate) const RECALL: usize = 5;
 const ATTACK: usize = 6;
-const TELEPORT: usize = 7;
+pub(crate) const TELEPORT: usize = 7;
 const LEVEL: usize = 8;
 const OTHER: usize = 9;
 const DIG: usize = 10;
@@ -46,8 +46,8 @@ const EXPERIENCE: usize = 24;
 const CURSE: usize = 25;
 const ENCHANT: usize = 26;
 const RECHARGE: usize = 27;
-const CONFUSION: usize = 28;
-const BLIND: usize = 29;
+pub(crate) const CONFUSION: usize = 28;
+pub(crate) const BLIND: usize = 29;
 const FEAR: usize = 30;
 const GLYPH: usize = 31;
 const STATS: usize = 32;
@@ -86,12 +86,12 @@ const EXTRA_SHOTS: usize = 60;
 /// a third of the trip's escape weight, so 1-gold arrows and 20-gold potions
 /// outbid it). Each is worth `town_phase_reserve_percent` of the trip's
 /// escape weight; nothing past the reserve. Zero weight when the reserve is 0.
-const PHASE_RESERVE: usize = 61;
+pub(crate) const PHASE_RESERVE: usize = 61;
 const RANGED_RESERVE: usize = 62;
 /// borg-reborn-rs (#859, owner): with `town_recall_curve_scale_percent` on,
 /// the first `town_recall_reserve` Words of Recall as a requirement on top of
 /// the RECALL curve, as PHASE_RESERVE is on top of PHASE.
-const RECALL_RESERVE: usize = 63;
+pub(crate) const RECALL_RESERVE: usize = 63;
 /// borg-reborn-rs (#863, owner: "being prepared to a variety of situations"):
 /// with `town_prepared_percent` on, one small diminishing row per situation's
 /// remedy, fed one unit per copy by whatever supplies the situation's
@@ -136,6 +136,16 @@ const FIRST_CURE: usize = RESTORE_LIFE_RESERVE + 1;
 // after it would drop out of the off model. The device rows (#895) follow it and
 // exist only with `town_device_percent`, padded like the first-cure row.
 
+/// borg-reborn-rs (#1556, owner: "free pack slots from overlapping supplies to
+/// cover missing fundamental needs"; on the list, 2026-11-29: "Recall: Yes. Phase
+/// Door: No. Light Reserves: Yes. Food: Yes. And anything that is considered
+/// fundamental for the DL you are supposed to visit with your CL"): the rows a
+/// pack slot is freed for, when they are short and a source of them needs a
+/// slot: the prepared Cure Critical Wounds row, the Recall reserve, the light
+/// reserve, food, and the depth gate's consumables (`GATE_ROWS`). Each is read
+/// only while it has weight and a target.
+const FUNDAMENTAL: [usize; 11] = [PREP_CCW, RECALL_RESERVE, LIGHT, FOOD,
+    GATE, GATE + 1, GATE + 2, GATE + 3, GATE + 4, GATE + 5, GATE + 6];
 /// The healing potions' rows.
 const HEAL_KINDS: [usize; 3] = [STAPLE_CLW, STAPLE_CSW, STAPLE_CCW];
 /// borg-reborn-rs (#895, owner: "we are going to need space for other
@@ -155,7 +165,7 @@ const DEV_CONTROL: usize = DEV_DETECT + 1;
 /// `town_prepared_ccw` above 0, a prepared row of its own fed one copy per
 /// Potion of Cure Critical Wounds. Held only while it (or a row after it) is
 /// on, so the model keeps its shape (and the play) with it off.
-const PREP_CCW: usize = DEV_CONTROL + 1;
+pub(crate) const PREP_CCW: usize = DEV_CONTROL + 1;
 /// borg-reborn-rs (#1137, owner: "40 just Neutralize Poison"): with
 /// `town_prepared_neutralize` above 0, a prepared row of its own fed one copy
 /// per Potion of Neutralize Poison, so its percent raises that potion alone,
@@ -649,7 +659,43 @@ pub(crate) const MULTI_CURE: usize = TAIL_POLICY + 1;
 /// rules can keep the base: demand = UNIT plus the Phase Door reserve's, carried = Cure Critical
 /// Wounds, Home = the confusion and fear remedy rows (`Model::hard_target`).
 pub(crate) const WEALTH_POLICY: usize = MULTI_CURE + 1;
-const _: () = assert!(WEALTH_POLICY + 1 == NAMES.len());
+/// borg-reborn-rs (#1556, owner: "anything that is considered fundamental for the
+/// DL you are supposed to visit with your CL"): the consumables the depth gate of
+/// the planned trip still lacks (`borg_prepared::consumable_shortfalls` at the
+/// journey's depth), frozen in the model so a replay sees what the plan saw: one
+/// row per requirement (`GATE_ROWS`, in the order of
+/// `borg_prepared::CONSUMABLE_REQUIREMENTS`; review of 7c8caf28, P2: one shared row
+/// let a food source fill the cures' need). Each source that counts toward a
+/// requirement (a ware, a pack or a Home stack) supplies its row `UNIT` a copy.
+/// weight = what one missing copy is worth (the trip weight), demand = minus the
+/// copies missing, carried = copies added in this plan, Home = 1 while the plan
+/// values the row (`Model::value_gate`: only once a slot is made or held for it),
+/// else 0. Unvalued it is nothing to the solver (`Model::gain`); it is never a
+/// reserve floor or a grouping bit. Absent with `town_overlap_make_way` off;
+/// padded (weight 0) where nothing is missing.
+pub(crate) const GATE: usize = WEALTH_POLICY + 1;
+const GATE_COUNT: usize = 7;
+fn gate_row(id: usize) -> bool { (GATE..GATE + GATE_COUNT).contains(&id) }
+/// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether a stack can act now,
+/// a marker on every stack (weight 0, so no capability and no value): `ACTS_NOW`
+/// a consumable or a staff or wand with a charge, `ROD_READY` a rod not charging,
+/// `IDLE` a device that cannot act now. Only a stack that acts now covers another
+/// in the make-way rule's overlap check, and a rod only another rod: the urgent
+/// blindness and confusion routines use a Staff of Curing and have no rod path.
+pub(crate) const ACTION: usize = GATE + GATE_COUNT;
+pub(crate) const ACTS_NOW: i64 = 1;
+pub(crate) const ROD_READY: i64 = 2;
+pub(crate) const IDLE: i64 = 3;
+/// borg-reborn-rs (#1556, re-review of 75fc7129, P1): the copies a shop offers
+/// before the live adapter's weight cap (`borg_town_live::shopping_weight_capacity`,
+/// with `town_shop_overloaded` 2), a marker on a ware the cap cut (weight 0: no
+/// capability, no value), so the make-way rule can free weight for it and the
+/// exchange's purchase is offered those copies; the solver's weight limit and the
+/// executor's still bound what is bought. Recorded with the model, so a replay
+/// sees the same offer.
+pub(crate) const OFFER: usize = ACTION + 1;
+const _: () = assert!(OFFER + 1 == NAMES.len());
+const _: () = assert!(GATE_COUNT == crate::borg_prepared::CONSUMABLE_REQUIREMENTS.len());
 /// The most extra afflictions the bonus pays for: a Staff or Rod of Curing
 /// (blindness, cuts, poison, stun, confusion) answers five, four after the first.
 const MULTICURE_TARGET: i64 = 4;
@@ -660,7 +706,7 @@ const AFFLICTIONS: [usize; 6] = [POISON, CONFUSION, BLIND, FEAR, CUT, STUN];
 /// (a plan recorded before) scores Detect Invisible with the shared tail, as
 /// then, so a replay does not change an old plan's values.
 pub(crate) const INVISIBLE_UNTAILED: i64 = 1 << 40;
-pub const NAMES: [&str; 89] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
+pub const NAMES: [&str; 98] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
     "ranged damage", "teleport", "level escape", "teleport other", "digging", "trap/door detection",
     "monster detection", "invisible detection", "mapping", "illumination", "speed", "resist fire",
     "resist cold", "resist poison", "resist acid", "resist electricity", "combat buff", "mana",
@@ -670,7 +716,10 @@ pub const NAMES: [&str; 89] = ["light turns", "nutrition", "healing HP", "poison
     "banishment", "destruction", "wound/stun cure", "identify runes", "gain experience", "recharge target", "equipment opportunity", "cut reduction", "stun reduction", "monster control", "Ranger usable shots", "healing reserve", "thrown oil", "extra shots", "phase reserve", "ranged reserve", "recall reserve",
     "prepared: poison cure", "prepared: remove curse", "prepared: detect invisible", "prepared: confusion cure", "prepared: fear cure", "staple: Cure Light Wounds", "staple: Cure Serious Wounds", "staple: Cure Critical Wounds", "staple: Phase Door", "staple: oil", "staple: food", "staple: light", "restore life reserve", "first cure",
     "device: attack charges", "device: escape charges", "device: detection charges", "device: control charges",
-    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus", "wealth policy"];
+    "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus", "wealth policy",
+    "gate: Recall", "gate: food", "gate: fuel", "gate: teleports", "gate: cures", "gate: Cure Critical Wounds",
+    "gate: Cure Serious or Critical Wounds", "action now",
+    "offer before the weight cap"];
 
 /// Curves: [capability, weight in utility thousandths, demand, carried, Home].
 /// Supplies: [scope (shop 0..7, pack 8, Home 9), slot, capability, units/copy].
@@ -770,6 +819,106 @@ impl Model {
     pub(crate) fn hard_target(&self, id: usize) -> i64 {
         self.curves.get(id).map_or(0, |r| (-r[2] - self.wealth_extra_units(id)).max(0))
     }
+    /// borg-reborn-rs (#1556): the fundamental requirement rows (`FUNDAMENTAL`)
+    /// the pack holds less of than their hard target, lowest id first.
+    pub(crate) fn short_fundamentals(&self) -> Vec<usize> {
+        let mut short: Vec<usize> = FUNDAMENTAL.iter().copied().filter(|&id| self.missing(id) > 0).collect();
+        short.sort_unstable();
+        short
+    }
+    /// borg-reborn-rs (#1556): the copies of the source at `scope`/`slot` (a
+    /// shop ware, a pack or a Home stack) that fill the short rows it supplies,
+    /// at most `most`; 0 when it supplies none of them.
+    pub(crate) fn fundamental_copies(&self, scope: i64, slot: i64, short: &[usize], most: i64) -> i64 {
+        self.units(scope, slot, 1).into_iter().filter(|&(id, n)| n > 0 && short.contains(&id))
+            .map(|(id, n)| (self.missing(id) + n - 1) / n).max().unwrap_or(0).min(most.max(0))
+    }
+    /// borg-reborn-rs (#1556): the units a fundamental row still lacks: its hard
+    /// target less the pack's; for a gate row, the copies the gate lacks as frozen,
+    /// less those this plan adds.
+    fn missing(&self, id: usize) -> i64 {
+        let Some(r) = self.curves.get(id) else { return 0 };
+        if r[1] <= 0 || r[2] >= 0 { return 0; }
+        if gate_row(id) { (-r[2] - r[3]).max(0) } else { (self.hard_target(id) - r[3]).max(0) }
+    }
+    /// The worth of `amount` units on a gate row: its weight a copy, up to the
+    /// copies missing.
+    fn gate_worth(r: &[i64; 5], amount: i64) -> i64 {
+        r[1].saturating_mul(amount.clamp(0, (-r[2]).max(0))) / UNIT
+    }
+    /// borg-reborn-rs (#1556): what the gate's missing copies `copies` of the
+    /// source at `scope`/`slot` fill are worth to the make-way rule, whether or not
+    /// the plan values the rows yet; 0 without them.
+    pub(crate) fn gate_bonus(&self, scope: i64, slot: i64, copies: i64) -> i64 {
+        self.units(scope, slot, copies.max(0)).into_iter().filter(|&(id, n)| gate_row(id) && n > 0)
+            .map(|(id, n)| { let r = &self.curves[id]; Self::gate_worth(r, r[3] + n) - Self::gate_worth(r, r[3]) })
+            .sum()
+    }
+    /// borg-reborn-rs (#1556, review of 7c8caf28, P1): from now on the gate rows
+    /// count in `gain`, so the purchases and the Home withdrawals of this plan see
+    /// what a slot made or held for them is for.
+    pub(crate) fn value_gate(&mut self) {
+        for id in GATE..(GATE + GATE_COUNT).min(self.curves.len()) { self.curves[id][4] = 1; }
+    }
+    /// borg-reborn-rs (#1556, re-review of 75fc7129, P1): mark the copies a ware
+    /// offers before the weight cap (`OFFER`); nothing when the row is absent.
+    pub(crate) fn mark_offer(&mut self, shop: u8, slot: u8, copies: i32) {
+        if self.curves.len() > OFFER && copies > 0 {
+            self.supplies.push([i64::from(shop), i64::from(slot), OFFER as i64, i64::from(copies)]);
+        }
+    }
+    /// The copies marked by `mark_offer`, 0 when none.
+    pub(crate) fn offer(&self, shop: u8, slot: u8) -> i32 {
+        self.units(i64::from(shop), i64::from(slot), 1).into_iter().find(|&(id, _)| id == OFFER)
+            .map_or(0, |(_, n)| i32::try_from(n).unwrap_or(0))
+    }
+    /// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether the stack at
+    /// `scope`/`slot` can act now (`ACTION`); a stack without the marker (a model
+    /// built before it) acts now.
+    fn action(&self, scope: i64, slot: i64) -> i64 {
+        self.units(scope, slot, 1).into_iter().find(|&(id, _)| id == ACTION).map_or(ACTS_NOW, |(_, n)| n)
+    }
+    /// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether the stack at `by`
+    /// stands in for the one at `of` in the overlap check: it acts now, or both are
+    /// rods and it is ready. A charging rod, an empty staff or wand covers nothing,
+    /// and a rod never covers a staff, a wand or a consumable.
+    pub(crate) fn covers(&self, by: (i64, i64), of: (i64, i64)) -> bool {
+        match self.action(by.0, by.1) {
+            ACTS_NOW => true,
+            ROD_READY => self.action(of.0, of.1) != ACTS_NOW,
+            _ => false,
+        }
+    }
+    /// borg-reborn-rs (#1556): the capabilities a stack supplies: positive units on
+    /// a row with weight. A row worth nothing (the recharge marker of a staff, a
+    /// condition-present curve while the condition is absent) is no capability.
+    pub(crate) fn capabilities(&self, scope: i64, slot: i64) -> BTreeSet<usize> {
+        self.units(scope, slot, 1).into_iter()
+            .filter(|&(id, n)| n > 0 && self.curves.get(id).is_some_and(|r| r[1] > 0))
+            .map(|(id, _)| id).collect()
+    }
+    /// borg-reborn-rs (#1556): the dungeon's make way. While a fundamental row is
+    /// short, of the pack stacks `eligible` (slot, copies) may give up, the one
+    /// whose every capability another occupied pack slot (`occupied`) also
+    /// supplies, that supplies none of the short rows, with the least loss; ties
+    /// to the lower slot. None when nothing is short or no stack is covered.
+    pub(crate) fn redundant_pack_stack(&self, eligible: &[(usize, i64)], occupied: &[usize]) -> Option<usize> {
+        let short = self.short_fundamentals();
+        if short.is_empty() { return None; }
+        eligible.iter().filter_map(|&(slot, qty)| {
+            let caps = self.capabilities(PACK, slot as i64);
+            if caps.is_empty() || caps.iter().any(|id| short.contains(id)) { return None; }
+            let covered = caps.iter().all(|cap| occupied.iter().any(|&other| other != slot
+                && self.covers((PACK, other as i64), (PACK, slot as i64))
+                && self.capabilities(PACK, other as i64).contains(cap)));
+            covered.then(|| (self.loss_of(PACK, slot as i64, qty), slot))
+        }).min().map(|(_, slot)| slot)
+    }
+    /// borg-reborn-rs (#1556): what the pack loses without `qty` copies of the
+    /// stack at `scope`/`slot` (`keep`, without a `KitItem`).
+    pub(crate) fn loss_of(&self, scope: i64, slot: i64, qty: i64) -> i64 {
+        -self.gain(&self.units(scope, slot, -qty))
+    }
     /// The percent the weight of gear is raised by (`WEALTH_POLICY`); 0 when the
     /// model has no such row.
     pub(crate) fn gear_percent(&self) -> i64 {
@@ -801,6 +950,11 @@ impl Model {
             if id == RECHARGE && self.curves[RECHARGE_TARGET][3] == 0 { return 0; }
             // A healing potion's staple row only counts copies for `heal_loss`.
             if HEAL_KINDS.contains(&id) { return 0; }
+            // #1556: a gate row counts only while the plan values it (`value_gate`).
+            if gate_row(id) {
+                if r[4] == 0 { return 0; }
+                return Self::gate_worth(r, (r[3] + n).max(0)) - Self::gate_worth(r, r[3]);
+            }
             if id == EXTRA_SHOTS { return extra_gain(self, r, n); }
             if id == HEAL {
                 let (before, after) = ((r[3] - self.heal_loss(None)).max(0), ((r[3] + n).max(0) - self.heal_loss(Some(&sum))).max(0));
@@ -841,6 +995,7 @@ impl Model {
     /// stack, so the floor counts the physical fuel of a copy
     /// (`KitItem::fuel`), when it is known and the stack supplies light.
     fn row_keep(&self, id: usize, it: &KitItem) -> i32 {
+        if gate_row(id) { return 0; }
         let Some(row) = self.curves.get(id) else { return 0; };
         if row[1] <= 0 || row[2] >= 0 { return 0; }
         let modeled: i64 = self.units(Self::scope(it), i64::from(it.slot), 1).iter()
@@ -914,7 +1069,7 @@ impl Model {
         self.units(Self::scope(item), i64::from(item.slot), 1).into_iter()
             .filter_map(|(id, per_copy)| {
                 let row = self.curves.get(id)?;
-                if row[1] == 0 || row[2] >= 0 { return None; }
+                if gate_row(id) || row[1] == 0 || row[2] >= 0 { return None; }
                 let carried = if id == MULTI_CURE { row[3] + row[4] } else { row[3] };
                 let other = (carried - i64::from(held) * per_copy).max(0);
                 let missing = (self.hard_target(id) - other).max(0);
@@ -935,7 +1090,7 @@ impl Model {
     pub fn reserve(&self, it: &KitItem, sign: i64, discount: i64) -> i64 {
         // Not the multi-cure bonus: moving a device to or from the Home leaves the total
         // it is earned on unchanged (#1504, review of f5969fed, P2).
-        self.units(Self::scope(it), i64::from(it.slot), i64::from(it.qty)).into_iter().filter(|(id, _)| !HEAL_KINDS.contains(id) && *id != MULTI_CURE).map(|(id, n)| {
+        self.units(Self::scope(it), i64::from(it.slot), i64::from(it.qty)).into_iter().filter(|(id, _)| !HEAL_KINDS.contains(id) && *id != MULTI_CURE && !gate_row(*id)).map(|(id, n)| {
             let r = &self.curves[id];
             let from = r[4];
             let to = (from + sign * n).max(0);
@@ -949,6 +1104,8 @@ impl Model {
     }
     pub fn change_home(&mut self, it: &KitItem, sign: i64) {
         for (id, n) in self.units(Self::scope(it), i64::from(it.slot), sign * i64::from(it.qty)) {
+            // #1556: a gate row's Home column is its valued flag.
+            if gate_row(id) { continue; }
             self.curves[id][4] = (self.curves[id][4] + n).max(0);
         }
     }
@@ -959,7 +1116,7 @@ impl Model {
     /// solver choose one option for both. Bit 63 stays the packing-room sentinel,
     /// as in #864 (the Recall reserve, id 63, shares it as it did).
     pub fn mask(&self, shop: u8, slot: u8) -> u128 {
-        self.units(i64::from(shop), i64::from(slot), 1).iter().fold(0, |m, &(id, _)| m | (1u128 << id))
+        self.units(i64::from(shop), i64::from(slot), 1).iter().filter(|&&(id, _)| !gate_row(id) && id != ACTION && id != OFFER).fold(0, |m, &(id, _)| m | (1u128 << id))
     }
     pub fn valid(&self) -> bool {
         self.available.iter().all(|r| (0..=7).contains(&r[0]) && (0..=255).contains(&r[1]) && (0..=255).contains(&r[2]))
@@ -1374,6 +1531,8 @@ pub(crate) fn unwanted_home_item(st: &BorgState, item: &borg_item) -> bool {
         && item.kind != 0 && item.aware && item.flavour_aware
         && (refused_kind(st, u32::from(item.tval), i32::from(item.sval))
             // borg-reborn-rs (#1540): a known light-only light, ego or not.
+            // (#1589: a light that gives a lit class no light is deposited at
+            // Home under #1573 and stays there, so it is not cleared here.)
             || crate::borg_light::unlight_dead_weight(st, item))
 }
 
@@ -1486,6 +1645,8 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
     }
     if tval == TV_LIGHT {
         if ctx.light_reserve > 0 && item.cursed { return Vec::new(); }
+        // borg-reborn-rs (#1589): its fuel is no light reserve for a class it gives no light.
+        if !crate::borg_light::counts_as_light(st, item) { return Vec::new(); }
         // Supply rows are per copy. Kit and equipment quantities are applied in observe.
         return if item.timeout > 0 { vec![(LIGHT, i64::from(item.timeout) * UNIT)] } else { Vec::new() };
     }
@@ -1871,7 +2032,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let light_slot = crate::borg_item::inven_wield() as usize + 5;
     let light = st.items.items.get(light_slot).copied().unwrap_or_else(crate::borg_item::blank_item);
     let lantern = light.iqty > 0 && u32::from(light.tval) == TV_LIGHT && i32::from(light.sval) == st.item_val.sv_light_lantern
-        && !engine::flag_has(&light.flags, crate::headers::list_object_flags_h::OF_NO_FUEL as i32);
+        && !engine::flag_has(&light.flags, crate::headers::list_object_flags_h::OF_NO_FUEL as i32)
+        // borg-reborn-rs (#1589): oil is no light reserve for a lantern that gives the class no light.
+        && crate::borg_light::counts_as_light(st, &light);
     let readiness = ranged_shopping()
         .then(|| crate::borg_ranged::Need::for_depth(st, journey.depth, journey));
     let base_ranged_reserve = i64::from(param(Param::town_ranged_reserve));
@@ -2288,12 +2451,25 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // poor Borg does not buy one at all; one already carried is never touched
     // (its supplies come from the kit below), so it is never sold for a small purse.
     let staff_gated = devices && escape_gated(device_floor, gold_after_urgent, carried_escape_charges(st));
+    // borg-reborn-rs (#1556): what the depth gate of the planned trip still lacks,
+    // and the sources that count toward it (`GATE`).
+    let gate = if crate::borg_town_utility::make_way_enabled() {
+        crate::borg_prepared::consumable_shortfalls(st, i32::try_from(journey.depth).unwrap_or(i32::MAX))
+    } else { Vec::new() };
+    let marking = crate::borg_town_utility::make_way_enabled();
+    let mut gate_rows: Vec<[i64; 4]> = Vec::new();
+    let mut gate_source = |item: &borg_item, supply: &[(usize, i64)], scope: i64, slot: i64| {
+        if !marking { return; }
+        for i in gate_counts(st, item, supply, &gate) { gate_rows.push([scope, slot, (GATE + i) as i64, UNIT]); }
+        gate_rows.push([scope, slot, ACTION as i64, action_code(st, item)]);
+    };
     for c in &stock.candidates {
         let item = &st.store.shops[usize::from(c.shop)].ware[usize::from(c.slot)];
         let mut supply = supplies(item, &ctx, (i64::from(c.shop), usize::from(c.slot)));
         if staff_gated && u32::from(item.tval) == TV_STAFF && i32::from(item.sval) == st.item_val.sv_staff_teleportation {
             supply = without_escape(supply);
         }
+        gate_source(item, &supply, i64::from(c.shop), i64::from(c.slot));
         for (cap, n) in supply {
             model.supplies.push([i64::from(c.shop), i64::from(c.slot), cap as i64, n]);
         }
@@ -2301,7 +2477,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     for it in kit.into_iter().flatten() {
         let item = if it.place == Place::Pack { &st.items.items[usize::from(it.slot)] }
             else { &st.store.shops[crate::borg_store::BORG_HOME].ware[usize::from(it.slot)] };
-        for (cap, n) in supplies(item, &ctx, (Model::scope(it), usize::from(it.slot))) {
+        let supply = supplies(item, &ctx, (Model::scope(it), usize::from(it.slot)));
+        gate_source(item, &supply, Model::scope(it), i64::from(it.slot));
+        for (cap, n) in supply {
             model.supplies.push([Model::scope(it), i64::from(it.slot), cap as i64, n]);
             model.curves[cap][if it.place == Place::Pack { 3 } else { 4 }] += n * i64::from(it.qty);
         }
@@ -2311,7 +2489,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let start = if kit.is_some() { pack_end } else { 0 };
     for (slot, item) in st.items.items.iter().enumerate().skip(start).filter(|(_, i)| i.iqty > 0) {
         let origin = if slot < pack_end { PACK } else { HOME + 1 };
-        for (cap, n) in supplies(item, &ctx, (origin, slot)) {
+        let supply = supplies(item, &ctx, (origin, slot));
+        if kit.is_none() && slot < pack_end { gate_source(item, &supply, PACK, slot as i64); }
+        for (cap, n) in supply {
             model.curves[cap][3] += n * i64::from(item.iqty);
             if kit.is_none() && (slot < pack_end || slot >= quiver) {
                 model.supplies.push([PACK, slot as i64, cap as i64, n]);
@@ -2397,8 +2577,56 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         scale_percent(cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT), param(Param::town_multicure_percent)),
         dear_now && light_food_covered(&model, required_fuel, food_floor)));
     finish_policy_rows(&mut model, gear, applied, multicure);
+    if marking {
+        for (i, name) in crate::borg_prepared::CONSUMABLE_REQUIREMENTS.iter().enumerate() {
+            let missing = gate.iter().filter(|&&(n, _)| n == *name).map(|&(_, m)| i64::from(m)).max().unwrap_or(0);
+            let weight = if missing > 0 { cfg(BORG_TOWN_W_TRIP) * exposure.max(UNIT) } else { 0 };
+            set_row(&mut model, [(GATE + i) as i64, weight, if missing > 0 { -missing * UNIT } else { UNIT }, 0, 0]);
+        }
+        set_row(&mut model, [ACTION as i64, 0, UNIT, 0, 0]);
+        set_row(&mut model, [OFFER as i64, 0, UNIT, 0, 0]);
+        model.supplies.extend(gate_rows);
+    }
     debug_assert!(model.valid());
     model
+}
+
+/// borg-reborn-rs (#1556): whether a stack counts toward one of the depth gate's
+/// missing consumables (`borg_prepared::consumable_shortfalls`), by what the gate
+/// counts: Word of Recall (`BI_RECALL`: a Recall supply), food (`BI_FOOD`: a food
+/// supply), fuel (`BI_AFUEL`: a light supply that is not the worn light), teleports
+/// (`teleport_uses`: a teleport supply), and the cure counts (`BI_ACLW`, `BI_ACSW`,
+/// `BI_ACCW`: the potions themselves).
+fn gate_counts(st: &BorgState, item: &borg_item, supply: &[(usize, i64)], gate: &[(&'static str, i32)]) -> Vec<usize> {
+    if gate.is_empty() || item.iqty == 0 { return Vec::new(); }
+    let has = |cap: usize| supply.iter().any(|&(id, n)| id == cap && n > 0);
+    let potion = |svals: &[i32]| u32::from(item.tval) == TV_POTION && svals.contains(&i32::from(item.sval));
+    let iv = &st.item_val;
+    crate::borg_prepared::CONSUMABLE_REQUIREMENTS.iter().enumerate().filter(|&(_, name)| {
+        gate.iter().any(|&(n, _)| n == *name) && match *name {
+            "recall" => has(RECALL),
+            "food" => has(FOOD),
+            "fuel" => has(LIGHT),
+            "teleports" => has(TELEPORT),
+            "prepared_cure_min" => potion(&[iv.sv_potion_cure_light, iv.sv_potion_cure_serious, iv.sv_potion_cure_critical]),
+            "cure_serious_or_critical" => potion(&[iv.sv_potion_cure_serious, iv.sv_potion_cure_critical]),
+            "cure_critical" => potion(&[iv.sv_potion_cure_critical]),
+            _ => false,
+        }
+    }).map(|(i, _)| i).collect()
+}
+
+/// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether a stack can act now
+/// (`ACTION`). A device is ready by the runtime's own signals
+/// (`borg_item_use::device_ready_now`, re-review of 6870cb44, P2: a rod stack with
+/// one rod ready is ready); a ready rod is `ROD_READY`, a ready staff or wand acts
+/// now, a device that is not ready is `IDLE`; anything else (a potion, a scroll,
+/// food) acts now.
+fn action_code(st: &BorgState, item: &borg_item) -> i64 {
+    let tval = u32::from(item.tval);
+    if !matches!(tval, TV_ROD | TV_STAFF | TV_WAND) { return ACTS_NOW; }
+    if !crate::borg_item_use::device_ready_now(st, item) { return IDLE; }
+    if tval == TV_ROD { ROD_READY } else { ACTS_NOW }
 }
 
 /// borg-reborn-rs (#1503, #1504): the last rows of the model, in the order that matters
@@ -3034,10 +3262,22 @@ pub fn audit(st: &BorgState, journey: Journey, model: &Model) {
 /// Merge intersecting capabilities, so substitute devices/consumables do
 /// not each claim the same shortage. Preserve pure options plus a bounded
 /// deterministic mixed path; the surrogate is not a global exact optimum.
+#[cfg(test)]
 pub fn shared_groups(groups: Vec<crate::borg_town_solve::Group>, input: &crate::borg_town_record::StepInput,
                      candidates: &[crate::borg_town_stock::Candidate], model: &Model, limits: &crate::borg_town_solve::Limits,
                      economics: (i64, i64, i64)) -> Vec<crate::borg_town_solve::Group> {
+    shared_groups_with(groups, input, candidates, model, limits, economics, None)
+}
+
+/// `shared_groups`, with the carry cost (#1577): the options carry no linear
+/// weight charge (the solver prices the whole basket's load), and each
+/// group's chain of options is extended by its gain less the speed its own
+/// weight would cost on the kit.
+pub(crate) fn shared_groups_with(groups: Vec<crate::borg_town_solve::Group>, input: &crate::borg_town_record::StepInput,
+                     candidates: &[crate::borg_town_stock::Candidate], model: &Model, limits: &crate::borg_town_solve::Limits,
+                     economics: (i64, i64, i64), load: Option<&crate::borg_town_carry::Load>) -> Vec<crate::borg_town_solve::Group> {
     let (space, carry, knowledge) = economics;
+    let alone = |c: &crate::borg_town_solve::Choice| load.map_or(0, |l| l.cost(c.weight, c.picks.iter().copied()));
     let market_budget = crate::borg_town_budget::black_market_budget(limits.gold, input.black_market_reserve, input.black_market_percentage, input.params[9]);
     use crate::borg_town_solve::{Choice, Group, GroupKey};
     let facts: BTreeMap<_, _> = input.facts.iter().map(|f| ((f.shop, f.slot), f)).collect();
@@ -3093,7 +3333,7 @@ pub fn shared_groups(groups: Vec<crate::borg_town_solve::Group>, input: &crate::
         if let Some(p) = &model.packing { p.reprice(&mut choice, candidates); }
         choice.value = model.gain(&units) + choice.picks.iter().map(|&(i,_)| gear.get(&i).copied().unwrap_or(0)).sum::<i64>()
             + learned.len() as i64 * knowledge * UNIT
-            - crate::borg_town_utility::burden(space, choice.slots, choice.weight, limits.pack_slots, carry);
+            - crate::borg_town_utility::burden(space, choice.slots, if load.is_some() { 0 } else { choice.weight }, limits.pack_slots, carry);
         choice
     };
     for (mask, groups) in sets {
@@ -3114,7 +3354,7 @@ pub fn shared_groups(groups: Vec<crate::borg_town_solve::Group>, input: &crate::
                 positions[gi] = oi;
                 let next = value(picks(&positions));
                 positions[gi] = previous;
-                let gain = next.value - current.value;
+                let gain = next.value - current.value - (alone(&next) - alone(&current));
                 let bm: i64 = next.picks.iter().filter(|&&(i, _)| candidates[i].is_black_market())
                     .map(|&(i, n)| i64::from(candidates[i].price) * i64::from(n)).sum();
                 if gain <= 0 || next.cost > limits.gold || next.weight > limits.weight || next.slots > limits.pack_slots || bm > market_budget { continue; }
@@ -3230,7 +3470,7 @@ mod tests {
     }
     fn item(place: Place, slot: u8, count: i32) -> KitItem {
         KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place, slot, kind: 1, qty: count, weight: 10, need: -1, reduction: 0,
-            power: 0, proceeds: 0, sell_shop: 0, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, serves: 0 }
+            power: 0, proceeds: 0, sell_shop: 0, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, serves: 0, wear: [0, 0], pinned: false }
     }
     /// #1473: a copy's removal loss follows its curves, and Recall, Cure
     /// Critical Wounds and a teleport escape are protected; Phase Door is not.
@@ -3352,7 +3592,7 @@ mod tests {
             settings[(BORG_TOWN_HOME_DISCOUNT - BORG_TOWN_PLAN) as usize] = 500;
             let mut traits = [0; BI_MAX as usize];
             traits[BI_CARRY as usize] = 100;
-            let input = StepInput { departure: false, shop_overloaded: false, storing: None, revision: 12, capability: Some(&m), utility: true,
+            let input = StepInput { carry: None, departure: false, shop_overloaded: false, storing: None, revision: 12, capability: Some(&m), utility: true,
                 black_market_reserve: 0, black_market_percentage: -1, candidates,
                 facts: &[], tryon: &[], limits: Limits { gold: i64::from(gold), pack_slots: 4, weight: 100 },
                 urgent: vec![], params: settings, traits: &traits, power: 0, carried: &[],
@@ -3905,7 +4145,7 @@ mod tests {
         assert_eq!(m.gear_percent(), 0, "an older record has no row");
         set_row(&mut m, [WEALTH_POLICY as i64, wealth_ramp(10_000, 5000, 100), UNIT, 0, 0]);
         assert_eq!(m.gear_percent(), 50, "half the percent at twice the threshold");
-        assert!(m.valid() && m.curves.len() == COUNT && m.curves[MULTI_CURE][1] == 0, "the rows before it are defaults");
+        assert!(m.valid() && m.curves.len() == WEALTH_POLICY + 1 && m.curves[MULTI_CURE][1] == 0, "the rows before it are defaults");
     }
 
     const T_CCW: i32 = 30;
@@ -4539,6 +4779,25 @@ mod tests {
         assert_eq!(without_escape(staff), vec![(RECHARGE_TARGET, UNIT)]);
     }
 
+    /// #1556 (re-review of 6870cb44, P2): a rod stack is ready by the inventory
+    /// analysis' charge (`pval`, 1 while one rod of the stack is ready), whatever
+    /// its aggregate timeout; a staff by its charges; a consumable always acts.
+    #[test]
+    fn readiness_follows_the_runtime_signals() {
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.borg.trait_ = vec![0; BI_MAX as usize];
+        st.borg.trait_[BI_DEV as usize] = 60;
+        let rod = borg_item { tval: TV_ROD as u8, sval: 99, iqty: 2, pval: 1, timeout: 40, level: 10, ..crate::borg_item::blank_item() };
+        assert_eq!(action_code(&st, &rod), ROD_READY, "one of two rods ready");
+        assert_eq!(action_code(&st, &borg_item { pval: 0, ..rod }), IDLE, "all charging");
+        let staff = borg_item { tval: TV_STAFF as u8, pval: 3, ..rod };
+        assert_eq!(action_code(&st, &staff), ACTS_NOW);
+        assert_eq!(action_code(&st, &borg_item { pval: 0, ..staff }), IDLE, "empty");
+        assert_eq!(action_code(&st, &borg_item { level: 120, ..staff }), IDLE, "too hard to use");
+        assert_eq!(action_code(&st, &borg_item { tval: TV_POTION as u8, pval: 0, ..rod }), ACTS_NOW);
+    }
+
     /// #863 (review F1): every capability id has a mask bit of its own, ids
     /// past 63 included, except the Recall reserve (63), which shares the packing
     /// room's bit as it did in #864.
@@ -4548,7 +4807,9 @@ mod tests {
         let m = Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 0, UNIT, 0, 0]).collect(), supplies };
         let masks: Vec<u128> = (0..COUNT).map(|i| m.mask(5, i as u8)).collect();
         for (i, &mask) in masks.iter().enumerate() {
-            assert_eq!(mask, 1u128 << i, "capability {i}");
+            // #1556: the gate row groups nothing (it is no value to the solver).
+            let want = if gate_row(i) || i == ACTION || i == OFFER { 0 } else { 1u128 << i };
+            assert_eq!(mask, want, "capability {i}");
         }
         assert!(masks.iter().enumerate().all(|(i, a)| masks.iter().skip(i + 1).all(|b| a & b == 0)), "no two capabilities share a bit");
         assert!(m.valid());
@@ -4566,7 +4827,7 @@ mod tests {
         let groups = vec![Group { key: GroupKey::Class(0), options: vec![Choice::default(), choice(0)] },
             Group { key: GroupKey::Class(1), options: vec![Choice::default(), choice(1)] }];
         let limits = Limits { gold: 100, pack_slots: 5, weight: 100 };
-        let input = crate::borg_town_record::StepInput { departure: false, shop_overloaded: false, storing: None, revision: 9, capability: Some(&m), utility: true, black_market_reserve: 0,
+        let input = crate::borg_town_record::StepInput { carry: None, departure: false, shop_overloaded: false, storing: None, revision: 9, capability: Some(&m), utility: true, black_market_reserve: 0,
             black_market_percentage: -1, candidates: cs.clone(), facts: &[], tryon: &[], limits, urgent: vec![],
             params: [0; crate::borg_town_record::PARAMS], traits: &[], power: 0, carried: &[], cure_spell: false, reads_now: false, kit: &[], home_slots: 10 };
         shared_groups(groups, &input, &cs, &m, &limits, (0, 100, 0)).len()
@@ -4905,7 +5166,7 @@ mod tests {
             m.curves[CURSE] = [CURSE as i64, if curse { 100 * UNIT } else { 0 }, -UNIT, 0, 0];
             let mut traits = [0; BI_MAX as usize];
             traits[BI_CARRY as usize] = 100;
-            let input = StepInput { departure: false, shop_overloaded: false, storing: None, revision, capability: Some(&m), utility: true,
+            let input = StepInput { carry: None, departure: false, shop_overloaded: false, storing: None, revision, capability: Some(&m), utility: true,
                 black_market_reserve: 0, black_market_percentage: -1, candidates: vec![scroll.clone()],
                 facts: &[], tryon: &[], limits: Limits { gold: 89_159, pack_slots: 4, weight },
                 urgent: vec![], params: [0; PARAMS], traits: &traits, power: 0, carried: &[],
@@ -5098,7 +5359,7 @@ mod tests {
         let groups=vec![Group {key:GroupKey::Slot(5),options:vec![Choice::default(),choice(0),choice(1)]},
             Group {key:GroupKey::Class(2),options:vec![Choice::default(),choice(2)]}];
         let limits=Limits {gold:100,pack_slots:5,weight:100};
-        let input=crate::borg_town_record::StepInput { departure: false, shop_overloaded: false,storing:None,revision:9,capability:Some(&m),utility:true,black_market_reserve:0,black_market_percentage:-1,candidates:cs.clone(),facts:&[],tryon:&[],limits,
+        let input=crate::borg_town_record::StepInput { carry: None, departure: false, shop_overloaded: false,storing:None,revision:9,capability:Some(&m),utility:true,black_market_reserve:0,black_market_percentage:-1,candidates:cs.clone(),facts:&[],tryon:&[],limits,
             urgent:vec![],params:[0;crate::borg_town_record::PARAMS],traits:&[],power:0,carried:&[],cure_spell:false,reads_now:false,kit:&[],home_slots:10};
         let merged=shared_groups(groups,&input,&cs,&m,&limits,(0,100,0));assert_eq!(merged.len(),1);
         for option in &merged[0].options {

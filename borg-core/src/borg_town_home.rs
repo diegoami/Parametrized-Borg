@@ -358,7 +358,9 @@ pub(crate) fn classify(st: &BorgState, item: &borg_item, can_decurse: bool, gain
     }
     if let Some(worn) = gear_slot(item).and_then(|slot| st.items.items.get(slot)) {
         let allowance = st.borg.tr(BI_CARRY) / 2;
-        let tight_carry = allowance > 0 && st.borg.tr(BI_WEIGHT) >= allowance;
+        // borg-reborn-rs (#1577): with the carry cost, tight while the load costs speed.
+        let tight_carry = if crate::borg_town_carry::enabled() { crate::borg_town_carry::slowed(st) > 0 }
+            else { allowance > 0 && st.borg.tr(BI_WEIGHT) >= allowance };
         let role = gear(item, worn, can_decurse, gain, tight_carry);
         return if role == Role::Ordinary && item.ident && !item.cursed {
             Role::Renewable
@@ -387,7 +389,8 @@ pub(crate) fn same_variant(a: &borg_item, b: &borg_item) -> bool {
 
 /// Ordinary dungeon pack cleanup can wait until town for one useful spare
 /// of a kind. Emergency slot/weight relief can still use its normal fallback.
-pub(crate) fn keep_in_dungeon(st: &BorgState, slot: usize) -> bool {
+/// #1597: a reserve stack in `released` (`released_reserves`) is not held.
+pub(crate) fn keep_in_dungeon(st: &BorgState, slot: usize, released: &[usize]) -> bool {
     if st.borg.tr(BI_CDEPTH) == 0 {
         return false;
     }
@@ -395,6 +398,13 @@ pub(crate) fn keep_in_dungeon(st: &BorgState, slot: usize) -> bool {
     if crate::borg_junk::gear_alternatives() > 0 && crate::borg_spare_gear::can_rank(item) {
         return true;
     }
+    holds_reserve(st, slot) && !released.contains(&slot)
+}
+
+/// The reserve half of `keep_in_dungeon`: the first stack of its kind in the
+/// pack (its variant, for gear), with a reserve role and no copy at the Home.
+fn holds_reserve(st: &BorgState, slot: usize) -> bool {
+    let item = &st.items.items[slot];
     if !enabled(st) || item.iqty == 0 || item.cursed || !item.aware {
         return false;
     }
@@ -418,10 +428,86 @@ pub(crate) fn keep_in_dungeon(st: &BorgState, slot: usize) -> bool {
     first_of_kind && not_stashed
 }
 
+/// borg-reborn-rs (#1597): the reserve stacks `keep_in_dungeon` would hold that
+/// other carried stacks already cover, so the dungeon cleanups may weigh them
+/// like any other stack (owner, 2026-11-30: "apply the same logic of removing
+/// duplicates and leave staples"). #1556's overlap rule (`Model::covers`): a
+/// stack is released when every capability it supplies is supplied by another
+/// occupied pack stack that can act now and is not itself released. The least
+/// valuable go first (`Model::loss_of`), so the better cover stays. Never
+/// released: an artifact, an unknown or uninspected stack, a book, an
+/// exploration reserve (`Model::keeps_exploration_supply`), a protected trip
+/// supply (`Model::protected_supply`), or a stack supplying a short
+/// fundamental row (`Model::short_fundamentals`). Empty with
+/// `junk_release_covered_reserves` at 0 or in town.
+pub(crate) fn released_reserves(st: &BorgState) -> Vec<usize> {
+    if !crate::borg_junk::release_covered_reserves() || st.borg.tr(BI_CDEPTH) == 0 {
+        return Vec::new();
+    }
+    let pack = usize::from(engine::z_info().pack_size);
+    let held: Vec<usize> = (0..pack).filter(|&i| holds_reserve(st, i)).collect();
+    if held.is_empty() { return Vec::new(); }
+    let model = crate::borg_town_capability::carried_supplies(st);
+    let occupied: Vec<usize> = (0..pack).filter(|&i| st.items.items[i].iqty > 0).collect();
+    let short = model.short_fundamentals();
+    let pack_scope = crate::borg_town_capability::PACK;
+    let mut candidates: Vec<(i64, usize)> = held.into_iter().filter(|&i| {
+        let item = &st.items.items[i];
+        item.art_idx == 0 && item.ident && !engine::obj_kind_can_browse(item.kind as usize)
+            && !crate::borg_spare_gear::inspection_pending(st, item)
+            && !model.keeps_exploration_supply(i, item.iqty)
+            && !model.protected_supply(st, i)
+            && !model.capabilities(pack_scope, i as i64).iter().any(|id| short.contains(id))
+    }).map(|i| (model.loss_of(pack_scope, i as i64, i64::from(st.items.items[i].iqty)), i)).collect();
+    candidates.sort_unstable();
+    release_covered(&candidates, &occupied, |slot| model.capabilities(pack_scope, slot as i64),
+        |by, of| model.covers((pack_scope, by as i64), (pack_scope, of as i64)))
+}
+
+/// #1597: of the `candidates` (loss, slot), least loss first, those whose every
+/// capability another occupied slot that is not released supplies and covers.
+fn release_covered(candidates: &[(i64, usize)], occupied: &[usize],
+    caps: impl Fn(usize) -> std::collections::BTreeSet<usize>, covers: impl Fn(usize, usize) -> bool) -> Vec<usize> {
+    let mut released: Vec<usize> = Vec::new();
+    for &(_, slot) in candidates {
+        let own = caps(slot);
+        if own.is_empty() { continue; }
+        let covered = own.iter().all(|cap| occupied.iter().any(|&other| other != slot
+            && !released.contains(&other) && covers(other, slot) && caps(other).contains(cap)));
+        if covered { released.push(slot); }
+    }
+    released
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::borg_item::blank_item;
+
+    #[test]
+    fn a_covered_reserve_is_released_and_its_last_cover_stays() {
+        // #1597. Slots: 0 a Staff of Cure Light Wounds, 1 Cure Light Wounds
+        // potions, 2 a Rod of Curing, 3 a Staff of Curing, 4 a second ready staff
+        // of the same capabilities as 3. Capabilities: 10 heal, 11 cure.
+        use std::collections::BTreeSet;
+        let caps = |slot: usize| -> BTreeSet<usize> {
+            match slot { 0 | 1 => [10].into(), 2 | 3 | 4 => [11].into(), _ => BTreeSet::new() }
+        };
+        // A consumable or a ready staff covers anything; a ready rod only a rod.
+        let covers = |by: usize, of: usize| match by { 0 | 1 | 3 | 4 => true, 2 => of == 2, _ => false };
+        let occupied = [0, 1, 2, 3, 4];
+        // The staff beside the potions goes; the potions (not held) stay.
+        assert_eq!(release_covered(&[(5, 0)], &occupied, caps, covers), vec![0]);
+        // A rod never stands in for a staff: with no other staff, 3 stays.
+        let lone = [0, 1, 2, 3];
+        assert!(release_covered(&[(5, 3)], &lone, caps, covers).is_empty());
+        // Two staves covering each other: the cheaper goes, the last cover stays.
+        assert_eq!(release_covered(&[(4, 4), (9, 3)], &occupied, caps, covers), vec![4]);
+        // A rod is covered by the staves.
+        assert_eq!(release_covered(&[(1, 2)], &occupied, caps, covers), vec![2]);
+        // A stack with no capability is never released.
+        assert!(release_covered(&[(1, 7)], &[1, 7], caps, covers).is_empty());
+    }
 
     #[test]
     fn restocking_prefers_safe_stat_recovery() {
