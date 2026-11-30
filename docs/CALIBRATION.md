@@ -11067,7 +11067,10 @@ no disposition sells or stores the swap): the planner and the spare policy
 keep the same one. Both are needed: the requirement alone still bought one
 Shovel a cycle (334 in the replay), the swap count alone would still want
 six more. Replay of the scenario to turn 10,845,143: 304 purchases off,
-none on. A fix of a loop, shipped on (RULES 28), not measured. Unit test:
+none on. Limitation (review of #1659, P3-1): any digger meets the row,
+whatever its digging skill, so a weak carried digger now keeps the planner
+from buying a better one, which the trip-scaled demand allowed (#1662). A fix
+of a loop, shipped on (RULES 28), not measured. Unit test:
 `borg_town_capability::tests::one_digger_keeps_its_first_value_and_values_no_more`.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
