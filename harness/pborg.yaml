@@ -1359,6 +1359,14 @@ borg_param_light_scroll_idle_spend: 1
 # carried fuel meets the light goal. 0 = the earlier play. Not measured by the zoo.
 borg_param_light_spare_lanterns: 1
 
+# #1546: the burning torch is not swapped for another (a brighter one included), and the
+# shortest partly burnt torch is lit before a full one. 0 = the earlier play. Not measured by the zoo.
+borg_param_light_burn_partial_torches: 1
+
+# #1546: drop plain partly used torches while a better light is worn and the light left
+# meets the light goal (owner, 2026-11-29: ships on). 0 = the earlier play. Not measured by the zoo.
+borg_param_light_drop_partial_torches: 1
+
 # Dark-entry detection (#796): opt in below the spell level gate while retaining response SP.
 borg_param_light_hallway_repeat_guard: 1
 borg_param_light_detect_dark_entry: 0
