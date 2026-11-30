@@ -1647,6 +1647,17 @@ borg_param_town_home_borrow_free: 1
 # in each group. 0 keeps the fixed slot budgets.
 borg_param_town_home_shift_depth_step: 1
 
+# #1556: when two carried stacks cover the same need (a Staff and a Rod of
+# Curing) and a fundamental supply is short (Cure Critical Wounds, the Recall
+# and light reserves, food, and any consumable the depth gate of the planned
+# trip asks for at the character's level), the stack that adds least gives
+# its slot or its weight to that supply: in town to the Home (sold when the
+# Home is full) when the plan then acquires that supply, in the dungeon as the
+# slot a full pack gives up. A stack with a capability no other carried stack
+# that can act now has stays. Shipped on as a fix (RULES 28), not measured;
+# 0 = the earlier dispositions.
+borg_param_town_overlap_make_way: 1
+
 # #1417: bank the consumables the next depth gates ask the pack for (Teleportation,
 # Healing, Speed, ...) at Home from max depth 5, top them up below target and
 # bring the pack up to a gate before Recall (docs/CALIBRATION.md). Shipped on
