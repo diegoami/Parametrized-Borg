@@ -2545,8 +2545,8 @@ struct TierFacts {
     slots: i32,
     /// The carried lesser stacks, the least worth first: CLW, Neutralize Poison, CSW.
     lesser: Vec<LesserStack>,
-    /// A Home move is left for a withdrawal.
-    home_moves: bool,
+    /// The Home moves left; each Home stack withdrawn takes one.
+    home_moves: i32,
     /// The reserve, in potions.
     target: i32,
     carried_ccw: i32,
@@ -2590,7 +2590,7 @@ pub(crate) fn cure_tier(st: &BorgState, stock: &Stock, budget: &crate::borg_town
         weight: if unlimited_weight { i64::MAX } else { budget.weight - room.weight },
         slots: budget.pack_slots - room.slots,
         lesser,
-        home_moves: crate::borg_town_home_budget::moves_left(st),
+        home_moves: if crate::borg_town_home_budget::moves_left(st) { crate::borg_town_home_budget::moves_remaining(st).max(0) } else { 0 },
         target: i32::try_from(target).unwrap_or(i32::MAX).max(1),
         carried_ccw: carried(v.sv_potion_cure_critical),
         carried_csw: carried(v.sv_potion_cure_serious),
@@ -2615,11 +2615,16 @@ fn cure_tier_of(stock: &Stock, f: &TierFacts, ccw_from: i64, clw_from: i64, k: T
     let carried_better = f.carried_ccw + if ccw_tier { 0 } else { f.carried_csw };
     let eligible: Vec<LesserStack> = f.lesser.iter().copied()
         .filter(|s| ccw_tier || s.sval == k.clw).collect();
-    // The fewest stacks (the least worth first) whose going lets the better kinds cover
-    // the reserve and leaves the room the purchase needs.
-    for gone in 0..=eligible.len() {
-        let freed = &eligible[..gone];
-        let mut pools = Pools { slots: base.slots + gone as i32,
+    // The fewest stacks whose going lets the better kinds cover the reserve and leaves
+    // the room the purchase needs; among as many, the least worth first (review of
+    // 24a9dbdc, P2, 1: any subset, not only a prefix of the order). The stacks are few
+    // (a pack holds 23), and a subset is tried only up to the first that fits.
+    let len = eligible.len().min(16);
+    let mut subsets: Vec<u32> = (0..1u32 << len).collect();
+    subsets.sort_by_key(|&m| (m.count_ones(), (0..len).filter(|&i| m & (1 << i) != 0).collect::<Vec<_>>()));
+    for mask in subsets {
+        let freed: Vec<LesserStack> = (0..len).filter(|&i| mask & (1 << i) != 0).map(|i| eligible[i]).collect();
+        let mut pools = Pools { slots: base.slots + freed.len() as i32,
             weight: base.weight.saturating_add(freed.iter().map(|s| s.weight).sum()), ..base };
         let got: i32 = better.iter().map(|&sval| {
             acquirable(stock, sval, (n - carried_better).max(0), &mut pools).copies
@@ -2636,32 +2641,39 @@ fn cure_tier_of(stock: &Stock, f: &TierFacts, ccw_from: i64, clw_from: i64, k: T
     // CLW alone.
     let capped = if ccw_tier { vec![k.csw, k.clw] } else { vec![k.clw] };
     let plans: [&[i32]; 3] = [&[k.ccw, k.csw, k.clw], &[k.csw, k.clw], &[k.clw]];
-    let mut best: Option<(i32, Vec<(usize, i32)>)> = None;
-    for plan in plans {
+    let mut best: Option<(i32, usize, Vec<(usize, i32)>)> = None;
+    for (p, plan) in plans.iter().enumerate() {
         let mut pools = base;
         let mut have = f.carried_ccw + f.carried_csw;
         let mut allow = Vec::new();
-        for &sval in plan {
+        for &sval in plan.iter() {
             let got = acquirable(stock, sval, (n - have).max(0), &mut pools);
             have += got.copies;
-            if capped.contains(&sval) { allow.extend(got.picks); }
+            if sval != k.ccw { allow.extend(got.picks); }
         }
         // The first plan that fills the most: CCW first when it does as well.
-        if best.as_ref().is_none_or(|(most, _)| have.min(n) > *most) { best = Some((have.min(n), allow)); }
+        if best.as_ref().is_none_or(|(most, _, _)| have.min(n) > *most) { best = Some((have.min(n), p, allow)); }
     }
-    CureTier { capped, allow: best.map(|(_, allow)| allow).unwrap_or_default(), discard: Vec::new() }
+    let Some((_, plan, allow)) = best else { return CureTier::default() };
+    // Review of 24a9dbdc (P2, 3): a plan without CCW fills more in the room left, so no
+    // CCW is taken (a Home withdrawal would run first and fill that room).
+    let mut capped = capped;
+    if plan > 0 { capped.push(k.ccw); }
+    let allow = allow.into_iter().filter(|(i, _)| stock.candidates.get(*i)
+        .is_some_and(|c| capped.contains(&i32::from(c.sval)))).collect();
+    CureTier { capped, allow, discard: Vec::new() }
 }
 
 /// What the visit can still spend on the better potions.
 #[derive(Clone, Copy, Debug)]
-struct Pools { gold: i64, market: i64, weight: i64, slots: i32, home: bool }
+struct Pools { gold: i64, market: i64, weight: i64, slots: i32, home: i32 }
 
 /// The copies `acquirable` found, and the offers they come from.
 #[derive(Debug, Default)]
 struct Acquired { copies: i32, picks: Vec<(usize, i32)> }
 
 /// The copies of a potion of `sval`, at most `want`, the visit can acquire from the
-/// pools, cheapest first (the Home's are free while a Home move is left); the pools
+/// pools, cheapest first (the Home's are free, one Home move per stack); the pools
 /// pay for them. A copy that does not stack into a carried one opens a slot, once.
 fn acquirable(stock: &Stock, sval: i32, want: i32, pools: &mut Pools) -> Acquired {
     let mut offers: Vec<(usize, &crate::borg_town_stock::Candidate)> = stock.candidates.iter().enumerate()
@@ -2673,7 +2685,7 @@ fn acquirable(stock: &Stock, sval: i32, want: i32, pools: &mut Pools) -> Acquire
     for (i, c) in offers {
         if got.copies >= want { break; }
         let home = usize::from(c.shop) == crate::borg_store::BORG_HOME;
-        if home && !pools.home { continue; }
+        if home && pools.home <= 0 { continue; }
         let opens = if opened { 0 } else { c.slots_cost.max(0) };
         if opens > pools.slots { continue; }
         let price = if home { 0 } else { i64::from(c.price.max(0)) };
@@ -2687,6 +2699,7 @@ fn acquirable(stock: &Stock, sval: i32, want: i32, pools: &mut Pools) -> Acquire
         pools.weight = pools.weight.saturating_sub(n * i64::from(c.weight));
         pools.slots -= opens;
         opened |= opens > 0;
+        if home { pools.home -= 1; }
         got.copies += n as i32;
         got.picks.push((i, n as i32));
     }
@@ -3676,7 +3689,7 @@ mod tests {
     }
 
     fn tier_facts(left: i64, target: i32) -> TierFacts {
-        TierFacts { left, market: left, weight: 10_000, slots: 5, lesser: Vec::new(), home_moves: true, target,
+        TierFacts { left, market: left, weight: 10_000, slots: 5, lesser: Vec::new(), home_moves: 5, target,
             carried_ccw: 0, carried_csw: 0 }
     }
 
@@ -3712,10 +3725,14 @@ mod tests {
         assert_eq!(tier(ccw(), short.clone()).discard, vec![4], "one slot: the CLW stack");
         let behind = TierFacts { slots: -1, ..short.clone() };
         assert_eq!(tier(ccw(), behind).discard, vec![4, 2], "two slots: CLW, then Neutralize Poison");
-        // Two CCW weigh 8; the CLW stack frees 4 of the 6 lacking, so the Neutralize
-        // Poison goes too rather than counting the heavier CSW's weight.
+        // Two CCW weigh 8, 6 more than is left: the CLW stack frees only 4, the
+        // Neutralize Poison alone 8 (review of 24a9dbdc, P2, 1: any subset, not a prefix).
         let heavy = TierFacts { weight: 2, ..short.clone() };
-        assert_eq!(tier(ccw(), heavy).discard, vec![4, 2], "the weight of the stacks that go, no more");
+        assert_eq!(tier(ccw(), heavy).discard, vec![2], "one stack that frees enough, not two");
+        let heavier = TierFacts { weight: -10, ..short.clone() };
+        assert_eq!(tier(ccw(), heavier).discard, vec![1], "one heavy CSW stack before two lighter ones");
+        let light = TierFacts { weight: -3, lesser: vec![stack(4, T_CLW, 4), stack(2, T_NEUT, 8), stack(1, T_CSW, 5)], ..short.clone() };
+        assert_eq!(tier(ccw(), light).discard, vec![4, 2], "no single stack frees enough: the least worth pair");
         let hopeless = TierFacts { weight: -100, ..short };
         let t = tier(ccw(), hopeless);
         assert!(t.discard.is_empty() && t.capped == vec![T_CSW, T_CLW], "no fit: nothing goes, the fallback stays");
@@ -3736,6 +3753,14 @@ mod tests {
         let one_slot = TierFacts { slots: 1, ..tier_facts(3000, 2) };
         let t = tier(vec![tier_potion(5, T_CCW, 230, 1), tier_potion(5, T_CSW, 80, 5)], one_slot);
         assert_eq!(t.allow, vec![(1, 2)], "two CSW fill the reserve in one slot");
+        assert!(t.capped.contains(&T_CCW), "and no CCW takes that slot first (review of 24a9dbdc, P2, 3)");
+        let home_ccw = TierFacts { slots: 1, ..tier_facts(3000, 2) };
+        let t = tier(vec![tier_potion(7, T_CCW, 0, 1), tier_potion(5, T_CSW, 80, 5)], home_ccw);
+        let mut stock = Stock { candidates: vec![tier_potion(7, T_CCW, 0, 1), tier_potion(5, T_CSW, 80, 5)], ..Stock::default() };
+        tier_stock(&mut stock, &t, &[]);
+        assert_eq!(stock.candidates.iter().map(|c| c.qty).collect::<Vec<_>>(), vec![0, 2], "the Home CCW is not withdrawn");
+        let roomy = tier(vec![tier_potion(5, T_CCW, 230, 1), tier_potion(5, T_CSW, 80, 5)], tier_facts(3000, 2));
+        assert!(!roomy.capped.contains(&T_CCW) && roomy.allow == vec![(1, 1)], "with room, CCW first and one CSW");
         let sold_out = tier(vec![tier_potion(5, T_CCW, 230, 0), tier_potion(5, T_CSW, 80, 5)], tier_facts(3000, 2));
         assert_eq!(sold_out.allow, vec![(1, 2)], "no CCW: two CSW");
     }
@@ -3762,7 +3787,12 @@ mod tests {
         assert_eq!(tier(vec![tier_potion(6, T_CCW, 900, 5)], market).capped.len(), 2, "the Black Market budget cannot pay");
         let home = vec![tier_potion(7, T_CCW, 0, 2)];
         assert_eq!(tier(home.clone(), tier_facts(2000, 2)).capped.len(), 3, "the Home's copies, with a move left");
-        assert_eq!(tier(home, TierFacts { home_moves: false, ..tier_facts(2000, 2) }).capped.len(), 2, "no Home move left");
+        assert_eq!(tier(home, TierFacts { home_moves: 0, ..tier_facts(2000, 2) }).capped.len(), 2, "no Home move left");
+        // Review of 24a9dbdc (P2, 2): each Home stack takes a move.
+        let two_stacks = vec![crate::borg_town_stock::Candidate { slot: 1, ..tier_potion(7, T_CCW, 0, 1) },
+            crate::borg_town_stock::Candidate { slot: 2, ..tier_potion(7, T_CCW, 0, 1) }];
+        assert_eq!(tier(two_stacks.clone(), TierFacts { home_moves: 1, ..tier_facts(2000, 2) }).capped.len(), 2, "one move, one stack");
+        assert_eq!(tier(two_stacks, TierFacts { home_moves: 2, ..tier_facts(2000, 2) }).capped.len(), 3, "two moves, both stacks");
         // One free slot and a two-slot departure room: one past it short; one lesser
         // stack going leaves no slot for a new CCW stack, two do.
         let full = TierFacts { slots: -1, lesser: vec![stack(3, T_CLW, 4)], ..tier_facts(5000, 2) };

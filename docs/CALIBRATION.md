@@ -7901,14 +7901,17 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
     and CSW. When covered, the lesser kinds (CSW, CLW and Neutralize Poison; from
     `town_no_clw_gold` only CLW) are not bought, at a shop or from the Home.
   - **Carried copies** (owner: "only if there are spare slots, otherwise discard"):
-    the fewest carried lesser stacks go, the least worth first (CLW, Neutralize
-    Poison, CSW), whose slots and weight let the replacement fit past the departure
-    room; with room to spare, none. They are marked `home_unwanted` and are the first
+    the fewest carried lesser stacks go whose slots and weight let the replacement
+    fit past the departure room, any of them (not only the first in order), the least
+    worth first among as many (CLW, Neutralize Poison, CSW); with room to spare, none. They are marked `home_unwanted` and are the first
     pack disposal, sold or dropped. When no number of them makes the replacement fit,
     the reserve counts as not covered.
   - **Not covered:** nothing carried goes, and the lesser kinds keep the copies of
     the first plan that fills the most of the reserve on today's room (CCW, then CSW,
-    then CLW; CSW then CLW; CLW alone), on the offers that plan acquires.
+    then CLW; CSW then CLW; CLW alone), on the offers that plan acquires. When the
+    chosen plan has no CCW, no CCW is taken either, so a Home withdrawal cannot fill
+    the room first. Each Home stack withdrawn counts one of the visit's Home moves
+    (`town_home_max_moves`).
   - The allowances are on the candidates, and on a Home stack's `home_room` carry,
     which a withdrawal does not exceed; both are in the plan record, so a replay sees
     the tier. An urgent purchase keeps its copies. `exploration_restock` drops the
