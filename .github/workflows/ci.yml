@@ -277,7 +277,7 @@ jobs:
           BORG_CORE=borg-rs BORG_CORE_OVERRIDES=off BORG_CORE_TRACE=off BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/core-deaths harness/run.sh harness/out/core-trace-off 1010 0 0 3000 menu
           for f in keys.log messages.log state.log; do cmp "harness/out/core-params/$f" "harness/out/core-trace-off/$f"; done
           test ! -e harness/out/core-trace-off/trace-core.jsonl
-          BORG_CORE=borg-rs BORG_CORE_OVERRIDES=off BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/core-deaths harness/run.sh harness/out/core-trace-death 1017 2 1 100000 menu
+          BORG_CORE=borg-rs BORG_CORE_OVERRIDES=off BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/core-deaths harness/run.sh harness/out/core-trace-death 1021 2 1 100000 menu
           python3 tools/reconcile-deaths.py "$RUNNER_TEMP/core-deaths" --registry "$RUNNER_TEMP/known-deaths" --runs harness/out/core-params harness/out/core-trace-off harness/out/core-trace-death
           python3 - "$RUNNER_TEMP/core-deaths" <<'PYCORE'
           import json, pathlib, sys
