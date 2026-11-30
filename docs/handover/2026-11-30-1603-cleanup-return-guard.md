@@ -58,3 +58,16 @@ the replay of #1593's save are reported in the PR.
   partly used torch had no guard. The chosen spare now gets
   `removal_sends_home` (remove, read, check, restore) before it is dropped or
   stepped toward.
+
+## Re-review of #1605 at `6d147ba0`: two P2 fixes
+
+- **Weight cleanup.** With `town_shop_overloaded: 2` (shipped),
+  `borg_drop_slow` drops `surplus_drop`'s pick before the guarded scan, and
+  that picker has its own supply targets. Its pick (slot and copies) now goes
+  through `removal_sends_home` first. When it would send the Borg home, the
+  cleanup drops nothing this turn. The other `surplus_drop` callers are in town.
+- **Preparedness mark.** `restock` set `ready_morgoth` from -1 to 0 on every
+  call, including the guard's hypothetical ones. The mark stays in `restock`
+  (the live decision), and the guard asks `restock_rule`, the same evaluation
+  without it. Checked by inspection: a unit test of `restock_rule` would link
+  the dynamic formulas, which need the engine.

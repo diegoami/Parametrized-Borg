@@ -2210,6 +2210,12 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
         let carry = st.borg.tr(BI_CARRY);
         if carry > 0 && st.borg.tr(BI_WEIGHT) >= carry / 2 + carry / 10 {
             if let Some(drop) = surplus_drop(st, true) {
+                // #1603 (re-review of #1605 at 6d147ba0, P2): the surplus picker
+                // has its own supply targets; its choice must not send the Borg
+                // back to town either.
+                if removal_sends_home(st, drop.slot, drop.quantity, returns_now) {
+                    return false;
+                }
                 return drop_surplus(st, drop);
             }
         }

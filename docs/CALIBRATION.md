@@ -6057,10 +6057,10 @@ still run on their existing paths.
 | `prepared_dl100_min_healing_potions` | 5 | 5 | count | 0–999 | `borg_prepared.rs:786` |
 | `prepared_dl100_min_star_heal_or_life` | 15 | 15 | count | 0–999 | `borg_prepared.rs:793` |
 | `prepared_dl100_min_speed_potions` | 10 | 10 | count | 0–999 | `borg_prepared.rs:800` |
-| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1125` |
+| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1131` |
 | `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
 | `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1147` |
-| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1123` |
+| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1163` |
 | `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1143` |
 | `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
 | `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1160` |
@@ -6069,7 +6069,7 @@ still run on their existing paths.
 | `restock_dl10_min_light_radius` | 2 (Necromancer 0) | 2 (Necromancer 0) | radius | 0–99 | `borg_prepared.rs:1179` |
 | `restock_dl10_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1199` |
 | `restock_dl10_min_cures` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1201` |
-| `restock_dl10_min_teleports` | 2 | 1 | count | 0–999 | `borg_prepared.rs:1125` |
+| `restock_dl10_min_teleports` | 2 | 1 | count | 0–999 | `borg_prepared.rs:1217` |
 | `restock_dl10_min_depth` | 10 | 10 | depth | 0–127 | `borg_prepared.rs:1171` |
 | `restock_dl20_cure_serious_or_critical_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1135` |
 | `restock_dl20_min_cure_serious_or_critical` | 4 | 5 | count | 0–999 | `borg_prepared.rs:1137` |
@@ -9830,7 +9830,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2831` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2837` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 

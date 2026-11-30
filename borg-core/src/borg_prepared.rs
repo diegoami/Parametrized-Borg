@@ -1093,6 +1093,17 @@ pub fn borg_restock(st: &mut BorgState, depth: i32) -> Option<Reason> {
 }
 
 fn restock(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> {
+    // We are now looking at our preparedness
+    if -1 == st.borg.ready_morgoth {
+        st.borg.ready_morgoth = 0;
+    }
+    restock_rule(st, depth, check_cures)
+}
+
+/// #1603 (re-review of #1605 at 6d147ba0, P2): `restock`'s supply evaluation
+/// without its preparedness mark (`ready_morgoth` -1 to 0), which belongs to the
+/// live return decision; `supply_return` asks this one.
+fn restock_rule(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> {
     if let Some(reason) = borg_restock_base(st, depth, check_cures) {
         return Some(reason);
     }
@@ -1101,13 +1112,8 @@ fn restock(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> 
     crate::borg_kit::restock(st).map(|(text, actual, required)| Reason::fixed(text, "kit_restock", actual, required))
 }
 
-/// `borg_restock` as C has it.
+/// `borg_restock` as C has it (the preparedness mark is in `restock`).
 fn borg_restock_base(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> {
-    // We are now looking at our preparedness
-    if -1 == st.borg.ready_morgoth {
-        st.borg.ready_morgoth = 0;
-    }
-
     if st.cfg(BORG_USES_DYNAMIC_CALCS) != 0 {
         let r: Option<*const CStr> = borg_restock_dynamic(st, depth).map(|r| r as *const CStr);
         return r.map(|r| Reason::new(ReasonMessage::Restock(line_index(&st.formulas.restock, r)), "dynamic_restock_formula", 0, 1, ">="));
@@ -1286,12 +1292,12 @@ fn borg_timer(st: &BorgState, time_in: i32) -> i32 {
 /// `borg_must_return_to_town`'s own active rule at the current depth (`restock`:
 /// its static checks, or the dynamic formulas when those are on, and the kit's;
 /// review of #1605, P2), without its time-on-level wait. The cure checks honor a
-/// deferred or held healing trip. `restock` changes nothing but `ready_morgoth`'s
-/// -1 to 0, as the live decision does. The dungeon cleanups ask it with a removal
+/// deferred or held healing trip. It changes nothing: the preparedness mark stays
+/// with the live decision (`restock`; re-review at 6d147ba0). The dungeon cleanups ask it with a removal
 /// simulated (`borg_junk::sends_home`). The healing restock's own minimum is
 /// guarded apart (`borg_healing_restock::keeps_for_restock`).
 pub(crate) fn supply_return(st: &mut BorgState) -> bool {
-    supply_return_by(st, |st, depth, check_cures| restock(st, depth, check_cures).is_some())
+    supply_return_by(st, |st, depth, check_cures| restock_rule(st, depth, check_cures).is_some())
 }
 
 /// `supply_return` with the active rule given (a test has no engine for the
