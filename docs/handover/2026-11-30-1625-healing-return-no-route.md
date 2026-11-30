@@ -10,17 +10,28 @@ Finding A2·2 of Astra's audit 2 (#1609); possibly the mechanism of #935.
   reached the ordinary exit choice.
 - Reproduced in the native fixture of #1214 (a wall blocks the only
   staircase): at the earlier play the later caller never chose an exit.
-- Running the ordinary choice sets `goal.rising` (the healing shortfall is a
-  reason to return to town there), which the healing return deliberately does
-  not (`rising_to_town`). The fixture caught it: the flag outlived a restored
-  reserve. It is put back after the fallback.
+- Running the ordinary choice as it stood sets `goal.rising` (the healing
+  shortfall is a reason to return there), which the healing return
+  deliberately does not (`rising_to_town`); the fixture caught it, the flag
+  outlived a restored reserve.
+- Review of #1645 (MiniMax-M3.1-Flash, MCode): a save and restore of the whole
+  flag also undoes other rising reasons and a deliberate clear (the Morgoth
+  arm); and a Borg prepared for its depth never reaches the choice's
+  `borg_must_return_to_town` arm, which is where the healing need entered, so
+  the fallback had no rising intent at all; the ordinary Recall arms would
+  also skip the flight-survival gate of `follow_return` (#758).
 
 ## Done
 
 - `restock_return_route_fallback` (shipped 1, RULES 28; needs
   `restock_healing`): a false `follow_return`, with no Recall read, falls
   through to the ordinary choice; `borg_leave_level` is split into the wrapper
-  and `leave_level_choice` (the C body unchanged).
+  and `leave_level_choice` (the C body, plus a `healing` argument).
+- After the review: the choice carries the healing need itself (`healing`:
+  climb, `g = -1`), raises no `goal.rising` for it (`borg_must_return_to_town`
+  leaves the healing reason out while `ordinary_exit` is set) and skips its
+  three ordinary Recall arms (`follow_return` is the healing return's only
+  Recall, gated). There is no save and restore of the flag any more.
 - Fixture `dungeon` asserts both settings; Python
   `test_failed_return_route_leaves_the_exit_to_the_ordinary_choice` runs them.
 
@@ -30,4 +41,6 @@ Finding A2·2 of Astra's audit 2 (#1609); possibly the mechanism of #935.
 - Not done: retrying the route only when the map, healing or Recall changes
   (the search is still one per think).
 - After the fallback the ordinary choice may descend ("no up stairs found,
-  going down", held while rising, #483) as it does for any other return.
+  going down", held while rising, #483, for `caution_rising_explore_ticks`
+  turns on the level and within the position-danger bound) as it does for any
+  other return; it is the C Borg's way to find another up staircase.

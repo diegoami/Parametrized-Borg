@@ -1318,8 +1318,13 @@ pub fn borg_must_return_to_town(st: &mut BorgState) -> Option<Reason> {
         return None;
     }
 
-    if let Some((held, required)) = crate::borg_healing_restock::return_requirement(st) {
-        return Some(Reason::fixed("restock healing potions", "healing_potions", held, required));
+    // #1625: not while the ordinary exit choice stands in for a healing return
+    // with no route: that choice carries the healing need itself and must not
+    // raise the town flag for it (`rising_to_town` already counts the return).
+    if !crate::borg_healing_restock::ordinary_exit(st) {
+        if let Some((held, required)) = crate::borg_healing_restock::return_requirement(st) {
+            return Some(Reason::fixed("restock healing potions", "healing_potions", held, required));
+        }
     }
 
     // Always spend time on a level unless 100

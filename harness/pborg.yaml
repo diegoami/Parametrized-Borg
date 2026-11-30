@@ -2473,9 +2473,11 @@ borg_param_restock_healing_repeat_turns: 5000
 # owned the level-exit decision: borg_leave_level returned the failed route
 # search before any ordinary exit choice, in every caller (a Ranger "Going to
 # town" 226 times, #935, is the suspected case; source-traced, not reproduced).
-# At 1 the failure leaves the exit to the ordinary choice: rise by other stairs,
-# recall, or explore for up stairs (a descent is held while rising, #483). A fix
-# of a loop, shipped on (RULES 28), not measured; 0 = the earlier play. Needs
+# At 1 the failure leaves the exit to the ordinary choice, which carries the
+# healing need itself: it climbs, or explores for up stairs and dives (a
+# descent is held while rising, #483). It raises no town flag and reads no
+# Recall (follow_return has, with the flight-survival gate). A fix of a loop,
+# shipped on (RULES 28), not measured; 0 = the earlier play. Needs
 # restock_healing.
 borg_param_restock_return_route_fallback: 1
 # #1626: the dungeon quiver dump and the make-way drop of a covered stack (#1556)

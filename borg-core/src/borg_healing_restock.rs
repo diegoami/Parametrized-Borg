@@ -39,6 +39,10 @@ pub(crate) struct Restock {
     /// #1593: the game turn and the maximum depth when the last visit for
     /// healing restocked.
     last_return: Option<(i32, i32)>,
+    /// #1625: the ordinary exit choice is running for a healing return that
+    /// found no route (`borg_must_return_to_town` leaves the healing reason to
+    /// the choice itself, so that it does not raise the town flag for it).
+    ordinary_exit: bool,
 }
 
 #[derive(Default)]
@@ -291,6 +295,16 @@ pub(crate) fn return_requirement(st: &BorgState) -> Option<(i32, i32)> {
 
 pub(crate) fn deferred(st: &BorgState) -> bool {
     matches!(st.think_dungeon.healing_restock.phase, Phase::Deferred | Phase::Held)
+}
+
+/// #1625: the ordinary exit choice runs for the healing return
+/// ([`set_ordinary_exit`]).
+pub(crate) fn ordinary_exit(st: &BorgState) -> bool {
+    st.think_dungeon.healing_restock.ordinary_exit
+}
+
+pub(crate) fn set_ordinary_exit(st: &mut BorgState, on: bool) {
+    st.think_dungeon.healing_restock.ordinary_exit = on;
 }
 
 /// #1625: whether a healing return that found no route leaves the level-exit
@@ -739,6 +753,8 @@ pub(crate) mod fixture {
         // #1625: the ordinary exit choice ("Looking for up stairs") runs after
         // the failed route, or does not with the setting off (the earlier play).
         let fallback = route_fallback();
+        assert!(!st.borg.goal.rising, "the ordinary choice raises no town flag for the healing return");
+        assert!(!ordinary_exit(st));
         assert_eq!(
             st.borg.stair_less, fallback,
             "the failed return leaves the exit to the ordinary choice only with the setting on"

@@ -7001,7 +7001,7 @@ decision with a constructed kit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1215` |
+| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1228` |
 
 ## The Borg's own light radius (#877)
 
@@ -9630,8 +9630,8 @@ remain independent.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:197` |
-| `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:201` |
+| `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:201` |
+| `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:205` |
 | `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:198` |
 | `restock_healing_repeat_turns` | 0 | game turns | 0–1000000 | `borg_healing_restock.rs:216` |
 
@@ -10991,10 +10991,15 @@ exhausted-exploration callers never reached the ordinary choice (rise by other
 stairs, recall, explore for up stairs, or a dive held while rising), and the
 next think searched again. With `restock_return_route_fallback` a false
 `follow_return` (not while a Recall is read) falls through to the ordinary
-choice. The healing return keeps its own lifetime (`rising_to_town`): the
-town flag the ordinary choice sets for "restock healing potions" is put back
-afterwards, so it does not outlive a restored reserve (the
-`HealingRestockTest` fixture checks it). Suspected mechanism of #935 (a Ranger
+choice, which carries the healing need itself (review of #1645): it climbs,
+or explores for up stairs and dives (held while rising, #483, and past
+`caution_rising_explore_ticks` not held), as for any other need to go up. It
+raises no town flag (`goal.rising`) for it, so the flag cannot outlive a
+restored reserve (`rising_to_town` already counts the return), and it reads
+no Recall: `follow_return` has, with the flight-survival gate (#758), and the
+ordinary arms would skip it. `borg_must_return_to_town` leaves the healing
+reason out while the choice stands in for the return. The ordinary choice's
+other rising reasons are untouched. Suspected mechanism of #935 (a Ranger
 "Going to town" 226 times); not reproduced. The audit's second suggestion, to
 retry the route only when the map, the healing or the Recall changes, is not
 done: the search stays one per think, as the ordinary choice's own does.
@@ -11017,7 +11022,7 @@ needs a full pack, a Rod and a Staff of Curing, and a missing fundamental.
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `danger_haste_counted_once` | 0 | 1 | flag | 0–1 | `borg_danger.rs:2108` |
-| `restock_return_route_fallback` | 0 | 1 | flag | 0–1 | `borg_healing_restock.rs:299` |
+| `restock_return_route_fallback` | 0 | 1 | flag | 0–1 | `borg_healing_restock.rs:313` |
 | `junk_clear_floor_quiver_makeway` | 0 | 1 | flag | 0–1 | `borg_junk.rs:727` |
 
 [Handover #1623](handover/2026-11-30-1623-haste-counted-once.md) ·
