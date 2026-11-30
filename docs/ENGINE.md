@@ -30,9 +30,12 @@ series applied unchanged (one more hunk at a new offset: 08, 18 lines; 10's
 fuzz 2 on `borg-commands.c` predates this pin). The bindings gain one field,
 `angband_constants::lore_cast_threshold`, in what was padding (offset 150):
 no other offset or size moves. borg-core's own headers (borg-rs's, at
-`borg-core/PIN`) lack the field and `EVENT_HACK_MAP`, and stay correct: the
-field is in padding, the events it uses keep their values, and it reaches
-`game_event_data` only through a pointer. Every game plays as before:
+`borg-core/PIN`) lacked the field and `EVENT_HACK_MAP`. They read correctly
+anyway: the field is in padding, the events borg-core uses keep their
+values, and it reaches `game_event_data` only through a pointer. But
+`EVENT_END` was 64, not 65, so `engine.rs`'s `N_GAME_EVENTS` guard was one
+slot too permissive (review of #1595). `headers/game_event_h.rs` and
+`init_h.rs` are now borg-rs v16's, declared hooked until #1585 moves `PIN`. Every game plays as before:
 smoke-borg-rs 4/4, smoke-borg-rs-defaults 4/4, smoke-rust 4/4,
 smoke-exact-rust 3/3, full-rust 45/45 identical, so no reference is
 re-recorded (each `REFERENCE` still names the engine it was made on).
