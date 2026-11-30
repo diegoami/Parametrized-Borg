@@ -57,9 +57,15 @@ and its three curve settings (`_percent` 10, `_growth` 200, `_pivot` 110):
   drop must regain a point for more than it loses; trims shed what regains the
   next point; a Home spare only while it costs no point; `departure_room()`
   keeps no weight; a departure note `# Town departure load: N speed lost to
-  weight (durable speed T unloaded)`.
+  weight (durable speed T unloaded)`, only while the load costs speed.
 - The plan record: an optional `carry` row and six-field try-ons while the
   policy is on; a record without them replays as before.
+- The options' linear weight charge (`burden`'s weight term: `town_w_space`
+  per pound of the allowance) goes too, with the switch on: the owner's policy
+  values carried weight by its effect on speed alone. So purchases change even
+  far from a band (the smoke Mage, 228 tenths under the old allowance and no
+  point lost, bought 3 Phase Door, not 4, and 11 flasks of oil, not 16). The
+  slot term stays.
 
 **Checked.** CI's commands: `cargo fmt --check -p borg-reborn-rs`, `cargo clippy
 --workspace --all-targets -- -D warnings`, `cargo test --workspace --exclude

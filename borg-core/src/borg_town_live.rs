@@ -1354,11 +1354,11 @@ fn note_departure_room(st: &mut BorgState) {
     let note = format!("# Town departure room: weight {} free (keep {}), slots {} free (keep {})",
         facts.allowance(), room.weight, slots, room.slots);
     borg_note(st, &note);
-    // borg-reborn-rs (#1577): what the load costs at departure.
-    if crate::borg_town_carry::enabled() {
-        let lost = crate::borg_town_carry::slowed(st);
+    // borg-reborn-rs (#1577): what the load costs at departure, when it costs speed.
+    let lost = crate::borg_town_carry::slowed(st);
+    if crate::borg_town_carry::enabled() && lost > 0 {
         let top = crate::borg_town_carry::live(st).map_or(0, |kit| kit.carry.top);
-        borg_note(st, &format!("# Town departure load: {lost} speed lost to weight (durable speed {} unloaded)", top));
+        borg_note(st, &format!("# Town departure load: {lost} speed lost to weight (durable speed {top} unloaded)"));
     }
 }
 
