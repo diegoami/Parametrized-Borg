@@ -690,6 +690,97 @@ fn evaluate(st: &mut BorgState, live: bool) -> LivePlan {
     evaluate_for(st, live, false)
 }
 
+/// The plan's dispositions as the live visit can carry them out: the moves
+/// the Home budget, refusals, protected supplies and the make-way and speed
+/// pairings bar are kept; and whether a speed group was cancelled.
+fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg_town_record::StepOutput)
+    -> (crate::borg_town_record::StepOutput, bool)
+{
+        let mut chosen_from = out.clone();
+        for (k, d) in kit.iter().zip(chosen_from.dispositions.iter_mut()) {
+            let reverses = match (k.place, *d) {
+                // PR #1459 rereview: no Home store or withdrawal once the visit's budget is spent.
+                (Place::Pack, Disposition::Store) => crate::borg_town_live::home_moved(st, &st.items.items[usize::from(k.slot)], false)
+                    || !crate::borg_town_home_budget::moves_left(st),
+                (Place::Home, Disposition::Take | Disposition::Sell | Disposition::Drop) =>
+                    crate::borg_town_recall_loadout::retained_at_home(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)])
+                    || *d == Disposition::Take && (crate::borg_town_live::home_moved(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)], true)
+                        || !crate::borg_town_home_budget::moves_left(st)),
+                _ => false,
+            };
+            if reverses { *d = Disposition::Keep; }
+        }
+        // Review of #1476: with the arrival unload's protection, the planner
+        // never sells or drops a copy the trip relies on (Recall, Cure Critical
+        // Wounds, teleport escapes; it values them low, #1433); room it still
+        // needs comes from the departure trim's value rule.
+        // Re-review of #1476 (P1, at `a2c5f8bd`): nor a sale or Home deposit
+        // the shop or Home refused this visit, for every selector below.
+        if crate::borg_town_live::protects_trip_supplies(st) {
+            let supplies = crate::borg_town_capability::carried_supplies(st);
+            for (k, d) in kit.iter().zip(chosen_from.dispositions.iter_mut()) {
+                if k.place != Place::Pack { continue; }
+                let slot = usize::from(k.slot);
+                let refused = match *d {
+                    Disposition::Store => crate::borg_town_live::disposal_refused(st, slot, true, -1),
+                    Disposition::Sell => crate::borg_town_live::disposal_refused(st, slot, false, i16::from(k.sell_shop)),
+                    _ => false,
+                };
+                if refused || matches!(*d, Disposition::Sell | Disposition::Drop) && supplies.protected_supply(st, slot) {
+                    *d = Disposition::Keep;
+                }
+            }
+        }
+        // borg-reborn-rs (#1556, re-review of 6870cb44, P1): the make-way exchange
+        // is both moves or neither. A barred disposal, or a barred withdrawal of
+        // the Home stack it was for, keeps the other in place too.
+        // Re-review of 75fc7129 (P1): the whole exchange fits the visit's Home moves
+        // (each of its moves carries the whole stack, `finish`): a store and a Home
+        // withdrawal are a move each. When both do not fit but the withdrawal does,
+        // the stack is sold (or dropped) instead of stored; else neither move.
+        if let Some(pair) = &out.made_way {
+            use crate::borg_town_utility::WaySource;
+            let home_source = match pair.source {
+                WaySource::Home(_) => true,
+                WaySource::Urgent(ci) => usize::from(stock.candidates[ci].shop) == BORG_HOME,
+                WaySource::Shop(_) => false,
+            };
+            let disposal_barred = chosen_from.dispositions.get(pair.disposal) == Some(&Disposition::Keep);
+            let source_barred = matches!(pair.source,
+                WaySource::Home(j) if chosen_from.dispositions.get(j) != Some(&Disposition::Take));
+            let remaining = crate::borg_town_home_budget::moves_remaining(st);
+            let take_moves = usize::from(home_source);
+            let mut unsellable = false;
+            if !disposal_barred && chosen_from.dispositions[pair.disposal] == Disposition::Store
+                && take_moves + 1 > remaining
+            {
+                let k = &kit[pair.disposal];
+                // The trip-supply protection above holds for this sale too.
+                unsellable = crate::borg_town_live::protects_trip_supplies(st)
+                    && crate::borg_town_capability::carried_supplies(st).protected_supply(st, usize::from(k.slot));
+                chosen_from.dispositions[pair.disposal] = if k.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
+            }
+            if disposal_barred || source_barred || unsellable || take_moves > remaining {
+                chosen_from.dispositions[pair.disposal] = Disposition::Keep;
+                if let WaySource::Home(j) = pair.source { chosen_from.dispositions[j] = Disposition::Keep; }
+            }
+        }
+        // borg-reborn-rs (review of #1583, P2): stacks shed together for speed
+        // regain it only together: all of them, or none, when a member is barred
+        // or the visit's Home moves cannot carry every store among them (each a
+        // move). The next solve prices what is left afresh.
+        let mut cancelled = false;
+        if !out.speed_group.is_empty() {
+            let barred = out.speed_group.iter().any(|&i| chosen_from.dispositions.get(i) == Some(&Disposition::Keep));
+            let stores = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Store)).count();
+            if barred || stores > crate::borg_town_home_budget::moves_remaining(st) {
+                for &i in &out.speed_group { if let Some(d) = chosen_from.dispositions.get_mut(i) { *d = Disposition::Keep; } }
+                cancelled = true;
+            }
+        }
+        (chosen_from, cancelled)
+}
+
 fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan {
     let file = crate::borg_town_dump::plan_record_file();
     // borg-reborn-rs (#1239): select the schema and record the departure pass.
@@ -930,7 +1021,7 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     // borg-reborn-rs (#1577): the carry cost, its unit on the trip weight
     // (`borg_town_w_trip` times the trip's exposure), recorded with the plan.
     let carry = crate::borg_town_carry::live(st).map(|kit| kit.carry);
-    let out = step(&StepInput { carry, departure, storing: Some(storing),
+    let input = StepInput { carry, departure, storing: Some(storing),
         shop_overloaded: overloaded_shopping,
         revision,
         capability: Some(&capability),
@@ -950,90 +1041,20 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
         reads_now,
         kit: &kit,
         home_slots: budget.home_slots,
-    });
+    };
+    let out = step(&input);
     let mut disposal = None;
     let (paction, mut act, for_need, now) = if live {
         // Do not undo this visit's Home moves (borg-rs#90). The recorded
         // step output stays as solved; only the executed choice is barred.
-        let mut chosen_from = out.clone();
-        for (k, d) in kit.iter().zip(chosen_from.dispositions.iter_mut()) {
-            let reverses = match (k.place, *d) {
-                // PR #1459 rereview: no Home store or withdrawal once the visit's budget is spent.
-                (Place::Pack, Disposition::Store) => crate::borg_town_live::home_moved(st, &st.items.items[usize::from(k.slot)], false)
-                    || !crate::borg_town_home_budget::moves_left(st),
-                (Place::Home, Disposition::Take | Disposition::Sell | Disposition::Drop) =>
-                    crate::borg_town_recall_loadout::retained_at_home(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)])
-                    || *d == Disposition::Take && (crate::borg_town_live::home_moved(st, &st.store.shops[BORG_HOME].ware[usize::from(k.slot)], true)
-                        || !crate::borg_town_home_budget::moves_left(st)),
-                _ => false,
-            };
-            if reverses { *d = Disposition::Keep; }
-        }
-        // Review of #1476: with the arrival unload's protection, the planner
-        // never sells or drops a copy the trip relies on (Recall, Cure Critical
-        // Wounds, teleport escapes; it values them low, #1433); room it still
-        // needs comes from the departure trim's value rule.
-        // Re-review of #1476 (P1, at `a2c5f8bd`): nor a sale or Home deposit
-        // the shop or Home refused this visit, for every selector below.
-        if crate::borg_town_live::protects_trip_supplies(st) {
-            let supplies = crate::borg_town_capability::carried_supplies(st);
-            for (k, d) in kit.iter().zip(chosen_from.dispositions.iter_mut()) {
-                if k.place != Place::Pack { continue; }
-                let slot = usize::from(k.slot);
-                let refused = match *d {
-                    Disposition::Store => crate::borg_town_live::disposal_refused(st, slot, true, -1),
-                    Disposition::Sell => crate::borg_town_live::disposal_refused(st, slot, false, i16::from(k.sell_shop)),
-                    _ => false,
-                };
-                if refused || matches!(*d, Disposition::Sell | Disposition::Drop) && supplies.protected_supply(st, slot) {
-                    *d = Disposition::Keep;
-                }
-            }
-        }
-        // borg-reborn-rs (#1556, re-review of 6870cb44, P1): the make-way exchange
-        // is both moves or neither. A barred disposal, or a barred withdrawal of
-        // the Home stack it was for, keeps the other in place too.
-        // Re-review of 75fc7129 (P1): the whole exchange fits the visit's Home moves
-        // (each of its moves carries the whole stack, `finish`): a store and a Home
-        // withdrawal are a move each. When both do not fit but the withdrawal does,
-        // the stack is sold (or dropped) instead of stored; else neither move.
-        if let Some(pair) = &out.made_way {
-            use crate::borg_town_utility::WaySource;
-            let home_source = match pair.source {
-                WaySource::Home(_) => true,
-                WaySource::Urgent(ci) => usize::from(stock.candidates[ci].shop) == BORG_HOME,
-                WaySource::Shop(_) => false,
-            };
-            let disposal_barred = chosen_from.dispositions.get(pair.disposal) == Some(&Disposition::Keep);
-            let source_barred = matches!(pair.source,
-                WaySource::Home(j) if chosen_from.dispositions.get(j) != Some(&Disposition::Take));
-            let remaining = crate::borg_town_home_budget::moves_remaining(st);
-            let take_moves = usize::from(home_source);
-            let mut unsellable = false;
-            if !disposal_barred && chosen_from.dispositions[pair.disposal] == Disposition::Store
-                && take_moves + 1 > remaining
-            {
-                let k = &kit[pair.disposal];
-                // The trip-supply protection above holds for this sale too.
-                unsellable = crate::borg_town_live::protects_trip_supplies(st)
-                    && crate::borg_town_capability::carried_supplies(st).protected_supply(st, usize::from(k.slot));
-                chosen_from.dispositions[pair.disposal] = if k.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
-            }
-            if disposal_barred || source_barred || unsellable || take_moves > remaining {
-                chosen_from.dispositions[pair.disposal] = Disposition::Keep;
-                if let WaySource::Home(j) = pair.source { chosen_from.dispositions[j] = Disposition::Keep; }
-            }
-        }
-        // borg-reborn-rs (review of #1583, P2): stacks shed together for speed
-        // regain it only together: all of them, or none, when a member is barred
-        // or the visit's Home moves cannot carry every store among them (each a
-        // move). The next solve prices what is left afresh.
-        if !out.speed_group.is_empty() {
-            let barred = out.speed_group.iter().any(|&i| chosen_from.dispositions.get(i) == Some(&Disposition::Keep));
-            let stores = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Store)).count();
-            if barred || stores > crate::borg_town_home_budget::moves_remaining(st) {
-                for &i in &out.speed_group { if let Some(d) = chosen_from.dispositions.get_mut(i) { *d = Disposition::Keep; } }
-            }
+        let (mut chosen_from, cancelled) = live_choice(st, &kit, &stock, &out);
+        // borg-reborn-rs (re-review of #1583, P2): a cancelled speed group
+        // freed no weight, so the purchases and withdrawals are chosen from a
+        // solve without it (`Storing::no_speed_group`), on the actual kit.
+        if cancelled {
+            let again = step(&StepInput { storing: Some(crate::borg_town_utility::Storing { no_speed_group: true, ..storing }),
+                candidates: input.candidates.clone(), urgent: input.urgent.clone(), ..input });
+            chosen_from = live_choice(st, &kit, &stock, &again).0;
         }
         {
             let facts = crate::borg_town_budget::Facts::of(st);
@@ -1057,6 +1078,13 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
                 let mut shedding = chosen_from.clone();
                 for (k, d) in kit.iter().zip(shedding.dispositions.iter_mut()) {
                     if k.place == Place::Pack && supplies.protected_supply(st, usize::from(k.slot)) { *d = Disposition::Keep; }
+                }
+                // Re-review of #1583 (P2): the speed group whole after this filter
+                // too: a protected member kept keeps the rest.
+                if shedding.speed_group.iter().any(|&i| shedding.dispositions.get(i) == Some(&Disposition::Keep)) {
+                    for i in shedding.speed_group.clone() {
+                        if let Some(d) = shedding.dispositions.get_mut(i) { *d = Disposition::Keep; }
+                    }
                 }
                 let (code, at, _, _) = crate::borg_town_record::first_executable_action(
                     &stock.candidates, &[], &shedding, &wares, &kit, budget.home_slots, pack_slots, weight_room);

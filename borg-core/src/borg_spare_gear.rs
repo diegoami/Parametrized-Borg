@@ -680,11 +680,16 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
     let home_pays: Vec<bool> = {
         let ware: Vec<borg_item> = st.store.shops[crate::borg_store::BORG_HOME].ware.clone();
         match crate::borg_town_carry::live(st) {
+            // Re-review of #1583 (P2): a ring is priced on each finger it can
+            // go on (an empty one included, as the engine fills it), and
+            // offered when one of them pays.
             Some(kit) if include_home => ware.iter().map(|item| {
                 if item.iqty == 0 { return false; }
-                let (gain, wear) = crate::borg_town_carry::worn_effect(st, item, slot);
-                let value = crate::borg_town_utility::Utility::of(st, &[], false).power(gain);
-                value > kit.worn_added(0, i64::from(item.weight), wear)
+                slots.clone().any(|destination| {
+                    let (gain, wear) = crate::borg_town_carry::worn_effect(st, item, destination);
+                    let value = crate::borg_town_utility::Utility::of(st, &[], false).power(gain);
+                    value > kit.worn_added(0, i64::from(item.weight), wear)
+                })
             }).collect(),
             _ => vec![true; ware.len()],
         }

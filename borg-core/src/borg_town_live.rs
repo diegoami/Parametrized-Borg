@@ -816,11 +816,12 @@ fn enchanted_quiver_trim(st: &BorgState, required_weight: i64) -> Option<TownAct
 /// borg-reborn-rs (#1577, review of #1583, P2): with the carry cost, a quiver
 /// stack dropped for weight must regain a speed point (its whole weight
 /// reaching the band) for more than its ammunition loses
-/// (`Model::removal_loss` a copy); one dropped for a pack slot (`for_slot`)
-/// stands on that alone.
+/// (`Model::removal_loss` a copy); one dropped for a pack slot the Borg wants
+/// (`for_slot`) stands on that alone, if it does release one (re-review of
+/// #1583, P2: `borg_junk::quiver_frees_slot`).
 fn carry_trim_pays(st: &BorgState, slot: usize, for_slot: bool) -> bool {
     let Some(kit) = crate::borg_town_carry::live(st) else { return true };
-    if for_slot { return true; }
+    if for_slot && crate::borg_junk::quiver_frees_slot(st, slot) { return true; }
     let item = &st.items.items[slot];
     let weight = i64::from(item.iqty) * i64::from(item.weight);
     let loss = crate::borg_town_capability::carried_supplies(st).removal_loss(slot).saturating_mul(i64::from(item.iqty));

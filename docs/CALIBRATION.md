@@ -2032,7 +2032,7 @@ object with less value at home, untile they are not overcarrying again".
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:366` |
+| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:370` |
 
 ## No detection prayer by panel at low level (#685)
 
@@ -6924,7 +6924,7 @@ Word of Recall, weight 5).
 |---|---|---|---|---|
 | `town_departure_free_weight` | 0 | tenths of a pound | 0–10000 | `borg_town_utility.rs:323` |
 | `town_departure_free_slots` | 0 | slots | 0–23 | `borg_town_utility.rs:324` |
-| `town_store_keep_min` | 0 | copies | 0–99 | `borg_town_utility.rs:365` |
+| `town_store_keep_min` | 0 | copies | 0–99 | `borg_town_utility.rs:372` |
 | `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:296` |
 | `town_recall_curve_scale_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1511` |
 
@@ -9318,7 +9318,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1472` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1366` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1394` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9694,7 +9694,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2690` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2710` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:264` |
 
@@ -10190,7 +10190,7 @@ weaker digger, a worn combat weapon).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1086` |
+| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1091` |
 
 [Handover](handover/2026-11-28-1464-one-digger.md)
 

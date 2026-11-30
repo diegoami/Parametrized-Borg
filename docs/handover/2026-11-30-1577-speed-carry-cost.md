@@ -127,3 +127,25 @@ encumbrance for wear decisions), as is #1573's spare-equipment rule.
   (`modify_stat_value`, then the table). Test:
   `strength_items_combine_through_the_stat` (18/40 with two +1: 3000, not
   3200).
+
+**Re-review of 04179fce** (owner-supplied, relayed on PR #1583, comment
+7266551696; the whole-stack drop and Strength fixes accepted; four P2), fixed
+here:
+
+- Arrival could still carry out half a speed group: its own filter (no
+  protected supply shed) runs on a copy of the plan after the group check. The
+  group is checked whole again after that filter. By inspection (live only).
+- A cancelled group still subsidized purchases: the solver had priced the
+  purchases on the weight the group would free. When the live adapter cancels
+  a group, it solves again with the group off (`Storing::no_speed_group`, not
+  recorded) and chooses from that plan; the live filters are one function
+  (`borg_town_shadow::live_choice`), run on both. Test: the two-stack group
+  with `no_speed_group` keeps both and frees no weight. The re-solve itself is
+  live only (by inspection).
+- A quiver trim for a slot could free no slot: it now stands on the slot only
+  if the stack releases one (`borg_junk::quiver_frees_slot`, the engine's
+  rounded quiver units); otherwise it must regain a speed point for more than
+  its ammunition loses. Test: `quiver_slot_tests`.
+- Home rings were priced on one finger: the organizer prices a Home ring on
+  each finger it can go on (an empty one included) and offers it when one
+  pays. By inspection (the organizer needs the engine).

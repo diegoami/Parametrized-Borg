@@ -357,6 +357,10 @@ pub(crate) struct Storing {
     /// #1556: `town_overlap_make_way`. Recorded in bit 2 of the
     /// `only_overweight` slot of a plan record's `storing` row.
     pub(crate) make_way: bool,
+    /// borg-reborn-rs (re-review of #1583, P2): no `speed_group` in this solve:
+    /// the live visit cancelled the group, so its weight prices nothing. Not
+    /// recorded (a replay solves as the plan record's first solve did).
+    pub(crate) no_speed_group: bool,
 }
 
 impl Storing {
@@ -371,6 +375,7 @@ impl Storing {
             home_stack_limit: param(Param::town_home_stack_limit),
             slot_groups: crate::borg_town_home_budget::enabled(),
             make_way: make_way_enabled(),
+            no_speed_group: false,
         }
     }
 
@@ -387,6 +392,7 @@ impl Storing {
             only_overweight: a[3] & 1 != 0,
             slot_groups: a[3] & 2 != 0,
             make_way: a[3] & 4 != 0,
+            no_speed_group: false,
             room: Room { weight: a[0], slots: a[1] as i32 },
             keep_min: a[2] as i32,
             recall_reserve: a[4] as i32,
@@ -1083,7 +1089,7 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
     }
     // borg-reborn-rs (#1577): stacks no one of which regains a point alone,
     // shed together when they cross a band for more than they lose.
-    if let Some(kit) = kit_load {
+    if let Some(kit) = kit_load.filter(|_| !storing.no_speed_group) {
         speed_group(input, u, &kit, &speed_pool, &mut home_free, (&mut out, &mut copies, &mut freed), (&mut pack_counts, &mut home_counts, limit));
     }
     // borg-reborn-rs (#1556): a short fundamental supply that needs a slot the
@@ -3897,6 +3903,16 @@ mod carry_tests {
         let out = shed(&[a, b], 1215, 1_000_000 * UNIT);
         assert!(out.iter().all(|d| *d != Disposition::Keep), "{out:?}");
         assert_eq!(shed(&[a, b], 1215, 1), [Disposition::Keep, Disposition::Keep], "not for a cheap point");
+        // Re-review of #1583 (P2): the live visit cancelled the group; the
+        // solve without it keeps both and frees no weight for the purchases.
+        let st = state(1215);
+        let t = traits(1215);
+        let kit = [a, b];
+        let inp = input(&kit, &t, carry(1_000_000 * UNIT));
+        let mut u = Utility::of(&st, &kit, false);
+        let (out, freed, _) = dispositions_by(&inp, &mut u, &st, Storing { no_speed_group: true, ..storing() });
+        assert_eq!((out, freed.weight), (vec![Disposition::Keep, Disposition::Keep], 0));
+        assert!(u.speed_group.is_empty());
     }
 
     /// Review of #1583 (P1): one Home slot, two stacks no shop buys, each with

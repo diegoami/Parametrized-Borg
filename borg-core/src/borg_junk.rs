@@ -2372,6 +2372,26 @@ fn enchanted_quiver_stack(
     }).min_by_key(|(score, _)| *score).map(|(_, slot)| slot)
 }
 
+/// borg-reborn-rs (#1577, re-review of #1583, P2): whether dropping the quiver
+/// stack at `slot` releases a pack slot: the engine rounds the quiver's units
+/// up across stacks (obj-gear.c:pack_slots_used), as `enchanted_quiver_stack`
+/// counts them.
+pub(crate) fn quiver_frees_slot(st: &BorgState, slot: usize) -> bool {
+    let start = quiver_start() as usize;
+    let Some(quiver) = st.items.items.get(start..quiver_end() as usize) else { return false };
+    let sizes = engine::z_info();
+    quiver_releases_slot(quiver, slot.wrapping_sub(start), u32::from(sizes.quiver_slot_size), u32::from(sizes.thrown_quiver_mult))
+}
+
+fn quiver_releases_slot(quiver: &[borg_item], index: usize, slot_size: u32, thrown_mult: u32) -> bool {
+    let Some(dropped) = quiver.get(index) else { return false };
+    let units_of = |item: &borg_item| u32::from(item.iqty)
+        * if matches!(u32::from(item.tval), TV_SHOT | TV_ARROW | TV_BOLT) { 1 } else { thrown_mult };
+    let units: u32 = quiver.iter().map(units_of).sum();
+    let size = slot_size.max(1);
+    (units - units_of(dropped)).div_ceil(size) < units.div_ceil(size)
+}
+
 pub(crate) fn town_enchanted_quiver_surplus(st: &BorgState, shortfall: i64, need_slot: bool) -> Option<usize> {
     use crate::params::{value, Param};
     let reserve = value(Param::town_quiver_trim_reserve);
@@ -2848,6 +2868,23 @@ fn planned_pack_excess(st: &mut BorgState, whole_stack: bool) -> Option<SurplusD
         }
     }
     None
+}
+
+/// borg-reborn-rs (#1577, re-review of #1583, P2): a quiver stack releases a
+/// pack slot only when the rounded units drop.
+#[cfg(test)]
+mod quiver_slot_tests {
+    use super::*;
+
+    #[test]
+    fn a_stack_frees_a_slot_only_when_the_rounded_units_drop() {
+        let arrows = |qty: u8| borg_item { tval: TV_ARROW as u8, iqty: qty, ..crate::borg_item::blank_item() };
+        // 40 units a slot: 50 + 25 = 75 units, two slots.
+        let quiver = [arrows(50), arrows(25)];
+        assert!(!quiver_releases_slot(&quiver, 1, 40, 5), "50 still takes two slots");
+        assert!(quiver_releases_slot(&quiver, 0, 40, 5), "25 takes one");
+        assert!(!quiver_releases_slot(&quiver, 7, 40, 5), "no stack there");
+    }
 }
 
 #[cfg(test)]
