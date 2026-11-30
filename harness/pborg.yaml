@@ -1043,6 +1043,10 @@ borg_param_trait_speed_timed: 0
 # CL 99 as main); with caution_town_never_scary = 1, 3 deaths, CL 89.
 
 borg_param_attack_town_dangerous_on_sight: 0
+
+# Leap into Battle (#1517). Minimum predicted damage in HP. 0 disables it.
+borg_param_attack_leap_min_damage: 10
+
 # An unseen attacker (#697, #831): "Something touches you" makes no monster,
 # so no danger, and the Borg rested through it until it died (Blackguards
 # 2078477958 and 2037495442: impaired regeneration, a clear icky thing).
@@ -1585,14 +1589,22 @@ borg_param_town_home_melee_spares: 2
 # one-third supply goal.
 borg_param_town_home_slot_groups: 1
 
+# Let Home ranking retain stacks in unused slots from the other group.
+borg_param_town_home_borrow_free: 1
+
+# Transfer one gear slot to supplies at each of DL31–34, then keep 12 slots
+# in each group. 0 keeps the fixed slot budgets.
+borg_param_town_home_shift_depth_step: 1
+
 # #1556: when two carried stacks cover the same need (a Staff and a Rod of
 # Curing) and a fundamental supply is short (Cure Critical Wounds, the Recall
 # and light reserves, food, and any consumable the depth gate of the planned
-# trip asks for at the character's level), the stack that
-# adds least gives its slot to that supply: in town to the Home (sold when the
-# Home is full), in the dungeon as the slot a full pack gives up. A stack with
-# a capability no other carried stack has stays. Shipped on as a fix (RULES
-# 28), not measured; 0 = the earlier dispositions.
+# trip asks for at the character's level), the stack that adds least gives
+# its slot or its weight to that supply: in town to the Home (sold when the
+# Home is full) when the plan then acquires that supply, in the dungeon as the
+# slot a full pack gives up. A stack with a capability no other carried stack
+# that can act now has stays. Shipped on as a fix (RULES 28), not measured;
+# 0 = the earlier dispositions.
 borg_param_town_overlap_make_way: 1
 
 # #1417: bank the consumables the next depth gates ask the pack for (Teleportation,
