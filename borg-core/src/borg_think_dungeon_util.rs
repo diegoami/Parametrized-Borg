@@ -1231,8 +1231,31 @@ pub(crate) fn recall_check_depth(st: &BorgState) -> Option<i32> {
 }
 
 fn recall_check_depth_of(max_depth: i32, min_recall_depth: i32, recalls: i32, destination: Option<i32>, percent: i32) -> Option<i32> {
-    if max_depth < min_recall_depth || recalls < 3 { return None; }
+    if max_depth < min_recall_depth || recalls < RECALL_DEPARTURE_COPIES { return None; }
     destination.map(|depth| depth * percent / 100)
+}
+
+/// The fewest Words of Recall `leave_town` reads one with: below it the town
+/// takes the stairs ("Not enough recalls to recall"), one spare to come back
+/// and one more (borg-think-dungeon-util.c:borg_leave_level:676-677,
+/// `borg.trait[BI_RECALL] <= 2`).
+pub(crate) const RECALL_DEPARTURE_COPIES: i32 = 3;
+
+/// borg-reborn-rs (#1657): the Words of Recall this town departure needs to
+/// recall instead of taking the stairs, `None` when it walks whatever it
+/// carries (not deep enough, or no destination). The gates of `leave_town`
+/// before its count check; the preparedness check at the destination is not
+/// applied (an unprepared Borg still wants the copies for the next visit).
+pub(crate) fn recall_departure_copies(st: &BorgState) -> Option<i32> {
+    let min_recall_depth = if st.cfg(BORG_WORSHIPS_GOLD) != 0 { 10 } else { 8 };
+    let max_depth = st.borg.tr(BI_MAXDEPTH);
+    // The engine's destination only once the depth gate holds.
+    recall_departure_copies_of(max_depth, min_recall_depth, max_depth >= min_recall_depth
+        && engine::town_recall_destination().is_some())
+}
+
+fn recall_departure_copies_of(max_depth: i32, min_recall_depth: i32, destination: bool) -> Option<i32> {
+    (max_depth >= min_recall_depth && destination).then_some(RECALL_DEPARTURE_COPIES)
 }
 
 /// The town part of `borg_leave_level` (C returns from it in every case).
@@ -1254,7 +1277,7 @@ fn leave_town(st: &mut BorgState, bored: bool) -> bool {
     let min_recall_depth = if st.cfg(BORG_WORSHIPS_GOLD) != 0 { 10 } else { 8 };
     if max_depth < min_recall_depth {
         borg_note(st, "# Not deep enough to recall");
-    } else if st.borg.tr(BI_RECALL) < 3 {
+    } else if st.borg.tr(BI_RECALL) < RECALL_DEPARTURE_COPIES {
         borg_note(st, "# Not enough recalls to recall");
     } else {
         let risky = st.cfg(BORG_PLAYS_RISKY) != 0;
@@ -3866,7 +3889,7 @@ pub(crate) fn run_recovery_mana_loop_regression(st: &mut BorgState, on: bool) ->
 
 #[cfg(test)]
 mod recall_departure_tests {
-    use super::recall_check_depth_of;
+    use super::{recall_check_depth_of, recall_departure_copies_of};
 
     /// #1445: a saved DL30 does not mean a Recall: fewer than three Recalls take the stairs.
     #[test]
@@ -3876,5 +3899,13 @@ mod recall_departure_tests {
         assert_eq!(recall_check_depth_of(7, 8, 3, Some(7), 100), None, "not deep enough");
         assert_eq!(recall_check_depth_of(30, 8, 3, None, 100), None, "no destination");
         assert_eq!(recall_check_depth_of(30, 8, 3, Some(30), 80), Some(24), "the prepared-depth percent");
+    }
+
+    /// #1657: the copies a town departure needs to recall, before it holds them.
+    #[test]
+    fn a_recall_departure_needs_three_copies_where_it_would_recall() {
+        assert_eq!(recall_departure_copies_of(24, 8, true), Some(3));
+        assert_eq!(recall_departure_copies_of(7, 8, true), None, "not deep enough: the stairs");
+        assert_eq!(recall_departure_copies_of(24, 8, false), None, "no destination");
     }
 }

@@ -681,6 +681,16 @@ borg_param_town_recall_urgent: 1
 borg_param_town_recall_reserve: 2
 borg_param_buy_recall_from_gold: 200
 
+# The town reads a Word of Recall only with three in the pack (C
+# borg_leave_level: one to go down, one to come back, a spare); with fewer it
+# takes the stairs. #1657 (a level-24 Druid with two Recalls and 349 gold
+# bought Recharging and walked from DL1): 1 = where the departure would
+# recall (deep enough, a destination), the reserve above is at least those
+# three copies, so the missing one comes before the elective wares while the
+# purse reaches buy_recall_from_gold. 0 = the reserve alone. Not measured.
+
+borg_param_town_recall_departure_reserve: 1
+
 # Buying, C chooser only (borg_town_plan = 0): the C power scorer values
 # Recall only above this character level. The live planner does not read it.
 # Impact: set to 14, 0 of 6 test games play differently.

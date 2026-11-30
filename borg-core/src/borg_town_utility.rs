@@ -364,7 +364,7 @@ pub(crate) struct Storing {
 }
 
 impl Storing {
-    /// The process's settings: what a live solve uses.
+    /// The process's settings, for a record that has none.
     pub(crate) fn settings() -> Self {
         Storing {
             only_overweight: param(Param::town_store_only_overweight) != 0,
@@ -376,6 +376,13 @@ impl Storing {
             slot_groups: crate::borg_town_home_budget::enabled(),
             make_way: make_way_enabled(),
         }
+    }
+
+    /// What a live solve uses: the process's settings with this visit's
+    /// Word of Recall requirement (`recall_reserve_target`, #1657), recorded
+    /// with the plan so a replay needs no live state.
+    pub(crate) fn live(st: &BorgState) -> Self {
+        Storing { recall_reserve: crate::borg_town_capability::recall_reserve_target(st), ..Self::settings() }
     }
 
     /// As a plan record writes them: `[free weight, free slots, keep_min,

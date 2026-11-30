@@ -1102,7 +1102,7 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     crate::borg_town_capability::audit(st, crate::borg_town_utility::Journey::of(st), &capability);
     let limits = Limits::of(&budget);
     // #957: the storing settings this solve uses, recorded with it (v13).
-    let storing = crate::borg_town_utility::Storing::settings();
+    let storing = crate::borg_town_utility::Storing::live(st);
     // borg-reborn-rs (#1577): the carry cost, its unit on the trip weight
     // (`borg_town_w_trip` times the trip's exposure), recorded with the plan.
     let carry = crate::borg_town_carry::live(st).map(|kit| kit.carry);

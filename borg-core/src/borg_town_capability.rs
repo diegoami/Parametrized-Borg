@@ -1876,7 +1876,10 @@ impl Model {
         // A low purse can rule out a purchase without making carried
         // Recall or a free copy from Home expendable.
         if cap == RECALL {
-            let target = i64::from(param(Param::town_recall_reserve)) * UNIT;
+            // borg-reborn-rs (#1657): the reserve row the model was built with
+            // (`recall_reserve_target`, while the purse reaches the floor).
+            let row = self.curves.get(RECALL_RESERVE).filter(|r| r[2] < 0).map_or(0, |r| -r[2]);
+            let target = (i64::from(param(Param::town_recall_reserve)) * UNIT).max(row);
             return (target > 0).then_some(target);
         }
         let row = self.curves.get(cap)?;
@@ -1971,7 +1974,7 @@ impl Model {
                 (held, target.max(demand(STAPLE_PHASE)), units)
             }
             TV_SCROLL if supply(RECALL_RESERVE) > 0 => {
-                (count_kind(), i64::from(param(Param::town_recall_reserve)).max(1), 1)
+                (count_kind(), i64::from(recall_reserve_target(st)).max(1), 1)
             }
             TV_SCROLL if supply(TELEPORT) > 0 || supply(LEVEL) > 0 => {
                 (count_kind(), i64::from(param(Param::caution_reserve_escape_count)).max(1), 1)
@@ -2170,7 +2173,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // borg-reborn-rs (#557, owner): `town_recall_value_percent` scales what
     // the walk a scroll saves is worth (100 = as computed).
     let walk_value = recall_value_scaled(cfg(BORG_TOWN_W_TRIP) * UNIT * journey.walk / journey.turns.max(journey.walk).max(1));
-    let recall_reserve = recall_reserve_for_budget(gold_after_urgent);
+    let recall_reserve = recall_reserve_for_visit(st, gold_after_urgent);
     // borg-reborn-rs (#859, owner: "use the trip weight"):
     // `town_recall_curve_scale_percent` on (> 0) values every scroll on a
     // diminishing curve on the trip weight, never zero, with the reserve a
@@ -2210,7 +2213,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         // missing reserve scroll (100 percent). 0 = no gate.
         let dear = dear_rows_paid(param(Param::town_prepared_dear_after_recall) > 0,
             gold_after_urgent, i64::from(crate::borg_store_buy::recall_purchase_floor()),
-            t(BI_RECALL), i64::from(param(Param::town_recall_reserve)));
+            t(BI_RECALL), i64::from(recall_reserve_target(st)));
         let own = |p: Param| { let v = param(p); if v > 0 && dear { v } else { percent } };
         // borg-reborn-rs (#1503): a purse to spare wants more copies of the
         // protection remedies (`wealth_extra`), valued, not a carry floor.
@@ -2553,7 +2556,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // off the row is absent, as before.
     let dear_now = dear_rows_paid(param(Param::town_prepared_dear_after_recall) > 0,
         gold_after_urgent, i64::from(crate::borg_store_buy::recall_purchase_floor()),
-        t(BI_RECALL), i64::from(param(Param::town_recall_reserve)));
+        t(BI_RECALL), i64::from(recall_reserve_target(st)));
     let tails = [ccw_tail_percent(dear_now, param(Param::town_prepared_ccw_tail_percent), param(Param::town_prepared_tail_percent)),
         param(Param::town_prepared_tail_percent), param(Param::town_requirement_tail_percent)];
     // #1433 (review of #1478, P2): while the Cure Critical Wounds target is the
@@ -2799,7 +2802,7 @@ fn purchase_cap(st: &BorgState, tval: u32, sval: i32) -> Option<i32> {
                 wealth_extra(i64::from(st.borg.tr(BI_GOLD)), Param::town_wealth_escape_from, Param::town_wealth_escape_copies)
             } else { 0 })
     } else if sval == v.sv_scroll_word_of_recall {
-        (param(Param::town_recall_max), param(Param::town_recall_reserve))
+        (param(Param::town_recall_max), recall_reserve_target(st))
     } else if sval == v.sv_scroll_detect_invis {
         (param(Param::town_invisible_max), param(Param::town_prepared_invisible))
     } else if sval == v.sv_scroll_teleport || sval == v.sv_scroll_teleport_level {
@@ -3115,7 +3118,7 @@ fn basics_cost(st: &BorgState, stock: &Stock, trip: &crate::borg_town_usefulness
     } else { 0 };
     let reserve = |sval: i32, copies: i32| staple_shortfall_cost(stock, TV_SCROLL, sval, copies - bought(TV_SCROLL, sval));
     reserve(v.sv_scroll_phase_door, phase_reserve)
-        + reserve(v.sv_scroll_word_of_recall, param(Param::town_recall_reserve))
+        + reserve(v.sv_scroll_word_of_recall, recall_reserve_target(st))
         + cheapest(stock, TV_FOOD, v.sv_food_ration, |c| Some(i64::from(food) * i64::from(c.price)))
         + fuel
 }
@@ -5828,12 +5831,53 @@ pub(crate) fn recall_reserve_for_budget(gold: i64) -> i64 {
     eligible_recall_reserve(gold, crate::borg_store_buy::recall_purchase_floor(), param(Param::town_recall_reserve))
 }
 
+/// `recall_reserve_for_budget` for this visit's requirement (#1657).
+fn recall_reserve_for_visit(st: &BorgState, gold: i64) -> i64 {
+    eligible_recall_reserve(gold, crate::borg_store_buy::recall_purchase_floor(), recall_reserve_target(st))
+}
+
+/// borg-reborn-rs (#1657): the Word of Recall requirement of this town visit:
+/// `town_recall_reserve`, raised with `town_recall_departure_reserve` to the
+/// copies the departure needs to recall (`recall_departure_copies`) where it
+/// would recall, so a Borg with two never spends the third's gold on an
+/// elective ware and then takes the stairs.
+pub(crate) fn recall_reserve_target(st: &BorgState) -> i32 {
+    let reserve = param(Param::town_recall_reserve);
+    if param(Param::town_recall_departure_reserve) == 0 { return reserve; }
+    departure_recall_reserve(reserve, true, crate::borg_think_dungeon_util::recall_departure_copies(st))
+}
+
+fn departure_recall_reserve(reserve: i32, on: bool, departure: Option<i32>) -> i32 {
+    match departure { Some(copies) if on => reserve.max(copies), _ => reserve }
+}
+
 pub(crate) fn eligible_recall_reserve(gold: i64, minimum: i32, reserve: i32) -> i64 {
     if gold < i64::from(minimum) { 0 } else { i64::from(reserve) }
 }
 
 #[cfg(test)]
 mod recall_value_tests {
+    /// #1657: where the departure would recall, the Recall requirement is
+    /// at least the copies it needs; elsewhere, or off, the reserve alone.
+    #[test]
+    fn the_recall_requirement_covers_the_copies_a_recall_departure_needs() {
+        use super::departure_recall_reserve as r;
+        assert_eq!(r(2, true, Some(3)), 3, "two in reserve, three to recall");
+        assert_eq!(r(4, true, Some(3)), 4, "a larger reserve stands");
+        assert_eq!(r(2, true, None), 2, "a departure by the stairs");
+        assert_eq!(r(2, false, Some(3)), 2, "off");
+    }
+
+    /// #1657: a carried Recall the model's reserve row requires is kept, past
+    /// `town_recall_reserve` (compiled 0 here).
+    #[test]
+    fn the_reserve_row_sets_the_recall_a_cleanup_keeps() {
+        use super::{Model, RECALL, RECALL_RESERVE, UNIT};
+        let mut m = Model { available: Vec::new(), packing: None, curves: vec![[0; 5]; RECALL_RESERVE + 1], supplies: Vec::new() };
+        assert_eq!(m.exploration_target(RECALL), None);
+        m.curves[RECALL_RESERVE] = [RECALL_RESERVE as i64, 100 * UNIT, -3 * UNIT, 0, 0];
+        assert_eq!(m.exploration_target(RECALL), Some(3 * UNIT));
+    }
     /// #1103: a Warrior buys Brawn and Toughness for the Borg to drink, not
     /// Intellect or Contemplation; a Mage the reverse (`borg_junk`).
     #[test]
