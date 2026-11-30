@@ -1141,7 +1141,9 @@ fn reserve_purchase(input: &StepInput, candidates: &[Candidate], gold: i64, disp
     candidates.iter().enumerate().filter_map(|(i, c)| {
         let price = i64::from(c.price);
         if c.shop >= 7 || c.qty == 0 || price <= 0 || price > gold
-            || i64::from(c.weight) > input.limits.weight
+            // #1621 (A4·22): with the carry cost the main solve has no weight
+            // limit (the load is priced, `step`), and neither has this pick.
+            || !(input.carry.is_some() && input.utility) && i64::from(c.weight) > input.limits.weight
             || !crate::borg_town_budget::urgent_market_allows(
                 c, gold, input.black_market_reserve, input.black_market_percentage)
         {

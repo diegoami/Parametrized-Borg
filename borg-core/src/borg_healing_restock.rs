@@ -360,6 +360,22 @@ pub(crate) fn observe_town(st: &mut BorgState) {
 }
 
 pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
+    purchase_among(st, None, || None)
+}
+
+/// #1620 (A1·4, A4·3): the refill replaces what the town planner chose, so it
+/// asks the planner first. `planned` is the action the planner chose: when it
+/// already takes a healing potion (a purchase or a Home withdrawal of one),
+/// the planner is restocking and keeps its choice (`None`), so the refill never
+/// swaps the Cure Critical Wounds it picked for the Cure Light Wounds the
+/// healing tier had just excluded. Otherwise `feasible` (read only when a
+/// refill is due) lists the `(shop, slot)` offers the tier leaves, and the
+/// cheapest of those is taken; `None` there is no tier, every offer.
+pub(crate) fn purchase_among(
+    st: &BorgState,
+    planned: Option<TownAction>,
+    feasible: impl FnOnce() -> Option<Vec<(usize, usize)>>,
+) -> Option<TownAction> {
     if st.borg.tr(BI_CDEPTH) != 0
         || !enabled(st)
         || st.think_dungeon.healing_restock.phase != Phase::Shopping
@@ -368,12 +384,16 @@ pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
         || st.borg.tr(BI_ISCUT) != 0
         || st.borg.tr(BI_ISPOISONED) != 0
         || carried_potions(st) >= minimum()
+        || planned.is_some_and(|a| takes_healing(st, a))
     {
         return None;
     }
     let gold = st.borg.tr(BI_GOLD);
+    let feasible = feasible();
     town_offers(st, true)
-        .filter(|&(_, _, price, _)| price <= gold)
+        .filter(|&(shop, slot, price, _)| {
+            price <= gold && feasible.as_ref().is_none_or(|list| list.contains(&(shop, slot)))
+        })
         .min_by_key(|&(_, _, price, _)| price)
         .map(|(shop, slot, _, _)| TownAction {
             code: if shop == BORG_HOME {
@@ -383,6 +403,21 @@ pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
             },
             at: [shop as i64, slot as i64, 1, 0],
         })
+}
+
+/// Whether `a` buys, or withdraws from Home, a known healing potion.
+fn takes_healing(st: &BorgState, a: TownAction) -> bool {
+    let shop = match a.code {
+        action::BUY => a.at[0],
+        action::TAKE_HOME => BORG_HOME as i64,
+        _ => return false,
+    };
+    usize::try_from(shop)
+        .ok()
+        .and_then(|shop| st.store.shops.get(shop))
+        .zip(usize::try_from(a.at[1]).ok())
+        .and_then(|(stock, slot)| stock.ware.get(slot))
+        .is_some_and(|item| healing_potion(st, item))
 }
 
 /// Quotes of known healing potions from ordinary stores and Home. The
@@ -404,6 +439,17 @@ fn town_offers(
                 .enumerate()
                 .filter_map(move |(slot, item)| {
                     if !healing_potion(st, item) || (shop == BORG_HOME && !item.aware) {
+                        return None;
+                    }
+                    // #1620 (A1·5): a Home potion goes through the ordinary Home
+                    // move checks: not the stack this visit stored (the planner's
+                    // ledger), not one the Home budget has put outside, and no
+                    // withdrawal once the visit's moves are spent.
+                    if shop == BORG_HOME
+                        && (crate::borg_town_live::home_moved(st, item, true)
+                            || crate::borg_town_home_budget::outside(st, item)
+                            || !crate::borg_town_home_budget::moves_left(st))
+                    {
                         return None;
                     }
                     let offer = native.get(slot)?;
