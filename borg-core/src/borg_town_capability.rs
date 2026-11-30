@@ -362,11 +362,73 @@ fn stat_trade_refused(st: &BorgState, tval: u32, sval: i32) -> bool {
 /// Unlight class (the Necromancer, the only `PF_UNLIGHT` class in class.txt),
 /// a Wooden Torch or a Scroll of Light (#1273). It does not read the stack's
 /// knowledge: a caller asks it of a known kind.
+/// borg-reborn-rs (#1572): under `town_weapon_enchant_targets`, also a
+/// weapon-enchant scroll (To-Hit, To-Dam, *Enchant Weapon*) while nothing in
+/// the kit is a target the enchanter would read it on.
 pub(crate) fn refused_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
     worthless(tval, sval)
         || stat_trade_refused(st, tval, sval)
         || (param(Param::town_refused_kind_policy) != 0
             && unlight_refused(st.borg.tr(BI_CLASS), &st.item_val, tval, sval))
+        || untargeted_weapon_enchant(st, tval, sval)
+}
+
+/// borg-reborn-rs (#1572): a weapon-enchant scroll (object.txt: Enchant
+/// Weapon To-Hit, `ENCHANT:TOHIT`; To-Dam, `ENCHANT:TODAM`; *Enchant
+/// Weapon*, `ENCHANT:TOBOTH`) with no target in the current weapon, launcher,
+/// swap weapon or ammo: the town neither buys nor keeps one for a possible
+/// later upgrade, and a copy in the pack or Home is sold or dropped. Only the
+/// target is read, not the gates that delay a read (blindness, confusion, the
+/// level timer, light), so a scroll with a target is kept until it can be
+/// read. *Enchant Weapon* is judged at the target it grants, as if held
+/// (review of #1575), to hit or to dam.
+/// borg-reborn-rs (#1579): and the armour scrolls (Enchant Armour,
+/// `ENCHANT:TOAC`; *Enchant Armour*, judged as if held) while no worn armour
+/// is a target of `borg_enchant_to_a`, so a weapon target that turns the
+/// shared enchantment row on gives them no value.
+fn untargeted_weapon_enchant(st: &BorgState, tval: u32, sval: i32) -> bool {
+    use crate::borg_item_enchant::{armour_enchant_target, star_weapon_enchant_target, weapon_enchant_target};
+    param(Param::town_weapon_enchant_targets) != 0
+        && weapon_enchant_without_target(&st.item_val, tval, sval, |scroll| match scroll {
+            WeaponScroll::ToHit => weapon_enchant_target(st, true),
+            WeaponScroll::ToDam => weapon_enchant_target(st, false),
+            WeaponScroll::Star => star_weapon_enchant_target(st),
+            WeaponScroll::Armour => armour_enchant_target(st, false),
+            WeaponScroll::StarArmour => armour_enchant_target(st, true),
+        })
+}
+
+/// borg-reborn-rs (#1572, #1579): the enchant scroll kinds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum WeaponScroll { ToHit, ToDam, Star, Armour, StarArmour }
+
+/// borg-reborn-rs (#1572): `untargeted_weapon_enchant` with the target test
+/// given (`target(kind)`); any other kind is not refused here.
+fn weapon_enchant_without_target(
+    iv: &crate::borg_item_val::ItemValState, tval: u32, sval: i32, target: impl Fn(WeaponScroll) -> bool,
+) -> bool {
+    if tval != TV_SCROLL || sval < 0 { return false; }
+    let kind = if sval == iv.sv_scroll_enchant_weapon_to_hit { WeaponScroll::ToHit }
+        else if sval == iv.sv_scroll_enchant_weapon_to_dam { WeaponScroll::ToDam }
+        else if sval == iv.sv_scroll_star_enchant_weapon { WeaponScroll::Star }
+        else if sval == iv.sv_scroll_enchant_armor { WeaponScroll::Armour }
+        else if sval == iv.sv_scroll_star_enchant_armor { WeaponScroll::StarArmour }
+        else { return false };
+    !target(kind)
+}
+
+/// borg-reborn-rs (#1572, review of #1575, #1579): is the shared enchantment
+/// row worth anything? C's test is the three need traits; under
+/// `town_weapon_enchant_targets` it is the enchanters' own targets
+/// (`targets`: a plain or star scroll's, weapon or armour), so a swap weapon
+/// that is the only target gives its scroll a value and a need with no
+/// target gives none. Each scroll kind is refused without its own target
+/// (`untargeted_weapon_enchant`), so the row a weapon target turns on gives
+/// an armour scroll nothing, and the other way round.
+fn enchant_row_wanted(needs: [i32; 3], policy: bool, targets: impl FnOnce() -> bool) -> bool {
+    let [armour, to_hit, to_dam] = needs;
+    if !policy { return armour + to_hit + to_dam > 0; }
+    targets()
 }
 
 /// borg-reborn-rs (#1375): an Unlight class (class.txt: `PF_UNLIGHT`, the
@@ -2040,7 +2102,17 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         curve(DIG, 0, support_demand);
     }
     curve(CURSE, if t(BI_FIRST_CURSED) > 0 { cfg(BORG_TOWN_W_RESTORE) * UNIT } else { 0 }, -UNIT);
-    curve(ENCHANT, if t(BI_NEED_ENCHANT_TO_A) + t(BI_NEED_ENCHANT_TO_H) + t(BI_NEED_ENCHANT_TO_D) > 0 { cfg(BORG_TOWN_W_SUPPORT) * UNIT } else { 0 }, UNIT);
+    // borg-reborn-rs (#1572, review of #1575): the weapon part follows the enchanter's targets.
+    let enchant_wanted = enchant_row_wanted(
+        [t(BI_NEED_ENCHANT_TO_A), t(BI_NEED_ENCHANT_TO_H), t(BI_NEED_ENCHANT_TO_D)].map(|n| n as i32),
+        param(Param::town_weapon_enchant_targets) != 0,
+        || {
+            use crate::borg_item_enchant::{armour_enchant_target, star_weapon_enchant_target, weapon_enchant_target};
+            weapon_enchant_target(st, true) || weapon_enchant_target(st, false) || star_weapon_enchant_target(st)
+                || armour_enchant_target(st, false) || armour_enchant_target(st, true)
+        },
+    );
+    curve(ENCHANT, if enchant_wanted { cfg(BORG_TOWN_W_SUPPORT) * UNIT } else { 0 }, UNIT);
     curve(RECHARGE, cfg(BORG_TOWN_W_SUPPORT) * UNIT, -UNIT);
     curve(RECHARGE_TARGET, 0, UNIT);
     for (cap, resistance) in [(FIRE, BI_RFIRE), (COLD, BI_RCOLD), (RESPOIS, BI_RPOIS), (ACID, BI_RACID), (ELEC, BI_RELEC)] {
@@ -4876,6 +4948,50 @@ mod recall_value_tests {
         assert!(!refused(necromancer, &iv, TV_SCROLL, 5), "any other scroll");
         assert!(!refused(necromancer, &iv, TV_POTION, 17), "a potion of the same sval");
         assert!(!refused(mage, &iv, TV_SCROLL, 17) && !refused(mage, &iv, TV_LIGHT, 2), "a class that sees by light");
+    }
+
+    /// #1572: a weapon-enchant scroll is refused only while its own kind has
+    /// no target; the other kinds and Enchant Armour do not count.
+    #[test]
+    fn a_weapon_enchant_scroll_is_refused_only_without_a_target_for_its_kind() {
+        use super::{weapon_enchant_without_target as refused, WeaponScroll};
+        use crate::headers::list_tvals_h::{TV_POTION, TV_SCROLL};
+        let mut iv = kinds();
+        (iv.sv_scroll_enchant_weapon_to_hit, iv.sv_scroll_enchant_weapon_to_dam) = (20, 21);
+        (iv.sv_scroll_star_enchant_weapon, iv.sv_scroll_enchant_armor) = (22, 23);
+        let none = |_| false;
+        let only = |kind: WeaponScroll| move |k| k == kind;
+        assert!(refused(&iv, TV_SCROLL, 20, none) && refused(&iv, TV_SCROLL, 21, none)
+            && refused(&iv, TV_SCROLL, 22, none), "no target: all three go");
+        assert!(!refused(&iv, TV_SCROLL, 20, only(WeaponScroll::ToHit)) && refused(&iv, TV_SCROLL, 21, only(WeaponScroll::ToHit)),
+            "a to-hit target keeps To-Hit only");
+        assert!(refused(&iv, TV_SCROLL, 20, only(WeaponScroll::ToDam)) && !refused(&iv, TV_SCROLL, 21, only(WeaponScroll::ToDam)),
+            "a to-dam target keeps To-Dam only");
+        assert!(!refused(&iv, TV_SCROLL, 22, only(WeaponScroll::Star)) && refused(&iv, TV_SCROLL, 20, only(WeaponScroll::Star)),
+            "a target only above the plain-scroll target keeps *Enchant Weapon* alone");
+        iv.sv_scroll_star_enchant_armor = 24;
+        assert!(refused(&iv, TV_SCROLL, 23, none) && refused(&iv, TV_SCROLL, 24, none), "#1579: armour scrolls without a target go");
+        let weapons = |k: WeaponScroll| matches!(k, WeaponScroll::ToHit | WeaponScroll::ToDam | WeaponScroll::Star);
+        assert!(refused(&iv, TV_SCROLL, 23, weapons) && !refused(&iv, TV_SCROLL, 20, weapons),
+            "#1579: a weapon-only kit keeps no Enchant Armour");
+        assert!(!refused(&iv, TV_SCROLL, 23, only(WeaponScroll::Armour)) && refused(&iv, TV_SCROLL, 24, only(WeaponScroll::Armour)),
+            "an armour target at the plain target keeps Enchant Armour");
+        assert!(!refused(&iv, TV_POTION, 20, none), "a potion of the same sval");
+        let unknown = crate::borg_item_val::ItemValState { sv_scroll_enchant_weapon_to_hit: -1, ..kinds() };
+        assert!(!refused(&unknown, TV_SCROLL, -1, none), "an unresolved kind is never matched");
+    }
+
+    /// #1572 (review of #1575): under the switch the enchantment row follows
+    /// the enchanter's weapon targets, not the weapon need traits; the armour
+    /// need still turns it on.
+    #[test]
+    fn the_enchantment_row_follows_the_weapon_targets_under_the_switch() {
+        use super::enchant_row_wanted as wanted;
+        assert!(!wanted([0, 0, 0], false, || true) && wanted([0, 3, 0], false, || false), "off: C's need traits");
+        assert!(wanted([0, 0, 0], true, || true), "a swap weapon is the only target: the row is on");
+        assert!(!wanted([0, 3, 5], true, || false), "a weapon need with no target: off");
+        assert!(!wanted([4, 0, 0], true, || false), "#1579: an armour need with no target: off");
+        assert!(wanted([4, 0, 0], false, || false), "off: the armour need still counts");
     }
 
     /// #1374 (review): *Enlightenment* is worth a drink in town only while
