@@ -1337,27 +1337,52 @@ pub(crate) fn consumable_shortfalls(st: &BorgState, depth: i32) -> Vec<(&'static
 
 /// `consumable_shortfalls` with the spell stat given (a test has no engine).
 fn shortfalls_with(st: &BorgState, depth: i32, spell_stat: impl Fn() -> i32) -> Vec<(&'static str, i32)> {
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
     if depth <= 1 || st.borg.tr(BI_KING) != 0 { return Vec::new(); }
-    let relaxed = RefCell::new(Vec::<usize>::new());
-    let last = Cell::new(None::<usize>);
+    // Each parameter's relaxation: 1 = read as very low, 2 = very high, 3 = its
+    // own value again, never relaxed (relaxing it failed an earlier check).
+    let relaxed = RefCell::new(BTreeMap::<usize, u8>::new());
+    let reads = RefCell::new(Vec::<usize>::new());
     let read = |p: Param| {
         let i = p as usize;
-        last.set(Some(i));
-        if relaxed.borrow().contains(&i) { -1_000_000 } else { value(p) }
+        reads.borrow_mut().push(i);
+        match relaxed.borrow().get(&i) { Some(1) => -1_000_000, Some(2) => 1_000_000, _ => value(p) }
     };
-    let mut out = Vec::new();
-    for _ in 0..64 {
-        last.set(None);
-        let Some(reason) = shallow_requirements(st, depth, &read)
-            .or_else(|| deeper_requirements(st, depth, &read, &spell_stat)) else { break };
-        let Some(p) = last.get() else { break };
-        if relaxed.borrow().contains(&p) { break; }
-        relaxed.borrow_mut().push(p);
+    let mut out: Vec<(&'static str, i32)> = Vec::new();
+    // How far the chain got (its reads) when the last check failed, and the
+    // parameter relaxed since.
+    let mut reached = 0usize;
+    let mut changed: Option<usize> = None;
+    for _ in 0..256 {
+        reads.borrow_mut().clear();
+        let reason = shallow_requirements(st, depth, &read)
+            .or_else(|| deeper_requirements(st, depth, &read, &spell_stat));
+        let n = reads.borrow().len();
+        // Review of 04165184 (P2): a relaxation that fails a check the chain had
+        // passed (it stops sooner) is put back, never to be relaxed again.
+        if let (Some(_), Some(p)) = (&reason, changed) {
+            if n < reached {
+                relaxed.borrow_mut().insert(p, 3);
+                changed = None;
+                continue;
+            }
+        }
+        let Some(reason) = reason else { break };
+        reached = n;
         let r = reason.requirement;
-        if CONSUMABLE_REQUIREMENTS.contains(&r.name) && r.required > r.actual {
+        if CONSUMABLE_REQUIREMENTS.contains(&r.name) && r.required > r.actual && !out.iter().any(|(name, _)| *name == r.name) {
             out.push((r.name, r.required - r.actual));
         }
+        // Relax the last read first, low then high (a minimum passes low, a
+        // level from which a check applies passes high); when the check still
+        // fails, the reads before it, in turn. So a check whose last read cannot
+        // pass it (the deep level check reads its lowest applying level last) is
+        // passed over, and the checks behind it are seen.
+        let next = reads.borrow().iter().rev().copied().find(|i| relaxed.borrow().get(i).is_none_or(|&k| k < 2));
+        let Some(p) = next else { break };
+        *relaxed.borrow_mut().entry(p).or_insert(0) += 1;
+        changed = Some(p);
     }
     out
 }
@@ -1397,6 +1422,25 @@ mod tests {
         st.borg.trait_[BI_RECALL as usize] = 1;
         assert!(shortfalls_with(&st, 6, || -1).is_empty(), "only level and hit points are short");
         assert!(shortfalls_with(&st, 1, || -1).is_empty());
+    }
+
+    /// Review of 04165184 (P2): at DL26 a CL25 Blackguard fails the deep level
+    /// check (`clevel < depth + prepared_deep_clevel_offset`), whose last read is
+    /// its lowest applying level: lowering that leaves the check failing. The
+    /// scan must still pass it and report the Cure Serious or Critical Wounds
+    /// the gate asks for behind it.
+    #[test]
+    fn a_check_its_last_read_cannot_relax_hides_nothing_behind_it() {
+        use super::*;
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        for (index, actual) in [(BI_CLASS, CLASS_BLACKGUARD), (BI_MAXCLEVEL, 25), (BI_MAXHP, 400),
+            (BI_LIGHT, 2), (BI_FOOD, 10), (BI_RECALL, 5), (BI_CDEPTH, 26), (BI_MAXDEPTH, 26)] {
+            st.borg.trait_[index as usize] = actual;
+        }
+        let short = shortfalls_with(&st, 26, || -1);
+        assert!(short.iter().any(|(name, _)| *name == "cure_serious_or_critical"), "{short:?}");
     }
 
     #[test]

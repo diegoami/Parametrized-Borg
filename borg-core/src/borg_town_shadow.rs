@@ -361,8 +361,12 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
                 let carry = if blocked { 0 } else { offer.carry_capacity() };
                 let acquire = if live { crate::borg_town_live::acquisition_room(st, it.tval, it.kind) }
                     else { i32::from(it.iqty) };
-                let acquire = if live { acquire.min(crate::borg_town_live::shopping_weight_capacity(st, it.weight)) }
-                    else { acquire };
+                // borg-reborn-rs (#1556, review of 04165184, P2): the copies before
+                // the live weight cap: the planner limits a withdrawal by the
+                // weight left after its own disposals (`dispositions_by`), so a
+                // stack that gives way can make room for it. A departure trim
+                // still bars every acquisition.
+                let acquire = if live && crate::borg_town_live::departure_trimming(st) { 0 } else { acquire };
                 [carry, offer.merge_capacity(), acquire.min(i32::from(it.iqty))]
             })
         } else { None };

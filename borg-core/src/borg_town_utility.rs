@@ -3590,6 +3590,34 @@ mod make_way_tests {
     }
 
     #[test]
+    fn a_home_supply_the_weight_cap_hid_can_be_made_room_for() {
+        // Review of 04165184 (P2): 0.2 lb free, Cure Critical Wounds at the Home at
+        // 0.4 lb a potion, a kind the Home stack limit governs (so the withdrawal
+        // is sized by the kit row's copies). The row records the copies before the
+        // live weight cap; storing a 5 lb staff lets them fit, so the staff goes and
+        // the potions are taken.
+        let mut m = curing(6 * U, U);
+        m.supplies.retain(|r| r[2] != ACTION as i64);
+        m.supplies.extend([[PACK, 0, ACTION as i64, ACTS_NOW], [PACK, 1, ACTION as i64, ACTS_NOW],
+            [HOME, 4, PREP_CCW as i64, U], [HOME, 4, HEAL as i64, 60 * U]]);
+        let staff = |slot, kind| KitItem { weight: 50, ..stack(slot, kind) };
+        let potions = |acquire| KitItem { place: Place::Home, slot: 4, kind: 9, qty: 3, weight: 4, joins_pack: false,
+            home_limited: true, home_room: Some([3, 3, acquire]), ..stack(4, 9) };
+        let storing = Storing { only_overweight: true, make_way: true, home_stack_limit: 2, keep_min: 3, ..Storing::default() };
+        let run = |kit: &[KitItem]| {
+            let mut inp = input(kit, Vec::new(), &m);
+            inp.limits.pack_slots = 5;
+            inp.limits.weight = 2;
+            step(&StepInput { storing: Some(storing), capability: Some(&m), ..inp }).dispositions
+        };
+        let kit = [staff(0, 1), staff(1, 2), stack(2, 3), potions(3)];
+        assert_eq!(run(&kit), [Disposition::Keep, Disposition::Store, Disposition::Keep, Disposition::Take]);
+        // The old snapshot, capped by the live weight (no copy fits): nothing moves.
+        let capped = [kit[0], kit[1], kit[2], potions(0)];
+        assert_eq!(run(&capped), [Disposition::Keep; 4]);
+    }
+
+    #[test]
     fn an_offer_the_weight_cap_cut_can_still_be_made_room_for() {
         // Re-review of 75fc7129 (P1): with `town_shop_overloaded` 2 the live adapter
         // offers only what fits the current weight (here none); the model marks
