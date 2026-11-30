@@ -1199,6 +1199,7 @@ pub(crate) fn partial_torch_drop_slots(st: &BorgState) -> Vec<usize> {
         v.fuel_torch,
         i64::from(v.fuel_lamp),
         fuel_goal(st, crate::borg_town_utility::Journey::of(st)),
+        light_suit(st),
     )
 }
 
@@ -1237,13 +1238,14 @@ fn better_than_torch(worn: &BorgItem, spare: &BorgItem, torch: i32) -> bool {
 /// goal is checked without that one torch), and the first is the one to drop.
 fn droppable_partial_torches(
     worn: &BorgItem, pack: &[BorgItem], torch: i32, oil: i32, full: i16, capacity: i64, goal: i64,
+    suit: LightSuit,
 ) -> Vec<usize> {
     let turns = |item: &BorgItem| if clean_torch(item, torch) { i64::from(light_stack_turns(item)) } else { 0 };
     let torches = pack.iter().map(turns).sum::<i64>();
     let worn_turns = if has_flag(worn, OF_NO_FUEL) {
         None
     } else {
-        Some(lantern_fuel_on_hand(worn, pack, oil, capacity).unwrap_or_else(|| turns(worn)))
+        Some(lantern_fuel_on_hand(worn, pack, oil, capacity, suit).unwrap_or_else(|| turns(worn)))
     };
     let mut slots: Vec<usize> = pack.iter().enumerate()
         .filter(|&(_, item)| {
@@ -1401,12 +1403,15 @@ pub(crate) fn empty_lantern_shell(worn: &BorgItem, pack: &[BorgItem]) -> Option<
 /// the engine caps the lamp at `capacity` and empties the donor whatever
 /// overflowed (cmd-obj.c:1008, `refill_lamp`), so a copy adds at most
 /// `capacity` less the turns left at that moment (#1413, review).
+/// A carried lantern the cleanup will discard (`unsuitable_for`: a Lantern of
+/// Shadows for a lit class) pours in nothing, so the pickup and torch-drop
+/// reserves agree with `surplus_light` (#1589, re-review).
 /// `None` when the worn light is not a clean, refillable lantern.
-fn lantern_fuel_on_hand(worn: &BorgItem, pack: &[BorgItem], oil: i32, capacity: i64) -> Option<i64> {
+fn lantern_fuel_on_hand(worn: &BorgItem, pack: &[BorgItem], oil: i32, capacity: i64, suit: LightSuit) -> Option<i64> {
     if !refillable_lantern(worn) || worn.cursed || worn.curses.contains(&true) { return None; }
     let room = (capacity - i64::from(REFUEL_BELOW - 1)).max(0);
     let spare = |item: &BorgItem| -> i64 {
-        let copy = if item.cursed || item.curses.contains(&true) { 0 }
+        let copy = if item.cursed || item.curses.contains(&true) || unsuitable_for(suit, item) { 0 }
             else if refillable_lantern(item) { i64::from(item.timeout.max(0)) }
             else if is_oil_flask(item, oil) { i64::from(item.pval.max(0)) }
             else { 0 };
@@ -1439,7 +1444,7 @@ pub(crate) fn skip_floor_lantern(st: &BorgState, kidx: usize) -> bool {
 /// light: oil poured into a Lantern of Shadows lights a Ranger nothing, so a
 /// working floor lantern stays worth the walk (#1589, re-review).
 fn skips_floor_lantern(suit: LightSuit, worn: &BorgItem, pack: &[BorgItem], oil: i32, capacity: i64, goal: i64) -> bool {
-    counts_for(suit, worn) && lantern_fuel_on_hand(worn, pack, oil, capacity).is_some_and(|fuel| fuel >= goal)
+    counts_for(suit, worn) && lantern_fuel_on_hand(worn, pack, oil, capacity, suit).is_some_and(|fuel| fuel >= goal)
 }
 
 /// borg-reborn-rs (#1235): a clean torch that will be consumed when its fuel runs out.
@@ -2569,7 +2574,7 @@ mod partial_torch_drop_tests {
     }
 
     fn drop(worn: &BorgItem, pack: &[BorgItem], goal: i64) -> Option<usize> {
-        droppable_partial_torches(worn, pack, TORCH, OIL, FULL, CAPACITY, goal).first().copied()
+        droppable_partial_torches(worn, pack, TORCH, OIL, FULL, CAPACITY, goal, LightSuit::Any).first().copied()
     }
 
     #[test]
@@ -2577,9 +2582,9 @@ mod partial_torch_drop_tests {
         // Re-review of #1552: two partial torches under a permanent light are
         // both eligible, so a pack-room scan off clear floor skips both.
         let pack = [torch(4000), BorgItem { iqty: 2, ..torch(FULL) }, torch(2000)];
-        assert_eq!(droppable_partial_torches(&everburning(), &pack, TORCH, OIL, FULL, CAPACITY, GOAL), [2, 0]);
+        assert_eq!(droppable_partial_torches(&everburning(), &pack, TORCH, OIL, FULL, CAPACITY, GOAL, LightSuit::Any), [2, 0]);
         // Under a lantern without oil neither is.
-        assert!(droppable_partial_torches(&lantern(7_000), &pack, TORCH, OIL, FULL, CAPACITY, GOAL).is_empty());
+        assert!(droppable_partial_torches(&lantern(7_000), &pack, TORCH, OIL, FULL, CAPACITY, GOAL, LightSuit::Any).is_empty());
     }
 
     /// The Blackguard of #1546 at turn 1,210,765: the Torch of Brightness worn.
@@ -2753,16 +2758,16 @@ mod spare_lantern_tests {
         let worn = lantern(4824);
         let full = BorgItem { iqty: 2, ..lantern(7500) };
         // The listed stock of #1413: 4,824 worn, 15,000 in spares, 7,500 of oil.
-        assert_eq!(lantern_fuel_on_hand(&worn, &[full, lantern(0), oil(1)], OIL, CAPACITY), Some(27_324));
+        assert_eq!(lantern_fuel_on_hand(&worn, &[full, lantern(0), oil(1)], OIL, CAPACITY, LightSuit::Any), Some(27_324));
         // Cursed lanterns, another kind of flask and torches are no fuel for it.
         let cursed = BorgItem { cursed: true, ..lantern(7500) };
         let mut other_flask = oil(3);
         other_flask.sval = 9;
         let torch = BorgItem { timeout: 5000, ..torch_item() };
-        assert_eq!(lantern_fuel_on_hand(&worn, &[cursed, other_flask, torch], OIL, CAPACITY), Some(4_824));
+        assert_eq!(lantern_fuel_on_hand(&worn, &[cursed, other_flask, torch], OIL, CAPACITY, LightSuit::Any), Some(4_824));
         // A worn torch or empty slot has no lantern fuel to count.
-        assert_eq!(lantern_fuel_on_hand(&torch, &[full], OIL, CAPACITY), None);
-        assert_eq!(lantern_fuel_on_hand(&blank_item(), &[full], OIL, CAPACITY), None);
+        assert_eq!(lantern_fuel_on_hand(&torch, &[full], OIL, CAPACITY, LightSuit::Any), None);
+        assert_eq!(lantern_fuel_on_hand(&blank_item(), &[full], OIL, CAPACITY, LightSuit::Any), None);
     }
 
     #[test]
@@ -2773,24 +2778,24 @@ mod spare_lantern_tests {
         // 14,001 and the total is 28,902: under a 30,000-turn goal.
         let worn = lantern(900);
         let donors = BorgItem { iqty: 2, ..lantern(15_000) };
-        assert_eq!(lantern_fuel_on_hand(&worn, &[donors], OIL, CAPACITY), Some(28_902));
+        assert_eq!(lantern_fuel_on_hand(&worn, &[donors], OIL, CAPACITY, LightSuit::Any), Some(28_902));
         assert!(28_902 < scaled_goal(20_000, 150));
         // Ordinary 7,500-turn donors and flasks lose nothing.
         let full = BorgItem { iqty: 2, ..lantern(7500) };
-        assert_eq!(lantern_fuel_on_hand(&worn, &[full, oil(2)], OIL, CAPACITY), Some(900 + 15_000 + 15_000));
+        assert_eq!(lantern_fuel_on_hand(&worn, &[full, oil(2)], OIL, CAPACITY, LightSuit::Any), Some(900 + 15_000 + 15_000));
     }
 
     #[test]
     fn full_spares_are_wanted_below_the_light_goal_and_skipped_at_it() {
         let worn = lantern(4824);
         let full = BorgItem { iqty: 2, ..lantern(7500) };
-        let fuel = lantern_fuel_on_hand(&worn, &[full, oil(1)], OIL, CAPACITY).unwrap();
+        let fuel = lantern_fuel_on_hand(&worn, &[full, oil(1)], OIL, CAPACITY, LightSuit::Any).unwrap();
         // The goal is the larger of the trip's turns and the reserve, scaled
         // while breadth-first exploration applies (20,000 at 150 percent).
         assert!(fuel >= scaled_goal(20_000, 100), "off: the reserve is met");
         assert!(fuel < scaled_goal(20_000, 150), "at 150 percent a third spare is still wanted");
         // A character that has burned most of its fuel takes every lantern.
-        let low = lantern_fuel_on_hand(&lantern(900), &[oil(1)], OIL, CAPACITY).unwrap();
+        let low = lantern_fuel_on_hand(&lantern(900), &[oil(1)], OIL, CAPACITY, LightSuit::Any).unwrap();
         assert!(low < scaled_goal(20_000, 100));
     }
 }
@@ -3173,6 +3178,32 @@ mod class_vision_tests {
         let spare = [shadows(7500), lantern(3000)];
         assert_eq!(fuel_without(&torch(500), &spare, 0, 1, LightSuit::Lit), None);
         assert_eq!(fuel_without(&torch(500), &spare, 1, 1, LightSuit::Lit), Some(500));
+    }
+
+    #[test]
+    fn a_carried_lantern_of_shadows_is_no_fuel_donor_for_the_pickup_or_torch_reserve() {
+        // Second re-review of #1594: a Ranger wears a plain lantern and carries
+        // a fuelled Lantern of Shadows. It can pour its fuel in, but
+        // `surplus_light` releases it, so the floor-lantern skip and the
+        // torch drop must not count it.
+        let worn = lantern(500);
+        let pack = [shadows(7500)];
+        assert_eq!(lantern_fuel_on_hand(&worn, &pack, 1, 15000, LightSuit::Any), Some(500 + 7500), "the earlier play");
+        assert_eq!(lantern_fuel_on_hand(&worn, &pack, 1, 15000, LightSuit::Lit), Some(500));
+        assert!(skips_floor_lantern(LightSuit::Any, &worn, &pack, 1, 15000, 6000));
+        assert!(!skips_floor_lantern(LightSuit::Lit, &worn, &pack, 1, 15000, 6000), "pick the floor lantern up");
+        // A usable donor still counts, and so does a Shadows lantern whose runes are unknown
+        // (the cleanup leaves it for the town to identify).
+        assert_eq!(lantern_fuel_on_hand(&worn, &[lantern(7500)], 1, 15000, LightSuit::Lit), Some(500 + 7500));
+        let mut unknown = shadows(7500);
+        unknown.needs_ident = true;
+        assert_eq!(lantern_fuel_on_hand(&worn, &[unknown], 1, 15000, LightSuit::Lit), Some(500 + 7500));
+        // The torch drop counts the same way: with a Shadows donor the worn plain
+        // lantern's reserve is its own fuel.
+        let pack = [shadows(7500), torch(1000)];
+        let kept = droppable_partial_torches(&worn, &pack, TORCH, 1, 5000, 15000, 7000, LightSuit::Lit);
+        let dropped = droppable_partial_torches(&worn, &pack, TORCH, 1, 5000, 15000, 7000, LightSuit::Any);
+        assert!(kept.is_empty() && dropped == [1], "{kept:?} {dropped:?}");
     }
 
     #[test]
