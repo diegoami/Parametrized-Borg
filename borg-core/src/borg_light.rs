@@ -1013,7 +1013,8 @@ fn light_action(
     equipped: &BorgItem, pack: &[BorgItem], oil: i32, radius: i32, partial_first: Option<i16>, suit: LightSuit,
 ) -> Option<LightAction> {
     let fuel_slot = lantern_fuel_slot(pack, oil);
-    if refillable_lantern(equipped) && equipped.timeout == 0 {
+    // #1589 (review): oil and a turn spent on a lantern that gives no light.
+    if refillable_lantern(equipped) && equipped.timeout == 0 && suit.serves(equipped) {
         if let Some(slot) = fuel_slot {
             return Some(LightAction::Refuel(slot));
         }
@@ -1297,6 +1298,20 @@ fn unsuitable_for(suit: LightSuit, item: &BorgItem) -> bool {
         && !item.cursed && !item.curses.contains(&true) && item.art_idx == 0
         && !item.desc.contains(&(b'{' as core::ffi::c_char))
         && !LightSuit::Lit.serves(item)
+}
+
+/// borg-reborn-rs (#1589, review): whether a light is a light source for the
+/// town's counting: the carried lights, the urgent Light need and the light
+/// reserve. A lit class does not count a light that gives it no light (a
+/// Lantern of Shadows), so the Borg neither skips the urgent purchase for one
+/// nor buys one to meet it. An Unlight class and `light_class_vision` 0 count
+/// every light, as before.
+pub(crate) fn counts_as_light(st: &BorgState, item: &BorgItem) -> bool {
+    counts_for(light_suit(st), item)
+}
+
+fn counts_for(suit: LightSuit, item: &BorgItem) -> bool {
+    suit != LightSuit::Lit || LightSuit::Lit.serves(item)
 }
 
 /// A light the character has no use for: a light-only one for an Unlight
@@ -1623,7 +1638,7 @@ fn light_maintenance(
         }
 
         /* Refuel current lantern if needed */
-        if i32::from(light.sval) == lantern && light.timeout < REFUEL_BELOW {
+        if i32::from(light.sval) == lantern && light.timeout < REFUEL_BELOW && suit.serves(light) {
             return RefuelLantern;
         }
         NoNeed
@@ -3062,5 +3077,40 @@ mod class_vision_tests {
         let mut unaware = shadows(7500);
         unaware.aware = false;
         assert!(!unsuitable_for(lit, &unaware));
+    }
+
+    #[test]
+    fn the_towns_light_counting_leaves_out_a_light_that_gives_no_light() {
+        // Review of #1594: the carried-light count, the urgent Light need and
+        // the light reserve ask `counts_for`.
+        assert!(!counts_for(LightSuit::Lit, &shadows(7500)), "not a light source for a Ranger");
+        assert!(counts_for(LightSuit::Lit, &lantern(7500)));
+        assert!(counts_for(LightSuit::Lit, &torch(5000)));
+        assert!(counts_for(LightSuit::Unlit, &lantern(7500)), "the Necromancer's counting is unchanged");
+        assert!(counts_for(LightSuit::Any, &shadows(7500)), "the earlier play");
+    }
+
+    #[test]
+    fn recovery_lights_the_torch_instead_of_refuelling_a_lantern_that_gives_no_light() {
+        // Review of #1594: a worn drained Lantern of Shadows, a Flask of Oil and
+        // a working torch. Refuelling the lantern costs the oil and a turn and
+        // leaves the Ranger in the dark.
+        let worn = shadows(0);
+        let mut flask = blank_item();
+        flask.iqty = 1;
+        flask.tval = TV_FLASK as u8;
+        flask.sval = 1;
+        let pack = [flask, torch(2000)];
+        assert_eq!(light_action(&worn, &pack, 1, 0, None, LightSuit::Lit), Some(LightAction::Wear(1)));
+        assert_eq!(light_action(&worn, &pack, 1, 0, None, LightSuit::Any), Some(LightAction::Refuel(0)),
+            "the earlier play");
+        // A plain drained lantern is still refuelled, and a Necromancer's Shadows lantern too.
+        assert_eq!(light_action(&lantern(0), &pack, 1, 0, None, LightSuit::Lit), Some(LightAction::Refuel(0)));
+        assert_eq!(light_action(&worn, &pack, 1, 0, None, LightSuit::Unlit), Some(LightAction::Refuel(0)));
+        // The departure maintenance does not top up a low lantern of Shadows either.
+        assert_eq!(light_maintenance(&shadows(500), &pack, TORCH, LANTERN, 1, None, LightSuit::Lit),
+            LightMaintenance::NoNeed);
+        assert_eq!(light_maintenance(&lantern(500), &pack, TORCH, LANTERN, 1, None, LightSuit::Lit),
+            LightMaintenance::RefuelLantern);
     }
 }

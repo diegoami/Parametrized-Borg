@@ -1373,9 +1373,10 @@ pub(crate) fn unwanted_home_item(st: &BorgState, item: &borg_item) -> bool {
     param(Param::town_home_reject_unwanted) != 0
         && item.kind != 0 && item.aware && item.flavour_aware
         && (refused_kind(st, u32::from(item.tval), i32::from(item.sval))
-            // borg-reborn-rs (#1540): a known light-only light, ego or not;
-            // (#1589) or a light that gives a lit class no light.
-            || crate::borg_light::useless_light(st, item))
+            // borg-reborn-rs (#1540): a known light-only light, ego or not.
+            // (#1589: a light that gives a lit class no light is deposited at
+            // Home under #1573 and stays there, so it is not cleared here.)
+            || crate::borg_light::unlight_dead_weight(st, item))
 }
 
 /// borg-reborn-rs (#761, owner): what a ware supplies, with the flavour-unseen
@@ -1487,6 +1488,8 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
     }
     if tval == TV_LIGHT {
         if ctx.light_reserve > 0 && item.cursed { return Vec::new(); }
+        // borg-reborn-rs (#1589): its fuel is no light reserve for a class it gives no light.
+        if !crate::borg_light::counts_as_light(st, item) { return Vec::new(); }
         // Supply rows are per copy. Kit and equipment quantities are applied in observe.
         return if item.timeout > 0 { vec![(LIGHT, i64::from(item.timeout) * UNIT)] } else { Vec::new() };
     }

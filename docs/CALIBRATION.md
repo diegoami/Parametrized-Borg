@@ -1022,7 +1022,7 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2221` |
 | `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:5755` |
-| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:5748` |
+| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:5752` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:1932` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1935` |
 | `town_csw_reserve_percent` | 0 | percent | 0–1000 | `borg_town_capability.rs:1903` |
@@ -3420,7 +3420,7 @@ digger 500 gold.
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:1963` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1627` |
 | `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1718` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:5280` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:5284` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -7593,7 +7593,7 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1791` |
 | `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:2134` |
 | `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:2135` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:5321` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:5325` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7667,7 +7667,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:5500` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:5503` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1953` |
 
 ## Grouped monster messages (#915)
@@ -7995,7 +7995,7 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2451` |
+| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2455` |
 | `town_wealth_healing_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2080` |
 | `town_wealth_healing_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2123` |
 | `town_wealth_healing_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:2080` |
@@ -8022,8 +8022,8 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 | `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2581` |
 | `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2576` |
 | `town_multicure_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2048` |
-| `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2696` |
-| `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2697` |
+| `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2700` |
+| `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2701` |
 | `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2094` |
 | `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:2095` |
 | `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:2095` |
@@ -8145,7 +8145,7 @@ These are P9 candidates. The shipped settings are neutral during P8.
 | `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:333` |
 | `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:5749` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1654` |
-| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:5329` |
+| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:5333` |
 | `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2106` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1518` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:260` |
@@ -9522,7 +9522,7 @@ measured by the zoo.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1435` |
+| `light_burn_partial_torches` | 0 (shipped 1) | flag | 0–1 | `borg_light.rs:1450` |
 
 With `light_drop_partial_torches` (owner, #1546: "dump half consumed, plain
 torches ... if they are wielding better light sources"), a plain partly used
@@ -9560,8 +9560,12 @@ plus the spare's stay above 0.
   cursed-light and departure paths) only if it gives positive light
   (`LightSuit::Lit`). A known, clean spare that does not is a useless light
   (`useless_light`): `surplus_light` releases it in town (the pack-gear
-  disposal: sold, else dropped) and in the dungeon (the safe drop), and the
-  junk and Home cleanups treat it like #1540's light-only light.
+  disposal, an identified one to Home first under #1573, else dropped) and in
+  the dungeon (the safe drop), and the junk cleanup treats it like #1540's
+  light-only light. The town's provisioning does not count it as a light
+  source: the carried-light count, the urgent Light need, the ware that meets
+  it and the light reserve all skip it (`counts_as_light`); a worn drained one
+  is not refuelled.
 - The Necromancer sees by unlight while the kit's light is at most 1, as far
   as `2 + level / 6 - cur_light` squares (`cave-view.c:771-779`), and its spells
   fail 25 points more on a lit square (`player-spell.c:416-419`). `borg_notice`
