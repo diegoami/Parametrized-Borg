@@ -561,10 +561,12 @@ borg_param_town_gold_reserve_percent: 0
 borg_param_town_digger_min_gold: 500
 
 # #1655: the digging row valued as many diggers as the trip had support
-# periods (borg_town_support_turns each), so a CL37 Mage with 780k gold bought
-# seven Shovels, digger_keep_best (#1464) dropped all seven, and the planner
-# bought them again, 304 times. At 1 the planner values one digging tool, worth
-# what the first was worth before, and nothing past it. A fix of a loop,
+# periods (borg_town_support_turns each), and a digger carried as the weapon
+# swap was not counted (the kit leaves the swaps out), so a CL37 Mage with 780k
+# gold bought seven Shovels, digger_keep_best (#1464) dropped all seven against
+# its better swap digger, and the planner bought them again, 304 times. At 1
+# the planner values one digging tool, worth what the first was worth before,
+# nothing past it, and counts the swap digger as that one. A fix of a loop,
 # shipped on (RULES 28), not measured; 0 = the earlier play.
 borg_param_town_digger_one: 1
 
