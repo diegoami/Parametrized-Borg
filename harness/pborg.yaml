@@ -1611,7 +1611,10 @@ borg_param_town_home_backup_protections: 1
 # or a known activation counts like any spare, ranked by the same power, and
 # the protection exemption above does not apply to weapons. A spare past the
 # cap is sold in town or dropped on a quiet dungeon turn. 0 = no cap.
-borg_param_town_home_melee_spares: 2
+borg_param_town_home_melee_spares: 0
+# #1586 (owner, 2026-11-30): "the rule replaces the cap, just do not make me
+# carry redundant". Spare melee weapons go to Home with the other spares
+# (town_unload_spares) until displaced; 0 lifts the cap above, which was 2.
 
 # #1573 (owner): at the first chance in town, before the urgent purchases,
 # every spare piece of equipment the Borg has no plan to wear leaves the
@@ -1621,6 +1624,12 @@ borg_param_town_home_melee_spares: 2
 # planned upgrade, lights, diggers and throwing weapons stay. A fix of an
 # observed defect, shipped on (RULES 28), not measured; 0 = the earlier play.
 borg_param_town_unload_spares: 1
+
+# #1586 (owner): spares stay at Home until something more important displaces
+# them. With no Home room, a spare for a slot with no spare there displaces the
+# least valuable piece of a slot that already has one (two for rings); worn
+# gear never counts. Shipped on (RULES 28), not measured; 0 = dropped.
+borg_param_town_home_spare_displacement: 1
 
 # #1435: split the Home's 24 slots into 16 for gear and 8 for supplies, each
 # ranked by what it covers, with loop guards (docs/CALIBRATION.md). Shipped on

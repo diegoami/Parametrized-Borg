@@ -59,6 +59,16 @@ FULL_PACK = [
     *(f"item:26:{sval}:1:-1:0:0:0:0:0:1" for sval in range(1, 10)),
 ]
 
+# #1586: two body armours (a Robe and a Soft Leather Armour [8,-2] under the
+# worn [8,+0]) fill a Home gear group of two; the spare Wicker Shield [2,+2]
+# then has no room, and the cheaper armour gives way to it.
+DISPLACE = [
+    "item:14:1:1:8:0:0:4:0:0:1",
+    "item:16:1:1:-1:0:0:0:0:0:1",
+    "item:16:2:1:-1:0:0:-2:0:0:1",
+    "item:14:1:1:-1:0:0:2:0:0:1",
+]
+
 
 @unittest.skipUnless(GAME.is_file(), "test-junk-consumables build required")
 class TownUnloadSparesTest(unittest.TestCase):
@@ -147,6 +157,22 @@ class TownUnloadSparesTest(unittest.TestCase):
         for name in (r"Wicker Shield \[2,\+2\]", r"Robe \[2,\+0\]", r"Sling"):
             self.assertRegex(log, rf"You drop an? {name}[^\n]*\{{borg ignore surplus", name)
             self.assertNotRegex(log, rf"You drop an? {name}[^\n{{]*\([a-w]\)\.", name)
+
+    def test_a_spare_for_an_empty_slot_displaces_a_second_spare(self):
+        log = self.first_visit(DISPLACE, params={"BORG_PARAM_TOWN_HOME_GEAR_SLOTS": "2"})
+        self.assertIn("gives way to the spare", log)
+        shield = re.search(r"You drop a Wicker Shield \[2,\+2\] \([a-w]\)\.", log)
+        self.assertIsNotNone(shield, "the shield is stored at Home")
+        # One of the two armours left Home first; the other stays there.
+        before = log[:shield.start()]
+        self.assertRegex(before, r"# Town: Home slot \d+ gives way to the spare in slot \d+")
+        self.assertRegex(before, r"You (?:have|had) (?:a |an )?(?:Robe|Soft Leather Armour)")
+
+    def test_without_displacement_the_shield_is_dropped(self):
+        log = self.first_visit(DISPLACE, params={"BORG_PARAM_TOWN_HOME_GEAR_SLOTS": "2",
+                                                 "BORG_PARAM_TOWN_HOME_SPARE_DISPLACEMENT": "0"})
+        self.assertNotIn("gives way to the spare", log)
+        self.assertRegex(log, r"You drop a Wicker Shield \[2,\+2\][^\n]*\{borg ignore surplus")
 
     def test_off_keeps_the_earlier_cleanup(self):
         log = self.first_visit(SPARES, unload=False)

@@ -9451,7 +9451,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:742` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:747` |
 
 ### Drops from clear floor (#1397)
 
@@ -9465,7 +9465,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1559` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1564` |
 
 ### Spare lanterns (#1413)
 
@@ -9778,7 +9778,7 @@ identified spares.
 |---|---:|---|---|---|
 | `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2608` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
-| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:269` |
+| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
 The removal establishes the control for the paired pilot of the #1264
 redesign. [Handover](handover/2026-11-25-1265-remove-sandal-flag.md)
@@ -10410,7 +10410,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:863` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:819` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:824` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10585,6 +10585,39 @@ case: Borg Cemetery [PR #184](https://github.com/diegoami/borg-cemetery/pull/184
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_unload_spares` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
+| `town_unload_spares` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:270` |
 
 [Handover](handover/2026-11-30-1573-unload-spares.md)
+
+## Spares stay at Home until displaced (#1586)
+
+Owner rule of 2026-11-30, after PR #1578: spares "will go home until they
+are displaced by something more important and if there is no room left, the
+first to go are the equipments occupying slot which have already a spare,
+apart from what the character equips". On the melee cap: "the rule replaces
+the cap, just do not make me carry redundant".
+
+- `town_home_melee_spares` ships at 0 (was 2): no cap of two spare melee
+  weapons. A redundant weapon still leaves the pack: `town_unload_spares`
+  sends it to Home like any other identified spare.
+- `town_home_spare_displacement` (shipped 1): when Home has no room for an
+  identified spare (`home_takes_spare`) and its own equipment slot holds no
+  spare at Home (fewer than two for the ring fingers), a Home piece of a slot
+  that holds more than that gives way (`borg_town_live::displace_for`,
+  `displacement_victim`). The least valuable goes first, an artifact last.
+  A staged Home loadout and a piece Home refused to give back stay. The piece
+  is withdrawn and sold where a shop pays, else dropped
+  (`release_home_stack`); a piece taken from Home this visit is not stored
+  again. When no slot has a second spare, the spare is dropped as before
+  (#1573), and the #1435 budget's ranking still governs everything else.
+  Worn gear never counts.
+
+Shipped on as the owner's rule (RULES 28); not measured. 0 restores #1573's
+drop.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
+| `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
+
+[Handover](handover/2026-11-30-1586-home-spare-displacement.md)
