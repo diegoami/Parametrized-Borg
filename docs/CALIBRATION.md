@@ -990,8 +990,8 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_confusion_cure_when_stuck` | 0 | flag | 0–1 | `borg_caution.rs:2352` |
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2176` |
-| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:5089` |
-| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:5088` |
+| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:5158` |
+| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:5151` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:1932` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1935` |
 | `town_csw_reserve_percent` | 0 | percent | 0–1000 | `borg_town_capability.rs:1903` |
@@ -2001,7 +2001,7 @@ object with less value at home, untile they are not overcarrying again".
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:319` |
+| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:345` |
 
 ## No detection prayer by panel at low level (#685)
 
@@ -3389,7 +3389,7 @@ digger 500 gold.
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:1963` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1565` |
 | `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1656` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:4675` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:4727` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -4918,14 +4918,14 @@ not asserted to be accurate engine models.
 
 | Name | Default | Unit | Bounds | Source |
 | --- | ---: | --- | --- | --- |
-| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1480` |
-| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1159` |
-| `item_use_star_enlightenment` | 0 | flag | 0–1 | `borg_item_use.rs:1157` |
-| `item_use_cure_light_staff` | 0 | flag | 0–1 | `borg_item_use.rs:561` |
+| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1483` |
+| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1162` |
+| `item_use_star_enlightenment` | 0 | flag | 0–1 | `borg_item_use.rs:1168` |
+| `item_use_cure_light_staff` | 0 | flag | 0–1 | `borg_item_use.rs:564` |
 | `item_use_cure_light_cut_max` | 40 | game turns of cut | 0–1000 | `borg_recover.rs:50` |
-| `item_use_second_sight` | 0 | flag | 0–1 | `borg_item_use.rs:588` |
+| `item_use_second_sight` | 0 | flag | 0–1 | `borg_item_use.rs:591` |
 | `item_use_emergency_mushroom` | 0 | flag | 0–1 | `borg_caution.rs:714` |
-| `item_use_restoration_rod` | 0 | flag | 0–1 | `borg_item_use.rs:569` |
+| `item_use_restoration_rod` | 0 | flag | 0–1 | `borg_item_use.rs:572` |
 
 The owner set the shipped value to 1. The Borg uses one item
 from the smallest eligible known stack during a quiet dungeon turn. Each
@@ -6891,10 +6891,10 @@ Word of Recall, weight 5).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_departure_free_weight` | 0 | tenths of a pound | 0–10000 | `borg_town_utility.rs:288` |
-| `town_departure_free_slots` | 0 | slots | 0–23 | `borg_town_utility.rs:286` |
-| `town_store_keep_min` | 0 | copies | 0–99 | `borg_town_utility.rs:321` |
-| `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:260` |
+| `town_departure_free_weight` | 0 | tenths of a pound | 0–10000 | `borg_town_utility.rs:314` |
+| `town_departure_free_slots` | 0 | slots | 0–23 | `borg_town_utility.rs:315` |
+| `town_store_keep_min` | 0 | copies | 0–99 | `borg_town_utility.rs:347` |
+| `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:286` |
 | `town_recall_curve_scale_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1555` |
 
 ## Word of Recall on shallow trips (#984)
@@ -6933,7 +6933,7 @@ switches below are off by default, which reproduces today's play.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:259` |
+| `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:285` |
 | `caution_recall_dl1_hold_up` | 0 | flag | 0–1 | `borg_caution.rs:9325` |
 
 ## Town Word of Recall destination (#1281)
@@ -7541,7 +7541,7 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:1729` |
 | `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:2039` |
 | `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:2040` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:4716` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:4768` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7615,7 +7615,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:4894` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:4946` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:1953` |
 
 ## Grouped monster messages (#915)
@@ -8047,11 +8047,11 @@ These are P9 candidates. The shipped settings are neutral during P8.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:326` |
-| `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:327` |
-| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:5089` |
+| `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:332` |
+| `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:333` |
+| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:5152` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1559` |
-| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:4724` |
+| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:4776` |
 | `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2011` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1424` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:260` |
