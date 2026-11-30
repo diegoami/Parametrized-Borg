@@ -9338,7 +9338,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:737` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:742` |
 
 ### Drops from clear floor (#1397)
 
@@ -9352,7 +9352,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1521` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1532` |
 
 ### Spare lanterns (#1413)
 
@@ -9617,7 +9617,7 @@ identified spares.
 |---|---:|---|---|---|
 | `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2564` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
-| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:264` |
+| `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:269` |
 
 The removal establishes the control for the paired pilot of the #1264
 redesign. [Handover](handover/2026-11-25-1265-remove-sandal-flag.md)
@@ -10249,7 +10249,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:854` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:814` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:819` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10380,3 +10380,45 @@ focused planner converts the floor to millihitpoints for its expected
 damage. Both compute landing and blow count from the same route.
 The historical Phase P2 table records the old message-feedback parameter
 at its original snapshot.
+
+## Unload spare equipment in town (#1573)
+
+With `town_unload_spares` the live town planner clears the pack's spare
+equipment at the first chance of a visit, before the arrival unload and the
+urgent purchases (`borg_town_live::unload_spare`). Before it, the gear
+cleanup (`organize_gear`) waited behind every urgent purchase, and a regular
+backup stayed in the pack whenever Home had no room. The step first runs
+that ranked cleanup (wear an upgrade, make Home room for a backup under the
+#1435 budget, release what the plan releases), then takes each pack piece of
+an equipment slot (weapons, launchers, armour, rings, amulets) still carried,
+except:
+
+- the active weapon or armour swap (`borg_junk::is_swap`);
+- the upgrade the ranked gear plan wears next, and while that upgrade waits
+  any piece that beats the worn one (`gear_plan`);
+- lights (their fuel and light reserve, #1546), diggers (the engine wields a
+  carried one to tunnel, cmd-cave.c:534-583), throwing weapons (#1200), the
+  One Ring, and a piece with an inscription of the player's own.
+
+Where it goes:
+
+| piece | first | when refused or impossible |
+|---|---|---|
+| identified, kept by the gear plan or not ranked | Home (`STORE`), while Home accepts the stack and the #1435 budget has a free gear slot and keeps it inside, with moves left | dropped |
+| identified, released whole by the gear plan | a shop that takes it, as the ranked cleanup releases it (#1448: 0 gold for a melee spare under the cap) | dropped |
+| unidentified (`needs_ident` or unaware) | the first shop that takes it (the transfer teaches its runes, store.c:532-534 and 1948-1952, 0 gold under `birth_no_selling`) | dropped |
+
+A refused deposit or sale is remembered for the visit (`sale_rejected`), so
+the next decision drops the piece. The step needs the ranked gear plan
+(`town_gear_home_backups`) and is off while the Recall-first loadout is on
+(`town_shop_overloaded` 0 or 1 with `town_loadout_power_loss`), which wears a
+lighter carried piece. Owner rule of 2026-11-30, shipped on in
+`harness/pborg.yaml` as the fix of an observed defect (RULES 28); not
+measured. 0 restores the earlier cleanup. Recorded case: Borg Cemetery
+[PR #184](https://github.com/diegoami/borg-cemetery/pull/184).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_unload_spares` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
+
+[Handover](handover/2026-11-30-1573-unload-spares.md)

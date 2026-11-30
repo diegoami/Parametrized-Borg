@@ -14,6 +14,7 @@ test_combat_heal.py
 test_town_loadout.py
 test_exploration_pack.py
 test_town_arrival_unload.py
+test_town_unload_spares.py
 test_town_recall_loadout.py
 test_cursed_spares.py
 test_junk_consumables.py
