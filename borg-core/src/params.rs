@@ -505,7 +505,7 @@ parameters! {
     restock_dl2_min_fuel => (2, "count", 0, 999, "borg_prepared.rs:1147", "Minimum fuel."),
     restock_dl2_min_food => (3, "count", 0, 999, "borg_prepared.rs:1163", "Minimum food."),
     restock_dl2_min_depth => (2, "depth", 0, 127, "borg_prepared.rs:1143", "First checked depth for the restock DL2 checks."),
-    restock_dl6_min_phase_door => (1, "count", 0, 999, "borg_prepared.rs:1135", "Minimum phase door."),
+    restock_dl6_min_phase_door => (1, "count", 0, 999, "borg_prepared.rs:1175", "Minimum phase door."),
     restock_dl6_cures_until_clevel => (30, "level", 0, 50, "borg_prepared.rs:1160", "Character level at which the cures check stops."),
     restock_dl6_min_cures => (1, "count", 0, 999, "borg_prepared.rs:1162", "Minimum cures."),
     restock_dl6_min_depth => (6, "depth", 0, 127, "borg_prepared.rs:1132", "First checked depth for the restock DL6 checks."),
@@ -3423,7 +3423,8 @@ mod tests {
             (Param::town_oil_curve_scale_percent, [100, 100, 150, 150, 100, 125, 125, 50, 100]),
             (Param::town_staple_clw, [7, 6, 5, 6, 5, 5, 6, 7, 7]),
             (Param::town_staple_csw, [6, 5, 5, 5, 5, 6, 6, 6, 6]),
-            (Param::town_staple_phase, [8, 6, 6, 6, 6, 8, 8, 11, 8]),
+            // #1606: two more full-value Phase Doors for every class.
+            (Param::town_staple_phase, [10, 8, 8, 8, 8, 10, 10, 13, 10]),
             (Param::town_staple_oil, [15, 10, 9, 8, 14, 11, 10, 6, 14]),
             (Param::town_departure_free_weight, [150, 60, 80, 90, 70, 120, 100, 110, 135]),
             (Param::town_quiver_trim_reserve, [55, 30, 40, 45, 35, 50, 60, 70, 40]),

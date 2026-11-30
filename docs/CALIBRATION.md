@@ -6062,7 +6062,7 @@ still run on their existing paths.
 | `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1147` |
 | `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1163` |
 | `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1143` |
-| `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
+| `restock_dl6_min_phase_door` | 1 | 0 (#1606) | count | 0–999 | `borg_prepared.rs:1175` |
 | `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1160` |
 | `restock_dl6_min_cures` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1162` |
 | `restock_dl6_min_depth` | 6 | 6 | depth | 0–127 | `borg_prepared.rs:1132` |
@@ -10936,6 +10936,23 @@ Shipped on as the owner's rule (RULES 28), not measured (RULES 14).
 | `junk_keep_return_supplies` | 0 | 1 | flag | 0–1 | `borg_junk.rs:96` |
 
 [Handover](handover/2026-11-30-1603-cleanup-return-guard.md)
+
+## Phase Door: valued, not required (#1606)
+
+Owner, 2026-11-30: "Let us make phase door NOT REQUIRED. Valuable, but not
+required. 0 as required, but with a somewhat better tail." Shipped values only;
+no code changes. A hypothesis, not measured (RULES 14).
+
+| Setting | Was | Now | Effect |
+|---|---|---|---|
+| `town_phase_reserve` | 3 | 0 | no Phase Door is a town requirement (#761's reserve off) |
+| `restock_dl6_min_phase_door` | 1 | 0 | no return to town for want of one from DL6 |
+| `town_staple_phase` | 6 (Warrior, Paladin, Rogue, Blackguard 8; Ranger 11) | 8 (10; 13) | two more full-value copies on the curve before the 80 percent decay |
+
+Phase Door was already outside #1556's fundamental supplies, and the depth
+gate asked for none until this change. `town_phase_max` (15, Ranger 20) still ends the curve.
+
+[Handover](handover/2026-11-30-1606-phase-door-not-required.md)
 
 ## Granite digging loops: a stale target and an endless vault dig (#1587)
 

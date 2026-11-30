@@ -541,7 +541,12 @@ borg_param_town_staple_ccw: 4
 # 0.75 and 0.8: knee Warrior, Paladin, Rogue, Blackguard 8, Ranger 11; scale
 # Warrior 42, Priest 71, Paladin 57, Rogue 71, Ranger 85, Blackguard 28). The
 # reserve (3, class values unchanged) is what keeps it there.
-borg_param_town_staple_phase: 6
+# #1606 (owner, 2026-11-30: "valuable, but not required ... 0 as required, but
+# with a somewhat better tail"; a hypothesis, not measured): with the reserve at
+# 0, two more full-value copies for every class: 6 -> 8; Warrior, Paladin, Rogue,
+# Blackguard 8 -> 10; Ranger 11 -> 13. The decay past them and town_phase_max
+# stay.
+borg_param_town_staple_phase: 8
 borg_param_town_staple_oil: 10
 borg_param_town_staple_food: 4
 borg_param_town_staple_light: 4
@@ -822,7 +827,9 @@ borg_param_restock_dl2_min_depth: 2
 borg_param_restock_dl2_min_fuel: 2
 borg_param_restock_dl2_min_food: 3
 borg_param_restock_dl6_min_depth: 6
-borg_param_restock_dl6_min_phase_door: 1
+# #1606 (owner, 2026-11-30: Phase Door "valuable, but not required"): no
+# return to town for want of a Phase Door (was 1 from DL6).
+borg_param_restock_dl6_min_phase_door: 0
 borg_param_restock_dl6_cures_until_clevel: 30
 borg_param_restock_dl6_min_cures: 1
 borg_param_restock_dl10_min_depth: 10
@@ -1514,7 +1521,10 @@ borg_param_town_invisible_spell_percent: 2
 # class overrides are gone, and the purse adds no copies to the reserve
 # (town_wealth_escape_copies 3 -> 0, below). The curve, its knee and
 # town_phase_max still value the scrolls past the reserve.
-borg_param_town_phase_reserve: 3
+# #1606 (owner, 2026-11-30: "valuable, but not required ... 0 as required"):
+# 3 -> 0. No Phase Door is a requirement; the curve and its knee (raised by two,
+# above) value every copy.
+borg_param_town_phase_reserve: 0
 # The curves stop (#1503, owner, 2026-11-29: "even if they have 100k au they stop
 # stocking up"; a hypothesis until borg-zoo measures it). The Phase Door, Word of
 # Recall and Detect Invisible curves are diminishing but never reach nothing, and
@@ -2799,7 +2809,7 @@ borg_param_prepared_deep_clevel_offset__warrior: 7
 borg_param_prepared_deep_min_clevel__warrior: 0
 borg_param_prepared_deep_max_clevel__warrior: 40
 borg_param_town_staple_clw__warrior: 7
-borg_param_town_staple_phase__warrior: 8
+borg_param_town_staple_phase__warrior: 10
 borg_param_town_staple_oil__warrior: 15
 borg_param_attack_throw_point_blank_divisor__warrior: 0
 borg_param_stair_scum_slack_steps__warrior: 4
@@ -2918,7 +2928,7 @@ borg_param_prepared_deep_clevel_offset__paladin: 9
 borg_param_prepared_deep_min_clevel__paladin: 0
 borg_param_prepared_deep_max_clevel__paladin: 42
 borg_param_town_staple_clw__paladin: 5
-borg_param_town_staple_phase__paladin: 8
+borg_param_town_staple_phase__paladin: 10
 borg_param_town_staple_oil__paladin: 11
 borg_param_attack_throw_point_blank_divisor__paladin: 0
 borg_param_explore_bfs_max_hp__paladin: 31
@@ -2943,7 +2953,7 @@ borg_param_prepared_mid_clevel_offset__rogue: 0
 borg_param_prepared_deep_clevel_offset__rogue: 12
 borg_param_prepared_deep_min_clevel__rogue: 0
 borg_param_prepared_deep_max_clevel__rogue: 45
-borg_param_town_staple_phase__rogue: 8
+borg_param_town_staple_phase__rogue: 10
 borg_param_attack_throw_point_blank_divisor__rogue: 0
 borg_param_explore_bfs_max_hp__rogue: 33
 borg_param_stair_scum_slack_steps__rogue: 3
@@ -2971,7 +2981,7 @@ borg_param_town_oil_apart__ranger: 0
 borg_param_town_ranger_arrows_max__ranger: 50
 borg_param_town_ranger_arrows_curve_scale_percent__ranger: 50
 borg_param_town_staple_clw__ranger: 7
-borg_param_town_staple_phase__ranger: 11
+borg_param_town_staple_phase__ranger: 13
 borg_param_town_staple_oil__ranger: 6
 borg_param_explore_bfs_max_hp__ranger: 41
 borg_param_stair_scum_slack_steps__ranger: 3
@@ -2994,7 +3004,7 @@ borg_param_prepared_deep_clevel_offset__blackguard: 7
 borg_param_prepared_deep_min_clevel__blackguard: 0
 borg_param_prepared_deep_max_clevel__blackguard: 40
 borg_param_town_staple_clw__blackguard: 7
-borg_param_town_staple_phase__blackguard: 8
+borg_param_town_staple_phase__blackguard: 10
 borg_param_town_staple_oil__blackguard: 14
 borg_param_attack_throw_point_blank_divisor__blackguard: 0
 borg_param_explore_bfs_max_hp__blackguard: 27
