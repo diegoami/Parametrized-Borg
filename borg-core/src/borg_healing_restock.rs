@@ -359,10 +359,6 @@ pub(crate) fn observe_town(st: &mut BorgState) {
     };
 }
 
-pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
-    purchase_among(st, None, || None)
-}
-
 /// #1620 (A1·4, A4·3): the refill replaces what the town planner chose, so it
 /// asks the planner first. `planned` is the action the planner chose: when it
 /// already takes a healing potion (a purchase or a Home withdrawal of one),
@@ -389,13 +385,8 @@ pub(crate) fn purchase_among(
         return None;
     }
     let gold = st.borg.tr(BI_GOLD);
-    let feasible = feasible();
-    town_offers(st, true)
-        .filter(|&(shop, slot, price, _)| {
-            price <= gold && feasible.as_ref().is_none_or(|list| list.contains(&(shop, slot)))
-        })
-        .min_by_key(|&(_, _, price, _)| price)
-        .map(|(shop, slot, _, _)| TownAction {
+    cheapest_offer(town_offers(st, true), gold, feasible().as_deref())
+        .map(|(shop, slot)| TownAction {
             code: if shop == BORG_HOME {
                 action::TAKE_HOME
             } else {
@@ -403,6 +394,21 @@ pub(crate) fn purchase_among(
             },
             at: [shop as i64, slot as i64, 1, 0],
         })
+}
+
+/// #1620: the cheapest of the `(shop, slot, price, copies)` offers that the
+/// gold pays and the tier leaves (`feasible`; `None` is no tier).
+fn cheapest_offer(
+    offers: impl Iterator<Item = (usize, usize, i32, i32)>,
+    gold: i32,
+    feasible: Option<&[(usize, usize)]>,
+) -> Option<(usize, usize)> {
+    offers
+        .filter(|&(shop, slot, price, _)| {
+            price <= gold && feasible.is_none_or(|list| list.contains(&(shop, slot)))
+        })
+        .min_by_key(|&(_, _, price, _)| price)
+        .map(|(shop, slot, _, _)| (shop, slot))
 }
 
 /// Whether `a` buys, or withdraws from Home, a known healing potion.
@@ -474,6 +480,17 @@ fn town_offers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_refill_takes_the_cheapest_offer_the_tier_leaves() {
+        // #1620: Cure Light Wounds (shop 4 slot 0, 20 gold) is the cheapest, but
+        // the tier left only the Cure Critical Wounds (shop 4 slot 1, 200 gold).
+        let offers = || vec![(4, 0, 20, 5), (4, 1, 200, 2)].into_iter();
+        assert_eq!(cheapest_offer(offers(), 1000, None), Some((4, 0)), "no tier: the cheapest");
+        assert_eq!(cheapest_offer(offers(), 1000, Some(&[(4, 1)])), Some((4, 1)), "the tier's offer");
+        assert_eq!(cheapest_offer(offers(), 100, Some(&[(4, 1)])), None, "which the gold does not pay");
+        assert_eq!(cheapest_offer(offers(), 1000, Some(&[])), None, "the tier leaves none");
+    }
 
     #[test]
     fn a_cleanup_leaves_the_potions_the_minimum_counts_on() {
@@ -781,7 +798,7 @@ pub(crate) mod fixture {
             .refill_cost(1)
             .expect("a regular shop has healing for sale");
         assert!(
-            purchase(st).is_none(),
+            purchase_among(st, None, || None).is_none(),
             "a potion the Borg cannot afford is never selected"
         );
         st.borg.trait_[BI_CDEPTH as usize] = 1;

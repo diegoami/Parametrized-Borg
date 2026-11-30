@@ -201,10 +201,10 @@ fn keep_restock_potions() -> bool {
 /// #1619 (A1·1, A1·3): the one predicate every pack cleanup asks before it
 /// takes `copies` of a healing potion stack: removing them would leave fewer
 /// potions than the restock minimum counts on, which would start a return to
-/// town and a buy-back (`borg_healing_restock::keeps_for_restock`). The scan
-/// that removes a stack (`borg_drop_hole`, `hole_keeps`, `borg_drop_slow`, its
-/// surplus picker `supply_surplus`, and `borg_drop_junk`) skips the candidate
-/// with its own quantity, so the pick goes on to another stack.
+/// town and a buy-back (`borg_healing_restock::keeps_for_restock`). Each scan
+/// asks it with the quantity it removes, so the pick goes on to another stack:
+/// the whole stack for `borg_drop_hole` and `hole_keeps`, one copy for
+/// `borg_drop_slow`, its surplus picker `supply_surplus` and `borg_drop_junk`.
 fn keeps_restock_copies(st: &BorgState, slot: usize, copies: i32) -> bool {
     keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, slot, copies)
 }
@@ -2278,7 +2278,7 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
             continue;
         }
         // borg-reborn-rs (#1593): as in `borg_drop_hole`.
-        if keeps_restock_copies(st, i as usize, i32::from(item.iqty)) {
+        if keeps_restock_copies(st, i as usize, 1) {
             continue;
         }
 

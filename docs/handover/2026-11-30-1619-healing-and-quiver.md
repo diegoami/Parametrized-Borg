@@ -47,7 +47,7 @@ reading; the fixes follow the issues' own fix directions.
 
 - `cargo fmt --check -p borg-reborn-rs`, `cargo clippy --workspace
   --all-targets -- -D warnings`, `cargo test --workspace --exclude borg-core`
-  and `cargo test --release -p borg-core` (1274 tests, 4 new) pass.
+  and `cargo test --release -p borg-core` (1275 tests, 5 new) pass.
 - New unit tests: the tier's weight (a carried CLW goes for the CCW only where
   weight binds), two differently marked Home stacks taking a slot each, the
   quiver's slots by units (an ordinary and an enchanted arrow are one slot) and
@@ -57,6 +57,39 @@ reading; the fixes follow the issues' own fix directions.
 - The native fixtures of CI's `engine` job on a test build
   (`test-engine.sh --fixtures`, including `HealingRestockTest`, which runs the
   refill through the native store with and without the planner) pass.
+
+### Review of the PR (MCode, on #1642 at 15e715ae)
+
+Fixed, after checking each against the code:
+
+- Finding 1 (P2): `borg_think_store`'s shop goal called the refill with no tier;
+  it now reads `healing_tier_offers` too.
+- Finding 2 (P2): `borg_drop_slow` destroys one copy but asked the predicate
+  about the whole stack (a #1593 line); it now asks about the one copy, and the
+  predicate's doc comment says which scan removes what.
+- Finding 3 (P2): `healing_tier_offers` takes the planner's weight policy
+  (`shop_overloaded() || carry cost`, not `true`), computes the tier on the
+  uncapped stock before the caps as the planner does, and counts a Home stack
+  only while it is available (aware, not moved this visit, not refused, not
+  retained gear, room).
+- Finding 6 (P3), in part: a unit test of the refill's choice
+  (`cheapest_offer`) and of the reserve weight filter (`reserve_too_heavy`).
+  Still without a unit test: `BI_QUIVER_SLOTS = reserved(st)` and the tier's
+  weight flag at `borg_town_shadow`, which need the engine; the native
+  fixtures pass but do not reach them.
+
+Not changed, with the reason:
+
+- Finding 4 (P2), Home stacks that merge: two Home stacks of one kind and one
+  note cannot both exist below the 40-unit stack limit (the store merges them),
+  so a stack each is the pack's charge for full stacks too. A same-note pair
+  appears only as two full stacks, which take two pack slots.
+- Finding 5 (P3), `BUY_FOR_HOME`: a purchase for Home leaves the carried count
+  unchanged, so it is no restock of the reserve; the refill may still replace
+  it, now only with an offer the tier leaves.
+- Finding 7: the branch name is the one this session was given; the owner asked
+  for one PR. The comparison the owner may want for #1620-#1622 is a build arm,
+  not a `borg_param_*` arm: none of the three has a switch.
 
 ### What was not checked
 
@@ -69,7 +102,7 @@ reading; the fixes follow the issues' own fix directions.
   needed to say what it does to play (RULES 14, 20).
 - `healing_tier_offers` is the planner's stock rebuilt, not the planner's own
   (`LivePlan` does not expose its tier), so it can differ from it in details
-  (the Black Market budget, the torch caps).
+  (the live ware caps, the try-on slot costs, the unsuitable kinds).
 - A3·11 does not model more than `quiver_size` entries (an eleventh stack goes
   to the pack); `Packing` has no field for the free entries, and adding one
   changes the recorded plan model.
