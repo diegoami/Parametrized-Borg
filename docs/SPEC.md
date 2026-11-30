@@ -176,7 +176,8 @@ every field.
   and CBorg for the session (#1301). The harness retains `BORG_IMPL=rust`
   and the `build/rust/` layout for the Zoo.
 - **Identity:** `BUILD_ID` holds the hashes of the build's inputs (engine
-  tree, patches, frontend, Borg sources, Cargo.lock), the binary's
+  tree, patches, frontend, Borg sources, Cargo.lock, and the embedded PBorg
+  profile and scary-monster list), the binary's
   `binary_sha256` and the implementation. A run records it.
 
 ## 4. The harness and the run contract

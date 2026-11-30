@@ -1363,6 +1363,14 @@ borg_param_light_scroll_idle_spend: 1
 # carried fuel meets the light goal. 0 = the earlier play. Not measured by the zoo.
 borg_param_light_spare_lanterns: 1
 
+# #1546: the burning torch is not swapped for another (a brighter one included), and the
+# shortest partly burnt torch is lit before a full one. 0 = the earlier play. Not measured by the zoo.
+borg_param_light_burn_partial_torches: 1
+
+# #1546: drop plain partly used torches while a better light is worn and the light left
+# meets the light goal (owner, 2026-11-29: ships on). 0 = the earlier play. Not measured by the zoo.
+borg_param_light_drop_partial_torches: 1
+
 # Dark-entry detection (#796): opt in below the spell level gate while retaining response SP.
 borg_param_light_hallway_repeat_guard: 1
 borg_param_light_detect_dark_entry: 0
@@ -1592,6 +1600,13 @@ borg_param_town_home_melee_spares: 2
 # at the owner's word (2026-11-29), not measured; 0 = the single pool and the
 # one-third supply goal.
 borg_param_town_home_slot_groups: 1
+
+# Let Home ranking retain stacks in unused slots from the other group.
+borg_param_town_home_borrow_free: 1
+
+# Transfer one gear slot to supplies at each of DL31–34, then keep 12 slots
+# in each group. 0 keeps the fixed slot budgets.
+borg_param_town_home_shift_depth_step: 1
 
 # #1417: bank the consumables the next depth gates ask the pack for (Teleportation,
 # Healing, Speed, ...) at Home from max depth 5, top them up below target and
