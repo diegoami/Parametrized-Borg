@@ -962,6 +962,11 @@ fn deposits_fit_in(mut home: Vec<borg_item>, deposits: &[(borg_item, i32)], slot
     for &(item, qty) in deposits {
         if let Some(w) = home.iter_mut().find(|w| merge(w, &item, qty)) {
             w.iqty = w.iqty.saturating_add(u8::try_from(qty).unwrap_or(u8::MAX));
+            // Re-review of #1583 at 30956b57 (P2): the merged stack takes the
+            // deposit's inscription when it has one (obj-pile.c:592,
+            // object_absorb_merge), so a later deposit inscribed otherwise
+            // needs a stack of its own.
+            if !inscription(&item).is_empty() { w.desc = item.desc; }
             continue;
         }
         if home.len() >= slots { return false; }
@@ -1006,6 +1011,26 @@ mod tests {
         assert!(deposits_fit_in(home.clone(), &pair[..1], 24, Some(1), all, merge), "either alone merges");
         assert!(!deposits_fit_in(home.clone(), &pair, 1, None, all, merge), "the native slots too");
         assert!(deposits_fit_in(home, &[(potion(1, 4), 4), (potion(1, 4), 4)], 24, Some(1), all, merge), "both merge");
+    }
+
+    #[test]
+    fn a_merged_deposit_carries_its_inscription_to_the_home_stack() {
+        // Re-review of #1583 at 30956b57 (P2): an uninscribed Home stack takes
+        // the first deposit's {a}, so a second deposit inscribed {b} no longer
+        // merges, and the full supply budget refuses its new stack.
+        let named = |text: &str, n| {
+            let mut item = borg_item { iqty: n, kind: 1, aware: true, ..crate::borg_item::blank_item() };
+            for (i, b) in text.bytes().enumerate() { item.desc[i] = b as core::ffi::c_char; }
+            item
+        };
+        let merge = |w: &borg_item, it: &borg_item, qty: i32| stackable(w, it) && i32::from(w.iqty) + qty <= 40;
+        let all = |_: &borg_item| true;
+        let home = vec![named("Potions", 10)];
+        let pair = [(named("Potions {a}", 2), 2), (named("Potions {b}", 2), 2)];
+        assert!(!deposits_fit_in(home.clone(), &pair, 24, Some(1), all, merge));
+        assert!(deposits_fit_in(home.clone(), &pair, 24, Some(2), all, merge), "a free supply stack takes it");
+        let same = [(named("Potions {a}", 2), 2), (named("Potions {a}", 2), 2)];
+        assert!(deposits_fit_in(home, &same, 24, Some(1), all, merge), "the same inscription merges");
     }
 
     #[test]
