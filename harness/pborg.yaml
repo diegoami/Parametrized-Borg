@@ -424,6 +424,21 @@ borg_param_town_device_escape_min_gold: 3000
 # (borg_black_market_max_percentage, 500 kept back) is unchanged. 0 = off.
 borg_param_town_multicure_percent: 24
 
+# The healing tiers (#1574, owner, 2026-11-29: "as long as you have the money,
+# you just buy all CCW and forget about CLW, CSW, Cure poison potions unless you
+# cannot cover your needs"). From town_ccw_only_gold gold left (the purse after
+# the urgent needs and the gold reserve, less what the Phase Door and Recall
+# reserves, food and torch fuel still cost), no Cure Light Wounds, Cure Serious Wounds or Neutralize
+# Poison is bought for the copies of the Cure Critical Wounds reserve
+# (town_prepared_ccw) that CCW the visit can acquire covers; from town_no_clw_gold,
+# no Cure Light Wounds for the copies CCW and CSW cover. The carried ones are sold
+# or dropped once the pack has no slot past the departure room. Shipped on (owner,
+# 2026-11-30: "ship it on ..., and it stays on"; then "merge with settings 1000 /
+# 2500"), an owner exception to the P9 rule that new capabilities ship off while P8
+# is open; borg-zoo measures it. 0 = off.
+borg_param_town_ccw_only_gold: 2500
+borg_param_town_no_clw_gold: 1000
+
 # P9 candidate settings (#1103), all neutral during P8. Candidate market
 # threshold: 6000 less 100 gold per character level, with a minimum of zero.
 # Urgent needs keep access under the configured Black Market spending cap.

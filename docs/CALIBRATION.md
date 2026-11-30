@@ -7899,6 +7899,46 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
   k = 1 rises at once and saturates slowly; k = 2 starts gently and is nine tenths
   of the way at four times the threshold; k = 4 is flat until about 1.5 times, then
   steep, then flat. One value for every category, the copies and the gear.
+- **`town_ccw_only_gold`** and **`town_no_clw_gold`** (#1574; gold; compiled 0,
+  **shipped 2500 and 1000** (owner, 2026-11-30: "ship it on ..., and it stays on",
+  then "merge with settings 1000 / 2500"); per class with `@<class>`). The healing tiers. Cure Critical
+  Wounds (object.txt: cost 200, heal 60, cures blindness, cuts, poison, stun,
+  amnesia, confusion) covers Cure Serious Wounds (70: heal 40, blindness, cuts,
+  confusion), Cure Light Wounds (20: heal 20, blindness, cuts and confusion
+  reduced) and Neutralize Poison (75).
+  - **Gold left:** `Budget::gold` (the purse after the urgent needs and the gold
+    reserve) less what the basics still lack after the urgent purchases, at the
+    cheapest shop: the Phase Door and Recall reserves, the trip's food
+    (`borg_town_food_trip` rations against `BI_FOOD`), and the light's fuel to
+    `fuel_goal` (torches for a lit torch, Flasks of Oil for a lantern).
+  - **Reserve:** the prepared Cure Critical Wounds row's target in copies
+    (`town_prepared_ccw` plus the purse's extra copies), at least one.
+  - **Covered copies:** carried, plus what the visit can acquire cheapest first
+    under the solver's limits: the gold left, the Black Market's own budget, the
+    weight and pack slots past the departure room (a new stack opens a slot), and,
+    for the Home's copies, a Home move left (`acquirable`). `exploration_restock`
+    counts without the weight allowance, which it buys past.
+  - **Covered:** from `town_ccw_only_gold`, CCW alone; from `town_no_clw_gold`, CCW
+    and CSW. When covered, the lesser kinds (CSW, CLW and Neutralize Poison; from
+    `town_no_clw_gold` only CLW) are not bought, at a shop or from the Home.
+  - **Carried copies** (owner: "only if there are spare slots, otherwise discard"):
+    the fewest carried lesser stacks go whose slots and weight let the replacement
+    fit past the departure room, any of them (not only the first in order), the least
+    worth first among as many (CLW, Neutralize Poison, CSW); with room to spare, none. They are marked `home_unwanted` and are the first
+    pack disposal, sold or dropped. When no number of them makes the replacement fit,
+    the reserve counts as not covered.
+  - **Not covered:** nothing carried goes, and the lesser kinds keep the copies of
+    the first plan that fills the most of the reserve on today's room (CCW, then CSW,
+    then CLW; CSW then CLW; CLW alone), on the offers that plan acquires. When the
+    chosen plan has no CCW, no CCW is taken either, so a Home withdrawal cannot fill
+    the room first. Each Home stack withdrawn counts one of the visit's Home moves
+    (`town_home_max_moves`).
+  - The allowances are on the candidates, and on a Home stack's `home_room` carry,
+    which a withdrawal does not exceed; both are in the plan record, so a replay sees
+    the tier. An urgent purchase keeps its copies. `exploration_restock` drops the
+    offers it would refuse before the tier, and counts without the weight allowance.
+    A hypothesis, not measured.
+
 - **`town_multicure_percent`** (#1504; compiled 0, **shipped 24**; per class
   with `@<class>`). Above 0 a Rod or Staff of Curing or of Healing, or a Mushroom of Fast Recovery or Clear Mind (the
   wares the core uses; not a Staff of Cure Light Wounds or Second Sight, which it never uses), that answers several
@@ -7982,6 +8022,8 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 | `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2581` |
 | `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:2576` |
 | `town_multicure_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2048` |
+| `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2696` |
+| `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2697` |
 | `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1955` |
 | `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:1956` |
 | `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:1956` |

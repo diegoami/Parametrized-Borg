@@ -671,6 +671,17 @@ pub(crate) fn moves_left(st: &BorgState) -> bool {
     !exhausted(st, &budget, &st.think.town_live.home_budget)
 }
 
+/// borg-reborn-rs (#1574, review of 24a9dbdc, P2, 2): the Home moves the visit has
+/// left under `town_home_max_moves` (i32::MAX with no limit), so a count can charge one
+/// move per Home stack it withdraws.
+pub(crate) fn moves_remaining(st: &BorgState) -> i32 {
+    if !enabled() { return i32::MAX; }
+    let budget = Budget::of(st.borg.tr(BI_MAXDEPTH));
+    if budget.max_moves == 0 { return i32::MAX; }
+    let used = st.think.town_live.home_budget.evictions() + crate::borg_town_live::home_moves_count(st);
+    i32::try_from(budget.max_moves.saturating_sub(used)).unwrap_or(i32::MAX)
+}
+
 /// #1443: of the incumbents newly put outside, only `remaining` (the lowest
 /// valued first) leave; the others stay inside for the visit.
 pub(crate) fn limit_evictions(entries: &[Entry], fresh: &[usize], placed: &mut Placement, remaining: usize) {
