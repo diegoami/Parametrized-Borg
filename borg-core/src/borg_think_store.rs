@@ -222,7 +222,7 @@ fn borg_choose_shop_inner(st: &mut BorgState) -> bool {
         return true;
     }
 
-    if let Some(a) = crate::borg_healing_restock::purchase(st) {
+    if let Some(a) = crate::borg_healing_restock::purchase_among(st, None, || crate::borg_town_live::healing_tier_offers(st)) {
         clear_shop_goal(st);
         // Buying can identify a carried potion before the normal sale.
         if crate::borg_healing_restock::carries_unknown_potion(st) && choose_shop_sale(st) {

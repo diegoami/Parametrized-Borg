@@ -255,7 +255,8 @@ borg_param_town_store_only_overweight: 1
 # for the switch's 0.
 
 borg_param_town_departure_free_weight: 100
-borg_param_town_departure_free_slots: 2
+# #1537: keep the weight buffer and Recall allowance. No fixed pack-slot target.
+borg_param_town_departure_free_slots: 0
 # #1168, #1199: plain shots to keep when trimming the quiver in town.
 # A reserve of 0 disables trimming. Class exceptions are below.
 borg_param_town_quiver_trim_reserve: 40
@@ -1075,6 +1076,16 @@ borg_param_messages_player_not_pain: 0
 # it, so TERROR alone at base 110 is modelled 125 at 0 and 130 at 1 against
 # the engine's 120 (docs/CALIBRATION.md, #1033).
 borg_param_trait_speed_timed: 0
+
+# #1623: borg_danger added +10 for temp.fast on top of a BI_SPEED that already
+# carries an active haste (the timer, borg_trait.rs), so at base 110 a hasted
+# Borg was priced 130, not the engine's 120: the monsters' window per Borg
+# action shrank from five game turns to four, and a potion could pass the
+# survival gate on one attack fewer. At 1 the +10 stays only for a simulated
+# new haste (borg_fight_defend's probe) and for a durable try-on. A fix of a
+# miscalculation (unit-tested, not observed in a game), shipped on (RULES 28),
+# not measured; 0 = C.
+borg_param_danger_haste_counted_once: 1
 
 # Kill the dangerous town monsters on sight (#619, owner): once the town is
 # not scary (the scary list's level per monster and class decides that), a
@@ -2469,6 +2480,25 @@ borg_param_junk_keep_restock_potions: 1
 # when the window has passed, or at a new maximum depth. The loop of #1593 came
 # round every 1500 to 2500 game turns. 0 = no check. Needs restock_healing.
 borg_param_restock_healing_repeat_turns: 5000
+# #1625: a healing return with no route (no reachable up staircase, no Recall)
+# owned the level-exit decision: borg_leave_level returned the failed route
+# search before any ordinary exit choice, in every caller (a Ranger "Going to
+# town" 226 times, #935, is the suspected case; source-traced, not reproduced).
+# At 1 the failure leaves the exit to the ordinary choice, which carries the
+# healing need itself: it climbs, or explores for up stairs and dives (a
+# descent is held while rising, #483). It raises no town flag and reads no
+# Recall (follow_return has, with the flight-survival gate). A fix of a loop,
+# shipped on (RULES 28), not measured; 0 = the earlier play. Needs
+# restock_healing.
+borg_param_restock_return_route_fallback: 1
+# #1626: the dungeon quiver dump and the make-way drop of a covered stack (#1556)
+# dropped where the Borg stood, on a trap, a glyph or a pile too, where the
+# stack scatters (it is not under the Borg, so it is not ignored there) and the
+# walk picks it up again into the quiver or the freed slot. At 1 they step to
+# clear floor first, as the other ignored drops do (#1397, #1549). A fix of a
+# defect found by tracing the engine (the recorded dump itself landed), shipped
+# on (RULES 28), not measured; 0 = the earlier play.
+borg_param_junk_clear_floor_quiver_makeway: 1
 # #1597 (owner, 2026-11-30: "apply the same logic of removing duplicates and
 # leave staples"): the dungeon cleanups no longer hold for town a reserve stack
 # whose every capability another carried stack that can act now also supplies

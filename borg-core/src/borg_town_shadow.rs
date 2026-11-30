@@ -962,7 +962,10 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     // owner, 2026-11-30, "only if there are spare slots, otherwise discard") sold or
     // dropped. A Home stack of a capped kind carries only its allowance. The kit and
     // the candidates are the record's, so a replay sees the tier.
-    let tier = crate::borg_town_capability::cure_tier(st, &stock, &budget, &trip, overloaded_shopping);
+    // #1621 (A4·1): the weight does not bind where the solve does not limit it
+    // (`tier_weight_unlimited`).
+    let tier = crate::borg_town_capability::cure_tier(
+        st, &stock, &budget, &trip, crate::borg_town_live::tier_weight_unlimited());
     if tier.any() {
         let urgent: Vec<usize> = budget.urgent.iter().map(|purchase| purchase.candidate).collect();
         crate::borg_town_capability::tier_kit(st, &stock, &tier, &mut kit);

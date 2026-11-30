@@ -6882,7 +6882,8 @@ Word of Recall, weight 5).
 
 - **`town_departure_free_weight`** (compiled 0, common profile 50: 5 lb,
   with class overrides in [#1256](#town-arrival-unloading-and-weight-limited-shopping-1256)) and
-  **`town_departure_free_slots`** (compiled 0, **shipped 2**). The planner
+  **`town_departure_free_slots`** (compiled 0, originally shipped 2,
+  **shipped 0** since #1537). The planner
   (`dispositions`, `borg_town_utility.rs`) stores at the Home until this
   room is free under the allowance, plus the room the Recall reserve still
   needs (`recall_room`, `borg_town_capability.rs`: the copies short of
@@ -6891,7 +6892,7 @@ Word of Recall, weight 5).
   withdrawals leave the departure room free, so the scroll fits on top of
   it. Short of slots, whole stacks go, lowest keep value per weight first.
   Each departure notes "# Town departure room: weight W free (keep T),
-  slots S free (keep 2)" once a visit.
+  slots S free (keep N)" once a visit.
 - **`town_store_keep_min`** (compiled 0, **shipped 3**; owner: "prefer
   objects that they have an abundance of, typically healing potions and
   phase doors, ideally we want to have variety in the backpack"). Short of
@@ -10975,3 +10976,76 @@ Both ship on in `harness/pborg.yaml`, fixes of loops rather than tunings.
 | `vault_dig_max_commands` | 0 | 10 | count | 0–1000 | `borg_flow_misc.rs:129` |
 
 [Handover](handover/2026-11-30-1587-granite-dig-loops.md)
+
+## Findings of Astra's audits: haste in danger, a healing return with no route, the quiver and make-way drops (#1623, #1625, #1626)
+
+Three source-traced findings of the audits (#1609, #1613, #1603), each a
+parameter that ships on (RULES 28; **not measured**, none of them reproduced in
+a recorded game). The earlier play stays at 0.
+
+**#1623, an active haste counted twice.** `BI_SPEED` already carries the
+timed haste (`borg_trait.rs`: +10 for FAST or SPRINT at either
+`trait_speed_timed`, +10 for TERROR when it is on), and `borg_danger` added
+10 more whenever `temp.fast` was set, which the timer sets (and, with
+`trait_timed_sync`, keeps). At base 110 a hasted Borg was priced 130, where the
+engine's speed is 120 (`player-calcs.c:2176-2181`): one Borg action gave the
+monsters four game turns, not five, so a reply of 8 tenths of an attack
+rounded up to one attack instead of 11 tenths rounding up to two, and a potion
+could pass the survival gate on one attack fewer. With
+`danger_haste_counted_once` the +10 stays only when `BI_SPEED` does not carry
+the haste: a simulated new haste (`borg_fight_defend.rs` sets `temp.fast` for
+one probe, with no timer) and a durable try-on (`borg_town_carry::durable`
+leaves the timer out of `BI_SPEED`). TERROR alone under C's +5
+(`trait_speed_timed` 0) is left as it was (the residual in
+`trait_speed_timed`). The audit's other direction, reading
+`engine::player_combat_speed()` for the actual fight, would also price speed
+from equipment the trait already counts; it is not taken. Unit test
+`an_active_haste_is_priced_once` (energy 20 against 30, windows 5 against 4).
+
+**#1625, a healing return with no route.** `borg_leave_level` returned
+`follow_return`'s result before any ordinary exit choice. With no reachable
+up stair and no Recall that result is false in every caller, so the bored and
+exhausted-exploration callers never reached the ordinary choice (rise by other
+stairs, recall, explore for up stairs, or a dive held while rising), and the
+next think searched again. With `restock_return_route_fallback` a false
+`follow_return` (not while a Recall is read) falls through to the ordinary
+choice, which carries the healing need itself (review of #1645): it climbs
+(no power dive overrides that: the two that come later, for a dead Morgoth
+and for a Borg ready for DL99, are skipped for it), and when no up stair can
+be reached it explores for up stairs and dives (held while rising, #483, and
+past `caution_rising_explore_ticks` not held), as for any other need to go
+up. It
+raises no town flag (`goal.rising`) for it, so the flag cannot outlive a
+restored reserve (`rising_to_town` already counts the return), and it reads
+no Recall: `follow_return` has, with the flight-survival gate (#758), and the
+ordinary arms would skip it. `borg_must_return_to_town` leaves the healing
+reason out while the choice stands in for the return. The ordinary choice's
+other rising reasons are untouched. Suspected mechanism of #935 (a Ranger
+"Going to town" 226 times); not reproduced. The audit's second suggestion, to
+retry the route only when the map, the healing or the Recall changes, is not
+done: the search stays one per think, as the ordinary choice's own does.
+Native fixture: `HealingRestockTest.test_failed_return_route_leaves_the_exit_to_the_ordinary_choice`
+(on and off, a wall blocks the only staircase).
+
+**#1626, a drop that can be picked up again.** `borg_dump_quiver` and the
+make-way drop of `borg_drop_hole` (#1556) drop where the Borg stands on plain
+floor, a trap, a glyph or a pile included; the drop is ignored where it lands,
+so a scattered stack (`obj-pile.c:drop_find_grid` skips a trap grid, its own
+start too) is not ignored and `pickup_always` takes it back on the next
+crossing. With `junk_clear_floor_quiver_makeway` both step to clear floor
+first (`step_to_drop_floor`, as #1397 and #1549 did for the other drops). A
+step is an action taken; with no clear grid the drop waits. Native fixture:
+`CursedSparesTest.test_quiver_dump_steps_off_a_glyph_first` (on and off, clear
+floor and a glyph). The make-way branch shares the helper
+(`clear_floor_before_drop`) but has no native case of its own: its candidate
+needs a full pack, a Rod and a Staff of Curing, and a missing fundamental.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `danger_haste_counted_once` | 0 | 1 | flag | 0–1 | `borg_danger.rs:2108` |
+| `restock_return_route_fallback` | 0 | 1 | flag | 0–1 | `borg_healing_restock.rs:313` |
+| `junk_clear_floor_quiver_makeway` | 0 | 1 | flag | 0–1 | `borg_junk.rs:727` |
+
+[Handover #1623](handover/2026-11-30-1623-haste-counted-once.md) ·
+[#1625](handover/2026-11-30-1625-healing-return-no-route.md) ·
+[#1626](handover/2026-11-30-1626-quiver-makeway-clear-floor.md)

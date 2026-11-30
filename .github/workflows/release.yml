@@ -436,6 +436,10 @@ jobs:
       - run: |
           ldd build/rust/game/angband.exe
           ! ldd build/rust/game/angband.exe | grep -i '/ucrt64/'
+      - name: Check the executable's Windows icon group
+        run: |
+          objdump -p build/rust/game/angband.exe > icon-resources.txt
+          grep -E '^[[:xdigit:]]+   Entry: ID: 0x00000e,' icon-resources.txt
       - uses: actions/download-artifact@v4
         with:
           name: release-docs

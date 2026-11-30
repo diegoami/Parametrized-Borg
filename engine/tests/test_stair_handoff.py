@@ -303,7 +303,7 @@ class EmergencyStairHandoffTest(unittest.TestCase):
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class HealingRestockTest(unittest.TestCase):
-    def run_case(self, case, depth, live=True):
+    def run_case(self, case, depth, live=True, settings=None):
         with tempfile.TemporaryDirectory(prefix="healing-restock-") as directory:
             paths = {name: Path(directory) / name for name in ("user", "save", "archive", "panic", "scores")}
             for path in paths.values():
@@ -315,6 +315,7 @@ class HealingRestockTest(unittest.TestCase):
             shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
             env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
             env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF=f"healing-restock-{case}")
+            env.update(settings or {})
             if case.startswith("town"):
                 # Isolate purchase execution from the unrelated town-monster flight.
                 env.update(BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1",
@@ -334,6 +335,12 @@ class HealingRestockTest(unittest.TestCase):
 
     def test_shallow_depletion_blocked_route_and_retry_funding(self):
         self.run_case("dungeon", 2)
+
+    def test_failed_return_route_leaves_the_exit_to_the_ordinary_choice(self):
+        # #1625: the fixture reads the setting and asserts either outcome.
+        for value in ("1", "0"):
+            with self.subTest(restock_return_route_fallback=value):
+                self.run_case("dungeon", 2, settings={"BORG_PARAM_RESTOCK_RETURN_ROUTE_FALLBACK": value})
 
     def test_short_reserve_returns_while_one_potion_remains(self):
         self.run_case("short", 2)

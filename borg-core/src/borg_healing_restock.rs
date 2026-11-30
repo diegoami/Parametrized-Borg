@@ -39,6 +39,10 @@ pub(crate) struct Restock {
     /// #1593: the game turn and the maximum depth when the last visit for
     /// healing restocked.
     last_return: Option<(i32, i32)>,
+    /// #1625: the ordinary exit choice is running for a healing return that
+    /// found no route (`borg_must_return_to_town` leaves the healing reason to
+    /// the choice itself, so that it does not raise the town flag for it).
+    ordinary_exit: bool,
 }
 
 #[derive(Default)]
@@ -293,6 +297,22 @@ pub(crate) fn deferred(st: &BorgState) -> bool {
     matches!(st.think_dungeon.healing_restock.phase, Phase::Deferred | Phase::Held)
 }
 
+/// #1625: the ordinary exit choice runs for the healing return
+/// ([`set_ordinary_exit`]).
+pub(crate) fn ordinary_exit(st: &BorgState) -> bool {
+    st.think_dungeon.healing_restock.ordinary_exit
+}
+
+pub(crate) fn set_ordinary_exit(st: &mut BorgState, on: bool) {
+    st.think_dungeon.healing_restock.ordinary_exit = on;
+}
+
+/// #1625: whether a healing return that found no route leaves the level-exit
+/// decision to the ordinary choice (`restock_return_route_fallback`).
+pub(crate) fn route_fallback() -> bool {
+    value(Param::restock_return_route_fallback) != 0
+}
+
 pub(crate) fn follow_return(st: &mut BorgState) -> bool {
     let attempt = (st.borg.time.level, st.borg.time.now);
     if st
@@ -359,7 +379,19 @@ pub(crate) fn observe_town(st: &mut BorgState) {
     };
 }
 
-pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
+/// #1620 (A1·4, A4·3): the refill replaces what the town planner chose, so it
+/// asks the planner first. `planned` is the action the planner chose: when it
+/// already takes a healing potion (a purchase or a Home withdrawal of one),
+/// the planner is restocking and keeps its choice (`None`), so the refill never
+/// swaps the Cure Critical Wounds it picked for the Cure Light Wounds the
+/// healing tier had just excluded. Otherwise `feasible` (read only when a
+/// refill is due) lists the `(shop, slot)` offers the tier leaves, and the
+/// cheapest of those is taken; `None` there is no tier, every offer.
+pub(crate) fn purchase_among(
+    st: &BorgState,
+    planned: Option<TownAction>,
+    feasible: impl FnOnce() -> Option<Vec<(usize, usize)>>,
+) -> Option<TownAction> {
     if st.borg.tr(BI_CDEPTH) != 0
         || !enabled(st)
         || st.think_dungeon.healing_restock.phase != Phase::Shopping
@@ -368,14 +400,13 @@ pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
         || st.borg.tr(BI_ISCUT) != 0
         || st.borg.tr(BI_ISPOISONED) != 0
         || carried_potions(st) >= minimum()
+        || planned.is_some_and(|a| takes_healing(st, a))
     {
         return None;
     }
     let gold = st.borg.tr(BI_GOLD);
-    town_offers(st, true)
-        .filter(|&(_, _, price, _)| price <= gold)
-        .min_by_key(|&(_, _, price, _)| price)
-        .map(|(shop, slot, _, _)| TownAction {
+    cheapest_offer(town_offers(st, true), gold, feasible().as_deref())
+        .map(|(shop, slot)| TownAction {
             code: if shop == BORG_HOME {
                 action::TAKE_HOME
             } else {
@@ -383,6 +414,36 @@ pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
             },
             at: [shop as i64, slot as i64, 1, 0],
         })
+}
+
+/// #1620: the cheapest of the `(shop, slot, price, copies)` offers that the
+/// gold pays and the tier leaves (`feasible`; `None` is no tier).
+fn cheapest_offer(
+    offers: impl Iterator<Item = (usize, usize, i32, i32)>,
+    gold: i32,
+    feasible: Option<&[(usize, usize)]>,
+) -> Option<(usize, usize)> {
+    offers
+        .filter(|&(shop, slot, price, _)| {
+            price <= gold && feasible.is_none_or(|list| list.contains(&(shop, slot)))
+        })
+        .min_by_key(|&(_, _, price, _)| price)
+        .map(|(shop, slot, _, _)| (shop, slot))
+}
+
+/// Whether `a` buys, or withdraws from Home, a known healing potion.
+fn takes_healing(st: &BorgState, a: TownAction) -> bool {
+    let shop = match a.code {
+        action::BUY => a.at[0],
+        action::TAKE_HOME => BORG_HOME as i64,
+        _ => return false,
+    };
+    usize::try_from(shop)
+        .ok()
+        .and_then(|shop| st.store.shops.get(shop))
+        .zip(usize::try_from(a.at[1]).ok())
+        .and_then(|(stock, slot)| stock.ware.get(slot))
+        .is_some_and(|item| healing_potion(st, item))
 }
 
 /// Quotes of known healing potions from ordinary stores and Home. The
@@ -404,6 +465,17 @@ fn town_offers(
                 .enumerate()
                 .filter_map(move |(slot, item)| {
                     if !healing_potion(st, item) || (shop == BORG_HOME && !item.aware) {
+                        return None;
+                    }
+                    // #1620 (A1·5): a Home potion goes through the ordinary Home
+                    // move checks: not the stack this visit stored (the planner's
+                    // ledger), not one the Home budget has put outside, and no
+                    // withdrawal once the visit's moves are spent.
+                    if shop == BORG_HOME
+                        && (crate::borg_town_live::home_moved(st, item, true)
+                            || crate::borg_town_home_budget::outside(st, item)
+                            || !crate::borg_town_home_budget::moves_left(st))
+                    {
                         return None;
                     }
                     let offer = native.get(slot)?;
@@ -428,6 +500,17 @@ fn town_offers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_refill_takes_the_cheapest_offer_the_tier_leaves() {
+        // #1620: Cure Light Wounds (shop 4 slot 0, 20 gold) is the cheapest, but
+        // the tier left only the Cure Critical Wounds (shop 4 slot 1, 200 gold).
+        let offers = || vec![(4, 0, 20, 5), (4, 1, 200, 2)].into_iter();
+        assert_eq!(cheapest_offer(offers(), 1000, None), Some((4, 0)), "no tier: the cheapest");
+        assert_eq!(cheapest_offer(offers(), 1000, Some(&[(4, 1)])), Some((4, 1)), "the tier's offer");
+        assert_eq!(cheapest_offer(offers(), 100, Some(&[(4, 1)])), None, "which the gold does not pay");
+        assert_eq!(cheapest_offer(offers(), 1000, Some(&[])), None, "the tier leaves none");
+    }
 
     #[test]
     fn a_cleanup_leaves_the_potions_the_minimum_counts_on() {
@@ -662,14 +745,26 @@ pub(crate) mod fixture {
         assert_eq!(return_requirement(st), Some((i32::from(low), 2)));
         assert!(st.rising_to_town());
         assert!(crate::borg_prepared::borg_must_return_to_town(st).is_some());
+        st.borg.stair_less = false;
         assert!(
             !borg_leave_level(st, false),
             "a wall blocks the only staircase"
         );
+        // #1625: the ordinary exit choice ("Looking for up stairs") runs after
+        // the failed route, or does not with the setting off (the earlier play).
+        let fallback = route_fallback();
+        assert!(!st.borg.goal.rising, "the ordinary choice raises no town flag for the healing return");
+        assert!(!ordinary_exit(st));
+        assert_eq!(
+            st.borg.stair_less, fallback,
+            "the failed return leaves the exit to the ordinary choice only with the setting on"
+        );
+        st.borg.stair_less = false;
         assert!(
             !borg_leave_level(st, true),
             "a later call in the same think does not retry"
         );
+        assert_eq!(st.borg.stair_less, fallback, "the later callers choose an exit too");
         assert!(st.io.queued_keys().is_empty());
 
         arrive(st, start, up);
@@ -735,7 +830,7 @@ pub(crate) mod fixture {
             .refill_cost(1)
             .expect("a regular shop has healing for sale");
         assert!(
-            purchase(st).is_none(),
+            purchase_among(st, None, || None).is_none(),
             "a potion the Borg cannot afford is never selected"
         );
         st.borg.trait_[BI_CDEPTH as usize] = 1;

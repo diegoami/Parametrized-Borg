@@ -1132,6 +1132,13 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
         made_way: pair, speed_group: std::mem::take(&mut utility.speed_group), speed_moves: std::mem::take(&mut utility.speed_moves) }
 }
 
+/// #1621 (A4·22): a reserve copy of `weight` is too heavy for the allowance.
+/// With the carry cost the main solve has no weight limit (the load is priced,
+/// `step`), and neither has this pick.
+fn reserve_too_heavy(input: &StepInput, weight: i64) -> bool {
+    !(input.carry.is_some() && input.utility) && weight > input.limits.weight
+}
+
 /// Reserve purchases use the ordinary purse and Black Market cap. They are
 /// considered after supplies for this trip and require real temporary room.
 fn reserve_purchase(input: &StepInput, candidates: &[Candidate], gold: i64, dispositions: &[Disposition]) -> Option<usize> {
@@ -1141,7 +1148,7 @@ fn reserve_purchase(input: &StepInput, candidates: &[Candidate], gold: i64, disp
     candidates.iter().enumerate().filter_map(|(i, c)| {
         let price = i64::from(c.price);
         if c.shop >= 7 || c.qty == 0 || price <= 0 || price > gold
-            || i64::from(c.weight) > input.limits.weight
+            || reserve_too_heavy(input, i64::from(c.weight))
             || !crate::borg_town_budget::urgent_market_allows(
                 c, gold, input.black_market_reserve, input.black_market_percentage)
         {
@@ -2016,6 +2023,12 @@ mod tests {
         input.limits.pack_slots = 1;
         input.limits.weight = 29;
         assert_eq!(step(&input).home_purchase, None);
+        // #1621 (A4·22): with the carry cost the weight allowance does not block
+        // the reserve (the load is priced), without it the copy is too heavy.
+        assert!(input.utility && reserve_too_heavy(&input, 30));
+        input.carry = Some(crate::borg_town_carry::Carry::default());
+        assert!(!reserve_too_heavy(&input, 30), "the carry cost prices the load");
+        input.carry = None;
         input.limits.weight = 30;
         input.black_market_percentage = 0;
         assert_eq!(step(&input).home_purchase, None);

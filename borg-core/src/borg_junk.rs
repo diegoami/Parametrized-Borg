@@ -198,6 +198,17 @@ fn keep_restock_potions() -> bool {
     crate::params::value(crate::params::Param::junk_keep_restock_potions) != 0
 }
 
+/// #1619 (A1·1, A1·3): the one predicate every pack cleanup asks before it
+/// takes `copies` of a healing potion stack: removing them would leave fewer
+/// potions than the restock minimum counts on, which would start a return to
+/// town and a buy-back (`borg_healing_restock::keeps_for_restock`). Each scan
+/// asks it with the quantity it removes, so the pick goes on to another stack:
+/// the whole stack for `borg_drop_hole` and `hole_keeps`, one copy for
+/// `borg_drop_slow`, its surplus picker `supply_surplus` and `borg_drop_junk`.
+fn keeps_restock_copies(st: &BorgState, slot: usize, copies: i32) -> bool {
+    keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, slot, copies)
+}
+
 /// `OPT(player, birth_randarts)`
 fn randarts() -> bool {
     engine::player_opt(OPT_birth_randarts)
@@ -710,6 +721,15 @@ pub(crate) fn borg_dispose_cursed_spare(st: &mut BorgState) -> Option<CursedSpar
     Some(CursedSpareAction::Drop)
 }
 
+/// #1626: `step_to_drop_floor` for the quiver dump and the make-way drop,
+/// when `junk_clear_floor_quiver_makeway` is on; `None` (drop here) when off.
+fn clear_floor_before_drop(st: &mut BorgState) -> Option<bool> {
+    if crate::params::value(crate::params::Param::junk_clear_floor_quiver_makeway) == 0 {
+        return None;
+    }
+    step_to_drop_floor(st)
+}
+
 fn drop_ignored_pack_stack(st: &mut BorgState, slot: i32) {
     borg_keypress(st, key(b'{'));
     borg_keypress(st, letter(slot));
@@ -973,6 +993,12 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
                 return None;
             }
             if ccw_spare.is_some_and(|spare| spare < 1) && is_ccw(slot) || refused(slot) {
+                return None;
+            }
+            // #1619 (A1·1): in the dungeon one copy leaves, and a healing
+            // potion the restock minimum counts on is not that copy: the
+            // pick goes on to another stack instead of starting a return.
+            if st.borg.tr(BI_CDEPTH) != 0 && keeps_restock_copies(st, slot, 1) {
                 return None;
             }
             let (excess, target) = supplies.discard_surplus(st, slot)?;
@@ -1288,6 +1314,90 @@ pub(crate) fn check_cursed_spares(st: &mut BorgState) -> ! {
     std::process::exit(0);
 }
 
+/// #1626: the dungeon quiver dump on plain floor with a glyph underfoot
+/// steps to the one clear grid next to it first (`junk_clear_floor_quiver_makeway`
+/// on), or drops where it stands (off, the earlier play); on clear floor it
+/// drops at once either way.
+#[cfg(feature = "test-cursed-spares")]
+pub(crate) fn check_quiver_dump_floor(st: &mut BorgState) -> ! {
+    use crate::borg_io::borg_flush;
+    use crate::headers::list_terrain_h::FEAT_GRANITE;
+
+    let on = crate::params::value(crate::params::Param::junk_clear_floor_quiver_makeway) != 0;
+    let (x, y) = (st.borg.c.x, st.borg.c.y);
+    st.borg.goal.recalling = 0;
+    st.borg.trait_[BI_CDEPTH as usize] = 1;
+    st.borg.trait_[BI_CURHP as usize] = 100;
+    st.borg.trait_[BI_MAXHP as usize] = 100;
+    st.borg.trait_[BI_ISHUNGRY as usize] = 0;
+    st.borg.trait_[BI_ISWEAK as usize] = 0;
+    st.borg.trait_[BI_ISCONFUSED as usize] = 0;
+    st.borg.trait_[BI_AMMO_TVAL as usize] = TV_ARROW as i32;
+    st.borg.antibounce_count = 0;
+    st.borg.time.level = st.borg.time.now;
+    st.items.items.fill(crate::borg_item::blank_item());
+    // Wrong-launcher ammo with bonuses, in the first quiver slot.
+    let slot = quiver_start();
+    st.items.items[slot as usize] = borg_item { tval: TV_SHOT as u8, iqty: 27, to_h: 1, to_d: 2,
+        aware: true, ..crate::borg_item::blank_item() };
+    st.kills.cnt = 0;
+    st.kills.nxt = 1;
+    st.danger = Default::default();
+
+    // Granite on every side, but the first direction's grid: plain, in view.
+    let first = |direction: usize| (x + i32::from(engine::ddx_ddd(direction)), y + i32::from(engine::ddy_ddd(direction)));
+    for direction in 0..8 {
+        let (nx, ny) = first(direction);
+        let grid = st.cave.grid_mut(nx, ny);
+        grid.feat = FEAT_GRANITE as u8;
+        grid.info = 0;
+        grid.kill = 0;
+    }
+    let (cx, cy) = first(0);
+    let clear = st.cave.grid_mut(cx, cy);
+    clear.feat = FEAT_FLOOR as u8;
+    clear.trap = false;
+    clear.glyph = false;
+    clear.info |= crate::borg_cave_view::BORG_VIEW;
+    st.cave.grid_mut(x, y).feat = FEAT_FLOOR as u8;
+    st.cave.grid_mut(x, y).trap = false;
+
+    let dump = {
+        let mut keys = vec![u32::from(b'{'), u32::from(b'|'), digit(0)];
+        keys.extend(b"borg ignore".iter().copied().map(u32::from));
+        keys.extend([KC_ENTER, u32::from(b'd'), u32::from(b'|'), digit(0), u32::from(b'*'), KC_ENTER]);
+        keys
+    };
+
+    // Clear floor underfoot: dropped at once, as before.
+    st.cave.grid_mut(x, y).glyph = false;
+    assert!(borg_dump_quiver(st));
+    assert_eq!(st.io.queued_keys(), dump, "clear floor: the dump is queued where the Borg stands");
+    borg_flush(st);
+    st.borg.antibounce_count = 0;
+
+    // A glyph underfoot scatters a drop (obj-pile.c:drop_find_grid).
+    st.cave.grid_mut(x, y).glyph = true;
+    assert!(borg_dump_quiver(st));
+    if on {
+        assert_eq!(st.io.queued_keys(), [digit(i32::from(engine::ddd(0)))],
+            "a glyph underfoot: step to the clear grid first, no inscription or drop");
+    } else {
+        assert_eq!(st.io.queued_keys(), dump, "setting off: dropped on the glyph, as before");
+    }
+    borg_flush(st);
+    st.borg.antibounce_count = 0;
+
+    // No clear grid next to the glyph: with the setting on nothing is dropped.
+    st.cave.grid_mut(cx, cy).feat = FEAT_GRANITE as u8;
+    if on {
+        assert!(!borg_dump_quiver(st), "no clear grid: wait");
+        assert!(st.io.queued_keys().is_empty());
+    }
+    println!("#1626 quiver dump floor passed: {}", if on { "on" } else { "off" });
+    std::process::exit(0);
+}
+
 #[cfg(feature = "test-cursed-spares")]
 pub(crate) fn check_cursed_lantern_in_game(st: &mut BorgState) {
     #[derive(Clone, Copy)]
@@ -1404,6 +1514,12 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
         }
 
         if reserves.as_ref().is_some_and(|m| m.keeps_exploration_supply(i as usize, item.iqty)) {
+            continue;
+        }
+
+        // #1619 (A1·3): the scan destroys one copy; not one the restock
+        // minimum counts on (as the other dungeon cleanups).
+        if keeps_restock_copies(st, i as usize, 1) {
             continue;
         }
 
@@ -1888,7 +2004,7 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         }
         // borg-reborn-rs (#1593): the healing potions the restock minimum counts on
         // are never the slot this cleanup gives up, in either pass.
-        if keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, i as usize, i32::from(item.iqty)) {
+        if keeps_restock_copies(st, i as usize, i32::from(item.iqty)) {
             continue;
         }
 
@@ -2101,6 +2217,12 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         let scan_loss = (b_i >= 0).then(|| model.loss_of(crate::borg_town_capability::PACK, i64::from(b_i),
             i64::from(st.items.items[b_i as usize].iqty)));
         if scan_loss.is_none_or(|other| loss < other) {
+            // borg-reborn-rs (#1626): as the ordinary drop below, this one is
+            // ignored where it lands; on a trap, a glyph or a pile the stack
+            // scatters and the walk picks it up again into the freed slot.
+            if let Some(stepped) = clear_floor_before_drop(st) {
+                return stepped;
+            }
             note_desc(st, "# Dropping a stack another carried stack covers, to make room for a missing supply ", slot as i32, ".");
             drop_ignored_pack_stack(st, slot as i32);
             return true;
@@ -2166,7 +2288,7 @@ fn hole_keeps(st: &BorgState, slot: usize, reserves: Option<&crate::borg_town_ca
         || crate::borg_town_home::keep_in_dungeon(st, slot, released)
         // Review of #1602 at a8e8a52d (P2): the make-way candidates leave the
         // restock minimum's potions too, as the regular scan does.
-        || keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, slot, i32::from(item.iqty))
+        || keeps_restock_copies(st, slot, i32::from(item.iqty))
         || keeps_restore_life(st, slot, true, false)
         || item.art_idx != 0
         || tval == TV_FOOD && st.borg.tr(BI_FOOD) < 5
@@ -2255,7 +2377,7 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
             continue;
         }
         // borg-reborn-rs (#1593): as in `borg_drop_hole`.
-        if keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, i as usize, i32::from(item.iqty)) {
+        if keeps_restock_copies(st, i as usize, 1) {
             continue;
         }
 
@@ -2625,6 +2747,15 @@ pub fn borg_dump_quiver(st: &mut BorgState) -> bool {
 
     /* No item */
     if b_i >= 0 {
+        // borg-reborn-rs (#1626): this drop is ignored where it lands, and
+        // `off_floor` accepts a trap, a glyph or a pile, which scatter it
+        // (obj-pile.c:drop_find_grid); `pickup_always` then takes the stack
+        // back into the quiver on the Borg's next crossing. Step to clear
+        // floor first, as `drop_surplus` does (#1397).
+        if let Some(stepped) = clear_floor_before_drop(st) {
+            return stepped;
+        }
+
         /* Log */
         note_desc(st, "# Dumping ", b_i, ".  Bad ammo in quiver.");
 
