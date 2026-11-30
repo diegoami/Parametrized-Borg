@@ -797,6 +797,22 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
                     _ => false,
                 }
             });
+            // Re-review of #1583 at 3a64d082 (P2): the destinations' room across
+            // the whole group, not each move on its own against one snapshot
+            // (store.c:store_check_num: a free stock slot takes a new stack, a
+            // full stock only a merge). The Home's slots are counted
+            // (`store_inven_max`): its deposits that would open a stack must fit
+            // the free ones. A shop's stock size is not read, so a group sells
+            // at most one stack to each shop.
+            let home_free = i64::from(engine::z_info().store_inven_max)
+                - st.store.shops[BORG_HOME].ware.iter().filter(|w| w.iqty > 0).count() as i64;
+            let opening = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Store)
+                && kit.get(i).is_some_and(|k| !st.store.shops[BORG_HOME].ware.iter()
+                    .any(|w| w.iqty > 0 && crate::borg_town_home_budget::home_merge(w, &st.items.items[usize::from(k.slot)], 1)))).count() as i64;
+            let mut shops = std::collections::BTreeSet::new();
+            let crowded = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Sell))
+                .any(|&i| kit.get(i).is_some_and(|k| !shops.insert(k.sell_shop)));
+            let unfit = unfit || opening > home_free || crowded;
             if barred || unfit || stores > crate::borg_town_home_budget::moves_remaining(st) {
                 for &i in &out.speed_group { if let Some(d) = chosen_from.dispositions.get_mut(i) { *d = Disposition::Keep; } }
                 cancelled = true;

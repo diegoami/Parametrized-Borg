@@ -194,3 +194,15 @@ here:
   withdrawals and sales, `make_way`) leaves a pinned row where it is. Test:
   `a_pinned_row_still_counts_and_never_moves` (left out, the kind's purchase
   comes back; pinned, it does not, and a row the plan would shed stays).
+
+**Re-review of 3a64d082** (owner-supplied, relayed on PR #1583, comment
+7268063071; one P2), fixed here:
+
+- The group preflight counted one destination's room twice: each move was
+  checked alone against the same snapshot. The destinations are now checked
+  across the whole group (store.c:store_check_num: a free stock slot takes a
+  new stack, a full stock only a merge): the Home's deposits that would open
+  a stack must fit its free slots (`store_inven_max` less its stacks), and,
+  since a shop's stock size is not read, a group sells at most one stack to
+  each shop. A group that fails is cancelled before its first move and the
+  re-solve prices without it. By inspection (live only).
