@@ -4580,6 +4580,21 @@ pub fn player_notice() -> PlayerNotice {
     }
 }
 
+/// borg-reborn-rs (review of #1565): the player knows the resistance rune
+/// of `elem`: `player->obj_k->el_info[elem].res_level == 1`, what
+/// `player_learn_rune` stores (`obj-knowledge.c:1300-1302`, only 0 or 1)
+/// and what `equip_learn_element` (`obj-knowledge.c:2131-2140`) tests before
+/// it writes its exposure marker. With the rune known, every object's known
+/// resistance to `elem` is its real one.
+pub fn player_knows_element_rune(elem: u32) -> bool {
+    let p = player_ref();
+    assert!(!p.obj_k.is_null(), "player not set up");
+    assert!(elem < crate::headers::object_h::ELEM_MAX, "element out of range");
+    // SAFETY: `obj_k` is allocated with the player (checked non-NULL above)
+    // and lives for the game; `elem` is below ELEM_MAX (checked above).
+    unsafe { (*p.obj_k).el_info[elem as usize].res_level == 1 }
+}
+
 /// `modify_stat_value(value, amount)` (player-util.c): a stat value
 /// raised or lowered by `amount` points.
 pub fn modify_stat_value(value: i32, amount: i32) -> i16 {
