@@ -1531,6 +1531,8 @@ pub(crate) fn unwanted_home_item(st: &BorgState, item: &borg_item) -> bool {
         && item.kind != 0 && item.aware && item.flavour_aware
         && (refused_kind(st, u32::from(item.tval), i32::from(item.sval))
             // borg-reborn-rs (#1540): a known light-only light, ego or not.
+            // (#1589: a light that gives a lit class no light is deposited at
+            // Home under #1573 and stays there, so it is not cleared here.)
             || crate::borg_light::unlight_dead_weight(st, item))
 }
 
@@ -1643,6 +1645,8 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
     }
     if tval == TV_LIGHT {
         if ctx.light_reserve > 0 && item.cursed { return Vec::new(); }
+        // borg-reborn-rs (#1589): its fuel is no light reserve for a class it gives no light.
+        if !crate::borg_light::counts_as_light(st, item) { return Vec::new(); }
         // Supply rows are per copy. Kit and equipment quantities are applied in observe.
         return if item.timeout > 0 { vec![(LIGHT, i64::from(item.timeout) * UNIT)] } else { Vec::new() };
     }
@@ -2028,7 +2032,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let light_slot = crate::borg_item::inven_wield() as usize + 5;
     let light = st.items.items.get(light_slot).copied().unwrap_or_else(crate::borg_item::blank_item);
     let lantern = light.iqty > 0 && u32::from(light.tval) == TV_LIGHT && i32::from(light.sval) == st.item_val.sv_light_lantern
-        && !engine::flag_has(&light.flags, crate::headers::list_object_flags_h::OF_NO_FUEL as i32);
+        && !engine::flag_has(&light.flags, crate::headers::list_object_flags_h::OF_NO_FUEL as i32)
+        // borg-reborn-rs (#1589): oil is no light reserve for a lantern that gives the class no light.
+        && crate::borg_light::counts_as_light(st, &light);
     let readiness = ranged_shopping()
         .then(|| crate::borg_ranged::Need::for_depth(st, journey.depth, journey));
     let base_ranged_reserve = i64::from(param(Param::town_ranged_reserve));
