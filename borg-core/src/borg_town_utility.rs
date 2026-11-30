@@ -3648,6 +3648,21 @@ mod make_way_tests {
         };
         assert_eq!(run_full(&full(3)), [Disposition::Keep, Disposition::Store, Disposition::Keep, Disposition::Take]);
         assert_eq!(run_full(&full(0)), [Disposition::Keep; 4], "the old row: nothing moves");
+        // Re-review of #1561 at 2f6cd3c5 (P2): one copy fits now by merging (merge 1),
+        // but the freed slot takes the whole stack. The row records the stack's
+        // copies as carriable (not the merge's one), and all three are taken.
+        let merging = |carry| [kit[0], kit[1], kit[2], KitItem { home_room: Some([carry, 1, 3]), ..potions(3) }];
+        let run_copies = |kit: &[KitItem]| {
+            let mut inp = input(kit, Vec::new(), &m);
+            inp.limits.pack_slots = 0;
+            inp.limits.weight = 2;
+            let out = step(&StepInput { storing: Some(storing), capability: Some(&m), ..inp });
+            (out.dispositions, out.copies)
+        };
+        let (dispositions, copies) = run_copies(&merging(3));
+        assert_eq!(dispositions, [Disposition::Keep, Disposition::Store, Disposition::Keep, Disposition::Take]);
+        assert_eq!(copies[3], 3, "the whole stack, through the freed slot");
+        assert_eq!(run_copies(&merging(1)).1[3], 1, "the old row: the merge's one copy");
         // An unavailable Home stack (the old weight-capped `available` row) is
         // skipped whatever the plan frees.
         let mut blocked = m.clone();

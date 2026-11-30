@@ -362,7 +362,11 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
                 // #1556 (re-review of b02223d6, P2): a full pack carries none now,
                 // but a slot the plan frees would take the stack; the planner
                 // counts the slots, the executor the kit's capacity.
-                let carry = if !blocked && carry == 0 && engine::pack_slots_free() <= 0 { i32::from(it.iqty) } else { carry };
+                // Re-review of #1561 at 2f6cd3c5 (P2): also when some copies fit
+                // by merging: that capacity is the merge's, and a freed slot
+                // takes the whole stack (the planner uses `merge` while no slot
+                // is free).
+                let carry = if !blocked && engine::pack_slots_free() <= 0 { i32::from(it.iqty).max(carry) } else { carry };
                 let acquire = if live { crate::borg_town_live::acquisition_room(st, it.tval, it.kind) }
                     else { i32::from(it.iqty) };
                 // borg-reborn-rs (#1556, review of 04165184, P2): the copies before
@@ -802,16 +806,25 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
             // (store.c:store_check_num: a free stock slot takes a new stack, a
             // full stock only a merge). The Home's slots are counted
             // (`store_inven_max`): its deposits that would open a stack must fit
-            // the free ones. A shop's stock size is not read, so a group sells
-            // at most one stack to each shop.
+            // the free ones. Re-review of #1583 at 3d8be19b (P2): so must each
+            // shop's: the sales that merge into none of its stacks
+            // (`merges_into_shop`, store.c:854) against its free stock slots
+            // (`store_free_slots`, store.c:841), across the group.
             let home_free = i64::from(engine::z_info().store_inven_max)
                 - st.store.shops[BORG_HOME].ware.iter().filter(|w| w.iqty > 0).count() as i64;
             let opening = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Store)
                 && kit.get(i).is_some_and(|k| !st.store.shops[BORG_HOME].ware.iter()
                     .any(|w| w.iqty > 0 && crate::borg_town_home_budget::home_merge(w, &st.items.items[usize::from(k.slot)], 1)))).count() as i64;
-            let mut shops = std::collections::BTreeSet::new();
-            let crowded = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Sell))
-                .any(|&i| kit.get(i).is_some_and(|k| !shops.insert(k.sell_shop)));
+            let sales: Vec<(usize, bool)> = out.speed_group.iter()
+                .filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Sell))
+                .filter_map(|&i| kit.get(i).filter(|k| k.sell_shop >= 0).map(|k| {
+                    let shop = usize::from(k.sell_shop as u8);
+                    let qty = out.copies.get(i).copied().filter(|&n| n > 0).unwrap_or(k.qty);
+                    let merges = engine::inven_object(&st.access, usize::from(k.slot)).is_some_and(|o|
+                        engine::store_stock(&st.access, shop).into_iter().any(|stock| o.merges_into_shop(stock, qty)));
+                    (shop, merges)
+                })).collect();
+            let crowded = shops_crowded(&sales, |shop| engine::store_free_slots(&st.access, shop));
             let unfit = unfit || opening > home_free || crowded;
             if barred || unfit || i64::try_from(stores).unwrap_or(i64::MAX) > i64::from(crate::borg_town_home_budget::moves_remaining(st)) {
                 for &i in &out.speed_group { if let Some(d) = chosen_from.dispositions.get_mut(i) { *d = Disposition::Keep; } }
@@ -819,6 +832,15 @@ fn live_choice(st: &BorgState, kit: &[KitItem], stock: &Stock, out: &crate::borg
             }
         }
         (chosen_from, cancelled)
+}
+
+/// Re-review of #1583 at 3d8be19b (P2): whether a speed group's sales (each
+/// `(shop, merges)`: its shop, and whether it merges into a stack there) open
+/// more new stacks at some shop than that shop has free stock slots (`free`).
+fn shops_crowded(sales: &[(usize, bool)], free: impl Fn(usize) -> i32) -> bool {
+    let mut opening: std::collections::BTreeMap<usize, i32> = std::collections::BTreeMap::new();
+    for &(shop, merges) in sales { *opening.entry(shop).or_default() += i32::from(!merges); }
+    opening.iter().any(|(&shop, &n)| n > free(shop))
 }
 
 fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan {
@@ -1309,6 +1331,20 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_speed_group_sells_to_a_shop_only_what_its_free_slots_take() {
+        // Re-review of #1583 at 3d8be19b (P2): two sales opening new stacks at
+        // shop 2 go with two free slots, not with one; a sale that merges into a
+        // stack there needs no slot.
+        let free = |n: i32| move |shop: usize| if shop == 2 { n } else { 5 };
+        let two = [(2, false), (2, false)];
+        assert!(!shops_crowded(&two, free(2)));
+        assert!(shops_crowded(&two, free(1)));
+        assert!(!shops_crowded(&[(2, false), (2, true)], free(1)));
+        assert!(!shops_crowded(&[(2, false), (3, false)], free(1)), "per shop");
+        assert!(shops_crowded(&[(2, false)], free(0)));
+    }
     use crate::headers::list_tvals_h::*;
 
     /// #859 (review F1): what reaches the executor. The live path moves one
