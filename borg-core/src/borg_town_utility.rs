@@ -243,12 +243,38 @@ impl Utility {
 
 /// Current model recognises the higher wound/poison potions too. Keep
 /// the old helper unchanged so historical v4 records retain their semantics.
-pub fn urgent_needs(st: &BorgState, trip: &crate::borg_town_usefulness::Trip) -> Vec<Need> {
+/// `readable`: whether the Borg can read a scroll now (`borg_item_use::can_read_now`,
+/// passed in so this stays free of the engine).
+pub fn urgent_needs(st: &BorgState, trip: &crate::borg_town_usefulness::Trip, readable: bool) -> Vec<Need> {
     let advanced_cure = [BI_AHEAL, BI_AEZHEAL, BI_ALIFE].iter().any(|&i| st.borg.tr(i) > 0);
     let mut out: Vec<Need> = crate::borg_town_usefulness::urgent_needs(st, trip).into_iter()
         .filter(|n| !advanced_cure || !matches!(n, Need::Healing | Need::Poison)).collect();
     if recall_urgent(st) { out.push(Need::Trip); }
+    let hungry = st.borg.tr(BI_ISHUNGRY) != 0 || st.borg.tr(BI_ISWEAK) != 0;
+    let edible = st.borg.tr(BI_FOOD_LO) + st.borg.tr(BI_FOOD_HI);
+    if unreadable_hunger(hungry, edible, readable) && !out.contains(&Need::Food) {
+        let rank = |n: Need| Need::ALL.iter().position(|&m| m == n);
+        let at = out.iter().position(|&n| rank(n) > rank(Need::Food)).unwrap_or(out.len());
+        out.insert(at, Need::Food);
+    }
     out
+}
+
+/// borg-reborn-rs (#1564, review of 08f40938, P1): `BI_FOOD` counts the Remove
+/// Hunger scrolls, but a scroll is not read in the dark, blind, confused or
+/// amnesiac (`borg_item_use::can_read_with`), and the hunger spells fail alike.
+/// Hungry or weak with nothing to eat (`edible`: the food `borg_trait` counts)
+/// and unable to read, food is urgent, and only food that is eaten serves it
+/// ([`urgent_food_served`]).
+pub(crate) fn unreadable_hunger(hungry: bool, edible: i32, readable: bool) -> bool {
+    hungry && edible < 1 && !readable
+}
+
+/// The urgent needs a Remove Hunger scroll serves while the Borg cannot read:
+/// not food (#1564).
+pub(crate) fn urgent_food_served(mut served: Vec<Need>, hunger_scroll: bool, readable: bool) -> Vec<Need> {
+    if hunger_scroll && !readable { served.retain(|&n| n != Need::Food); }
+    served
 }
 
 /// borg-reborn-rs (#859, owner: "Word of recall should have a high value"):
@@ -1916,6 +1942,44 @@ mod tests {
         }
     }
 
+    /// #1564 (review of 08f40938, P1): a hungry Borg whose only food is Remove
+    /// Hunger scrolls it cannot read (dark, blind, confused, amnesiac) needs food
+    /// now, and a scroll on offer does not serve it: the urgent pass buys the
+    /// ration. Readable, or with food to eat, nothing changes.
+    #[test]
+    fn unreadable_remove_hunger_leaves_food_urgent() {
+        use crate::borg_town_budget::Budget;
+        use crate::borg_town_stock::Candidate;
+        assert!(unreadable_hunger(true, 0, false), "hungry, scrolls only, unreadable");
+        assert!(!unreadable_hunger(true, 0, true), "readable: the scrolls feed it");
+        assert!(!unreadable_hunger(true, 1, false), "a ration to eat");
+        assert!(!unreadable_hunger(false, 0, false), "not hungry");
+        // Five Remove Hunger scrolls and no food, hungry: BI_FOOD is 5.
+        let mut st = state(20, 20, 200);
+        st.borg.trait_[BI_FOOD as usize] = 5;
+        st.borg.trait_[BI_ISHUNGRY as usize] = 1;
+        let trip = crate::borg_town_usefulness::Trip::of(&st);
+        assert!(urgent_needs(&st, &trip, false).contains(&Need::Food), "blind: food is urgent");
+        assert!(!urgent_needs(&st, &trip, true).contains(&Need::Food), "readable: the scrolls feed it");
+        st.borg.trait_[BI_FOOD_LO as usize] = 1;
+        assert!(!urgent_needs(&st, &trip, false).contains(&Need::Food), "a food to eat");
+        assert_eq!(urgent_food_served(vec![Need::Food], true, false), Vec::<Need>::new());
+        assert_eq!(urgent_food_served(vec![Need::Food], true, true), [Need::Food]);
+        assert_eq!(urgent_food_served(vec![Need::Food], false, false), [Need::Food]);
+        // The live budget's urgent pass: a 3-gold scroll and a 4-gold ration on
+        // offer; blind, the ration is bought; readable, the cheaper scroll.
+        let ware = |kind: u32, shop: u8, price: i32| Candidate { kind, shop, slot: 0, tval: 0, sval: 0, qty: 5, price, weight: 10,
+            slots_cost: 1, stack_count: 0, class: kind as u16 };
+        // The scroll (kind 1, the Alchemist) is the cheaper, so only readability decides.
+        let stock = crate::borg_town_stock::Stock { candidates: vec![ware(1, 5, 3), ware(2, 0, 4)], ..Default::default() };
+        let facts = crate::borg_town_budget::Facts { gold: 100, pack_capacity: 23, home_capacity: 24, carry: 2000, weight: 0 };
+        for (readable, want) in [(false, 2), (true, 1)] {
+            let b = Budget::build(&facts, &stock, &[Need::Food], |c| urgent_food_served(vec![Need::Food], c.kind == 1, readable));
+            assert_eq!(b.urgent.iter().map(|u| stock.candidates[u.candidate].kind).collect::<Vec<_>>(), [want], "readable {readable}");
+            assert!(b.unmet.is_empty());
+        }
+    }
+
     #[test]
     fn advanced_healing_already_cures_current_cut_and_poison() {
         let mut st = state(20, 20, 200);
@@ -1923,7 +1987,7 @@ mod tests {
         st.borg.trait_[BI_ISPOISONED as usize] = 1;
         st.borg.trait_[BI_AHEAL as usize] = 1;
         let trip = crate::borg_town_usefulness::Trip::of(&st);
-        let needs = urgent_needs(&st, &trip);
+        let needs = urgent_needs(&st, &trip, true);
         assert!(!needs.contains(&Need::Healing) && !needs.contains(&Need::Poison));
         assert!(crate::borg_town_usefulness::urgent_needs(&st, &trip).contains(&Need::Healing), "legacy helper unchanged");
     }
