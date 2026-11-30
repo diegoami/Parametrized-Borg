@@ -7855,24 +7855,29 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
   confusion), Cure Light Wounds (20: heal 20, blindness, cuts and confusion
   reduced) and Neutralize Poison (75).
   - **Gold left:** `Budget::gold` (the purse after the urgent needs and the gold
-    reserve) less what the basics still lack at the cheapest shop: the Phase Door
-    and Recall reserves, the trip's food (`borg_town_food_trip` rations against
-    `BI_FOOD`) and a lit torch's fuel to `fuel_goal`. A lantern's oil is not counted.
+    reserve) less what the basics still lack after the urgent purchases, at the
+    cheapest shop: the Phase Door and Recall reserves, the trip's food
+    (`borg_town_food_trip` rations against `BI_FOOD`), and the light's fuel to
+    `fuel_goal` (torches for a lit torch, Flasks of Oil for a lantern).
   - **Reserve:** the prepared Cure Critical Wounds row's target in copies
     (`town_prepared_ccw` plus the purse's extra copies), at least one.
   - **Covered copies:** carried, plus what the visit can acquire cheapest first
-    within the gold left, the Black Market's own budget, the weight allowance and,
-    for the Home's copies, a Home move left (`acquirable`).
-  - From `town_ccw_only_gold`: when CCW covers the reserve, no CSW, CLW or
-    Neutralize Poison is bought; otherwise CSW may fill the copies CCW leaves, and CLW
-    what CCW and CSW leave. From `town_no_clw_gold`: CLW only for what CCW and CSW
-    leave. The caps are on the candidates (shop and Home), so a replay sees them; an
+    under the solver's limits: the gold left, the Black Market's own budget, the
+    weight and pack slots past the departure room (a new stack opens a slot), and,
+    for the Home's copies, a Home move left (`acquirable`). `exploration_restock`
+    counts without the weight allowance, which it buys past.
+  - From `town_ccw_only_gold`: when CCW covers the reserve (counting the room the
+    lesser stacks free), no CSW, CLW or Neutralize Poison is bought; otherwise CSW
+    and then CLW get only the copies CCW leaves, on the offers the count found
+    acquirable. From `town_no_clw_gold`: CLW only for what CCW and CSW leave. The
+    allowances are on the candidates (shop and Home), so a replay sees them; an
     urgent purchase keeps its copies; `exploration_restock` applies them too.
-  - **Carried copies:** a kind given up entirely (its cap 0, the reserve covered)
-    is marked `home_unwanted` when the pack has no slot past the departure room
-    (`town_departure_free_slots`), and stays marked for the rest of the visit once
-    that happened. An unwanted pack stack is the first pack sale or drop. The Home's
-    copies are left. A hypothesis, not measured.
+  - **Carried copies:** a kind given up entirely may go. While the pack has fewer
+    free slots than the departure room (`town_departure_free_slots`) plus the slot
+    the replacement opens, that many stacks are marked `home_unwanted`, CLW first,
+    then Neutralize Poison, then CSW. An unwanted pack stack is the first pack
+    disposal, sold or dropped. The Home's copies are left. A hypothesis, not measured.
+
 - **`town_multicure_percent`** (#1504; compiled 0, **shipped 24**; per class
   with `@<class>`). Above 0 a Rod or Staff of Curing or of Healing, or a Mushroom of Fast Recovery or Clear Mind (the
   wares the core uses; not a Staff of Cure Light Wounds or Second Sight, which it never uses), that answers several

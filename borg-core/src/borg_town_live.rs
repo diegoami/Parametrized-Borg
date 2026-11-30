@@ -267,9 +267,6 @@ pub(crate) fn gear_home_backups() -> bool {
 
 #[derive(Default)]
 pub struct LiveState {
-    /// borg-reborn-rs (#1574, review of df3b50ff, P2, 4): the pack was short of room
-    /// with the healing tier on this visit, so the lesser cures stay marked to go.
-    pub(crate) cure_tier_room: std::cell::Cell<bool>,
     // borg-reborn-rs (#1395): why the planner left the current store with
     // nothing done, the stores left so at a game turn, and the last hold.
     exit_reason: Option<&'static str>,
@@ -1037,7 +1034,9 @@ fn exploration_restock(st: &BorgState) -> Option<TownAction> {
     // too, so this restock does not buy or take a lesser cure the planner would not.
     let trip = crate::borg_town_usefulness::Trip::of(st);
     let budget = crate::borg_town_budget::Budget::of(st, &stock, &trip);
-    let tier = crate::borg_town_capability::cure_tier(st, &stock, &budget, &trip, shop_overloaded());
+    // Review of 30a5f200 (P2, 5): this path buys past the weight allowance, so the
+    // replacement is counted without it.
+    let tier = crate::borg_town_capability::cure_tier(st, &stock, &budget, &trip, true);
     let urgent: Vec<usize> = budget.urgent.iter().map(|purchase| purchase.candidate).collect();
     crate::borg_town_capability::tier_stock(&mut stock, &tier, &urgent);
     let model = crate::borg_town_capability::resupply_model(st, &stock);
