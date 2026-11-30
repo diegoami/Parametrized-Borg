@@ -43,8 +43,31 @@ are past the plain-scroll target of 8, yet it carried one scroll of each
 - Not measured in the zoo (RULES 14): a hypothesis.
 - No native game has played the sale. The recorded case is a paused game,
   not a replayable town visit.
-- *Enchant Weapon* and Enchant Armour keep the shared row. Under
-  `borg_enchant_limit` (12) the star scroll has targets the plain one lacks,
-  so judging it needs its own rule.
+- Enchant Armour keeps the shared row and C's armour need; the issue does
+  not cover it.
 - The target is the current kit only. A plan that buys a weapon below the
   threshold in the same visit does not value the scroll until the next plan.
+
+### Review of #1575 (Codex, pin `86814d50`)
+
+Both P2 findings are fixed in the follow-up commit.
+
+1. **A swap weapon as the only target.** The shared enchantment row was on
+   only for the three need traits, so a scroll whose one target was the swap
+   weapon (`enchant_weapon_swap_to_*`) had no value. Under the switch the
+   row is on for an armour need or for a weapon target, plain or star, so
+   the swap counts and a weapon need trait with no target no longer does
+   (`enchant_row_wanted`).
+2. **\*Enchant Weapon\*.** It is now refused like the plain scrolls when
+   neither bonus has a target. It is judged as if held, in the pack or in a
+   shop: the read stops at `borg_enchant_limit` instead of the plain-scroll
+   target, and the need gate also passes on what the need traits would count
+   once it is held (`star_raises_need`: the wielded weapon and launcher
+   below the limit, the swap below 10). An under-enchanted shield is armour
+   need only, so it no longer keeps a weapon scroll.
+
+New tests: a swap weapon as the only target, *Enchant Weapon* at the limit
+it grants (a weapon at +9 is its target and not a plain scroll's; every
+weapon at the limit with a shield below its target is none), the refusal of
+all three kinds, and the row's on-condition with the switch off and on.
+Neither finding was played in a native town.

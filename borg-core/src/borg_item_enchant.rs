@@ -262,36 +262,54 @@ impl Bonus {
 /// confusion, the level timer, light), so the town planner buys, keeps and
 /// disposes of a plain Enchant Weapon scroll by the rule that reads it.
 pub(crate) fn weapon_enchant_target(st: &BorgState, to_hit: bool) -> bool {
-    weapon_target(st, if to_hit { Bonus::ToHit } else { Bonus::ToDam }) >= 0
+    weapon_target(st, if to_hit { Bonus::ToHit } else { Bonus::ToDam }, false) >= 0
+}
+
+/// borg-reborn-rs (#1572, review of #1575): is there a target for a
+/// *Enchant Weapon* scroll (object.txt: `ENCHANT:TOBOTH`), to hit or to dam?
+/// Judged as if one were held, in the pack or not: the read stops at
+/// `borg_enchant_limit` instead of the plain-scroll target (`enchanted`),
+/// and the need traits it would raise count (`star_raises_need`).
+pub(crate) fn star_weapon_enchant_target(st: &BorgState) -> bool {
+    weapon_target(st, Bonus::ToHit, true) >= 0 || weapon_target(st, Bonus::ToDam, true) >= 0
 }
 
 /// borg-reborn-rs (#1572): the slot `enchant_weapon` enchants, or -1: its
 /// "Nothing to enchant" gate and its search, lifted unchanged out of it.
-fn weapon_target(st: &BorgState, bonus: Bonus) -> i32 {
+/// `held_star`: as if a *Enchant Weapon* scroll were in the pack.
+fn weapon_target(st: &BorgState, bonus: Bonus, held_star: bool) -> i32 {
     let spell_ok = borg_spell_okay_fail(st, ENCHANT_WEAPON, param(Param::enchant_spell_fail));
-    weapon_target_in(st, bonus, spell_ok, inven_wield(), (quiver_start(), quiver_end()))
+    weapon_target_in(st, bonus, spell_ok, held_star, inven_wield(), (quiver_start(), quiver_end()))
 }
 
 /// borg-reborn-rs (#1572): `weapon_target` with the Enchant Weapon spell
 /// test (`enchanted`'s, asked once: nothing in the search changes it) and the
 /// slot layout (`INVEN_WIELD`, the quiver's slots) given, so a test needs no
-/// engine.
-fn weapon_target_in(st: &BorgState, bonus: Bonus, spell_ok: bool, wield: i32, quiver: (i32, i32)) -> i32 {
+/// engine. With `held_star` the search reads as with `BI_AENCH_SWEP` >= 1,
+/// and the gate also passes on what the need traits would count then.
+fn weapon_target_in(
+    st: &BorgState, bonus: Bonus, spell_ok: bool, held_star: bool, wield: i32, quiver: (i32, i32),
+) -> i32 {
     let bow = wield + 1;
     let mut b_i = -1;
     let mut b_a = 99;
+    // borg-reborn-rs (#1572): a held *Enchant Weapon* raises the target as
+    // an acceptable spell does (`enchanted`).
+    let raised = spell_ok || held_star;
 
     let (need, swap_needs) = match bonus {
         Bonus::ToHit => (BI_NEED_ENCHANT_TO_H, st.trait_swap.enchant_weapon_swap_to_h),
         Bonus::ToDam => (BI_NEED_ENCHANT_TO_D, st.trait_swap.enchant_weapon_swap_to_d),
     };
 
+    let limit = st.cfg(BORG_ENCHANT_LIMIT);
+
     /* Nothing to enchant */
-    if st.borg.tr(need) == 0 && swap_needs == 0 {
+    if st.borg.tr(need) == 0 && swap_needs == 0
+        && !(held_star && st.borg.tr(BI_AENCH_SWEP) == 0 && star_raises_need(st, bonus, wield, limit))
+    {
         return -1;
     }
-
-    let limit = st.cfg(BORG_ENCHANT_LIMIT);
 
     /* Look for a weapon that needs enchanting */
     for i in wield..=bow {
@@ -316,7 +334,7 @@ fn weapon_target_in(st: &BorgState, bonus: Bonus, spell_ok: bool, wield: i32, qu
         let a = bonus.of(item);
 
         /* Skip "boring" items */
-        if enchanted_with(st, spell_ok, BI_AENCH_SWEP, a, limit) {
+        if enchanted_with(st, raised, BI_AENCH_SWEP, a, limit) {
             continue;
         }
 
@@ -350,7 +368,7 @@ fn weapon_target_in(st: &BorgState, bonus: Bonus, spell_ok: bool, wield: i32, qu
             let s_a = bonus.of(item);
 
             /* Skip items that are already enchanted */
-            if enchanted_with(st, spell_ok, BI_AENCH_SWEP, s_a, limit) {
+            if enchanted_with(st, raised, BI_AENCH_SWEP, s_a, limit) {
                 skip = true;
             }
 
@@ -396,7 +414,7 @@ fn weapon_target_in(st: &BorgState, bonus: Bonus, spell_ok: bool, wield: i32, qu
             let a = bonus.of(item);
 
             /* Skip items that are already enchanted */
-            if enchanted_with(st, spell_ok, BI_AENCH_SWEP, a, param(Param::enchant_ammo_target)) {
+            if enchanted_with(st, raised, BI_AENCH_SWEP, a, param(Param::enchant_ammo_target)) {
                 continue;
             }
 
@@ -412,6 +430,28 @@ fn weapon_target_in(st: &BorgState, bonus: Bonus, spell_ok: bool, wield: i32, qu
     }
 
     b_i
+}
+
+/// borg-reborn-rs (#1572, review of #1575): what `BI_NEED_ENCHANT_TO_*` and
+/// the swap's need would count once a *Enchant Weapon* is held
+/// (`borg_trait.rs`'s "Count needed enchantment": the wielded weapon and the
+/// launcher below `borg_enchant_limit`, known, not a cursed non-artifact, not
+/// a plain launcher below x3; `borg_trait_swap.rs`: the swap weapon below 10,
+/// not a digger). The ammo need does not depend on the scroll.
+fn star_raises_need(st: &BorgState, bonus: Bonus, wield: i32, limit: i32) -> bool {
+    let bow = wield + 1;
+    let gear = (wield..=bow).any(|i| {
+        let item = &st.items.items[i as usize];
+        item.iqty != 0 && item.ident
+            && !(item.art_idx == 0 && !item.uncursable && item.cursed)
+            && !(i == bow && st.borg.tr(BI_AMMO_POWER) < 3 && item.art_idx == 0 && item.ego_idx == 0)
+            && bonus.of(item) < limit
+    });
+    let swap = st.trait_swap.weapon_swap;
+    gear || (swap != 0 && {
+        let item = &st.items.items[(swap - 1) as usize];
+        u32::from(item.tval) != TV_DIGGING && bonus.of(item) < 10
+    })
 }
 
 /// `borg_enchant_to_h` / `borg_enchant_to_d`: enchant weapons to hit or
@@ -430,7 +470,7 @@ fn enchant_weapon(st: &mut BorgState, bonus: Bonus) -> bool {
         return false;
     }
 
-    let b_i = weapon_target(st, bonus);
+    let b_i = weapon_target(st, bonus, false);
 
     /* Nothing */
     if b_i < 0 {
@@ -630,7 +670,15 @@ mod tests {
     }
 
     fn targets(st: &BorgState) -> (i32, i32) {
-        (weapon_target_in(st, Bonus::ToHit, false, WIELD, QUIVER), weapon_target_in(st, Bonus::ToDam, false, WIELD, QUIVER))
+        targets_with(st, false)
+    }
+
+    /// With `held_star`: as if a *Enchant Weapon* were held.
+    fn targets_with(st: &BorgState, held_star: bool) -> (i32, i32) {
+        (
+            weapon_target_in(st, Bonus::ToHit, false, held_star, WIELD, QUIVER),
+            weapon_target_in(st, Bonus::ToDam, false, held_star, WIELD, QUIVER),
+        )
     }
 
     /// Borg261129235441 (the issue): a rapier at (+8,+17) and an ego long
@@ -702,5 +750,45 @@ mod tests {
         assert_eq!(targets(&st), (QUIVER.0, -1), "an ego launcher: to-hit only, as asked");
         st.items.items[QUIVER.0 as usize].iqty = 4;
         assert_eq!(targets(&st).0, -1, "fewer than five");
+    }
+
+    /// Review of #1575, finding 1: a swap weapon below the target is a target
+    /// although the wielded weapon and the launcher are not.
+    #[test]
+    fn a_swap_weapon_alone_is_a_target() {
+        let mut st = state();
+        st.borg.trait_[BI_AMMO_POWER as usize] = 3;
+        set(&mut st, WIELD as usize, TV_SWORD, 8, 9);
+        set(&mut st, BOW, TV_BOW, 9, 8);
+        notice(&mut st);
+        set(&mut st, 3, TV_SWORD, 5, 8);
+        st.trait_swap.weapon_swap = 4;
+        st.trait_swap.enchant_weapon_swap_to_h = 3;
+        assert_eq!(targets(&st), (3, -1), "to-hit from the swap's need, to-dam at 8");
+        st.trait_swap.enchant_weapon_swap_to_h = 0;
+        st.items.items[3].to_h = 8;
+        assert_eq!(targets(&st), (-1, -1));
+    }
+
+    /// Review of #1575, finding 2: *Enchant Weapon* is judged at the limit it
+    /// grants (`borg_enchant_limit`, 12 by default): a weapon between the
+    /// plain-scroll target and the limit is its target and not a plain
+    /// scroll's, and with every weapon at the limit it has none (the armour
+    /// need of an under-enchanted shield is not a weapon target).
+    #[test]
+    fn star_enchant_weapon_is_judged_at_the_limit_it_grants() {
+        let mut st = state();
+        let limit = st.cfg(crate::borg_headers::borg_h::BORG_ENCHANT_LIMIT);
+        assert!(limit > 9, "the default limit is above the plain-scroll target");
+        set(&mut st, WIELD as usize, TV_SWORD, 9, 9);
+        notice(&mut st);
+        assert_eq!(targets(&st), (-1, -1), "past the plain-scroll target");
+        assert_eq!(targets_with(&st, true), (WIELD, WIELD), "below the limit the star scroll raises");
+
+        let lim = limit as i16;
+        set(&mut st, WIELD as usize, TV_SWORD, lim, lim);
+        notice(&mut st);
+        st.borg.trait_[crate::borg_headers::borg_trait_h::BI_NEED_ENCHANT_TO_A as usize] = 5;
+        assert_eq!(targets_with(&st, true), (-1, -1), "every weapon at the limit, a shield below its own");
     }
 }
