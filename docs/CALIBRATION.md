@@ -6057,10 +6057,10 @@ still run on their existing paths.
 | `prepared_dl100_min_healing_potions` | 5 | 5 | count | 0–999 | `borg_prepared.rs:786` |
 | `prepared_dl100_min_star_heal_or_life` | 15 | 15 | count | 0–999 | `borg_prepared.rs:793` |
 | `prepared_dl100_min_speed_potions` | 10 | 10 | count | 0–999 | `borg_prepared.rs:800` |
-| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1125` |
+| `restock_dl1_min_light_radius` | 1 | 1 | radius | 0–99 | `borg_prepared.rs:1131` |
 | `restock_dl1_min_fuel` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
 | `restock_dl2_min_fuel` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1147` |
-| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1123` |
+| `restock_dl2_min_food` | 3 | 3 | count | 0–999 | `borg_prepared.rs:1163` |
 | `restock_dl2_min_depth` | 2 | 2 | depth | 0–127 | `borg_prepared.rs:1143` |
 | `restock_dl6_min_phase_door` | 1 | 1 | count | 0–999 | `borg_prepared.rs:1135` |
 | `restock_dl6_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1160` |
@@ -6069,7 +6069,7 @@ still run on their existing paths.
 | `restock_dl10_min_light_radius` | 2 (Necromancer 0) | 2 (Necromancer 0) | radius | 0–99 | `borg_prepared.rs:1179` |
 | `restock_dl10_cures_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1199` |
 | `restock_dl10_min_cures` | 2 | 2 | count | 0–999 | `borg_prepared.rs:1201` |
-| `restock_dl10_min_teleports` | 2 | 1 | count | 0–999 | `borg_prepared.rs:1125` |
+| `restock_dl10_min_teleports` | 2 | 1 | count | 0–999 | `borg_prepared.rs:1217` |
 | `restock_dl10_min_depth` | 10 | 10 | depth | 0–127 | `borg_prepared.rs:1171` |
 | `restock_dl20_cure_serious_or_critical_until_clevel` | 30 | 30 | level | 0–50 | `borg_prepared.rs:1135` |
 | `restock_dl20_min_cure_serious_or_critical` | 4 | 5 | count | 0–999 | `borg_prepared.rs:1137` |
@@ -9632,7 +9632,7 @@ remain independent.
 |---|---|---|---|---|
 | `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:197` |
 | `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:201` |
-| `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:140` |
+| `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:198` |
 | `restock_healing_repeat_turns` | 0 | game turns | 0–1000000 | `borg_healing_restock.rs:216` |
 
 #1593: the dungeon pack cleanups (`borg_drop_hole`, `borg_drop_slow`) used to
@@ -9830,7 +9830,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2745` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2837` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10463,7 +10463,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:882` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:940` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:843` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
@@ -10849,3 +10849,42 @@ Shipped on as the owner's rule (RULES 28), not measured (RULES 14).
 | `junk_release_covered_reserves` | 0 | 1 | flag | 0–1 | `borg_junk.rs:90` |
 
 [Handover](handover/2026-11-30-1593-restock-cleanup-loop.md)
+
+## A cleanup never starts a trip to town (#1603)
+
+#1593's loop had a general shape. A dungeon cleanup removed something that a
+return-to-town rule counts. The Borg went back, bought it again, and the
+cleanup removed it again. #1602 closed it for healing potions. The other
+supply checks are open to the same mismatch:
+- light and fuel;
+- food;
+- Phase Door;
+- the per-depth cure counts;
+- Heal and *Healing*;
+- the kit restock.
+
+In each case the cleanup's own guards (the exploration reserve) measure the
+supply differently from the check, or not at all.
+
+The owner's rule (2026-11-30: "do a general guard"): every cleanup that prices
+a stack by simulating its removal now also asks the supply checks, with the
+removal in place, through `borg_prepared::supply_return`. That is
+`borg_must_return_to_town`'s own active rule (`restock`: the static checks, or
+the dynamic formulas when those are on, and the kit's), without its
+time-on-level wait. The cleanups are `borg_drop_junk`, `borg_drop_hole` and
+`borg_drop_slow`. Two picks that simulated nothing get a simulation of their
+own: `borg_drop_hole`'s make-way pick and its full-pack spare (an inferior
+spare or a partly used torch). When only some copies of a staff or wand
+leave, they take their share of the charges, as the engine splits them
+(`obj-util.c:960-979`), before the check. A stack whose removal would send the Borg home, when nothing sends
+it home now, is skipped. One check covers every return reason, including ones
+added later. When a check already fails, the cleanups are unchanged. The
+healing restock's own minimum stays guarded by `junk_keep_restock_potions`.
+
+Shipped on as the owner's rule (RULES 28), not measured (RULES 14).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_keep_return_supplies` | 0 | 1 | flag | 0–1 | `borg_junk.rs:96` |
+
+[Handover](handover/2026-11-30-1603-cleanup-return-guard.md)

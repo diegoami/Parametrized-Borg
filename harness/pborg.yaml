@@ -2467,6 +2467,13 @@ borg_param_restock_healing_repeat_turns: 5000
 # Curing. Shipped on as the owner's rule (RULES 28), not measured; 0 = every
 # first-of-kind reserve stack is held for town as before.
 borg_param_junk_release_covered_reserves: 1
+# #1603 (owner, 2026-11-30: "do a general guard"): the dungeon cleanups skip a
+# stack whose removal would make a supply check send the Borg back to town
+# (light, fuel, food, Phase Door, the per-depth cure counts, Heal and *Healing*,
+# the kit) when none does now, so a cleanup never starts a trip to buy back what
+# it removed (the loop of #1593, for any supply). Shipped on as the owner's rule
+# (RULES 28), not measured; 0 = no such check.
+borg_param_junk_keep_return_supplies: 1
 borg_param_kit_restock: 0
 borg_param_kit_start_reserve: 0
 borg_param_kit_money_first: 0

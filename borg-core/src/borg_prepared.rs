@@ -1093,6 +1093,17 @@ pub fn borg_restock(st: &mut BorgState, depth: i32) -> Option<Reason> {
 }
 
 fn restock(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> {
+    // We are now looking at our preparedness
+    if -1 == st.borg.ready_morgoth {
+        st.borg.ready_morgoth = 0;
+    }
+    restock_rule(st, depth, check_cures)
+}
+
+/// #1603 (re-review of #1605 at 6d147ba0, P2): `restock`'s supply evaluation
+/// without its preparedness mark (`ready_morgoth` -1 to 0), which belongs to the
+/// live return decision; `supply_return` asks this one.
+fn restock_rule(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> {
     if let Some(reason) = borg_restock_base(st, depth, check_cures) {
         return Some(reason);
     }
@@ -1101,13 +1112,8 @@ fn restock(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> 
     crate::borg_kit::restock(st).map(|(text, actual, required)| Reason::fixed(text, "kit_restock", actual, required))
 }
 
-/// `borg_restock` as C has it.
+/// `borg_restock` as C has it (the preparedness mark is in `restock`).
 fn borg_restock_base(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> {
-    // We are now looking at our preparedness
-    if -1 == st.borg.ready_morgoth {
-        st.borg.ready_morgoth = 0;
-    }
-
     if st.cfg(BORG_USES_DYNAMIC_CALCS) != 0 {
         let r: Option<*const CStr> = borg_restock_dynamic(st, depth).map(|r| r as *const CStr);
         return r.map(|r| Reason::new(ReasonMessage::Restock(line_index(&st.formulas.restock, r)), "dynamic_restock_formula", 0, 1, ">="));
@@ -1282,6 +1288,29 @@ fn borg_timer(st: &BorgState, time_in: i32) -> i32 {
     st.borg.time.now - time_in
 }
 
+/// #1603: whether a supply check would send the Borg back to town:
+/// `borg_must_return_to_town`'s own active rule at the current depth (`restock`:
+/// its static checks, or the dynamic formulas when those are on, and the kit's;
+/// review of #1605, P2), without its time-on-level wait. The cure checks honor a
+/// deferred or held healing trip. It changes nothing: the preparedness mark stays
+/// with the live decision (`restock`; re-review at 6d147ba0). The dungeon cleanups ask it with a removal
+/// simulated (`borg_junk::sends_home`). The healing restock's own minimum is
+/// guarded apart (`borg_healing_restock::keeps_for_restock`).
+pub(crate) fn supply_return(st: &mut BorgState) -> bool {
+    supply_return_by(st, |st, depth, check_cures| restock_rule(st, depth, check_cures).is_some())
+}
+
+/// `supply_return` with the active rule given (a test has no engine for the
+/// dynamic formulas).
+fn supply_return_by(st: &mut BorgState, rule: impl FnOnce(&mut BorgState, i32, bool) -> bool) -> bool {
+    let depth = st.borg.tr(BI_CDEPTH);
+    if depth == 0 || st.borg.tr(BI_KING) != 0 {
+        return false;
+    }
+    let check_cures = !crate::borg_healing_restock::deferred(st);
+    rule(st, depth, check_cures)
+}
+
 /// Does the Borg need to go back to town (`borg_must_return_to_town`)?
 pub fn borg_must_return_to_town(st: &mut BorgState) -> Option<Reason> {
     // don't need to go to town if in town
@@ -1452,6 +1481,35 @@ mod tests {
         let teleports = short.iter().find(|(name, _)| *name == "teleports").map(|&(_, n)| n);
         assert_eq!(teleports, Some(value(Param::prepared_dl26_min_teleports)), "{short:?}");
         assert!(value(Param::prepared_dl26_min_teleports) > value(Param::prepared_dl10_min_teleports));
+    }
+
+    #[test]
+    fn a_removal_that_would_start_a_supply_return_is_seen() {
+        // #1603: `supply_return` reads the same supply checks the return uses,
+        // read only. A kit with light, food, a Phase Door and a cure potion is
+        // not sent home at DL6 (food from DL2, Phase Door and cures from DL6);
+        // take any of them away (what a cleanup's simulated removal does to the
+        // traits) and it is.
+        use super::*;
+        // The static checks, as `restock` runs them with dynamic formulas off.
+        let supply_return = |st: &mut BorgState| supply_return_by(st, |st, depth, cures|
+            restock_static(st, depth, cures, value).is_some() || crate::borg_kit::restock(st).is_some());
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        let kit = [(BI_LIGHT, 2), (BI_FOOD, 5), (BI_APHASE, 1), (BI_ACLW, 1), (BI_MAXCLEVEL, 5), (BI_CDEPTH, 6)];
+        for (index, actual) in kit { st.borg.trait_[index as usize] = actual; }
+        assert!(!supply_return(&mut st), "a stocked kit stays");
+        for index in [BI_LIGHT, BI_FOOD, BI_APHASE, BI_ACLW] {
+            let had = st.borg.trait_[index as usize];
+            st.borg.trait_[index as usize] = 0;
+            assert!(supply_return(&mut st), "without trait {index}");
+            st.borg.trait_[index as usize] = had;
+            assert!(!supply_return(&mut st), "and back");
+        }
+        st.borg.trait_[BI_CDEPTH as usize] = 0;
+        st.borg.trait_[BI_FOOD as usize] = 0;
+        assert!(!supply_return(&mut st), "never in town");
     }
 
     #[test]
