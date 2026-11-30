@@ -66,6 +66,8 @@ const BORG_DIG_HARD: i32 = 40;
 /// `GOAL_DARK` / `GOAL_DIGGING` (borg-flow.h).
 pub(crate) const GOAL_DARK: i32 = 4;
 const GOAL_DIGGING: i32 = 10;
+/// `GOAL_VAULT` (borg-flow.h)
+const GOAL_VAULT: i32 = 8;
 /// `GOAL_FLEE` (borg-flow.h): flee the level (#551).
 const GOAL_FLEE: i32 = 7;
 
@@ -1907,6 +1909,27 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
             st.flow_misc.track_vein.num = 0;
 
             return true;
+        }
+
+        // borg-reborn-rs (#1587): ordinary vault excavation spends a budget
+        // of tunnel commands on one wall grid (Stone to Mud above is the
+        // better way, and is tried first). When it is spent the grid is
+        // left to the flows (borg_flow_vault skips it) and the goal ends.
+        if i32::from(st.borg.goal.type_0) == GOAL_VAULT {
+            if crate::borg_flow_misc::vault_dig_exhausted(st, loc { x, y }) {
+                borg_note(st, &format!("# Vault excavation: leaving the wall at ({y},{x}), its dig budget is spent"));
+                st.borg.goal.type_0 = 0;
+                return false;
+            }
+            // A confused tunnel goes in a random direction 75% of the time
+            // (player-util.c player_confuse_dir), so it is no command spent
+            // at this grid.
+            if crate::params::value(crate::params::Param::vault_dig_max_commands) > 0
+                && st.borg.tr(BI_ISCONFUSED) == 0
+            {
+                let level = st.borg.time.level;
+                st.flow_misc.vault_dig_spend(loc { x, y }, level);
+            }
         }
 
         /* Mega-Hack -- prevent infinite loops */

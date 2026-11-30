@@ -614,7 +614,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6890` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6896` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -643,7 +643,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6907` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6913` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -702,7 +702,7 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1215` |
 | `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:3910` |
-| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3837` |
+| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3843` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:9254` |
 | `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:9254` |
 
@@ -1219,8 +1219,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:2140` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2149` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2651` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2651` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2675` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2675` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1563` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2099` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2080` |
@@ -1543,16 +1543,16 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2658` |
-| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2659` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2660` |
-| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2661` |
-| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2663` |
-| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2656` |
-| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2657` |
-| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2658` |
-| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2659` |
-| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2660` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2682` |
+| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2683` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2684` |
+| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2685` |
+| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2686` |
+| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2687` |
+| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2688` |
+| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2689` |
+| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2690` |
+| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2691` |
 
 ## Immobile monsters and blocked stairs (#736)
 
@@ -4654,8 +4654,8 @@ recommended values.
 | `attack_dispel_escape_penalty` | 750 | multiplier | 2787 |
 | `attack_wand_paranoia_chance` | 2 | percent | 2818 |
 | `attack_wand_charge_penalty` | 50 | score | 2831 |
-| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4452` |
-| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4475` |
+| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4458` |
+| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4481` |
 | `attack_rod_paranoia_chance` | 2 | percent | 2854 |
 | `attack_rod_max_failure` | 500 | permille | 2859 |
 | `attack_unknown_device_paranoia_chance` | 2 | percent | 2911 |
@@ -5879,7 +5879,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7180` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7186` |
 
 ## C Borg dive gates (#768)
 
@@ -8602,12 +8602,12 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2687` |
-| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2688` |
-| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2689` |
-| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2690` |
-| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2692` |
-| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2685` |
+| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2711` |
+| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2712` |
+| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2713` |
+| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2714` |
+| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2715` |
+| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2716` |
 
 ## Deal with poison (#1140)
 
@@ -9031,7 +9031,7 @@ Checked on the build where the loop reproduces (`433457a4`, with
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2086` |
+| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2072` |
 
 ## A general movement-loop detector (#1153)
 
@@ -10257,7 +10257,7 @@ native cases `digger-swap-loop` and `digger-only`.
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `wear_digger_keeps_weapon` | 0 | flag | 0–1 | `borg_item_wear.rs:919` |
+| `wear_digger_keeps_weapon` | 0 | flag | 0–1 | `borg_item_wear.rs:928` |
 
 [Handover](handover/2026-11-27-1361-digger-swap-loop.md)
 
@@ -10573,7 +10573,7 @@ The smoke suite plays the same games at the shipped value.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `wear_ranked_power_check` | 0 | 1 | flag | 0–1 | `borg_item_wear.rs:947` |
+| `wear_ranked_power_check` | 0 | 1 | flag | 0–1 | `borg_item_wear.rs:956` |
 
 [Handover](handover/2026-11-29-1505-weight-swap-loop.md)
 
@@ -10905,3 +10905,73 @@ Phase Door was already outside #1556's fundamental supplies, and the depth
 gate asks for none. `town_phase_max` (15, Ranger 20) still ends the curve.
 
 [Handover](handover/2026-11-30-1606-phase-door-not-required.md)
+
+## Granite digging loops: a stale target and an endless vault dig (#1587)
+
+Two recorded games spent thousands of turns digging granite.
+
+**Case A, a stair flight into a stale monster grid.** The level 19 Elf Ranger
+`Borg261130030010` (Track P build `dbd3e9eb`) fled toward the down stairs on
+DL7 and remembered a kobold at the grid its route crossed. The engine held
+granite there. `borg_flow_stair_more` stepped with `+9` (alter) 577 times,
+from game turn 1,163,452 to 1,169,870, and the engine answered "You chip away
+futilely with your swap digger at the granite wall." each time. The handler
+for that message forgot the monster record only when the goal was `GOAL_KILL`,
+and the flight's goal was a stair flow.
+
+The message proves the record stale whatever the goal. The engine attacks a
+monster in the grid before it digs (`cmd-cave.c`, `do_cmd_alter_aux`), so a
+zero chance of digging means no monster is there. With
+`futile_dig_forgets_target` the handler forgets the record at the grid the
+Borg acted on (`goal.g`, set by `borg_play_step`) whatever the goal, and ends
+the goal so the flow is replanned. The message is trusted only while the Borg is not confused: a confused
+alter goes in a random direction 75% of the time (`player-util.c:1353-1376`),
+so it may be about a grid the Borg did not aim at. A legitimate melee target never gets the
+message, and a nonzero chance prints "You tunnel into ..." instead, which the
+handler does not touch.
+
+**Case B, an endless vault excavation.** The level 26 High-Elf Paladin
+`Borg261130121455` (Track P build `52182c2c`) finished one tunnel and then
+spent 3,467 digs on the next granite wall at DL18: 35 eastward `T6` commands
+from game turn 3,802,276 to 3,831,176, each repeated by the engine up to 99
+turns (`cmd-core.c:84`). The log was "You tunnel into the granite wall with
+your swap digger", so the chance was nonzero (granite is `skill - 40` per
+1600 turns, `player-calcs.c:1651-1665`), only small. No stale target was
+involved.
+
+With `vault_dig_max_commands`, ordinary vault excavation (`GOAL_VAULT`) counts
+its `T` commands per wall grid and per level (`FlowMiscState::vault_digs`).
+At the budget, `borg_play_step` ends the goal, and `borg_flow_vault` no longer
+lists that grid, so the flow takes another wall or ends. Stone to Mud, when
+the Borg has it, is tried before the dig and is never counted. A command while
+confused is not counted either (the engine digs a random neighbour). The budget
+does not touch digging for other goals. It is a backstop, not the whole fix: the
+inherited handler for "You tunnel into the granite wall." (and the quartz and
+magma ones) never matches, because the engine's message ends with a "with your
+hands", "with your weapon" or "with your swap digger" clause
+(`cmd-cave.c:629-630`); the recorded log is exactly that form. Repairing the
+handler would also clear the goal after the first command of any digging goal,
+which is a wider change left to the owner (see the handover).
+
+Shipped at 10 commands, about 1,000 digs: 90% for a granite chance of 4 in
+1600 per turn, 26% for a chance of 1. **Hypothesis**: no measurement chose
+10. It is a bound against a recorded 35-command loop, not a tuning; the zoo
+can compare other values.
+
+The native cases in `engine/tests/test_stair_handoff.py` (`GraniteDigLoopTest`):
+- `stale-kobold-granite-on` and `-off`: a stair flight whose first step is
+  `+4` at a remembered kobold in granite, with the engine's own alter and
+  message. On: the record is forgotten and the next thinks do not attack it
+  again. Off: the record stays.
+- `vault-dig-budget-on` and `-off`: one diggable granite wall beside a perma
+  wall. On: ten `T6` commands, then the vault flow ends, and a new level digs
+  again. Off: 60 of 60 thinks dig.
+
+Both ship on in `harness/pborg.yaml`, fixes of loops rather than tunings.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `futile_dig_forgets_target` | 0 | 1 | flag | 0–1 | `borg_messages.rs:950` |
+| `vault_dig_max_commands` | 0 | 10 | count | 0–1000 | `borg_flow_misc.rs:129` |
+
+[Handover](handover/2026-11-30-1587-granite-dig-loops.md)

@@ -2698,6 +2698,23 @@ borg_param_wear_digger_keeps_weapon: 1
 # says it lowers the power measured now. 0 keeps the inherited choice.
 borg_param_wear_ranked_power_check: 1
 
+# #1587: a stair flight alternated `+9` against a remembered kobold in
+# granite 577 times (game turns 1,163,452 to 1,169,870): the engine's "You
+# chip away futilely" says the grid holds no monster (it attacks one before
+# it digs), but only a GOAL_KILL flow forgot the record. With 1 the record
+# at the grid acted on is forgotten whatever the goal, and the flow is
+# replanned. 0 keeps the inherited choice.
+borg_param_futile_dig_forgets_target: 1
+
+# #1587: vault excavation spent 3,467 digs (35 `T` commands, each repeated
+# by the engine for up to 99 turns) on one granite wall with a nonzero chance
+# of digging it. This many `T` commands per wall grid on a level, then the
+# grid is left and the vault flow takes another wall or ends (Stone to Mud,
+# tried first, is the better way when the Borg has it). 10 is about 1,000
+# digs, 90% for a granite chance of 4 in 1600 per turn. Hypothesis: no
+# measurement chose it. 0 = no budget.
+borg_param_vault_dig_max_commands: 10
+
 # #1464: one digging tool is enough. Of the diggers worn or carried only the
 # best stays: the most digging power (DIG_1/2/3 level plus the tunnelling
 # modifier), then the lighter, then the better combat bonuses. The others

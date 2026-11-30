@@ -390,12 +390,13 @@ fn observed_slow_uses_the_engine_tiers() {
 /// Cheat the health (`pct`, `power`, `injury`) from the game monster.
 fn set_health(kill: &mut BorgKill, m: &MonsterView) {
     kill.observed_health = Some((m.hp, m.maxhp));
-    let pct: i32 = if m.maxhp != 0 {
-        // Cheat the "percent" of health (a C `long` division)
-        let max = if m.maxhp > 1 { i64::from(m.maxhp) } else { 1 };
-        (100i64 * i64::from(m.hp) / max) as i32
-    } else {
+    // borg-reborn-rs (#1585): borg-rs v16 estimates health from the health
+    // bar's ten segments, what a player sees, not the exact percentage.
+    let pct = if m.maxhp == 0 {
         100
+    } else {
+        let pct = 100 * i32::from(m.hp) / i32::from(m.maxhp.max(1));
+        (pct.clamp(0, 90) / 10 + 1) * 10
     };
 
     // Compute estimated HP based on number of * in monster health bar
@@ -902,7 +903,7 @@ fn borg_new_kill(st: &mut BorgState, r_idx: u32, y: i32, x: i32) -> i32 {
         // Note
         note(st, &[b"# Too many monsters"]);
 
-        // Pick a random monster
+        // The tracking scans visit active slots 1..nxt.
         n = engine::randint0((i32::from(st.kills.nxt) - 1) as u32) + 1;
 
         // Kill it
@@ -3738,6 +3739,37 @@ mod tests {
         assert_eq!(live_power(0, 1, 1), 1);
         // A negative hp (a dead record, never in view) keeps the estimate.
         assert_eq!(live_power(-1, -1, 1), -1);
+    }
+
+    #[test]
+    fn tracked_health_matches_health_bar_segments() {
+        let mut monster = MonsterView {
+            midx: 1,
+            grid: loc { x: 0, y: 0 },
+            hp: 0,
+            maxhp: 0,
+            m_timed: [0; crate::headers::list_mon_timed_h::MON_TMD_MAX as usize],
+            mspeed: 110,
+            ridx: None,
+            attr: 0,
+            mimics: false,
+        };
+        let mut kill = BorgKill::default();
+        for (hp, maxhp, power, injury) in [
+            (0, 0, 0, 0),
+            (0, 9, 0, 90),
+            (1, 13, 1, 90),
+            (9, 100, 10, 90),
+            (10, 100, 20, 80),
+            (89, 100, 90, 10),
+            (90, 100, 100, 0),
+            (101, 100, 100, 0),
+        ] {
+            monster.hp = hp;
+            monster.maxhp = maxhp;
+            set_health(&mut kill, &monster);
+            assert_eq!((kill.power, kill.injury), (power, injury), "{hp}/{maxhp} HP");
+        }
     }
 
     #[test]

@@ -4,7 +4,8 @@ pub use super::z_type_h::loc;
 #[allow(unused_imports)]
 use super::*;
 pub type game_event_type = ::core::ffi::c_uint;
-pub const EVENT_END: game_event_type = 64;
+pub const EVENT_END: game_event_type = 65;
+pub const EVENT_HACK_MAP: game_event_type = 64;
 pub const EVENT_GEN_TUNNEL_FINISHED: game_event_type = 63;
 pub const EVENT_GEN_ROOM_END: game_event_type = 62;
 pub const EVENT_GEN_ROOM_CHOOSE_SUBTYPE: game_event_type = 61;
@@ -83,6 +84,15 @@ pub union game_event_data {
     pub missile: C2RustUnnamedH_2,
     pub size: C2RustUnnamedH_1,
     pub tunnel: C2RustUnnamedH_0,
+    pub hack_map: GameEventHackMap,
+}
+#[derive(Copy, Clone)]
+#[repr(C)]
+pub struct GameEventHackMap {
+    pub y: ::core::ffi::c_int,
+    pub x: ::core::ffi::c_int,
+    pub c: ::libc::wchar_t,
+    pub a: u8,
 }
 #[derive(Copy, Clone)]
 #[repr(C)]
