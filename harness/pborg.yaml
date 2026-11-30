@@ -432,10 +432,11 @@ borg_param_town_multicure_percent: 24
 # Poison is bought while an affordable Cure Critical Wounds is offered; from
 # town_no_clw_gold, no Cure Light Wounds while an affordable Cure Serious or
 # Critical Wounds is offered. The carried ones are sold or dropped once the pack
-# has no slot to spare. The owner's starting point is 2000 and 1000; shipped off
-# (0) while P8 is open (PLAN.md, P9), until borg-zoo measures them.
-borg_param_town_ccw_only_gold: 0
-borg_param_town_no_clw_gold: 0
+# has no slot to spare. Shipped on at 2000 and 1000 (owner, 2026-11-30: "ship it
+# on at 2000 and 1000, and it stays on"), an owner exception to the P9 rule that
+# new capabilities ship off while P8 is open; borg-zoo measures it. 0 = off.
+borg_param_town_ccw_only_gold: 2000
+borg_param_town_no_clw_gold: 1000
 
 # P9 candidate settings (#1103), all neutral during P8. Candidate market
 # threshold: 6000 less 100 gold per character level, with a minimum of zero.
