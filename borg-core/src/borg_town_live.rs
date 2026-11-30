@@ -260,6 +260,11 @@ pub(crate) fn home_melee_spares() -> usize {
     if gear_home_backups() { crate::params::value(crate::params::Param::town_home_melee_spares) as usize } else { 0 }
 }
 
+/// #1586: a spare Home has no room for displaces a second spare of another slot.
+pub(crate) fn spare_displacement() -> bool {
+    crate::params::value(crate::params::Param::town_home_spare_displacement) != 0
+}
+
 /// #1573: spare equipment leaves the pack at the first chance in town.
 pub(crate) fn unload_spares() -> bool {
     crate::params::value(crate::params::Param::town_unload_spares) != 0
@@ -1700,9 +1705,16 @@ fn ranked_gear_cleanup(st: &mut BorgState, cutoff: usize) -> Option<TownAction> 
 }
 
 fn release_home_gear(st: &BorgState, slot: usize, quantity: u8) -> Option<TownAction> {
-    if quantity == 0 || buy_rejected(st, BORG_HOME as i16, slot) { return None; }
     // #1573 (review of #1578): a piece the unload stored this visit stays.
     if unload_active(st) && home_moved(st, &st.store.shops[BORG_HOME].ware[slot], true) { return None; }
+    release_home_stack(st, slot, quantity)
+}
+
+/// `release_home_gear` without the guard for this visit's deposits: a piece
+/// the #1586 displacement releases leaves for good, and a piece taken from
+/// Home this visit is not stored again (`unload_spare`).
+fn release_home_stack(st: &BorgState, slot: usize, quantity: u8) -> Option<TownAction> {
+    if quantity == 0 || buy_rejected(st, BORG_HOME as i16, slot) { return None; }
     let item = &st.store.shops[BORG_HOME].ware[slot];
     let stock = crate::engine::store_stock(&st.access, BORG_HOME);
     let offer = stock.get(slot)?;
@@ -1994,6 +2006,9 @@ fn unload_spare(st: &mut BorgState) -> Option<TownAction> {
     for slot in 0..pack {
         let item = st.items.items[slot];
         if !spare_unload_kind(&item, crate::borg_junk::is_swap(st, slot as i32)) { continue; }
+        // #1586: a piece just taken from Home (a displaced one on its way out)
+        // is not stored again this visit.
+        if home_moved(st, &item, false) { continue; }
         let plan = spare_plan(st, slot);
         let qty = match plan {
             SparePlan::Wear => continue,
@@ -2011,6 +2026,14 @@ fn unload_spare(st: &mut BorgState) -> Option<TownAction> {
             else if plan == SparePlan::Release && over_melee_cap(&item) { spare_sale(st, slot, &item, qty) } else { None };
         let shop = gift.map(|a| a.at[0] as usize);
         let destination = spare_destination(identified, home_accepts, shop);
+        if destination == SpareDestination::Discard {
+            if let Some(room) = displace_for(st, slot) {
+                if st.think.town_action.is_none_or(|a| a.code != room.code || a.at != room.at) {
+                    borg_note(st, &format!("# Town: Home slot {} gives way to the spare in slot {slot} (#1586)", room.at[1]));
+                }
+                return Some(room);
+            }
+        }
         let chosen = match destination {
             SpareDestination::Home => TownAction { code: action::STORE,
                 at: [BORG_HOME as i64, slot as i64, i64::from(qty), 0] },
@@ -2024,6 +2047,64 @@ fn unload_spare(st: &mut BorgState) -> Option<TownAction> {
         return Some(chosen);
     }
     None
+}
+
+/// #1586: a Home gear stack for the displacement rule.
+#[derive(Clone, Copy)]
+struct HomeGear {
+    /// The equipment slot it fills (both ring fingers are one).
+    group: usize,
+    value: i32,
+    artifact: bool,
+    /// It may leave this visit: not staged and not refused.
+    movable: bool,
+}
+
+/// #1586: the spares a slot holds before another is "already a spare":
+/// `town_home_spares_per_slot`, twice that for the ring fingers.
+fn backups_per_slot(group: usize) -> usize {
+    let per_slot = crate::params::value(crate::params::Param::town_home_spares_per_slot).max(1) as usize;
+    if group == crate::borg_item::inven_wield() as usize + 2 { 2 * per_slot } else { per_slot }
+}
+
+/// #1586 (owner): the Home stack an incoming spare of `incoming` displaces:
+/// only when its own slot holds fewer than its backups at Home, from a slot
+/// that holds more; the least valuable, an artifact last, then the first.
+fn displacement_victim(home: &[HomeGear], incoming: usize, per_slot: impl Fn(usize) -> usize) -> Option<usize> {
+    let held = |group: usize| home.iter().filter(|gear| gear.group == group).count();
+    if held(incoming) >= per_slot(incoming) { return None; }
+    home.iter().enumerate()
+        .filter(|(_, gear)| gear.movable && gear.group != incoming && held(gear.group) > per_slot(gear.group))
+        .min_by_key(|&(index, gear)| (gear.artifact, gear.value, index))
+        .map(|(index, _)| index)
+}
+
+fn gear_group(item: &borg_item) -> Option<usize> {
+    let wield = crate::borg_item::inven_wield() as usize;
+    crate::borg_town_home::gear_slot(item).map(|slot| if slot == wield + 3 { wield + 2 } else { slot })
+}
+
+/// #1586: make Home room for the identified pack spare in `slot` by releasing
+/// a second spare of another slot (`displacement_victim`).
+fn displace_for(st: &BorgState, slot: usize) -> Option<TownAction> {
+    let item = &st.items.items[slot];
+    if !spare_displacement() || !unload_active(st) || !item.aware || item.needs_ident
+        || !crate::borg_town_home_budget::moves_left(st) || crate::borg_town_home_budget::outside(st, item)
+        || sale_rejected(st, BORG_HOME as i16, item)
+    {
+        return None;
+    }
+    let incoming = gear_group(item)?;
+    let ware = &st.store.shops[BORG_HOME].ware;
+    let slots: Vec<usize> = (0..ware.len()).filter(|&i| ware[i].iqty > 0 && gear_group(&ware[i]).is_some()).collect();
+    let home: Vec<HomeGear> = slots.iter().map(|&i| HomeGear {
+        group: gear_group(&ware[i]).unwrap_or(usize::MAX),
+        value: ware[i].value,
+        artifact: ware[i].art_idx != 0,
+        movable: !retained_home_gear(st, i) && !buy_rejected(st, BORG_HOME as i16, i),
+    }).collect();
+    let victim = slots[displacement_victim(&home, incoming, backups_per_slot)?];
+    release_home_stack(st, victim, ware[victim].iqty)
 }
 
 /// `unknown_rune_gift` by the native buy lists (`native_store_buys`).
@@ -2040,6 +2121,7 @@ fn pack_gear_disposal(st: &BorgState, slot: usize, quantity: u8) -> Option<TownA
     if unload_active(st) && item.aware && !item.needs_ident && !over_melee_cap(item)
         && spare_unload_kind(item, crate::borg_junk::is_swap(st, slot as i32))
     {
+        if let Some(room) = displace_for(st, slot) { return Some(room); }
         return Some(TownAction { code: DROP_SURPLUS, at: [-1, slot as i64, i64::from(quantity), 0] });
     }
     if crate::borg_spare_gear::teaches_on_sale(item) {
@@ -2166,6 +2248,36 @@ mod tests {
         assert!(!native_store_buys(&cloak, 2) && !native_store_buys(&cloak, 5), "the weaponsmith and the Magic shop do not");
         assert!(native_store_buys(&piece(TV_SHIELD), 1) && !native_store_buys(&piece(TV_SHIELD), 0));
         assert!(native_store_buys(&piece(TV_RING), 6), "the Black Market takes a ring");
+    }
+
+    /// #1586 (owner): a spare for an empty slot displaces the least valuable
+    /// piece of a slot that already has a spare at Home, never the only one.
+    #[test]
+    fn a_second_spare_gives_way_to_an_empty_slot() {
+        let gear = |group: usize, value: i32| HomeGear { group, value, artifact: false, movable: true };
+        let one = |_: usize| 1;
+        // Two body armours and one helm at Home; a shield arrives.
+        let home = [gear(30, 500), gear(30, 200), gear(31, 100)];
+        assert_eq!(displacement_victim(&home, 32, one), Some(1), "the cheaper second armour, not the only helm");
+        assert_eq!(displacement_victim(&home, 30, one), None, "its own slot already has a spare");
+        assert_eq!(displacement_victim(&[gear(30, 500), gear(31, 100)], 32, one), None, "no slot has two");
+        let mut art = home;
+        art[1].artifact = true;
+        assert_eq!(displacement_victim(&art, 32, one), Some(0), "an artifact goes last");
+        art[0].movable = false;
+        assert_eq!(displacement_victim(&art, 32, one), Some(1), "staged or refused: the other copy");
+        art[1].movable = false;
+        assert_eq!(displacement_victim(&art, 32, one), None);
+        // Ring fingers hold two backups.
+        let rings = |g: usize| if g == 40 { 2 } else { 1 };
+        assert_eq!(displacement_victim(&[gear(40, 9), gear(40, 8)], 32, rings), None, "a ring pair is one backup set");
+        assert_eq!(displacement_victim(&[gear(40, 9), gear(40, 8), gear(40, 7)], 32, rings), Some(2));
+        assert_eq!(displacement_victim(&[gear(30, 5), gear(30, 4), gear(40, 1)], 40, rings), Some(1), "one ring: room for its pair");
+        // town_home_spares_per_slot 2: a slot holds two before it gives way.
+        let two = |_: usize| 2;
+        assert_eq!(displacement_victim(&home, 32, two), None, "two body armours are within the limit");
+        assert_eq!(displacement_victim(&[gear(30, 5), gear(30, 4), gear(30, 3), gear(32, 1)], 32, two), Some(2),
+            "a third armour gives way to a second shield");
     }
 
     /// Re-review of #1578 (P1): a full pack blocks the wear of a better stack;
