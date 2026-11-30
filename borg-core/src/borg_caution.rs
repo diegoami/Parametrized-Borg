@@ -6769,7 +6769,7 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
 /// character level (`hero_level`: `borg_heroism_level`). Duration
 /// `B+dS` with `B = S = PLAYER_LEVEL - (hero_level - 1)`: at `hero_level`
 /// it is 1+1d1, below it no HERO at all (class.txt:767-777).
-fn heroism_spell_boosts(clevel: i32, hero_level: i32) -> bool {
+pub(crate) fn heroism_spell_boosts(clevel: i32, hero_level: i32) -> bool {
     clevel >= hero_level
 }
 
@@ -8677,6 +8677,7 @@ mod cornered_tests {
     #[test]
     fn heroism_spell_boosts_only_from_the_level_it_sets_hero() {
         // #883: Priest 399497898 at CL6 cast it five times at full HP.
+        // #1584 review: the stairs prep reads the same inclusive test.
         let b = super::heroism_spell_boosts;
         assert!(!b(6, 20), "priest CL6: heal and fear cure only");
         assert!(!b(19, 20));
