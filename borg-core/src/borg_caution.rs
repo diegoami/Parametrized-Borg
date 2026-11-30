@@ -49,7 +49,7 @@ use crate::borg_item_use::{
 use crate::borg_item_val::borg_lookup_kind;
 use crate::borg_item_wear::borg_backup_swap;
 use crate::borg_light::{borg_maintain_light, BorgNeed};
-use crate::borg_magic::{borg_spell, borg_spell_fail, borg_spell_legal};
+use crate::borg_magic::{borg_heroism_level, borg_spell, borg_spell_fail, borg_spell_legal};
 use crate::borg_store_sell::borg_count_sell;
 use crate::engine;
 use crate::headers::list_mon_race_flags_h::{RF_MULTIPLY, RF_NEVER_MOVE, RF_NO_CONF, RF_UNIQUE};
@@ -6710,6 +6710,13 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
     }
     let v = st.item_val;
     let fail = p(Param::caution_cornered_spell_fail);
+    // borg-reborn-rs (#883): the Heroism spell sets HERO only from
+    // `borg_heroism_level` (Priest 20, Paladin 15: its duration is
+    // `PLAYER_LEVEL - 19 (14)` + d of the same, class.txt:767-777,
+    // 1293-1303). Below it the cast heals 10 HP and cures fear, so HERO
+    // never appears and every think cast it again, at full HP, until the
+    // mana was gone. Below that level the spell is a fear cure, not a boost.
+    let hero_spell = heroism_spell_boosts(st.borg.tr(BI_CLEVEL), borg_heroism_level(st));
     let order = boost_order(
         st.borg.tr(BI_ISAFRAID) != 0 && st.borg.tr(BI_CRSFEAR) == 0,
         st.borg.temp.fast,
@@ -6725,7 +6732,9 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
                 borg_quaff_potion(st, v.sv_potion_boldness)
                     || borg_eat(st, TV_MUSHROOM as i32, v.sv_mush_cure_mind)
                     || borg_quaff_potion(st, v.sv_potion_heroism)
-                    || borg_quaff_potion(st, v.sv_potion_berserk),
+                    || borg_quaff_potion(st, v.sv_potion_berserk)
+                    // #883: the spell cures fear at any level (CURE:AFRAID).
+                    || borg_spell_fail(st, HEROISM, fail),
                 "curing fear",
             ),
             Boost::Speed => (
@@ -6733,7 +6742,7 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
                 "Speed",
             ),
             Boost::Heroism => (
-                borg_spell_fail(st, HEROISM, fail) || borg_quaff_potion(st, v.sv_potion_heroism),
+                (hero_spell && borg_spell_fail(st, HEROISM, fail)) || borg_quaff_potion(st, v.sv_potion_heroism),
                 "Heroism",
             ),
             Boost::Berserk => (
@@ -6754,6 +6763,14 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
         }
     }
     false
+}
+
+/// borg-reborn-rs (#883): whether the Heroism spell sets HERO at this
+/// character level (`hero_level`: `borg_heroism_level`). Duration
+/// `B+dS` with `B = S = PLAYER_LEVEL - (hero_level - 1)`: at `hero_level`
+/// it is 1+1d1, below it no HERO at all (class.txt:767-777).
+fn heroism_spell_boosts(clevel: i32, hero_level: i32) -> bool {
+    clevel >= hero_level
 }
 
 /// borg-reborn-rs (#719, owner): with `caution_cornered_throw_first`, a
@@ -8607,6 +8624,17 @@ mod cornered_tests {
         assert_eq!(boost_order(false, false, false, false, false, false, false), [Speed, Heroism, Berserk, Blessing]);
         assert_eq!(boost_order(false, true, true, false, true, false, false), [Berserk]);
         assert_eq!(boost_order(false, true, true, true, true, true, true), [], "all active, hands already confusing");
+    }
+
+    #[test]
+    fn heroism_spell_boosts_only_from_the_level_it_sets_hero() {
+        // #883: Priest 399497898 at CL6 cast it five times at full HP.
+        let b = super::heroism_spell_boosts;
+        assert!(!b(6, 20), "priest CL6: heal and fear cure only");
+        assert!(!b(19, 20));
+        assert!(b(20, 20), "priest CL20: 1+1d1 turns of HERO");
+        assert!(!b(14, 15) && b(15, 15), "paladin from CL15");
+        assert!(!b(50, 99), "no other class has the spell");
     }
 
     #[test]
