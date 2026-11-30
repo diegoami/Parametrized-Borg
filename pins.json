@@ -4,9 +4,9 @@
   "pins": {
     "angband": {
       "repository": "angband/angband",
-      "commit": "574b618c3bfec595f3503a58f8e488b1c4ae3a46",
+      "commit": "c14fa18b0c94c29904ce834f243a5d2af1152935",
       "role": "The game and the original C Borg (src/borg/). The engine every Borg in the family plays; engine/angband/ is its tree byte for byte (docs/SPEC.md §3). Its src/borg/ was the source of the c-pristine control built here until milestone E (T1.3); the zoo builds the controls now (SPEC §6).",
-      "read_on": "2026-11-20",
+      "read_on": "2026-11-30",
       "borg_dir": "src/borg",
       "borg_ledger": "engine/upstream-borg.txt"
     },
