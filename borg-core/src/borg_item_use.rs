@@ -116,6 +116,27 @@ pub(crate) fn ranged_device_reliable(st: &BorgState, item: &borg_item) -> bool {
     level - skill < 90 && device_fail(skill, level) <= limit
 }
 
+/// borg-reborn-rs (#1556, re-review of 6870cb44, P2): whether the Borg's own use
+/// routines would use this device stack now, by the signals they read: a charge
+/// (`pval`: the inventory analysis sets a rod stack's to 1 while one rod of it is
+/// ready, `borg_item_analyze`), and the failure limit of `borg_zap_rod` (Recall
+/// exempt) or `borg_use_staff_fail` (Teleportation exempt); a wand by the attack
+/// limit of `ranged_device_reliable`. Outside the failure formula's domain, no.
+pub(crate) fn device_ready_now(st: &BorgState, item: &borg_item) -> bool {
+    if item.pval <= 0 { return false; }
+    let skill = device_skill(st);
+    let level = i32::from(item.level);
+    if level - skill >= 90 { return false; }
+    let fail = device_fail(skill, level);
+    let sval = i32::from(item.sval);
+    match u32::from(item.tval) {
+        TV_ROD => sval == st.item_val.sv_rod_recall || fail <= param(Param::item_use_rod_use_max_failure),
+        TV_STAFF => sval == st.item_val.sv_staff_teleportation || fail <= param(Param::item_use_staff_use_max_failure),
+        TV_WAND => fail <= param(Param::attack_unknown_wand_max_failure),
+        _ => true,
+    }
+}
+
 /// Quaff a potion of cure critical wounds. This is a special case
 /// for several reasons.
 ///   1) it is usually the only healing potion we have on us
@@ -179,10 +200,18 @@ pub fn borg_quaff_potion(st: &mut BorgState, sval: i32) -> bool {
 }
 
 pub(crate) fn can_read_now(st: &BorgState) -> bool {
-    !engine::no_light()
-        && st.borg.tr(BI_ISBLIND) == 0
-        && st.borg.tr(BI_ISCONFUSED) == 0
-        && st.borg.tr(BI_ISFORGET) == 0
+    can_read_with(
+        engine::no_light(),
+        st.borg.tr(BI_ISBLIND) != 0,
+        st.borg.tr(BI_ISCONFUSED) != 0,
+        st.borg.tr(BI_ISFORGET) != 0,
+    )
+}
+
+/// `can_read_now` on the four conditions: a scroll is read in the light, not
+/// blind, not confused and not amnesiac.
+pub(crate) fn can_read_with(no_light: bool, blind: bool, confused: bool, forget: bool) -> bool {
+    !no_light && !blind && !confused && !forget
 }
 
 /// Attempt to read the given scroll (by sval).
@@ -279,7 +308,7 @@ pub(crate) fn borg_try_planned_hunger_spells(st: &mut BorgState) -> bool {
 }
 
 /// Score known food and readable Remove Hunger scrolls by the nourishment
-/// remaining in their pack slots. Use the same Hungry threshold as the town
+/// eaten before their pack slot frees (all uses but the last), then by uses. Use the same Hungry threshold as the town
 /// planner for INC_TO (object.txt and effect_handler_NOURISH at 574b618c).
 fn neutral_food_slot(
     pack: &[borg_item],
@@ -309,9 +338,12 @@ fn neutral_food_slot(
                     _ => return None,
                 }
             }
-            (nutrition > 0).then_some((slot, nutrition * i64::from(item.iqty), item.iqty))
+            // borg-reborn-rs (#1564, owner: "use the stack that is going to be
+            // consumed first"; re-review of 136956df, P2): the slot frees at the
+            // stack's last use, so only the uses before it delay that.
+            (nutrition > 0).then_some((slot, nutrition * (i64::from(item.iqty) - 1), item.iqty))
         })
-        .min_by_key(|&(_, total, quantity)| (total, quantity))
+        .min_by_key(|&(_, before_last, quantity)| (before_last, quantity))
         .map(|(slot, _, _)| slot)
 }
 
@@ -544,6 +576,147 @@ pub(crate) fn device_would_fire(st: &mut BorgState, tval: u32, sval: i32) -> boo
 /// last resort, not a counted escape), without a key.
 pub(crate) fn staff_use_ok(st: &BorgState, level: i32, max_failure: i32) -> bool {
     device_fail(device_skill(st), level) <= max_failure
+}
+
+/// borg-reborn-rs (#1510, `item_use_cure_light_staff`): use a Staff of Cure
+/// Light Wounds (HEAL_HP 20, CURE:BLIND, TIMED_DEC:CUT 20, TIMED_DEC:CONFUSED
+/// 20) with the failure check. False, and no key, with the switch off.
+pub(crate) fn borg_use_cure_light_staff(st: &mut BorgState) -> bool {
+    param(Param::item_use_cure_light_staff) != 0
+        && borg_use_staff_fail(st, st.item_val.sv_staff_cure_light)
+}
+
+/// borg-reborn-rs (#1508, `item_use_restoration_rod`): zap a Rod of
+/// Restoration (RESTORE_STAT for the five stats, RESTORE_EXP). False, and no
+/// key, with the switch off.
+pub(crate) fn borg_zap_restoration_rod(st: &mut BorgState) -> bool {
+    param(Param::item_use_restoration_rod) != 0 && borg_zap_rod(st, st.item_val.sv_rod_restoration)
+}
+
+/// borg-reborn-rs (#1510, `item_use_cure_light_cut_max`): whether a cut of this
+/// many game turns is small enough for the Staff of Cure Light Wounds
+/// (`TIMED_DEC:CUT` 20, object.txt): a nasty or worse cut is left to the full
+/// cures, as a staff charge per 20 turns would not keep up.
+pub(crate) fn cure_light_cut_ok(cut: i32) -> bool {
+    cut <= param(Param::item_use_cure_light_cut_max)
+}
+
+/// borg-reborn-rs (#1509, `item_use_emergency_mushroom`): the switch.
+pub(crate) fn emergency_mushroom_on() -> bool {
+    param(Param::item_use_emergency_mushroom) != 0
+}
+
+/// borg-reborn-rs (#1558, `item_use_consumables_first`): where a potion or
+/// mushroom and a staff or rod both meet the need of one decision (a cure of
+/// the same affliction, the out-of-danger heal of `borg_recover`), the
+/// consumable is tried first and the device stays the fallback (a consumable
+/// that is absent or cannot be used returns false and the chain goes on).
+pub(crate) fn consumables_first() -> bool {
+    param(Param::item_use_consumables_first) != 0
+}
+
+/// borg-reborn-rs (#1558): what one option of a cure chain spends.
+#[derive(Clone, Copy)]
+pub(crate) enum UseKind<'a> {
+    /// A potion, mushroom or scroll, used up.
+    Consumable,
+    /// A staff or rod: a charge or a recharge, the item stays. The probe says,
+    /// without a key or a random draw, whether the option's own action would
+    /// use the device now (re-review of #1569): its gates, the slot, the
+    /// charge and the failure limit (`device_would_fire`, `staff_charged`,
+    /// `rod_charged`).
+    Device(&'a dyn Fn(&mut BorgState) -> bool),
+    /// Anything else (a spell, an activation): never moved.
+    Other,
+}
+
+/// `UseKind` without its probe, for `use_order`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UseTag {
+    Consumable,
+    Device,
+    Other,
+}
+
+/// borg-reborn-rs (#1558): the order a chain's options are tried in. With
+/// `first` false, as written. With it true, each consumable takes the place of
+/// the first **ready** device (`ready[i]`, its probe) written before it: it
+/// is tried just before that device, the consumables keeping their order.
+/// Devices, spells and activations keep their order among themselves (Recall
+/// with no usable scroll falls back to the rod before the activation and the
+/// spell, as written). A device that would not fire is no place to take
+/// (re-review of #1569): with none ready before a consumable, the chain keeps
+/// its written order there, so a spell written before the consumable keeps its
+/// priority.
+pub(crate) fn use_order(tags: &[UseTag], ready: &[bool], first: bool) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..tags.len()).collect();
+    if !first { return order; }
+    let Some(device) = (0..tags.len()).find(|&i| tags[i] == UseTag::Device && ready[i]) else { return order };
+    // (slot, before the slot's own option, written index)
+    order.sort_by_key(|&i| match tags[i] {
+        UseTag::Consumable if i > device => (device, 0, i),
+        _ => (i, 1, i),
+    });
+    order
+}
+
+/// borg-reborn-rs (#1558): try a cure chain's options in `use_order` under
+/// `item_use_consumables_first`, stopping at the first that acts (as the `||`
+/// chain it replaces). The device probes run only with the switch on. A
+/// consumable that is absent or cannot be used returns false, so the device
+/// after it stays the fallback.
+pub(crate) fn try_in_order(st: &mut BorgState, uses: &[(UseKind, &dyn Fn(&mut BorgState) -> bool)]) -> bool {
+    let first = consumables_first();
+    let tags: Vec<UseTag> = uses.iter().map(|(k, _)| match k {
+        UseKind::Consumable => UseTag::Consumable,
+        UseKind::Device(_) => UseTag::Device,
+        UseKind::Other => UseTag::Other,
+    }).collect();
+    let ready: Vec<bool> = uses.iter().map(|(k, _)| match k {
+        UseKind::Device(probe) if first => probe(st),
+        _ => false,
+    }).collect();
+    use_order(&tags, &ready, first).into_iter().any(|i| (uses[i].1)(st))
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): whether `borg_use_staff_fail`
+/// would use the staff now.
+pub(crate) fn staff_fires(st: &mut BorgState, sval: i32) -> bool {
+    device_would_fire(st, TV_STAFF, sval)
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): whether `borg_zap_rod` would
+/// zap the rod now (the Rod of Recall has no failure limit there).
+pub(crate) fn rod_fires(st: &mut BorgState, sval: i32) -> bool {
+    if sval == st.item_val.sv_rod_recall { return rod_charged(st, sval); }
+    device_would_fire(st, TV_ROD, sval)
+}
+
+/// borg-reborn-rs (#1558): a charged rod of `sval` is carried.
+fn rod_charged(st: &BorgState, sval: i32) -> bool {
+    let i = borg_slot_charged(st, TV_ROD as i32, sval);
+    i >= 0 && st.items.items[i as usize].pval != 0
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): whether `borg_use_staff` (no
+/// failure test) would use the staff now.
+pub(crate) fn staff_charged(st: &mut BorgState, sval: i32) -> bool {
+    if crate::borg_escape::teleport_staff_blocked(st, sval) { return false; }
+    let i = borg_slot_charged(st, TV_STAFF as i32, sval);
+    i >= 0 && st.items.items[i as usize].pval != 0
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): whether
+/// `borg_use_cure_light_staff` would use the staff now.
+pub(crate) fn cure_light_staff_fires(st: &mut BorgState) -> bool {
+    param(Param::item_use_cure_light_staff) != 0 && { let s = st.item_val.sv_staff_cure_light; staff_fires(st, s) }
+}
+
+/// borg-reborn-rs (#1509, `item_use_second_sight`): eat a Second Sight
+/// mushroom (CURE:BLIND, then telepathy). False, and no key, with the switch off.
+pub(crate) fn borg_eat_second_sight(st: &mut BorgState) -> bool {
+    param(Param::item_use_second_sight) != 0
+        && borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_second_sight)
 }
 
 /// Attempt to use the given (charged) staff (by sval).
@@ -1128,6 +1301,25 @@ fn drink_permanent_gain(st: &mut BorgState) -> bool {
     (exp && borg_quaff_potion(st, st.item_val.sv_potion_inc_exp)) || (star && borg_quaff_potion(st, sval))
 }
 
+/// borg-reborn-rs (#1508): the item steps that restore experience: with
+/// `rod` a ready Rod of Restoration, which a charging rod does not offer, and
+/// then the Restore Life Levels potion. A ready rod keeps the potion.
+pub(crate) fn restore_experience_items(st: &mut BorgState, rod: bool) -> bool {
+    let (rod_sval, potion_sval) = (st.item_val.sv_rod_restoration, st.item_val.sv_potion_restore_life);
+    restore_experience_with(rod, |st| borg_zap_rod(st, rod_sval), |st| borg_quaff_potion(st, potion_sval), st)
+}
+
+/// `restore_experience_items`' order: the rod (only with `rod`), then the
+/// potion, each step only if the one before did nothing.
+fn restore_experience_with<S>(
+    rod: bool,
+    zap: impl FnOnce(&mut S) -> bool,
+    quaff: impl FnOnce(&mut S) -> bool,
+    st: &mut S,
+) -> bool {
+    (rod && zap(st)) || quaff(st)
+}
+
 /// Use things in a useful, but non-essential, manner.
 pub fn borg_use_things(st: &mut BorgState) -> bool {
     /* Quaff experience restoration potion */
@@ -1138,7 +1330,7 @@ pub fn borg_use_things(st: &mut BorgState) -> bool {
             || borg_activate_item(st, st.act.restore_exp)
             || borg_activate_item(st, st.act.restore_st_lev)
             || borg_activate_item(st, st.act.restore_life)
-            || borg_quaff_potion(st, st.item_val.sv_potion_restore_life))
+            || restore_experience_items(st, param(Param::item_use_restoration_rod) != 0))
     {
         return true;
     }
@@ -1453,6 +1645,75 @@ mod tests {
     use super::*;
     use crate::borg_item::blank_item;
 
+    /// #1558: the chains as `borg_recover` and `borg_caution` write them.
+    #[test]
+    fn consumables_first_orders_the_cure_chains() {
+        use UseTag::{Consumable as C, Device as D, Other as O};
+        let all = |n: usize| vec![true; n];
+        // Off: as written.
+        assert_eq!(use_order(&[D, D, D, C], &all(4), false), [0, 1, 2, 3]);
+        // Stun: Cure Critical Wounds before the Staff of Curing and both rods.
+        assert_eq!(use_order(&[D, D, D, C], &all(4), true), [3, 0, 1, 2]);
+        // Blindness (borg_recover): Fast Recovery, Second Sight, CLW, the CLW
+        // staff, CSW, CCW, Staff and Rod of Curing: the staff after CCW.
+        assert_eq!(use_order(&[C, C, C, D, C, C, D, D], &all(8), true), [0, 1, 2, 4, 5, 3, 6, 7]);
+        // Blindness (borg_caution, review of #1569): the Potion of Healing is a
+        // consumable too, so both staffs follow it.
+        assert_eq!(use_order(&[C, C, C, D, C, C, D, D, C], &all(9), true), [0, 1, 2, 4, 5, 8, 3, 6, 7]);
+        // Confusion (borg_caution): the CLW staff after the Potion of Healing.
+        assert_eq!(use_order(&[C, C, C, C, D, C, D, O, D], &all(9), true), [0, 1, 2, 3, 5, 4, 6, 7, 8]);
+        // Recall (reviews of #1569): rod, activation, spell, scroll: the
+        // scroll first; without one, the rod before the activation and spell.
+        assert_eq!(use_order(&[D, O, O, C], &all(4), true), [3, 0, 1, 2]);
+        // Danger Level 2.1: the Teleportation scroll before the staff; the
+        // staff's later retry at a higher fail stays last.
+        assert_eq!(use_order(&[O, O, O, O, D, O, C, O, O, O, O, D], &all(12), true),
+            [0, 1, 2, 3, 6, 4, 5, 7, 8, 9, 10, 11]);
+        // Healing Level 7 (re-review of #1569): staff, Holy Word, Healing,
+        // the rods, the potion: the potion takes the staff's place.
+        assert_eq!(use_order(&[D, O, O, D, D, C], &all(6), true), [5, 0, 1, 2, 3, 4]);
+        // Level 8: Holy Word, rod, Healing, staff, potion, activations.
+        assert_eq!(use_order(&[O, D, O, D, C, O, O], &all(7), true), [0, 4, 1, 2, 3, 5, 6]);
+        // Level 9: Holy Word, Healing, staff, rod, potion, activations, and the
+        // unique's reserve potions (Other: their own gate) last.
+        assert_eq!(use_order(&[O, O, D, D, C, O, O], &all(7), true), [0, 1, 4, 2, 3, 5, 6]);
+        // Danger Level 3: the scroll before the staff, the phase activation after.
+        assert_eq!(use_order(&[O, O, O, O, O, D, C, O], &all(8), true), [0, 1, 2, 3, 4, 6, 5, 7]);
+        // Heal damage, the second effect: CSW and CCW before the Rod of
+        // Healing, the activation after.
+        assert_eq!(use_order(&[D, C, C, O], &all(4), true), [1, 2, 0, 3]);
+        // Cuts: CCW takes the CLW staff's place; the rest as written.
+        assert_eq!(use_order(&[D, D, D, D, O, O, C], &all(7), true), [6, 0, 1, 2, 3, 4, 5]);
+        // Poison (borg_caution): the mushrooms and CCW take the Staff of
+        // Curing's place; spells and activations keep their order.
+        assert_eq!(use_order(&[O, O, C, O, D, C, C, O, C, O, O, D], &all(12), true),
+            [0, 1, 2, 3, 5, 6, 8, 4, 7, 9, 10, 11]);
+        // Re-review of #1569: a device that would not fire is no place to take.
+        // Level 7 with neither the staff nor a rod usable: as written, so Holy
+        // Word and the Healing spell keep their turn before the potion.
+        assert_eq!(use_order(&[D, O, O, D, D, C], &[false; 6], true), [0, 1, 2, 3, 4, 5]);
+        // Only the plain rod ready: the potion takes its place, after the spells.
+        assert_eq!(use_order(&[D, O, O, D, D, C], &[false, false, false, false, true, false], true),
+            [0, 1, 2, 3, 5, 4]);
+        // Recall without a charged rod: the activation, the spell, the scroll.
+        assert_eq!(use_order(&[D, O, O, C], &[false; 4], true), [0, 1, 2, 3]);
+        // No consumable in the chain: nothing moves.
+        assert_eq!(use_order(&[D, O, D], &all(3), true), [0, 1, 2]);
+    }
+
+    /// #1558: the device is the fallback when no consumable acts.
+    #[test]
+    fn consumables_first_keeps_the_device_fallback() {
+        use UseTag::{Consumable as C, Device as D};
+        let tried = |acts: [bool; 3]| {
+            let kinds = [D, C, C];
+            use_order(&kinds, &[true; 3], true).into_iter().find(|&i| acts[i])
+        };
+        assert_eq!(tried([true, true, false]), Some(1), "a usable consumable is chosen over the staff");
+        assert_eq!(tried([true, false, false]), Some(0), "no usable consumable: the staff");
+        assert_eq!(tried([false, false, false]), None);
+    }
+
     #[test]
     fn idle_use_starts_at_depth_one_and_picks_the_smallest_usable_stack() {
         let values = ItemValState {
@@ -1540,8 +1801,11 @@ mod tests {
         assert!(st.io.queued_keys().is_empty());
     }
 
+    /// #1369, ranked since #1564 by the nourishment eaten before the slot frees
+    /// (all uses but the last), then by uses: Biscuits 10, a Ration 30, Remove
+    /// Hunger 35 (read Hungry).
     #[test]
-    fn neutral_food_ranks_stacks_by_total_nutrition() {
+    fn neutral_food_ranks_stacks_by_nutrition_before_the_last_use() {
         let food = |kind, iqty| borg_item {
             kind,
             iqty,
@@ -1570,15 +1834,86 @@ mod tests {
         assert_eq!(neutral_food_slot(&pack, Some(7), false, effects), Some(2));
         assert_eq!(neutral_food_slot(&pack, None, false, effects), None);
         pack[1].iqty = 2;
-        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(2));
-        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(0));
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(2), "one scroll: 0 before its last use");
+        // Two Rations and four Biscuits both free after 30; the Rations in two uses.
+        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(1));
         pack[2].iqty = 0;
-        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(0));
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(1), "an empty stack is skipped");
         pack[2].iqty = 1;
         pack[0].iqty = 3;
-        pack[1].iqty = 1;
-        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(1));
+        pack[1].iqty = 3;
+        // Three Biscuits free after 20, three Rations after 60, one scroll at once.
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(2));
+        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(0));
         pack[4].aware = true;
-        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(4));
+        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(4), "a known single Biscuit frees at once");
+    }
+
+    /// #1564 (owner, 2026-11-29: "do not use remove hunger if we have a food that
+    /// we can eat freeing a slot earlier"): each use is taken at Hungry, so the
+    /// slot frees after the nourishment of all its uses but the last.
+    /// The watched Blackguard (Borg261129211603) carried five Remove Hunger
+    /// scrolls (35 each, 175) beside four Handfuls of Dried Fruits (15 each, 60,
+    /// object.txt): the fruit is eaten first, the scrolls after it. A food stack
+    /// with more nourishment than the scrolls (ten Rations, 300) keeps its slot
+    /// longer, so the scrolls go first; unreadable, the food is eaten.
+    #[test]
+    fn remove_hunger_waits_for_food_that_frees_its_slot_earlier() {
+        let item = |kind, tval: u32, sval, iqty| borg_item {
+            kind,
+            iqty,
+            tval: tval as u8,
+            sval,
+            aware: true,
+            ..crate::borg_item::blank_item()
+        };
+        let nourish = EF_NOURISH as u16;
+        let effects = |kind| match kind {
+            0 => vec![(nourish, 3, 50)], // Remove Hunger
+            1 => vec![(nourish, 0, 15)], // Handful of Dried Fruits
+            2 => vec![(nourish, 0, 30)], // Ration of Food
+            _ => unreachable!(),
+        };
+        let mut pack = [item(0, TV_SCROLL, 7, 5), item(1, TV_FOOD, 1, 4)];
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(1), "the fruit frees its slot first");
+        pack[1] = item(2, TV_FOOD, 2, 10);
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(0), "ten rations outlast five scrolls");
+        assert_eq!(neutral_food_slot(&pack, None, true, effects), Some(1), "unreadable: the food");
+        // Re-review of 136956df, P2: four Honey-cakes (INC_TO 60: 45 each read
+        // Hungry, 180 in all) against five scrolls (175). The fourth cake frees
+        // its slot after 135, the fifth scroll after 140: the cakes go first.
+        let effects = |kind| match kind {
+            0 => vec![(nourish, 3, 50)],
+            3 => vec![(nourish, 3, 60)], // Honey-cake
+            k => effects(k),
+        };
+        let pack = [item(0, TV_SCROLL, 7, 5), item(3, TV_FOOD, 3, 4)];
+        assert_eq!(neutral_food_slot(&pack, Some(7), true, effects), Some(1), "the cakes free their slot first");
+    }
+}
+
+#[cfg(test)]
+mod restore_experience_tests {
+    use super::restore_experience_with;
+
+    /// #1508 (review of #1519): a ready rod keeps the potion; a charging rod
+    /// (`borg_zap_rod` declines a rod with no charge) lets the potion go; with
+    /// the switch off the rod is never tried.
+    #[test]
+    fn a_ready_rod_keeps_the_potion_and_a_charging_rod_allows_it() {
+        let run = |rod: bool, ready: bool, potion: bool| {
+            let mut calls: Vec<&str> = Vec::new();
+            let used = restore_experience_with(
+                rod,
+                |c: &mut Vec<&str>| { c.push("zap"); ready },
+                |c: &mut Vec<&str>| { c.push("quaff"); potion },
+                &mut calls,
+            );
+            (used, calls)
+        };
+        assert_eq!(run(true, true, true), (true, vec!["zap"]), "a ready rod: the potion is kept");
+        assert_eq!(run(true, false, true), (true, vec!["zap", "quaff"]), "a charging rod: the potion");
+        assert_eq!(run(false, true, true), (true, vec!["quaff"]), "switch off: the potion, as before");
+        assert_eq!(run(true, false, false), (false, vec!["zap", "quaff"]), "neither");
     }
 }

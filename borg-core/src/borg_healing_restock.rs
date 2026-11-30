@@ -2,7 +2,7 @@
 use crate::borg_headers::borg_h::BORG_TOWN_NO_STORES;
 use crate::borg_headers::borg_item_h::borg_item;
 use crate::borg_headers::borg_trait_h::{
-    BI_CDEPTH, BI_FOOD, BI_GOLD, BI_ISCUT, BI_ISPOISONED, BI_LIGHT, BI_RECALL,
+    BI_CDEPTH, BI_FOOD, BI_GOLD, BI_ISCUT, BI_ISPOISONED, BI_LIGHT, BI_MAXDEPTH, BI_RECALL,
 };
 use crate::borg_store::BORG_HOME;
 use crate::borg_think_dungeon::GOAL_BORE;
@@ -24,6 +24,10 @@ enum Phase {
     },
     Shopping,
     Deferred,
+    /// #1593 (review of #1602 at a8e8a52d, P2): a return held as a repeat
+    /// (`restock_healing_repeat_turns`). Unlike `Deferred` (a failed visit) it
+    /// ends when the reserve runs out or the window passes (`release_hold`).
+    Held,
 }
 
 #[derive(Default)]
@@ -32,6 +36,13 @@ pub(crate) struct Restock {
     route_attempt: Option<(i32, i32)>,
     stair_commit: Option<u32>,
     town: TownSupply,
+    /// #1593: the game turn and the maximum depth when the last visit for
+    /// healing restocked.
+    last_return: Option<(i32, i32)>,
+    /// #1625: the ordinary exit choice is running for a healing return that
+    /// found no route (`borg_must_return_to_town` leaves the healing reason to
+    /// the choice itself, so that it does not raise the town flag for it).
+    ordinary_exit: bool,
 }
 
 #[derive(Default)]
@@ -72,6 +83,27 @@ impl TownSupply {
 }
 
 impl Restock {
+    /// #1593: whether a return starting at game turn `now` repeats the last one
+    /// too soon: within `window` game turns of it (0 = never), and with no new
+    /// maximum depth in between. A restock that works needs more than that
+    /// between two trips; a loop does not.
+    fn repeats_return(&self, now: i32, max_depth: i32, window: i32) -> bool {
+        window > 0
+            && self.last_return.is_some_and(|(then, deepest)| {
+                (0..window).contains(&now.wrapping_sub(then)) && max_depth <= deepest
+            })
+    }
+
+    /// Review of #1602 at a8e8a52d (P2): a repeat hold ends when the reserve
+    /// is spent (`held` 0: a depletion always returns) or the repeat window
+    /// has passed (or a new maximum depth was reached); the reserve is then
+    /// judged as a stocked one.
+    fn release_hold(&mut self, held: i32, now: i32, max_depth: i32, window: i32) {
+        if self.phase == Phase::Held && (held == 0 || !self.repeats_return(now, max_depth, window)) {
+            self.phase = Phase::Stocked;
+        }
+    }
+
     fn observe_reserve(&mut self, held: i32, minimum: i32, gold: i32) {
         let old = self.phase;
         self.phase = match old {
@@ -79,6 +111,7 @@ impl Restock {
             // Keep a committed return across levels while still short.
             Phase::Returning { .. } => old,
             Phase::Shopping => Phase::Deferred,
+            Phase::Held => old,
             // A reserve that ran out calls for one visit even when town's
             // offers or the Borg's ability to fund them are uncertain.
             Phase::Stocked if held == 0 => Phase::Returning { started_with: held },
@@ -128,6 +161,42 @@ pub(crate) fn carried_potions(st: &BorgState) -> i32 {
         .sum()
 }
 
+/// #1593: whether taking `copies` of a healing potion stack out of the pack
+/// leaves fewer than `minimum` potions in it (the same count that sends the
+/// Borg back to town).
+fn removal_spends_minimum(held: i32, copies: i32, minimum: i32) -> bool {
+    held - copies < minimum
+}
+
+/// #1593: whether drinking one potion of a stack of `copies` to make room
+/// is refused: it frees no slot unless it is the last copy, and it spends the
+/// minimum unless the other potions keep it.
+fn quaff_for_room_spends_minimum(held: i32, copies: i32, minimum: i32) -> bool {
+    copies > 1 || removal_spends_minimum(held, 1, minimum)
+}
+
+/// #1593: with `junk_keep_restock_potions` (read by the caller, in
+/// `borg_junk`), the pack cleanups (`borg_drop_hole`, `borg_drop_slow`) leave a
+/// healing potion stack alone when removing its `copies` would leave fewer
+/// potions than the restock minimum.
+pub(crate) fn keeps_for_restock(st: &BorgState, slot: usize, copies: i32) -> bool {
+    let item = &st.items.items[slot];
+    enabled(st)
+        && item.aware
+        && healing_potion(st, item)
+        && removal_spends_minimum(carried_potions(st), copies, minimum())
+}
+
+/// #1593: `borg_consume` does not drink this healing potion to destroy it:
+/// the stack has more than one copy (the slot stays full) or the minimum would
+/// go.
+pub(crate) fn refuses_quaff_for_room(st: &BorgState, item: &borg_item) -> bool {
+    enabled(st)
+        && item.aware
+        && healing_potion(st, item)
+        && quaff_for_room_spends_minimum(carried_potions(st), i32::from(item.iqty), minimum())
+}
+
 fn enabled(st: &BorgState) -> bool {
     value(Param::restock_healing) != 0 && st.cfg(BORG_TOWN_NO_STORES) == 0
 }
@@ -150,12 +219,42 @@ pub(crate) fn observe_dungeon(st: &mut BorgState) {
     }
     let held = carried_potions(st);
     let gold = st.borg.tr(BI_GOLD);
+    let mark = (engine::game_turn(), st.borg.tr(BI_MAXDEPTH));
+    let window = value(Param::restock_healing_repeat_turns);
     let restock = &mut st.think_dungeon.healing_restock;
+    restock.release_hold(held, mark.0, mark.1, window);
     let old = restock.phase;
     restock.observe_reserve(held, minimum(), gold);
-    if matches!(old, Phase::Returning { .. }) && restock.phase == Phase::Stocked {
+    let new = restock.phase;
+    // #1593 (CI of #1596): the repeat window starts when a visit for healing
+    // restocked (`Shopping` to `Stocked`): a return cancelled in the dungeon (the
+    // reserve came back) or a visit that could not buy was no restock, and the
+    // next shortfall still returns.
+    if old == Phase::Shopping && new == Phase::Stocked {
+        restock.last_return = Some(mark);
+    }
+    if matches!(old, Phase::Returning { .. }) && new == Phase::Stocked {
         clear_stair_route(st);
     } else if !matches!(old, Phase::Returning { .. }) && returning(st) {
+        let (now, deepest) = mark;
+        let restock = &mut st.think_dungeon.healing_restock;
+        // A depletion (no potion left) always returns: only a shortfall is held.
+        if held > 0 && restock.repeats_return(now, deepest, window) {
+            // #1593: the last trip was too recent to have been spent on
+            // anything: hold (`Held`, review of #1602: not `Deferred`, so a
+            // depletion or the end of the window ends it). Noted once.
+            restock.phase = Phase::Held;
+            if old != Phase::Held {
+                crate::borg_io::borg_note(
+                    st,
+                    &format!(
+                        "# Restock loop: a second return for healing within {window} game turns and no deeper; holding ({held}/{} carried)",
+                        minimum()
+                    ),
+                );
+            }
+            return;
+        }
         crate::borg_io::borg_note(
             st,
             &format!(
@@ -195,7 +294,23 @@ pub(crate) fn return_requirement(st: &BorgState) -> Option<(i32, i32)> {
 }
 
 pub(crate) fn deferred(st: &BorgState) -> bool {
-    st.think_dungeon.healing_restock.phase == Phase::Deferred
+    matches!(st.think_dungeon.healing_restock.phase, Phase::Deferred | Phase::Held)
+}
+
+/// #1625: the ordinary exit choice runs for the healing return
+/// ([`set_ordinary_exit`]).
+pub(crate) fn ordinary_exit(st: &BorgState) -> bool {
+    st.think_dungeon.healing_restock.ordinary_exit
+}
+
+pub(crate) fn set_ordinary_exit(st: &mut BorgState, on: bool) {
+    st.think_dungeon.healing_restock.ordinary_exit = on;
+}
+
+/// #1625: whether a healing return that found no route leaves the level-exit
+/// decision to the ordinary choice (`restock_return_route_fallback`).
+pub(crate) fn route_fallback() -> bool {
+    value(Param::restock_return_route_fallback) != 0
 }
 
 pub(crate) fn follow_return(st: &mut BorgState) -> bool {
@@ -258,13 +373,25 @@ pub(crate) fn observe_town(st: &mut BorgState) {
         departure_stock: held,
     };
     restock.phase = match restock.phase {
-        Phase::Returning { .. } | Phase::Shopping | Phase::Deferred => Phase::Shopping,
+        Phase::Returning { .. } | Phase::Shopping | Phase::Deferred | Phase::Held => Phase::Shopping,
         _ if held > 0 => Phase::Stocked,
         _ => Phase::NoReserve,
     };
 }
 
-pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
+/// #1620 (A1·4, A4·3): the refill replaces what the town planner chose, so it
+/// asks the planner first. `planned` is the action the planner chose: when it
+/// already takes a healing potion (a purchase or a Home withdrawal of one),
+/// the planner is restocking and keeps its choice (`None`), so the refill never
+/// swaps the Cure Critical Wounds it picked for the Cure Light Wounds the
+/// healing tier had just excluded. Otherwise `feasible` (read only when a
+/// refill is due) lists the `(shop, slot)` offers the tier leaves, and the
+/// cheapest of those is taken; `None` there is no tier, every offer.
+pub(crate) fn purchase_among(
+    st: &BorgState,
+    planned: Option<TownAction>,
+    feasible: impl FnOnce() -> Option<Vec<(usize, usize)>>,
+) -> Option<TownAction> {
     if st.borg.tr(BI_CDEPTH) != 0
         || !enabled(st)
         || st.think_dungeon.healing_restock.phase != Phase::Shopping
@@ -273,14 +400,13 @@ pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
         || st.borg.tr(BI_ISCUT) != 0
         || st.borg.tr(BI_ISPOISONED) != 0
         || carried_potions(st) >= minimum()
+        || planned.is_some_and(|a| takes_healing(st, a))
     {
         return None;
     }
     let gold = st.borg.tr(BI_GOLD);
-    town_offers(st, true)
-        .filter(|&(_, _, price, _)| price <= gold)
-        .min_by_key(|&(_, _, price, _)| price)
-        .map(|(shop, slot, _, _)| TownAction {
+    cheapest_offer(town_offers(st, true), gold, feasible().as_deref())
+        .map(|(shop, slot)| TownAction {
             code: if shop == BORG_HOME {
                 action::TAKE_HOME
             } else {
@@ -288,6 +414,36 @@ pub(crate) fn purchase(st: &BorgState) -> Option<TownAction> {
             },
             at: [shop as i64, slot as i64, 1, 0],
         })
+}
+
+/// #1620: the cheapest of the `(shop, slot, price, copies)` offers that the
+/// gold pays and the tier leaves (`feasible`; `None` is no tier).
+fn cheapest_offer(
+    offers: impl Iterator<Item = (usize, usize, i32, i32)>,
+    gold: i32,
+    feasible: Option<&[(usize, usize)]>,
+) -> Option<(usize, usize)> {
+    offers
+        .filter(|&(shop, slot, price, _)| {
+            price <= gold && feasible.is_none_or(|list| list.contains(&(shop, slot)))
+        })
+        .min_by_key(|&(_, _, price, _)| price)
+        .map(|(shop, slot, _, _)| (shop, slot))
+}
+
+/// Whether `a` buys, or withdraws from Home, a known healing potion.
+fn takes_healing(st: &BorgState, a: TownAction) -> bool {
+    let shop = match a.code {
+        action::BUY => a.at[0],
+        action::TAKE_HOME => BORG_HOME as i64,
+        _ => return false,
+    };
+    usize::try_from(shop)
+        .ok()
+        .and_then(|shop| st.store.shops.get(shop))
+        .zip(usize::try_from(a.at[1]).ok())
+        .and_then(|(stock, slot)| stock.ware.get(slot))
+        .is_some_and(|item| healing_potion(st, item))
 }
 
 /// Quotes of known healing potions from ordinary stores and Home. The
@@ -309,6 +465,17 @@ fn town_offers(
                 .enumerate()
                 .filter_map(move |(slot, item)| {
                     if !healing_potion(st, item) || (shop == BORG_HOME && !item.aware) {
+                        return None;
+                    }
+                    // #1620 (A1·5): a Home potion goes through the ordinary Home
+                    // move checks: not the stack this visit stored (the planner's
+                    // ledger), not one the Home budget has put outside, and no
+                    // withdrawal once the visit's moves are spent.
+                    if shop == BORG_HOME
+                        && (crate::borg_town_live::home_moved(st, item, true)
+                            || crate::borg_town_home_budget::outside(st, item)
+                            || !crate::borg_town_home_budget::moves_left(st))
+                    {
                         return None;
                     }
                     let offer = native.get(slot)?;
@@ -333,6 +500,83 @@ fn town_offers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_refill_takes_the_cheapest_offer_the_tier_leaves() {
+        // #1620: Cure Light Wounds (shop 4 slot 0, 20 gold) is the cheapest, but
+        // the tier left only the Cure Critical Wounds (shop 4 slot 1, 200 gold).
+        let offers = || vec![(4, 0, 20, 5), (4, 1, 200, 2)].into_iter();
+        assert_eq!(cheapest_offer(offers(), 1000, None), Some((4, 0)), "no tier: the cheapest");
+        assert_eq!(cheapest_offer(offers(), 1000, Some(&[(4, 1)])), Some((4, 1)), "the tier's offer");
+        assert_eq!(cheapest_offer(offers(), 100, Some(&[(4, 1)])), None, "which the gold does not pay");
+        assert_eq!(cheapest_offer(offers(), 1000, Some(&[])), None, "the tier leaves none");
+    }
+
+    #[test]
+    fn a_cleanup_leaves_the_potions_the_minimum_counts_on() {
+        // #1593: the Ranger's two Cure Light Wounds, minimum two.
+        assert!(removal_spends_minimum(2, 2, 2), "the whole stack");
+        assert!(removal_spends_minimum(2, 1, 2), "one potion of it");
+        // Other healing stacks keep the minimum: this one may go.
+        assert!(!removal_spends_minimum(5, 3, 2));
+        assert!(removal_spends_minimum(5, 4, 2));
+        // A stack of 35 is never the whole reserve to give away.
+        assert!(removal_spends_minimum(35, 35, 2));
+    }
+
+    #[test]
+    fn a_potion_is_drunk_for_room_only_as_the_last_copy_with_the_minimum_kept() {
+        // #1593: drinking one of a stack frees no slot, so the cleanup ran
+        // again and drank the whole stack (52 potions in the #1583 replay).
+        assert!(quaff_for_room_spends_minimum(35, 35, 2));
+        assert!(quaff_for_room_spends_minimum(2, 2, 2));
+        // A lone copy while other stacks hold the minimum.
+        assert!(!quaff_for_room_spends_minimum(3, 1, 2));
+        // The lone copy of a short reserve.
+        assert!(quaff_for_room_spends_minimum(2, 1, 2));
+    }
+
+    #[test]
+    fn a_repeat_hold_ends_on_depletion_or_when_the_window_passes() {
+        // Review of #1602 at a8e8a52d (P2): the hold is its own phase. Within
+        // the window, a short reserve stays held; spending the last potion, or
+        // the window passing, makes the reserve stocked again, from which a
+        // depletion returns at once.
+        let held = || Restock { phase: Phase::Held, last_return: Some((1_000, 5)), ..Default::default() };
+        let mut r = held();
+        r.release_hold(1, 2_000, 5, 5000);
+        assert!(r.phase == Phase::Held, "a shortfall within the window stays held");
+        r.observe_reserve(1, 2, 1_000_000);
+        assert!(r.phase == Phase::Held, "and gold does not end it");
+        let mut r = held();
+        r.release_hold(0, 2_000, 5, 5000);
+        r.observe_reserve(0, 2, 0);
+        assert!(r.phase == Phase::Returning { started_with: 0 }, "a depletion returns");
+        let mut r = held();
+        r.release_hold(1, 7_000, 5, 5000);
+        assert!(r.phase == Phase::Stocked, "the window passed");
+        let mut r = held();
+        r.release_hold(1, 2_000, 6, 5000);
+        assert!(r.phase == Phase::Stocked, "a new maximum depth");
+        let mut r = held();
+        r.observe_reserve(2, 2, 0);
+        assert!(r.phase == Phase::Stocked, "the reserve back to its minimum");
+        // A failed visit (`Deferred`) is unchanged: it waits for gold.
+        let mut r = Restock { phase: Phase::Deferred, ..Default::default() };
+        r.release_hold(0, 2_000, 5, 5000);
+        assert!(r.phase == Phase::Deferred);
+    }
+
+    #[test]
+    fn a_second_return_soon_after_the_first_without_going_deeper_is_a_loop() {
+        let restock = Restock { last_return: Some((4_743_737, 17)), ..Default::default() };
+        // The cycle of #1593: the next return came 2,521 game turns later.
+        assert!(restock.repeats_return(4_746_258, 17, 5000));
+        assert!(!restock.repeats_return(4_746_258, 18, 5000), "a new maximum depth");
+        assert!(!restock.repeats_return(4_751_000, 17, 5000), "a long time later");
+        assert!(!restock.repeats_return(4_746_258, 17, 0), "the check is off");
+        assert!(!Restock::default().repeats_return(4_746_258, 17, 5000), "no return yet");
+    }
 
     #[test]
     fn refill_uses_cheapest_stacks_and_requires_enough_observed_stock() {
@@ -501,14 +745,26 @@ pub(crate) mod fixture {
         assert_eq!(return_requirement(st), Some((i32::from(low), 2)));
         assert!(st.rising_to_town());
         assert!(crate::borg_prepared::borg_must_return_to_town(st).is_some());
+        st.borg.stair_less = false;
         assert!(
             !borg_leave_level(st, false),
             "a wall blocks the only staircase"
         );
+        // #1625: the ordinary exit choice ("Looking for up stairs") runs after
+        // the failed route, or does not with the setting off (the earlier play).
+        let fallback = route_fallback();
+        assert!(!st.borg.goal.rising, "the ordinary choice raises no town flag for the healing return");
+        assert!(!ordinary_exit(st));
+        assert_eq!(
+            st.borg.stair_less, fallback,
+            "the failed return leaves the exit to the ordinary choice only with the setting on"
+        );
+        st.borg.stair_less = false;
         assert!(
             !borg_leave_level(st, true),
             "a later call in the same think does not retry"
         );
+        assert_eq!(st.borg.stair_less, fallback, "the later callers choose an exit too");
         assert!(st.io.queued_keys().is_empty());
 
         arrive(st, start, up);
@@ -574,7 +830,7 @@ pub(crate) mod fixture {
             .refill_cost(1)
             .expect("a regular shop has healing for sale");
         assert!(
-            purchase(st).is_none(),
+            purchase_among(st, None, || None).is_none(),
             "a potion the Borg cannot afford is never selected"
         );
         st.borg.trait_[BI_CDEPTH as usize] = 1;

@@ -22,10 +22,12 @@ use crate::borg_cave_util::{
     borg_cave_floor_bold, borg_cave_floor_grid, borg_panel_hgt, borg_panel_wid,
 };
 use crate::borg_danger::borg_danger;
+use crate::borg_flow::GOAL_DARK;
 use crate::borg_flow_kill::borg_shoot_scoot_safe;
 use crate::borg_io::{borg_keypress, borg_note, ESCAPE};
 use crate::borg_item_use::{
     borg_activate_item, borg_read_scroll, borg_use_staff, borg_use_staff_fail, borg_zap_rod,
+    try_in_order, UseKind::{Consumable, Device, Other},
 };
 use crate::borg_magic::{borg_spell, borg_spell_fail, borg_spell_legal_fail, borg_spell_okay_fail};
 use crate::borg_projection::{borg_distance, borg_los, borg_target};
@@ -34,7 +36,7 @@ use crate::borg_cave_view::BORG_VIEW;
 use crate::engine;
 use crate::borg_headers::borg_h::BORG_PLAYS_RISKY;
 use crate::borg_headers::borg_magic_h::{
-    DIMENSION_DOOR, FOX_FORM, PHASE_DOOR, PORTAL, SHADOW_SHIFT, TELEPORT_LEVEL, TELEPORT_SELF,
+    BAT_FORM, DIMENSION_DOOR, FOX_FORM, PHASE_DOOR, PORTAL, SHADOW_SHIFT, TELEPORT_LEVEL, TELEPORT_SELF,
     WORD_OF_RECALL,
 };
 /// `GOAL_FLEE` (borg-flow.h): flee the level.
@@ -47,11 +49,11 @@ const GOAL_RECOVER: i32 = 9;
 use crate::borg_headers::borg_trait_h::{
     BI_AESCAPE, BI_AMISSILES, BI_APHASE, BI_ATELEPORT, BI_CDEPTH, BI_CLASS, BI_CLEVEL,
     BI_CRSNOTEL, BI_CURHP, BI_CURSP, BI_ISAFRAID, BI_ISCUT, BI_ISHEAVYSTUN, BI_ISPOISONED,
-    BI_ISWEAK, BI_KING, BI_MAXCLEVEL, BI_MAXDEPTH, BI_MAXHP, BI_MAXSP,
+    BI_ISCONFUSED, BI_ISIMAGE, BI_ISSTUN, BI_ISWEAK, BI_KING, BI_MAXCLEVEL, BI_MAXDEPTH, BI_MAXHP, BI_MAXSP,
 };
 use crate::headers::list_mon_race_flags_h::{RF_KILL_WALL, RF_PASS_WALL};
 use crate::headers::list_options_h::OPT_birth_force_descend;
-use crate::headers::list_terrain_h::{FEAT_LAVA, FEAT_LESS, FEAT_MORE, FEAT_NONE};
+use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_LAVA, FEAT_LESS, FEAT_MORE, FEAT_NONE};
 use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
 use crate::state::BorgState;
@@ -111,10 +113,16 @@ pub fn borg_recall(st: &mut BorgState) -> bool {
     // Multiple "recall" fails
     if st.borg.goal.recalling == 0 {
         // Try to "recall"
-        if borg_zap_rod(st, st.item_val.sv_rod_recall)
-            || borg_activate_item(st, st.act.recall)
-            || borg_spell_fail(st, WORD_OF_RECALL, param(Param::escape_recall_fail))
-            || borg_read_scroll(st, st.item_val.sv_scroll_word_of_recall)
+        // borg-reborn-rs (#1558, review of #1569): under
+        // `item_use_consumables_first` the scroll before the rod; a scroll
+        // that cannot be read (blind, confused, no light, amnesia:
+        // `borg_read_scroll`) leaves the rod as the fallback.
+        if try_in_order(st, &[
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_recall)), &|st| borg_zap_rod(st, st.item_val.sv_rod_recall)),
+            (Other, &|st| borg_activate_item(st, st.act.recall)),
+            (Other, &|st| borg_spell_fail(st, WORD_OF_RECALL, param(Param::escape_recall_fail))),
+            (Consumable, &|st| borg_read_scroll(st, st.item_val.sv_scroll_word_of_recall)),
+        ])
         {
             // do we need to answer "Set recall depth to current depth? [y/n]"
             if st.borg.tr(BI_CDEPTH) < st.borg.tr(BI_MAXDEPTH) && st.borg.tr(BI_CDEPTH) != 0 {
@@ -557,7 +565,7 @@ fn town_fox_now(st: &BorgState) -> bool {
 /// a walk in town at least `escape_fox_form_town_min_steps` from its goal
 /// casts Fox Form first (double movement): town is crossed faster, and the
 /// town monsters get fewer turns. It changes back at the shop door
-/// (`revert_fox_at_shop`) or before a blow (`revert_fox_to_fight`).
+/// (`revert_fox_at_shop`) or before a blow (`revert_shape_to_fight`).
 pub(crate) fn fox_form_before_town_step(st: &mut BorgState, why: i32, steps_left: i32) -> bool {
     let fail = param(Param::escape_fox_form_fail);
     if !town_fox_now(st)
@@ -619,7 +627,7 @@ pub(crate) fn revert_fox_at_shop(st: &mut BorgState) -> bool {
         return false;
     }
     borg_note(st, "# Fox Form: changing back at the shop door");
-    queue_fox_revert(st);
+    queue_shape_revert(st);
     true
 }
 
@@ -671,31 +679,35 @@ fn cast_fox_when(on: bool, depth: i32, shapechanged: bool, steps_left: i32, min_
 
 /// borg-reborn-rs (#551): the answer to the game's "Change back and <verb>
 /// (y/n) or (r)eturn to normal?" (`player_get_resume_normal_shape`): `r`
-/// for the Borg's own change back (`fox_revert`, queued as `v` alone), `y`
+/// for the Borg's own change back (`shape_revert`, queued as `v` alone), `y`
 /// for an item or a spell command (change back and act, one command, no
 /// extra energy).
 pub(crate) fn change_back_answer(st: &mut BorgState) -> u8 {
-    if std::mem::take(&mut st.borg.fox_revert) { b'r' } else { b'y' }
+    if std::mem::take(&mut st.borg.shape_revert) { b'r' } else { b'y' }
 }
 
-/// borg-reborn-rs (#551): queue the Borg's own change back from fox shape:
+/// Queue the Borg's own change back from a temporary shape:
 /// `v` (a command that asks), answered `r` by the prompt handler. Changing
 /// back uses no energy (`player_resume_normal_shape`).
-pub(crate) fn queue_fox_revert(st: &mut BorgState) {
-    st.borg.fox_revert = true;
+pub(crate) fn queue_shape_revert(st: &mut BorgState) {
+    if st.borg.bat_form_attempt.is_some() && is_bat() {
+        note_bat_reversion(st);
+    }
+    st.borg.shape_revert = true;
     borg_keypress(st, u32::from(b'v'));
 }
 
-/// borg-reborn-rs (#551, owner): a fox does not fight. Before a melee blow
-/// (an attack or a step into a monster), the Borg changes back; it fights
-/// in its own shape from the next think. Other attacks are item or spell
-/// commands, which change back through the game's prompt.
-pub(crate) fn revert_fox_to_fight(st: &mut BorgState) -> bool {
-    if !(any_fox_form_on() && is_fox()) {
+/// Fox and Bat Form are for movement. Revert before a melee blow. Item
+/// and spell commands can revert and act through the engine's own prompt.
+pub(crate) fn revert_shape_to_fight(st: &mut BorgState) -> bool {
+    if st.borg.bat_form_attempt.is_some() && is_bat() {
+        borg_note(st, "# Bat Form: reverting to fight");
+    } else if any_fox_form_on() && is_fox() {
+        borg_note(st, "# Fox Form: reverting to fight");
+    } else {
         return false;
     }
-    borg_note(st, "# Fox Form: reverting to fight");
-    queue_fox_revert(st);
+    queue_shape_revert(st);
     true
 }
 
@@ -767,12 +779,12 @@ mod fox_form_tests {
     fn c_the_prompt_is_answered_r_only_for_the_borgs_own_change_back() {
         let mut st = crate::state::BorgState::default();
         assert_eq!(super::change_back_answer(&mut st), b'y', "an item or a spell: change back and act");
-        st.borg.fox_revert = true;
+        st.borg.shape_revert = true;
         assert_eq!(super::change_back_answer(&mut st), b'r', "its own change back");
-        assert!(!st.borg.fox_revert, "answered once");
+        assert!(!st.borg.shape_revert, "answered once");
         assert_eq!(super::change_back_answer(&mut st), b'y');
         // Review of #594: a flushed `v` takes its flag with it.
-        st.borg.fox_revert = true;
+        st.borg.shape_revert = true;
         crate::borg_io::borg_flush(&mut st);
         assert_eq!(super::change_back_answer(&mut st), b'y', "a flushed change back answers no later prompt");
     }
@@ -2173,18 +2185,22 @@ fn try_escape(st: &mut BorgState, b_q: i32) -> Option<EscapeAction> {
         // Try teleportation
         if borg_escape_stair(st)
             || (borg_allow_teleport(st)
-                && (borg_dimension_door(st, allow_fail - param(Param::escape_initial_fail_discount))
-                    || borg_spell_fail(st, TELEPORT_SELF, allow_fail - param(Param::escape_initial_fail_discount))
-                    || borg_spell_fail(st, PORTAL, allow_fail - param(Param::escape_initial_fail_discount))
-                    || borg_shadow_shift(st, allow_fail - param(Param::escape_initial_fail_discount))
-                    || borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)
-                    || borg_activate_item(st, st.act.tele_long)
-                    || borg_read_scroll(st, st.item_val.sv_scroll_teleport)
-                    || borg_dimension_door(st, allow_fail)
-                    || borg_spell_fail(st, TELEPORT_SELF, allow_fail)
-                    || borg_spell_fail(st, PORTAL, allow_fail)
-                    || borg_shadow_shift(st, allow_fail)
-                    || borg_use_staff(st, st.item_val.sv_staff_teleportation)))
+                // borg-reborn-rs (#1558, review of #1569): the Teleportation
+                // scroll before the staff under `item_use_consumables_first`.
+                && try_in_order(st, &[
+                    (Other, &|st| borg_dimension_door(st, allow_fail - param(Param::escape_initial_fail_discount))),
+                    (Other, &|st| borg_spell_fail(st, TELEPORT_SELF, allow_fail - param(Param::escape_initial_fail_discount))),
+                    (Other, &|st| borg_spell_fail(st, PORTAL, allow_fail - param(Param::escape_initial_fail_discount))),
+                    (Other, &|st| borg_shadow_shift(st, allow_fail - param(Param::escape_initial_fail_discount))),
+                    (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_teleportation)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)),
+                    (Other, &|st| borg_activate_item(st, st.act.tele_long)),
+                    (Consumable, &|st| borg_read_scroll(st, st.item_val.sv_scroll_teleport)),
+                    (Other, &|st| borg_dimension_door(st, allow_fail)),
+                    (Other, &|st| borg_spell_fail(st, TELEPORT_SELF, allow_fail)),
+                    (Other, &|st| borg_spell_fail(st, PORTAL, allow_fail)),
+                    (Other, &|st| borg_shadow_shift(st, allow_fail)),
+                    (Device(&|st| crate::borg_item_use::staff_charged(st, st.item_val.sv_staff_teleportation)), &|st| borg_use_staff(st, st.item_val.sv_staff_teleportation)),
+                ]))
         {
             // Flee!
             borg_note(st, "# Danger Level 2.1");
@@ -2238,14 +2254,17 @@ fn try_escape(st: &mut BorgState, b_q: i32) -> Option<EscapeAction> {
 
         // Teleport via spell
         if borg_allow_teleport(st)
-            && (borg_dimension_door(st, allow_fail)
-                || borg_spell_fail(st, TELEPORT_SELF, allow_fail)
-                || borg_spell_fail(st, PORTAL, allow_fail)
-                || borg_shadow_shift(st, allow_fail)
-                || borg_activate_item(st, st.act.tele_long)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)
-                || borg_read_scroll(st, st.item_val.sv_scroll_teleport)
-                || borg_activate_item(st, st.act.tele_phase))
+            // borg-reborn-rs (#1558, review of #1569): the scroll before the staff.
+            && try_in_order(st, &[
+                (Other, &|st| borg_dimension_door(st, allow_fail)),
+                (Other, &|st| borg_spell_fail(st, TELEPORT_SELF, allow_fail)),
+                (Other, &|st| borg_spell_fail(st, PORTAL, allow_fail)),
+                (Other, &|st| borg_shadow_shift(st, allow_fail)),
+                (Other, &|st| borg_activate_item(st, st.act.tele_long)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_teleportation)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)),
+                (Consumable, &|st| borg_read_scroll(st, st.item_val.sv_scroll_teleport)),
+                (Other, &|st| borg_activate_item(st, st.act.tele_phase)),
+            ])
         {
             // Flee!
             borg_note(st, "# Danger Level 3.2");
@@ -3074,4 +3093,147 @@ pub(crate) fn recall_ready(st: &BorgState) -> bool {
         || borg_equips_item(st, st.act.recall, true)
         || borg_spell_okay_fail(st, WORD_OF_RECALL, param(Param::escape_recall_fail))
         || (can_read_now(st) && borg_slot(st, TV_SCROLL as i32, st.item_val.sv_scroll_word_of_recall) >= 0)
+}
+
+// shape.txt: bat adds three speed points and deals five damage on entry.
+pub(crate) const BAT_SPEED_BONUS: i32 = 3;
+const BAT_ENTRY_HP: i32 = 5;
+const BAT_RETRY_TURNS: i32 = 20;
+
+pub(crate) fn bat_form_on() -> bool {
+    param(Param::escape_bat_form) != 0
+}
+
+pub(crate) fn is_bat() -> bool {
+    engine::player_is_shapechanged() && engine::player_shape_name() == b"bat"
+}
+
+fn bat_walk_goal(st: &BorgState, goal: i32) -> bool {
+    (goal == GOAL_FLEE && st.borg.flight_to_stairs)
+        || (goal == GOAL_DARK && !st.borg.goal.fleeing && !st.borg.goal.leaving)
+}
+
+pub(crate) fn keep_bat_form(st: &BorgState) -> bool {
+    st.borg.bat_form_attempt.is_some()
+        && is_bat()
+        && engine::player_depth() > 0
+        && !on_stairs(st)
+        && bat_walk_goal(st, i32::from(st.borg.goal.type_0))
+}
+
+/// A cast's own HP cost should not stop the walk for a passive rest.
+pub(crate) fn bat_form_defers_rest(st: &BorgState) -> bool {
+    st.borg.bat_form_attempt.is_some_and(|(_, _, hp)| {
+        st.borg.tr(BI_CURHP) >= hp - BAT_ENTRY_HP
+            && [BI_ISAFRAID, BI_ISCONFUSED, BI_ISIMAGE, BI_ISSTUN, BI_ISHEAVYSTUN]
+                .into_iter().all(|status| st.borg.tr(status) == 0)
+            && keep_bat_form(st)
+    })
+}
+
+/// Give a reversion the same retry guard as a cast. An item, a spell or a
+/// change of goal can end a long walk after the original cooldown expired.
+pub(crate) fn note_bat_reversion(st: &mut BorgState) {
+    if let Some((_, _, hp)) = st.borg.bat_form_attempt {
+        st.borg.bat_form_attempt = Some((engine::player_grid(), st.borg.time.now, hp));
+    }
+}
+
+fn bat_retry_ready(here: loc, last_grid: loc, elapsed: i32) -> bool {
+    here != last_grid && elapsed >= BAT_RETRY_TURNS
+}
+
+/// Compare equal-energy actions using the engine's energy gain by speed.
+/// Include a full casting turn at normal speed in the transformed route.
+fn bat_route_faster(steps: i32, walk_energy: i32, bat_energy: i32) -> bool {
+    walk_energy * steps + bat_energy < bat_energy * steps
+}
+
+/// Check the cost plus the enemy response, with a reserve for the retreat.
+/// If the next step has less danger, take the immediate relief.
+fn bat_entry_safe(hp: i32, max_hp: i32, here_danger: i32, step_danger: i32) -> bool {
+    let hp_after = hp - BAT_ENTRY_HP;
+    hp_after > here_danger && hp_after >= max_hp / 2 && here_danger <= step_danger
+}
+
+pub(crate) fn bat_form_before_step(st: &mut BorgState, goal: i32, next: loc, steps: i32) -> bool {
+    let here = st.borg.c;
+    if !bat_form_on() || st.borg.tr(BI_CLASS) != CLASS_NECROMANCER || st.borg.tr(BI_CDEPTH) == 0
+        || !bat_walk_goal(st, goal) || engine::player_is_shapechanged() || on_stairs(st)
+        || steps < 2
+        || st.borg.bat_form_attempt.is_some_and(|(at, turn, _)| {
+            !bat_retry_ready(here, at, borg_timer(st, turn))
+        })
+        || [BI_ISCONFUSED, BI_ISIMAGE, BI_ISSTUN, BI_ISHEAVYSTUN, BI_ISCUT, BI_ISPOISONED, BI_ISWEAK]
+            .into_iter().any(|status| st.borg.tr(status) != 0)
+        || !borg_spell_okay_fail(st, BAT_FORM, 25)
+    {
+        return false;
+    }
+
+    // The flow must begin with an ordinary move. In particular, avoid
+    // casting when the next action is to attack, open a door or use stairs.
+    let grid = st.cave.grid(next.x, next.y);
+    if u32::from(grid.feat) != FEAT_FLOOR || grid.kill != 0 || grid.trap
+        || crate::borg_caution::unseen_bump_blocked(st, next.x, next.y)
+    {
+        return false;
+    }
+
+    let here_danger = borg_danger(st, here.y, here.x, 1, false, true);
+    if goal == GOAL_DARK {
+        if here_danger != 0 || engine::square_isglow(here.x, here.y) {
+            return false;
+        }
+    } else {
+        let speed = engine::player_combat_speed();
+        let energy = |speed: i32| i32::from(engine::extract_energy(speed.clamp(0, 199) as usize));
+        if !bat_route_faster(steps, energy(speed), energy(speed + BAT_SPEED_BONUS)) {
+            return false;
+        }
+    }
+
+    let hp = st.borg.tr(BI_CURHP);
+    let step_danger = borg_danger(st, next.y, next.x, 1, false, true);
+    if !bat_entry_safe(hp, st.borg.tr(BI_MAXHP), here_danger, step_danger)
+        || (goal == GOAL_DARK && step_danger != 0)
+        || !borg_spell(st, BAT_FORM)
+    {
+        return false;
+    }
+
+    st.borg.bat_form_attempt = Some((here, st.borg.time.now, hp));
+    let purpose = if goal == GOAL_FLEE { "retreating" } else { "scouting" };
+    borg_note(st, &format!("# Bat Form: {purpose} ({steps} steps to go)"));
+    true
+}
+
+#[cfg(test)]
+mod bat_form_tests {
+    use super::*;
+
+    #[test]
+    fn cast_pays_for_itself_only_on_a_long_retreat() {
+        assert!(!bat_route_faster(1, 10, 13));
+        assert!(!bat_route_faster(4, 10, 13));
+        assert!(bat_route_faster(5, 10, 13));
+        assert!(!bat_route_faster(20, 49, 49));
+    }
+
+    #[test]
+    fn cast_needs_hp_for_entry_and_the_enemy_response() {
+        assert!(bat_entry_safe(30, 30, 5, 5));
+        assert!(!bat_entry_safe(9, 16, 4, 5), "entry and attack are lethal");
+        assert!(!bat_entry_safe(14, 20, 0, 0), "needs an HP reserve");
+        assert!(!bat_entry_safe(30, 30, 5, 0), "walk into immediate safety");
+    }
+
+    #[test]
+    fn a_reversion_blocks_a_recast_until_the_borg_has_moved_and_waited() {
+        let previous = loc { x: 2, y: 3 };
+        let next = loc { x: 2, y: 4 };
+        assert!(!bat_retry_ready(previous, previous, BAT_RETRY_TURNS));
+        assert!(!bat_retry_ready(next, previous, BAT_RETRY_TURNS - 1));
+        assert!(bat_retry_ready(next, previous, BAT_RETRY_TURNS));
+    }
 }

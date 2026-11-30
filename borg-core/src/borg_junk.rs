@@ -38,7 +38,7 @@ use crate::borg_headers::borg_item_h::borg_item;
 use crate::borg_headers::borg_trait_h::{
     BI_AMISSILES, BI_AMMO_POWER, BI_AMMO_TVAL, BI_ASTFDEST, BI_ATELEPORTLVL, BI_ATPORTOTHER, BI_CARRY, BI_CCON, BI_CDEPTH,
     BI_CDEX, BI_CINT, BI_CLASS, BI_CLEVEL, BI_CSTR, BI_CURHP, BI_CWIS, BI_FOOD, BI_GOLD,
-    BI_GOOD_S_CHG, BI_ISFIXEXP, BI_ISFULL, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXCLEVEL, BI_MAXDEPTH,
+    BI_GOOD_S_CHG, BI_ISCONFUSED, BI_ISFIXEXP, BI_ISFULL, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXCLEVEL, BI_MAXDEPTH,
     BI_MAXHP, BI_MAXSP, BI_QUIVER_SLOTS, BI_SPEED, BI_WEIGHT,
 };
 use crate::headers::list_options_h::OPT_birth_randarts;
@@ -84,6 +84,70 @@ fn pack_slots(st: &BorgState) -> i32 {
     i32::from(engine::z_info().pack_size) - st.borg.tr(BI_QUIVER_SLOTS)
 }
 
+/// #1597: whether the dungeon cleanups release the reserve stacks other carried
+/// stacks cover (`borg_town_home::released_reserves`).
+pub(crate) fn release_covered_reserves() -> bool {
+    crate::params::value(crate::params::Param::junk_release_covered_reserves) != 0
+}
+
+/// #1603: whether the dungeon cleanups keep a stack whose removal would send the
+/// Borg back to town (`junk_keep_return_supplies`).
+fn return_guard() -> bool {
+    crate::params::value(crate::params::Param::junk_keep_return_supplies) != 0
+}
+
+/// #1603 (owner: "do a general guard"): with the removal of `dropped` copies of
+/// pack stack `slot` being simulated (the pack and its traits as they would be
+/// without them), whether a supply check (`borg_prepared::supply_return`) would
+/// send the Borg back to town when it does not now (`returns_now`). Every return
+/// reason at once: light, fuel, food, Phase Door, the per-depth cure counts, Heal
+/// and *Healing*, the kit, or the dynamic formulas. Review of #1605 (P2): when
+/// only some copies of a staff or wand leave, their charges go with them
+/// (`charges_left`), so the traits are read again with the split.
+fn sends_home(st: &mut BorgState, slot: usize, dropped: u8, returns_now: bool) -> bool {
+    if !return_guard() || returns_now {
+        return false;
+    }
+    let item = st.items.items[slot];
+    let left = charges_left(item.tval, item.pval, item.iqty.saturating_add(dropped), dropped);
+    if item.iqty == 0 || left == item.pval {
+        return crate::borg_prepared::supply_return(st);
+    }
+    st.items.items[slot].pval = left;
+    crate::borg_trait::borg_notice(st, true);
+    let home = crate::borg_prepared::supply_return(st);
+    st.items.items[slot].pval = item.pval;
+    home
+}
+
+/// Review of #1605 (P2): the charges a staff or wand stack of `number` keeps
+/// when `dropped` of its copies leave (obj-util.c:960-979, `distribute_charges`:
+/// they take `pval * dropped / number`; all of them leave the pval alone).
+fn charges_left(tval: u8, pval: i16, number: u8, dropped: u8) -> i16 {
+    let charged = matches!(u32::from(tval), TV_STAFF | TV_WAND);
+    if !charged || number == 0 || dropped == 0 || dropped >= number {
+        return pval;
+    }
+    let change = i32::from(pval) * i32::from(dropped) / i32::from(number);
+    pval - change as i16
+}
+
+/// #1603 (review of #1605, P2): `sends_home` for a stack chosen without the
+/// scan's simulation (the make-way pick, the full-pack spare): its `dropped`
+/// copies leave, the traits are read, then the stack and the traits come back.
+fn removal_sends_home(st: &mut BorgState, slot: usize, dropped: u8, returns_now: bool) -> bool {
+    if !return_guard() || returns_now {
+        return false;
+    }
+    let saved = st.items.items[slot];
+    st.items.items[slot].iqty = saved.iqty.saturating_sub(dropped);
+    crate::borg_trait::borg_notice(st, true);
+    let home = sends_home(st, slot, dropped, returns_now);
+    st.items.items[slot] = saved;
+    crate::borg_trait::borg_notice(st, true);
+    home
+}
+
 /// `z_info->pack_size`
 fn pack_size() -> i32 {
     i32::from(engine::z_info().pack_size)
@@ -126,6 +190,23 @@ fn note_desc(st: &mut BorgState, before: &str, i: i32, after: &str) {
     s.extend_from_slice(&desc(&st.items.items[i as usize]));
     s.extend_from_slice(after.as_bytes());
     borg_note_bytes(st, &s);
+}
+
+/// borg-reborn-rs (#1593): the dungeon cleanups leave the healing potions the
+/// restock minimum counts on alone, and drink none of a stack to make room.
+fn keep_restock_potions() -> bool {
+    crate::params::value(crate::params::Param::junk_keep_restock_potions) != 0
+}
+
+/// #1619 (A1·1, A1·3): the one predicate every pack cleanup asks before it
+/// takes `copies` of a healing potion stack: removing them would leave fewer
+/// potions than the restock minimum counts on, which would start a return to
+/// town and a buy-back (`borg_healing_restock::keeps_for_restock`). Each scan
+/// asks it with the quantity it removes, so the pick goes on to another stack:
+/// the whole stack for `borg_drop_hole` and `hole_keeps`, one copy for
+/// `borg_drop_slow`, its surplus picker `supply_surplus` and `borg_drop_junk`.
+fn keeps_restock_copies(st: &BorgState, slot: usize, copies: i32) -> bool {
+    keep_restock_potions() && crate::borg_healing_restock::keeps_for_restock(st, slot, copies)
 }
 
 /// `OPT(player, birth_randarts)`
@@ -313,6 +394,13 @@ fn borg_consume(st: &mut BorgState, i: i32) -> bool {
     /* Special destruction */
     match u32::from(item.tval) {
         TV_POTION => {
+            // borg-reborn-rs (#1593): not a healing potion the restock minimum
+            // counts on, and not one of several (that frees no slot, so the
+            // cleanup would run again and drink the stack down).
+            if keep_restock_potions() && crate::borg_healing_restock::refuses_quaff_for_room(st, &item) {
+                return false;
+            }
+
             // RESTORE_EXP only helps below max XP (src/effect-handler-general.c:effect_handler_RESTORE_EXP:893-904).
             if sval == v.sv_potion_restore_life {
                 return st.borg.tr(BI_ISFIXEXP) != 0 && borg_quaff_potion(st, sval);
@@ -619,10 +707,27 @@ pub(crate) fn borg_dispose_cursed_spare(st: &mut BorgState) -> Option<CursedSpar
         return Some(CursedSpareAction::Refuel);
     }
 
+    // #1549: the drop is ignored where it lands, under the Borg. `off_floor`
+    // above accepts a trap, a glyph or a pile, which scatter it
+    // (obj-pile.c:drop_find_grid); step to clear floor first (#1397). A queued
+    // step is an action taken; a deferred one (confused, no clear grid) is not.
+    if let Some(stepped) = step_to_drop_floor(st) {
+        return stepped.then_some(CursedSpareAction::Drop);
+    }
+
     let slot = slot as i32;
     note_desc(st, "# Dropping cursed spare ", slot, ".");
     drop_ignored_pack_stack(st, slot);
     Some(CursedSpareAction::Drop)
+}
+
+/// #1626: `step_to_drop_floor` for the quiver dump and the make-way drop,
+/// when `junk_clear_floor_quiver_makeway` is on; `None` (drop here) when off.
+fn clear_floor_before_drop(st: &mut BorgState) -> Option<bool> {
+    if crate::params::value(crate::params::Param::junk_clear_floor_quiver_makeway) == 0 {
+        return None;
+    }
+    step_to_drop_floor(st)
 }
 
 fn drop_ignored_pack_stack(st: &mut BorgState, slot: i32) {
@@ -867,7 +972,11 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
     // copies a trip relies on only while the pack is encumbered.
     let by_value = crate::params::value(crate::params::Param::junk_drop_by_value) != 0;
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
-    let encumbered = allowance < 0;
+    // borg-reborn-rs (#1577): in town with the carry cost, the pack is
+    // encumbered while its load costs speed, and a drop must regain a speed
+    // point for more than the copies lose (below).
+    let speed = crate::borg_town_carry::live(st).filter(|_| st.borg.tr(BI_CDEPTH) == 0);
+    let encumbered = if speed.is_some() { crate::borg_town_carry::slowed(st) > 0 } else { allowance < 0 };
     // Review of #1476 (P1): the next depth band's Cure Critical Wounds are a
     // hard floor, whether or not the prepared valuation row is active.
     let ccw_spare = by_value.then(|| {
@@ -884,6 +993,12 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
                 return None;
             }
             if ccw_spare.is_some_and(|spare| spare < 1) && is_ccw(slot) || refused(slot) {
+                return None;
+            }
+            // #1619 (A1·1): in the dungeon one copy leaves, and a healing
+            // potion the restock minimum counts on is not that copy: the
+            // pick goes on to another stack instead of starting a return.
+            if st.borg.tr(BI_CDEPTH) != 0 && keeps_restock_copies(st, slot, 1) {
                 return None;
             }
             let (excess, target) = supplies.discard_surplus(st, slot)?;
@@ -915,7 +1030,17 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
     // that the targets let go and the weight still asks for: up to the
     // departure room, a protected copy only up to the carry allowance.
     let mut quantity = 1;
-    if by_value && st.borg.tr(BI_CDEPTH) == 0 {
+    if let Some(kit) = speed {
+        // The fewest copies that reach a lower band for more than they lose.
+        let mut most = i64::from(st.items.items[drop.slot].iqty);
+        if is_ccw(drop.slot) { most = most.min(ccw_spare.unwrap_or(most)); }
+        let most = supplies.removable_copies(st, drop.slot, most);
+        let each_loss = if by_value { drop.loss } else { 0 };
+        let (copies, _, _) = kit.best_cut(0, drop.weight, i32::try_from(most).unwrap_or(0),
+            |n| each_loss.saturating_mul(i64::from(n)))?;
+        if exploration_first() && supplies.keeps_exploration_supply(drop.slot, copies.clamp(1, 255) as u8) { return None; }
+        quantity = copies.clamp(1, 255) as u8;
+    } else if by_value && st.borg.tr(BI_CDEPTH) == 0 {
         let room = if drop.protected && !only_protected { 0 } else { crate::borg_town_utility::departure_room().weight };
         let weight = drop.weight.max(1);
         let mut most = ((room - allowance).max(1) + weight - 1) / weight;
@@ -968,6 +1093,14 @@ fn drop_lands_here(feat: u32, trap: bool, glyph: bool, pile: bool) -> bool {
     feat == FEAT_FLOOR && !trap && !glyph && !pile
 }
 
+/// A drop made now lands under the Borg (`drop_lands_here` on its grid).
+fn drop_lands_underfoot(st: &BorgState) -> bool {
+    let (x, y) = (st.borg.c.x, st.borg.c.y);
+    let here = st.cave.grid(x, y);
+    drop_lands_here(u32::from(here.feat), here.trap, here.glyph,
+        engine::top_floor_object(&st.access, x, y).is_some())
+}
+
 /// Make sure a discard drop lands under the Borg. obj-pile.c:drop_find_grid
 /// scatters a drop made off plain floor (a shop entrance or stairs, which
 /// hold no objects: cave-square.c:square_isobjectholding) or onto a visible
@@ -979,12 +1112,26 @@ fn drop_lands_here(feat: u32, trap: bool, glyph: bool, pile: bool) -> bool {
 /// to an adjacent clear floor grid was queued; plan the drop again from
 /// there. `Some(false)`: no such grid; do not drop now.
 pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
+    let limit = st.borg.tr(BI_CURHP) / 20;
+    step_to_drop_floor_within(st, limit)
+}
+
+/// `step_to_drop_floor` with the most danger the step's destination may
+/// carry. Review of #1570 (P3): `borg_drop_inferior_spare` drops only at zero
+/// danger, so its step must not land on a grid it would then refuse to drop
+/// on (a turn spent walking into danger with the spare still carried).
+pub(crate) fn step_to_drop_floor_within(st: &mut BorgState, max_danger: i32) -> Option<bool> {
     let (x, y) = (st.borg.c.x, st.borg.c.y);
-    let here = st.cave.grid(x, y);
-    if drop_lands_here(u32::from(here.feat), here.trap, here.glyph,
-        engine::top_floor_object(&st.access, x, y).is_some())
-    {
+    if drop_lands_underfoot(st) {
         return None;
+    }
+    // Review of #1551 (P3): the step is optional, and a confused walk goes
+    // astray. player-util.c:player_confuse_dir turns 75% of the directions
+    // into a random one (cmd-cave.c:do_cmd_walk), into a square this loop
+    // did not check or a turn spent without moving. Wait for the confusion
+    // to pass; a drop from clear floor, above, is not held up.
+    if st.borg.tr(BI_ISCONFUSED) != 0 {
+        return Some(false);
     }
     for direction in 0..8 {
         let nx = x + i32::from(engine::ddx_ddd(direction));
@@ -997,7 +1144,7 @@ pub(crate) fn step_to_drop_floor(st: &mut BorgState) -> Option<bool> {
                 engine::top_floor_object(&st.access, nx, ny).is_some())
             && grid.kill == 0
             && grid.info & crate::borg_cave_view::BORG_VIEW != 0
-            && borg_danger(st, ny, nx, 1, true, false) <= st.borg.tr(BI_CURHP) / 20
+            && borg_danger(st, ny, nx, 1, true, false) <= max_danger
         {
             borg_note(st, "# Stepping to clear floor before dropping");
             borg_keypress(st, digit(i32::from(engine::ddd(direction))));
@@ -1167,6 +1314,90 @@ pub(crate) fn check_cursed_spares(st: &mut BorgState) -> ! {
     std::process::exit(0);
 }
 
+/// #1626: the dungeon quiver dump on plain floor with a glyph underfoot
+/// steps to the one clear grid next to it first (`junk_clear_floor_quiver_makeway`
+/// on), or drops where it stands (off, the earlier play); on clear floor it
+/// drops at once either way.
+#[cfg(feature = "test-cursed-spares")]
+pub(crate) fn check_quiver_dump_floor(st: &mut BorgState) -> ! {
+    use crate::borg_io::borg_flush;
+    use crate::headers::list_terrain_h::FEAT_GRANITE;
+
+    let on = crate::params::value(crate::params::Param::junk_clear_floor_quiver_makeway) != 0;
+    let (x, y) = (st.borg.c.x, st.borg.c.y);
+    st.borg.goal.recalling = 0;
+    st.borg.trait_[BI_CDEPTH as usize] = 1;
+    st.borg.trait_[BI_CURHP as usize] = 100;
+    st.borg.trait_[BI_MAXHP as usize] = 100;
+    st.borg.trait_[BI_ISHUNGRY as usize] = 0;
+    st.borg.trait_[BI_ISWEAK as usize] = 0;
+    st.borg.trait_[BI_ISCONFUSED as usize] = 0;
+    st.borg.trait_[BI_AMMO_TVAL as usize] = TV_ARROW as i32;
+    st.borg.antibounce_count = 0;
+    st.borg.time.level = st.borg.time.now;
+    st.items.items.fill(crate::borg_item::blank_item());
+    // Wrong-launcher ammo with bonuses, in the first quiver slot.
+    let slot = quiver_start();
+    st.items.items[slot as usize] = borg_item { tval: TV_SHOT as u8, iqty: 27, to_h: 1, to_d: 2,
+        aware: true, ..crate::borg_item::blank_item() };
+    st.kills.cnt = 0;
+    st.kills.nxt = 1;
+    st.danger = Default::default();
+
+    // Granite on every side, but the first direction's grid: plain, in view.
+    let first = |direction: usize| (x + i32::from(engine::ddx_ddd(direction)), y + i32::from(engine::ddy_ddd(direction)));
+    for direction in 0..8 {
+        let (nx, ny) = first(direction);
+        let grid = st.cave.grid_mut(nx, ny);
+        grid.feat = FEAT_GRANITE as u8;
+        grid.info = 0;
+        grid.kill = 0;
+    }
+    let (cx, cy) = first(0);
+    let clear = st.cave.grid_mut(cx, cy);
+    clear.feat = FEAT_FLOOR as u8;
+    clear.trap = false;
+    clear.glyph = false;
+    clear.info |= crate::borg_cave_view::BORG_VIEW;
+    st.cave.grid_mut(x, y).feat = FEAT_FLOOR as u8;
+    st.cave.grid_mut(x, y).trap = false;
+
+    let dump = {
+        let mut keys = vec![u32::from(b'{'), u32::from(b'|'), digit(0)];
+        keys.extend(b"borg ignore".iter().copied().map(u32::from));
+        keys.extend([KC_ENTER, u32::from(b'd'), u32::from(b'|'), digit(0), u32::from(b'*'), KC_ENTER]);
+        keys
+    };
+
+    // Clear floor underfoot: dropped at once, as before.
+    st.cave.grid_mut(x, y).glyph = false;
+    assert!(borg_dump_quiver(st));
+    assert_eq!(st.io.queued_keys(), dump, "clear floor: the dump is queued where the Borg stands");
+    borg_flush(st);
+    st.borg.antibounce_count = 0;
+
+    // A glyph underfoot scatters a drop (obj-pile.c:drop_find_grid).
+    st.cave.grid_mut(x, y).glyph = true;
+    assert!(borg_dump_quiver(st));
+    if on {
+        assert_eq!(st.io.queued_keys(), [digit(i32::from(engine::ddd(0)))],
+            "a glyph underfoot: step to the clear grid first, no inscription or drop");
+    } else {
+        assert_eq!(st.io.queued_keys(), dump, "setting off: dropped on the glyph, as before");
+    }
+    borg_flush(st);
+    st.borg.antibounce_count = 0;
+
+    // No clear grid next to the glyph: with the setting on nothing is dropped.
+    st.cave.grid_mut(cx, cy).feat = FEAT_GRANITE as u8;
+    if on {
+        assert!(!borg_dump_quiver(st), "no clear grid: wait");
+        assert!(st.io.queued_keys().is_empty());
+    }
+    println!("#1626 quiver dump floor passed: {}", if on { "on" } else { "off" });
+    std::process::exit(0);
+}
+
 #[cfg(feature = "test-cursed-spares")]
 pub(crate) fn check_cursed_lantern_in_game(st: &mut BorgState) {
     #[derive(Clone, Copy)]
@@ -1240,6 +1471,8 @@ pub(crate) fn check_cursed_lantern_in_game(st: &mut BorgState) {
 
 /// Drop "junk" items, marking them for destruction (`borg_drop_junk`).
 pub fn borg_drop_junk(st: &mut BorgState) -> bool {
+    // #1603: the supply checks' verdict before any removal is simulated.
+    let returns_now = return_guard() && crate::borg_prepared::supply_return(st);
     if st.borg.tr(crate::borg_headers::borg_trait_h::BI_CDEPTH) == 0 && crate::borg_town_live::active(st) && st.cfg(crate::borg_headers::borg_h::BORG_TOWN_NO_STORES) == 0 { return false; }
     let mut b_i: i32 = -1;
     let mut fix = false;
@@ -1263,6 +1496,8 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
     }
 
     let reserves = exploration_first().then(|| crate::borg_town_capability::carried_supplies(st));
+    // #1597: the reserve stacks other carried stacks cover are not held for town.
+    let released = crate::borg_town_home::released_reserves(st);
 
     /* Destroy actual "junk" items */
     for i in 0..pack_size() {
@@ -1273,11 +1508,18 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
         if item.iqty == 0 || crate::borg_light::keep_fuel_stack(st, i as usize)
             || crate::borg_ranged::keep_stack(st, i as usize)
             || keeps_restore_life(st, i as usize, false, false)
-            || crate::borg_town_home::keep_in_dungeon(st, i as usize) { // borg-reborn-rs (#1241): retain useful Home candidates until town.
+            || crate::borg_town_home::keep_in_dungeon(st, i as usize, &released) // borg-reborn-rs (#1241): retain useful Home candidates until town; #1597: not a covered reserve.
+                && !crate::borg_light::useless_light(st, &item) { // (#1540, #1589): not a light the class cannot use.
             continue;
         }
 
         if reserves.as_ref().is_some_and(|m| m.keeps_exploration_supply(i as usize, item.iqty)) {
+            continue;
+        }
+
+        // #1619 (A1·3): the scan destroys one copy; not one the restock
+        // minimum counts on (as the other dungeon cleanups).
+        if keeps_restock_copies(st, i as usize, 1) {
             continue;
         }
 
@@ -1347,6 +1589,14 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
             value = 0;
         }
 
+        /* borg-reborn-rs (#1540): and a light that is only light, which an
+         * Unlight class (the Necromancer) cannot use: an ego lantern kept
+         * its value above the depth's cutoff for the whole game; (#1589) or
+         * one that gives a lit class no light (a Lantern of Shadows) */
+        if crate::borg_light::useless_light(st, &item) {
+            value = 0;
+        }
+
         /* Crush missiles that aren't mine */
         if (tval == TV_SHOT || tval == TV_ARROW || tval == TV_BOLT)
             && i32::from(item.tval) != st.borg.tr(BI_AMMO_TVAL)
@@ -1392,9 +1642,14 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
 
         /* Evaluate the inventory */
         let p = borg_power(st);
+        // #1603: whether this removal would send the Borg back to town.
+        let sends_home = sends_home(st, i as usize, 1, returns_now);
 
         /* Restore the item */
         from_safe(st, i, i);
+        if sends_home {
+            continue;
+        }
 
         /* skip things we are using */
         if p > b_p {
@@ -1405,6 +1660,22 @@ pub fn borg_drop_junk(st: &mut BorgState) -> bool {
 
     /* if we found something junky, junk it */
     if b_i != -1 {
+        /* borg-reborn-rs (#1540, review of #1542): the drop is ignored where
+         * it lands, under the Borg. Off clear floor (stairs, a trap, a glyph,
+         * a pile) the engine scatters it, and `pickup_always` takes it back
+         * on the next step, so step to clear floor first, as `drop_surplus`
+         * does (#1397). Review of #1551 (P2): the what-if scan restored the
+         * item but left the traits (speed, weight) of the last simulated
+         * removal, and the step weighs the danger of the grid it walks to
+         * by them: examine the real pack first. */
+        if fix {
+            crate::borg_trait::borg_notice(st, true);
+            fix = false;
+        }
+        if let Some(stepped) = step_to_drop_floor(st) {
+            return stepped;
+        }
+
         /* Message (C prints the value of the last item scanned) */
         note_desc(st, "# Dropping junk ", b_i, &format!(" (valued at {})", value));
 
@@ -1579,6 +1850,8 @@ fn hole_high_level_value(st: &BorgState, item: &borg_item, value: i32) -> i32 {
 /// happen if he fills up with artifacts, then he will probably act
 /// rather twitchy for a while.
 pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
+    // #1603: the supply checks' verdict before any removal is simulated.
+    let returns_now = return_guard() && crate::borg_prepared::supply_return(st);
     if st.borg.tr(crate::borg_headers::borg_trait_h::BI_CDEPTH) == 0 && crate::borg_town_live::active(st) && st.cfg(crate::borg_headers::borg_h::BORG_TOWN_NO_STORES) == 0 { return false; }
     let mut b_i: i32 = -1;
     let mut b_p: i32 = 0;
@@ -1612,6 +1885,11 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         && danger_here(st) <= st.borg.tr(BI_CURHP) / 20
     {
         if let Some(slot) = crate::borg_light::lantern_shell_slot(st) {
+            // Review of #1562 (P2): this drop is ignored where it lands too, and
+            // `off_floor` above accepts a trap, a glyph or a pile.
+            if let Some(stepped) = step_to_drop_floor(st) {
+                return stepped;
+            }
             note_desc(st, "# Dropping empty lantern shell to make pack room ", slot as i32, ".");
             drop_ignored_pack_stack(st, slot as i32);
             return true;
@@ -1641,13 +1919,71 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         } else {
             (0..pack_size()).find(|&slot| crate::borg_spare_gear::inferior(st, slot as usize))
         };
+        // Review of #1552: a partly used torch (`surplus_light`) drops on
+        // clear floor only (`step_to_drop_floor`); with no such grid next
+        // to the Borg it stays, and the scan below looks for other room.
+        let partial = crate::borg_light::partial_torch_drop_slot(st).map(|slot| slot as i32);
+        // #1603 (review of #1605, P2): nor a spare whose loss would send the
+        // Borg back to town (a torch the kit's light turns count on).
+        let spare = spare.filter(|&slot| !removal_sends_home(st, slot as usize, st.items.items[slot as usize].iqty, returns_now));
+        let spare = match spare {
+            Some(slot) if Some(slot) == partial => match step_to_drop_floor(st) {
+                None => Some(slot),
+                Some(true) => return true,
+                Some(false) => None,
+            },
+            other => other,
+        };
         if let Some(slot) = spare {
+            // Review of #1562 (P2): as the empty shell above.
+            if let Some(stepped) = step_to_drop_floor(st) {
+                return stepped;
+            }
             note_desc(st, "# Dropping inferior spare to make pack room ", slot, ".");
             drop_ignored_pack_stack(st, slot);
             return true;
         }
     }
+    // borg-reborn-rs (#1556): while the kit lacks a fundamental supply (Cure
+    // Critical Wounds, the Recall and light reserves, food, a consumable the depth
+    // gate of the trip asks for: `Model::short_fundamentals`), a stack whose every
+    // capability another carried stack that can act now also supplies (a Staff of
+    // Curing beside a second staff or a potion; a rod covers only a rod) is a
+    // candidate for the slot a full pack gives up. It is chosen below only when the
+    // kit loses less without it than without the power-ranked scan's own choice
+    // (review of 7c8caf28, P2), or when that scan finds nothing. Same safe-drop
+    // conditions as above.
+    // #1597: the reserve stacks other carried stacks cover are not held for town.
+    let released = crate::borg_town_home::released_reserves(st);
+    let mut way_drop: Option<(usize, i64, crate::borg_town_capability::Model)> = None;
+    if crate::borg_town_utility::make_way_enabled() && !desperate && st.borg.goal.recalling == 0
+        && !engine::player_is_shapechanged()
+        && danger_here(st) <= st.borg.tr(BI_CURHP) / 20
+    {
+        let model = crate::borg_town_capability::carried_supplies(st);
+        let occupied: Vec<usize> = (0..pack_size() as usize).filter(|&i| st.items.items[i].iqty > 0).collect();
+        // Re-review of 6870cb44 (P2): every stack the scan below keeps is kept
+        // here too (`hole_keeps`), and the exploration reserves and pending
+        // inspections whatever the junk settings.
+        let eligible: Vec<(usize, i64)> = occupied.iter().copied().filter(|&i| {
+            let item = &st.items.items[i];
+            item.aware && !hole_keeps(st, i, Some(&model), true, &released)
+        }).map(|i| (i, i64::from(st.items.items[i].iqty))).collect();
+        if let Some(slot) = model.redundant_pack_stack(&eligible, &occupied) {
+            // #1603: nor a covered stack whose loss would send the Borg back to town.
+            if !removal_sends_home(st, slot, st.items.items[slot].iqty, returns_now) {
+                let loss = model.loss_of(crate::borg_town_capability::PACK, slot as i64, i64::from(st.items.items[slot].iqty));
+                way_drop = Some((slot, loss, model));
+            }
+        }
+    }
     let reserves = protect_supplies.then(|| crate::borg_town_capability::carried_supplies(st));
+    // Re-review of #1552: the partly used torches the preferred drop above
+    // leaves for want of clear floor (every eligible one, not only the
+    // shortest) are not dropped by this scan either, normal or desperate,
+    // off clear floor; the scan chooses other room.
+    let held_torches = if drop_lands_underfoot(st) { Vec::new() }
+        else { crate::borg_light::partial_torch_drop_slots(st) };
 
     /* Scan the inventory */
     for i in 0..pack_size() {
@@ -1656,17 +1992,26 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
 
         let mut value_boost: i32 = 0;
 
+        if held_torches.contains(&(i as usize)) {
+            continue;
+        }
+
         if reserves.as_ref().is_some_and(|m| m.keeps_exploration_supply(i as usize, item.iqty)) {
             continue;
         }
         if protect_supplies && crate::borg_spare_gear::inspection_pending(st, &item) {
             continue;
         }
+        // borg-reborn-rs (#1593): the healing potions the restock minimum counts on
+        // are never the slot this cleanup gives up, in either pass.
+        if keeps_restock_copies(st, i as usize, i32::from(item.iqty)) {
+            continue;
+        }
 
         /* Skip empty items and legacy keepers. */
         if item.iqty == 0 || !desperate && (crate::borg_light::keep_fuel_stack(st, i as usize)
             || crate::borg_ranged::keep_stack(st, i as usize)
-            || crate::borg_town_home::keep_in_dungeon(st, i as usize))
+            || crate::borg_town_home::keep_in_dungeon(st, i as usize, &released))
             || keeps_restore_life(st, i as usize, true, desperate) {
             continue;
         }
@@ -1761,9 +2106,14 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
 
         /* Evaluate the inventory */
         let mut p = borg_power(st);
+        // #1603: whether this removal would send the Borg back to town.
+        let sends_home = sends_home(st, i as usize, 0, returns_now);
 
         /* Restore the item */
         from_safe(st, i, i);
+        if sends_home {
+            continue;
+        }
 
         /* (C reads the item through its pointer from here on) */
         let item = st.items.items[i as usize];
@@ -1862,6 +2212,23 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         crate::borg_trait::borg_notice(st, true);
     }
 
+    // #1556: the covered stack, when the kit loses less without it.
+    if let Some((slot, loss, model)) = way_drop {
+        let scan_loss = (b_i >= 0).then(|| model.loss_of(crate::borg_town_capability::PACK, i64::from(b_i),
+            i64::from(st.items.items[b_i as usize].iqty)));
+        if scan_loss.is_none_or(|other| loss < other) {
+            // borg-reborn-rs (#1626): as the ordinary drop below, this one is
+            // ignored where it lands; on a trap, a glyph or a pile the stack
+            // scatters and the walk picks it up again into the freed slot.
+            if let Some(stepped) = clear_floor_before_drop(st) {
+                return stepped;
+            }
+            note_desc(st, "# Dropping a stack another carried stack covers, to make room for a missing supply ", slot as i32, ".");
+            drop_ignored_pack_stack(st, slot as i32);
+            return true;
+        }
+    }
+
     /* Attempt to destroy it */
     if b_i >= 0 {
         /* Debug */
@@ -1871,6 +2238,17 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
         /* Try to consume the junk */
         if borg_consume(st, b_i) {
             return true;
+        }
+
+        /* borg-reborn-rs (#1549, as #1548): the drop is ignored where it lands,
+         * under the Borg. This routine runs only on plain floor
+         * (`off_floor`), but a trap, a glyph or a pile there still scatters
+         * the drop (obj-pile.c:drop_find_grid), and `pickup_always` takes it
+         * back. Step to clear floor first, as `drop_surplus` does (#1397). The
+         * inventory was examined above, so the step weighs danger by the
+         * real pack (review of #1551). */
+        if let Some(stepped) = step_to_drop_floor(st) {
+            return stepped;
         }
 
         /* Message */
@@ -1891,6 +2269,38 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
     false
 }
 
+/// borg-reborn-rs (#1556, re-review of 6870cb44, P2): the stacks the hole scan of
+/// `borg_drop_hole` never offers when not desperate, by the same checks in the
+/// same order: an exploration reserve (`reserves`) or a pending inspection
+/// (`protect`), the legacy keepers (fuel, ranged, `keep_in_dungeon`, Restore
+/// Life), artifacts, food while short, the swap weapon, spell books, unknown boots,
+/// weapons while digging, unknown runes, cool stuff (`hole_cool_stuff`) and egos
+/// with an unknown random power. The make-way candidate reads it, so it is never
+/// a stack the scan would keep.
+fn hole_keeps(st: &BorgState, slot: usize, reserves: Option<&crate::borg_town_capability::Model>, protect: bool, released: &[usize]) -> bool {
+    let item = st.items.items[slot];
+    let tval = u32::from(item.tval);
+    reserves.is_some_and(|m| m.keeps_exploration_supply(slot, item.iqty))
+        || protect && crate::borg_spare_gear::inspection_pending(st, &item)
+        || item.iqty == 0
+        || crate::borg_light::keep_fuel_stack(st, slot)
+        || crate::borg_ranged::keep_stack(st, slot)
+        || crate::borg_town_home::keep_in_dungeon(st, slot, released)
+        // Review of #1602 at a8e8a52d (P2): the make-way candidates leave the
+        // restock minimum's potions too, as the regular scan does.
+        || keeps_restock_copies(st, slot, i32::from(item.iqty))
+        || keeps_restore_life(st, slot, true, false)
+        || item.art_idx != 0
+        || tval == TV_FOOD && st.borg.tr(BI_FOOD) < 5
+        || is_swap(st, slot as i32)
+        || engine::obj_kind_can_browse(item.kind as usize)
+        || tval == TV_BOOTS && !item.ident
+        || weapon_while_digging(st, &item)
+        || borg_item_note_needs_id(st, &item)
+        || item.aware && hole_cool_stuff(st, &item)
+        || item.ego_idx != 0 && borg_ego_has_random_power(usize::from(item.ego_idx)) && !item.ident
+}
+
 /// Drop "junk" when slow (in the dungeon) (`borg_drop_slow`).
 ///
 /// We penalize the loss of both power and monetary value, and reward
@@ -1898,6 +2308,8 @@ pub fn borg_drop_hole(st: &mut BorgState, desperate: bool) -> bool {
 /// is worth one gold per tenth of a pound.  This causes things like
 /// lanterns and chests and spikes to be considered "annoying".
 pub fn borg_drop_slow(st: &mut BorgState) -> bool {
+    // #1603: the supply checks' verdict before any removal is simulated.
+    let returns_now = return_guard() && crate::borg_prepared::supply_return(st);
     if st.borg.tr(crate::borg_headers::borg_trait_h::BI_CDEPTH) == 0 && crate::borg_town_live::active(st) && st.cfg(crate::borg_headers::borg_h::BORG_TOWN_NO_STORES) == 0 { return false; }
     let mut b_i: i32 = -1;
     let mut b_p: i32 = 0;
@@ -1920,6 +2332,12 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
         let carry = st.borg.tr(BI_CARRY);
         if carry > 0 && st.borg.tr(BI_WEIGHT) >= carry / 2 + carry / 10 {
             if let Some(drop) = surplus_drop(st, true) {
+                // #1603 (re-review of #1605 at 6d147ba0, P2): the surplus picker
+                // has its own supply targets; its choice must not send the Borg
+                // back to town either.
+                if removal_sends_home(st, drop.slot, drop.quantity, returns_now) {
+                    return false;
+                }
                 return drop_surplus(st, drop);
             }
         }
@@ -1956,6 +2374,10 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
         let sval = i32::from(item.sval);
 
         if reserves.as_ref().is_some_and(|m| m.keeps_exploration_supply(i as usize, 1)) {
+            continue;
+        }
+        // borg-reborn-rs (#1593): as in `borg_drop_hole`.
+        if keeps_restock_copies(st, i as usize, 1) {
             continue;
         }
 
@@ -2023,9 +2445,14 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
 
         /* Evaluate the inventory */
         let mut p = borg_power(st);
+        // #1603: whether this removal would send the Borg back to town.
+        let sends_home = sends_home(st, i as usize, 1, returns_now);
 
         /* Restore the item */
         add_iqty(st, i, 1);
+        if sends_home {
+            continue;
+        }
 
         /* (C reads the item through its pointer from here on) */
         let item = st.items.items[i as usize];
@@ -2072,6 +2499,15 @@ pub fn borg_drop_slow(st: &mut BorgState) -> bool {
         /* Attempt to consume it */
         if borg_consume(st, b_i) {
             return true;
+        }
+
+        /* borg-reborn-rs (#1549, as #1548): the drop is ignored where it lands,
+         * under the Borg; off clear floor (stairs, a trap, a glyph, a pile)
+         * the engine scatters it and `pickup_always` takes it back. Step to
+         * clear floor first, as `drop_surplus` does (#1397); the inventory
+         * was examined above (review of #1551). */
+        if let Some(stepped) = step_to_drop_floor(st) {
+            return stepped;
         }
 
         /* Message */
@@ -2185,6 +2621,26 @@ fn enchanted_quiver_stack(
     }).min_by_key(|(score, _)| *score).map(|(_, slot)| slot)
 }
 
+/// borg-reborn-rs (#1577, re-review of #1583, P2): whether dropping the quiver
+/// stack at `slot` releases a pack slot: the engine rounds the quiver's units
+/// up across stacks (obj-gear.c:pack_slots_used), as `enchanted_quiver_stack`
+/// counts them.
+pub(crate) fn quiver_frees_slot(st: &BorgState, slot: usize) -> bool {
+    let start = quiver_start() as usize;
+    let Some(quiver) = st.items.items.get(start..quiver_end() as usize) else { return false };
+    let sizes = engine::z_info();
+    quiver_releases_slot(quiver, slot.wrapping_sub(start), u32::from(sizes.quiver_slot_size), u32::from(sizes.thrown_quiver_mult))
+}
+
+fn quiver_releases_slot(quiver: &[borg_item], index: usize, slot_size: u32, thrown_mult: u32) -> bool {
+    let Some(dropped) = quiver.get(index) else { return false };
+    let units_of = |item: &borg_item| u32::from(item.iqty)
+        * if matches!(u32::from(item.tval), TV_SHOT | TV_ARROW | TV_BOLT) { 1 } else { thrown_mult };
+    let units: u32 = quiver.iter().map(units_of).sum();
+    let size = slot_size.max(1);
+    (units - units_of(dropped)).div_ceil(size) < units.div_ceil(size)
+}
+
 pub(crate) fn town_enchanted_quiver_surplus(st: &BorgState, shortfall: i64, need_slot: bool) -> Option<usize> {
     use crate::params::{value, Param};
     let reserve = value(Param::town_quiver_trim_reserve);
@@ -2291,6 +2747,15 @@ pub fn borg_dump_quiver(st: &mut BorgState) -> bool {
 
     /* No item */
     if b_i >= 0 {
+        // borg-reborn-rs (#1626): this drop is ignored where it lands, and
+        // `off_floor` accepts a trap, a glyph or a pile, which scatter it
+        // (obj-pile.c:drop_find_grid); `pickup_always` then takes the stack
+        // back into the quiver on the Borg's next crossing. Step to clear
+        // floor first, as `drop_surplus` does (#1397).
+        if let Some(stepped) = clear_floor_before_drop(st) {
+            return stepped;
+        }
+
         /* Log */
         note_desc(st, "# Dumping ", b_i, ".  Bad ammo in quiver.");
 
@@ -2540,7 +3005,23 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
     // whatever the gear cleanup settings are, under the same safe-drop check.
     if let Some(slot) = crate::borg_light::lantern_shell_slot(st) {
         if safe_to_drop(st) {
+            // #1549: as the cursed spare, `off_floor` accepts a trap, glyph or pile.
+            if let Some(stepped) = step_to_drop_floor_within(st, 0) {
+                return stepped;
+            }
             note_desc(st, "# Dropping empty lantern shell ", slot as i32, ".");
+            drop_ignored_pack_stack(st, slot as i32);
+            return true;
+        }
+    }
+    // borg-reborn-rs (#1546): so does a plain partly used torch while a
+    // better light is worn (`borg_light::partial_torch_drop_slot`).
+    if let Some(slot) = crate::borg_light::partial_torch_drop_slot(st) {
+        if safe_to_drop(st) {
+            // Review of #1552: a drop off clear floor scatters, and
+            // `pickup_always` takes the torch back (`step_to_drop_floor`).
+            if let Some(stepped) = step_to_drop_floor(st) { return stepped; }
+            note_desc(st, "# Dropping partly used torch ", slot as i32, ".");
             drop_ignored_pack_stack(st, slot as i32);
             return true;
         }
@@ -2556,6 +3037,12 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
         })
             || !safe_to_drop(st) { return false; }
         let Some(drop) = light.or_else(|| ranked_pack_spare(st, cutoff)) else { return false; };
+        // Review of #1570: a partial stack goes through `drop_surplus`, whose own
+        // step accepts danger up to `BI_CURHP / 20`; step here first, to a
+        // grid with none (the gate above), and `drop_surplus` finds clear floor.
+        if let Some(stepped) = step_to_drop_floor_within(st, 0) {
+            return stepped;
+        }
         if drop.quantity < st.items.items[drop.slot].iqty { return drop_surplus(st, drop); }
         note_desc(st, "# Dropping inferior spare ", drop.slot as i32, ".");
         drop_ignored_pack_stack(st, drop.slot as i32);
@@ -2582,6 +3069,9 @@ pub(crate) fn borg_drop_inferior_spare(st: &mut BorgState) -> bool {
         legacy.filter(|_| safe_to_drop(st))
     };
     let Some(slot) = slot else { return false; };
+    if let Some(stepped) = step_to_drop_floor_within(st, 0) {
+        return stepped;
+    }
     note_desc(st, "# Dropping inferior spare ", slot as i32, ".");
     drop_ignored_pack_stack(st, slot as i32);
     true
@@ -2638,9 +3128,41 @@ fn planned_pack_excess(st: &mut BorgState, whole_stack: bool) -> Option<SurplusD
     None
 }
 
+/// borg-reborn-rs (#1577, re-review of #1583, P2): a quiver stack releases a
+/// pack slot only when the rounded units drop.
+#[cfg(test)]
+mod quiver_slot_tests {
+    use super::*;
+
+    #[test]
+    fn a_stack_frees_a_slot_only_when_the_rounded_units_drop() {
+        let arrows = |qty: u8| borg_item { tval: TV_ARROW as u8, iqty: qty, ..crate::borg_item::blank_item() };
+        // 40 units a slot: 50 + 25 = 75 units, two slots.
+        let quiver = [arrows(50), arrows(25)];
+        assert!(!quiver_releases_slot(&quiver, 1, 40, 5), "50 still takes two slots");
+        assert!(quiver_releases_slot(&quiver, 0, 40, 5), "25 takes one");
+        assert!(!quiver_releases_slot(&quiver, 7, 40, 5), "no stack there");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_staff_takes_its_share_of_the_charges() {
+        // Review of #1605 (P2): two Staves of Teleportation with 2 charges; one
+        // staff dropped takes 1 (obj-util.c:960-979), so 1 is left, below a
+        // two-use floor. A wand splits alike; a potion, a whole stack, or no
+        // copy dropped leaves the pval alone.
+        let staff = TV_STAFF as u8;
+        assert_eq!(charges_left(staff, 2, 2, 1), 1);
+        assert_eq!(charges_left(TV_WAND as u8, 9, 3, 1), 6);
+        assert_eq!(charges_left(staff, 5, 2, 1), 3, "the engine rounds the dropped share down");
+        assert_eq!(charges_left(staff, 2, 2, 2), 2, "the whole stack");
+        assert_eq!(charges_left(staff, 2, 2, 0), 2);
+        assert_eq!(charges_left(TV_POTION as u8, 0, 5, 1), 0);
+    }
     use crate::borg_headers::borg_item_h::{BORG_CURSE_AIR_SWING, BORG_CURSE_PARALYSIS};
     use crate::borg_item::blank_item;
     use crate::borg_light::light_slot;

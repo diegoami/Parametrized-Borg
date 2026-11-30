@@ -381,8 +381,10 @@ pub(crate) const MAX_BLAST_SLACK: i32 = 3;
 /// (`effect_handler_BREATH`, src/effect-handler-attack.c:675-698), which the
 /// Borg scores with a radius, but a monster that stepped aside can be outside
 /// it (Codex re-review of #1128, F2).
-const BREATHS: [std::ops::RangeInclusive<u32>; 2] = [
+const BREATHS: [std::ops::RangeInclusive<u32>; 3] = [
     crate::borg_headers::borg_fight_attack_h::BF_DRAGON_BLUE..=crate::borg_headers::borg_fight_attack_h::BF_DRAGON_POWER,
+    // borg-reborn-rs (#1507): the Wand of Dragon's Breath is an arc too.
+    crate::borg_headers::borg_fight_attack_h::BF_WAND_DRAGONS_BREATH_ACID..=crate::borg_headers::borg_fight_attack_h::BF_WAND_DRAGONS_BREATH_POIS,
     crate::borg_headers::borg_fight_attack_h::BF_ACT_DRAGON_BLUE..=crate::borg_headers::borg_fight_attack_h::BF_ACT_DRAGON_POWER,
 ];
 
@@ -678,7 +680,8 @@ mod tests {
     #[test]
     fn dragon_breaths_are_not_balls() {
         use crate::borg_headers::borg_fight_attack_h::*;
-        for kind in [BF_DRAGON_BLUE, BF_DRAGON_RED, BF_DRAGON_POWER, BF_ACT_DRAGON_BLUE, BF_ACT_DRAGON_POWER] {
+        for kind in [BF_DRAGON_BLUE, BF_DRAGON_RED, BF_DRAGON_POWER, BF_ACT_DRAGON_BLUE, BF_ACT_DRAGON_POWER,
+            BF_WAND_DRAGONS_BREATH_ACID, BF_WAND_DRAGONS_BREATH_POIS] {
             assert!(!ball_shaped(kind as i32), "{kind}");
         }
         for kind in [BF_SPELL_FIRE_BALL, BF_SPELL_STINK_CLOUD, BF_ACT_RING_FIRE, BF_ACT_STARLIGHT] {

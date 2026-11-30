@@ -730,10 +730,37 @@ fn note_with(st: &mut BorgState, prefix: &[u8], text: &[u8], suffix: &[u8]) {
 
 /// Leave the level if necessary (or bored)
 /// Scumming defined in borg_prepared.
-pub fn borg_leave_level(st: &mut BorgState, mut bored: bool) -> bool {
+pub fn borg_leave_level(st: &mut BorgState, bored: bool) -> bool {
     if crate::borg_healing_restock::returning(st) {
-        return crate::borg_healing_restock::follow_return(st);
+        let followed = crate::borg_healing_restock::follow_return(st);
+        // borg-reborn-rs (#1625): a healing return that found no route (or
+        // already probed this think) leaves the exit to the ordinary choice,
+        // which climbs, or explores for stairs and dives (held while rising),
+        // as for any other need to go up. Recall stays `follow_return`'s,
+        // with its flight-survival gate; one already read is waited for.
+        if followed
+            || !crate::borg_healing_restock::route_fallback()
+            || st.borg.goal.recalling != 0
+        {
+            return followed;
+        }
+        // The healing return has its own lifetime (`rising_to_town`): the
+        // ordinary choice carries its need itself (`healing`) and leaves the
+        // town flag, which would outlive a restored reserve, alone.
+        crate::borg_healing_restock::set_ordinary_exit(st, true);
+        let left = leave_level_choice(st, bored, true);
+        crate::borg_healing_restock::set_ordinary_exit(st, false);
+        return left;
     }
+    leave_level_choice(st, bored, false)
+}
+
+/// The ordinary choice of `borg_leave_level` (`borg_leave_level` in C).
+/// `healing`: a healing return whose route search failed (#1625) stands in
+/// for the need to go up that `borg_must_return_to_town` carries in C: it
+/// climbs, and it does not read Recall (`follow_return` has, with the
+/// flight-survival gate).
+fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> bool {
     let mut g = 0;
     let mut try_not_to_descend = false;
 
@@ -874,6 +901,12 @@ pub fn borg_leave_level(st: &mut BorgState, mut bored: bool) -> bool {
         }
     }
 
+    /* borg-reborn-rs (#1625): the healing return climbs */
+    if healing {
+        borg_note(st, "# Climbing (healing return found no route: ordinary exit choice)");
+        g = -1;
+    }
+
     /* If playing way too shallow return to town to recall deeper. */
     if prepared(st, st.borg.tr(BI_CDEPTH) + 20).is_none()
         && prepared(st, st.borg.tr(BI_MAXDEPTH) * 6 / 10).is_none()
@@ -955,12 +988,14 @@ pub fn borg_leave_level(st: &mut BorgState, mut bored: bool) -> bool {
     }
 
     /* Power dive if Morgoth is dead */
-    if st.borg.tr(BI_KING) != 0 {
+    // borg-reborn-rs (#1625, re-review of #1645): not over the climb of a
+    // healing return that found no route.
+    if !healing && st.borg.tr(BI_KING) != 0 {
         g = 1;
     }
 
     /* Power dive to 99 if ready */
-    if st.borg.tr(BI_CDEPTH) < 100 && prepared(st, 99).is_none() {
+    if !healing && st.borg.tr(BI_CDEPTH) < 100 && prepared(st, 99).is_none() {
         g = 1;
     }
 
@@ -1051,6 +1086,7 @@ pub fn borg_leave_level(st: &mut BorgState, mut bored: bool) -> bool {
         if st.borg.tr(BI_CDEPTH) < 100 || prepared(st, 99).is_none() {
             /* Recall if going to town */
             if st.borg.goal.rising
+                && !healing
                 && borg_timer(st, st.borg.time.town) > 200
                 && st.borg.tr(BI_CDEPTH) >= 5
                 && borg_recall(st)
@@ -1060,7 +1096,7 @@ pub fn borg_leave_level(st: &mut BorgState, mut bored: bool) -> bool {
             }
 
             /* Recall if needing to Restock */
-            if need_restock && st.borg.tr(BI_CDEPTH) >= 5 && borg_recall(st) {
+            if need_restock && !healing && st.borg.tr(BI_CDEPTH) >= 5 && borg_recall(st) {
                 borg_note(st, "# Recalling to town (need to restock)");
                 return true;
             }
@@ -1076,6 +1112,7 @@ pub fn borg_leave_level(st: &mut BorgState, mut bored: bool) -> bool {
 
         /* Cannot find any stairs */
         if st.borg.goal.rising
+            && !healing
             && bored
             && borg_timer(st, st.borg.time.level) >= 1000
             && borg_recall(st)

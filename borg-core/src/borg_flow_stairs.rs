@@ -1118,9 +1118,16 @@ pub fn borg_prep_leave_level_spells(st: &mut BorgState) -> bool {
     }
 
     /* Cast heroism if above level it gives temp attribute */
+    // borg-reborn-rs (#1581, #883): the level first. `borg_spell_fail`
+    // casts, so read second it spent 2 SP on a heal-only prayer below the
+    // level, then the test failed and the prep went on (Priest
+    // Borg261130012454's replay: 15 casts at CL16). The level is inclusive
+    // (review of #1584): at it the spell already grants 1+1d1 turns of HERO,
+    // but only while that outlasts the ticks to the next action; slowed, the
+    // prep would cast it again every think instead of descending.
     if !st.borg.temp.hero
+        && crate::borg_caution::heroism_spell_boosts_now(st)
         && borg_magic::borg_spell_fail(st, HEROISM, 15)
-        && st.borg.tr(BI_CLEVEL) > borg_magic::borg_heroism_level(st)
     {
         return prep_cast(st, "# Casting Heroism spell before leaving level.", 3000);
     }
@@ -1586,6 +1593,12 @@ pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
     }
     if case.starts_with("wand-probe-") {
         crate::borg_fight_attack::run_wand_probe_regression(st, case);
+    }
+    if let Some(on) = case.strip_prefix("stale-kobold-granite-") {
+        crate::borg_update::futile_dig_fixture::stale_kobold_granite(st, on == "on");
+    }
+    if let Some(on) = case.strip_prefix("vault-dig-budget-") {
+        crate::borg_update::futile_dig_fixture::vault_dig_budget(st, on == "on");
     }
     if case == "stale-kobold-door" {
         crate::borg_update::stale_kobold_door_fixture::run(st);

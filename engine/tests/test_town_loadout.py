@@ -16,10 +16,14 @@ GAME = ROOT / "build/rust-test/game/angband"
 
 
 @unittest.skipUnless(GAME.is_file(), "test-town-loadout build required")
+# #1577: this file checks the town weight allowance (BI_CARRY / 2) that the
+# speed carry cost replaces; pin the compiled default (0). The carry cost's own
+# native cases are #1598.
 class TownLoadoutTest(unittest.TestCase):
     def run_case(self, case, expect="", **params):
         reserve = case.startswith("reserve-overweight")
         arrival = reserve or case in ("arrival", "arrival-shop")
+        speed_budget = case in ("budget-speed", "budget-speed-borrow")
         ammo_reserve = "57" if reserve or case == "arrival-shop" else "20" if case in ("trim", "arrival") else "0"
         with tempfile.TemporaryDirectory(prefix="town-loadout-") as directory:
             paths = {name: Path(directory) / name for name in ("user", "save", "archive", "panic", "scores")}
@@ -35,14 +39,18 @@ class TownLoadoutTest(unittest.TestCase):
                 BORG_CORE="borg-rs",
                 BORG_TEST_TOWN_LOADOUT=case,
                 BORG_PARAM_TOWN_SHOP_OVERLOADED="2" if arrival else "1",
-                BORG_PARAM_JUNK_EXPLORATION_FIRST="1" if reserve or case in ("reserve-swap", "swap-spare", "zero-sale", "budget-protected", "budget-speed") else "0",
+                BORG_PARAM_JUNK_EXPLORATION_FIRST="1" if reserve or speed_budget or case in ("reserve-swap", "swap-spare", "zero-sale", "budget-protected") else "0",
                 BORG_PARAM_TOWN_LOADOUT_POWER_LOSS="3000",
+                BORG_PARAM_TOWN_CARRY_SPEED_COST="0",
                 BORG_PARAM_TOWN_QUIVER_TRIM_RESERVE__PRIEST=ammo_reserve,
                 BORG_PARAM_TOWN_RECALL_URGENT_DEPTH="5",
-                BORG_PARAM_TOWN_HOME_RESERVE="1" if reserve or case in ("reserve-overlap", "reserve-swap", "reserve-book", "reserve-budget", "swap-spare", "arrival-shop", "zero-sale", "budget-protected", "budget-speed") else "0",
+                BORG_PARAM_TOWN_HOME_RESERVE="1" if reserve or speed_budget or case in ("reserve-overlap", "reserve-swap", "reserve-book", "reserve-budget", "swap-spare", "arrival-shop", "zero-sale", "budget-protected") else "0",
                 BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1",
                 BORG_PARAM_CAUTION_SCARY_NAMED_MONSTERS="0",
                 BORG_PARAM_CAUTION_SCARY_DAMAGE_PERCENT="0",
+                # #1509: the fixture's excluded Home stack is Second Sight, a kind
+                # the core now uses with this switch on (shipped 1).
+                BORG_PARAM_ITEM_USE_SECOND_SIGHT="0",
             )
             env["BORG_PARAM_TOWN_LIGHT_RESERVE_TURNS__PRIEST"] = "0"
             env.update(params)
@@ -125,7 +133,8 @@ class TownLoadoutTest(unittest.TestCase):
     def test_an_artifact_over_the_melee_cap_is_given_for_zero_gold(self):
         # #1448: the shop quotes 0 under birth_no_selling and takes it; it is not dropped.
         # Rereview of #1479: at the shipped town mode (borg_param_town_shop_overloaded: 2).
-        log = self.run_case("zero-sale", BORG_PARAM_TOWN_SHOP_OVERLOADED="2")
+        # #1586 ships the cap at 0; this case keeps the #1448 cap of two.
+        log = self.run_case("zero-sale", BORG_PARAM_TOWN_SHOP_OVERLOADED="2", BORG_PARAM_TOWN_HOME_MELEE_SPARES="2")
         self.assertRegex(log, r"You had [^\n]*Glaive of Pain")
         self.assertNotRegex(log, r"You (?:drop|have no more) [^\n]*Glaive of Pain")
 
@@ -136,7 +145,19 @@ class TownLoadoutTest(unittest.TestCase):
     def test_a_gate_stash_the_discard_rules_do_not_know_competes_for_a_full_supply_group(self):
         # Rereview of #1479: Potions of Speed, banked above the gate floor at shipped town mode 2,
         # replace the weaker Home source of another capability in a one-slot supply group.
-        self.run_case("budget-speed", BORG_PARAM_TOWN_HOME_SUPPLY_SLOTS="1", BORG_PARAM_TOWN_SHOP_OVERLOADED="2")
+        self.run_case(
+            "budget-speed",
+            BORG_PARAM_TOWN_HOME_SUPPLY_SLOTS="1",
+            BORG_PARAM_TOWN_HOME_BORROW_FREE="0",
+            BORG_PARAM_TOWN_SHOP_OVERLOADED="2",
+        )
+
+    def test_home_supply_can_stay_in_a_borrowed_gear_slot(self):
+        self.run_case(
+            "budget-speed-borrow",
+            BORG_PARAM_TOWN_HOME_SUPPLY_SLOTS="1",
+            BORG_PARAM_TOWN_SHOP_OVERLOADED="2",
+        )
 
     def test_the_active_swap_stays_in_the_pack(self):
         # #1315: the active armour swap is never stored, sold or dropped.

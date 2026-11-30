@@ -535,8 +535,8 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
     if case == "budget-protected" {
         protected_challenger_fixture(st);
     }
-    if case == "budget-speed" {
-        speed_surplus_fixture(st);
+    if matches!(case, "budget-speed" | "budget-speed-borrow") {
+        speed_surplus_fixture(st, case);
     }
     assert!(matches!(case, "trim" | "arrival" | "arrival-shop" | "restore" | "no-storage" | "reserve-overlap" | "reserve-swap" | "reserve-book" | "reserve-budget" | "swap-spare" | "digger-swap" | "reserve-overweight" | "reserve-overweight-shop"));
     let shop_reserve = case == "reserve-overweight-shop";
@@ -851,9 +851,9 @@ fn protected_challenger_fixture(st: &mut BorgState) -> ! {
 /// that shipped town mode 2 marks `protect_disposal`, and that the departure-discard
 /// rules do not know) is banked by the ordinary planner above its gate floor, so it
 /// competes for the supply slot: the Home's single Scroll of Rune of Protection (a
-/// weaker capability), in a group of one slot, leaves.
+/// weaker capability), overflows a strict one-slot group or stays in a borrowed gear slot.
 #[cfg(feature = "test-town-loadout")]
-fn speed_surplus_fixture(st: &mut BorgState) -> ! {
+fn speed_surplus_fixture(st: &mut BorgState, case: &str) -> ! {
     use crate::borg_town_dispose::Place;
     use crate::borg_town_home::Role;
     use crate::borg_town_home_budget::{supply_score, Capability};
@@ -879,8 +879,12 @@ fn speed_surplus_fixture(st: &mut BorgState) -> ! {
     assert!(carried.protect_disposal, "mode 2 protects the carried potions");
     assert_eq!(carried.gate_reserve, Some(floor));
     let scroll = kit.iter().find(|k| k.place == Place::Home).expect("the Home scroll in the kit");
-    assert_eq!(scroll.home_role, Role::Overflow, "the weaker source leaves the full supply group");
-    println!("#1239 town loadout passed: budget-speed");
+    let borrow = case == "budget-speed-borrow";
+    assert_eq!(crate::params::value(crate::params::Param::town_home_borrow_free), i32::from(borrow));
+    assert_ne!(carried.home_role, Role::Overflow, "the Speed surplus wins the supply slot");
+    let expected = if borrow { Role::Scarce } else { Role::Overflow };
+    assert_eq!(scroll.home_role, expected, "the weaker source needs a borrowed gear slot");
+    println!("#1239 town loadout passed: {case}");
     std::process::exit(0);
 }
 
@@ -900,7 +904,7 @@ fn zero_sale_fixture(st: &mut BorgState) {
         engine::setup_test_zero_sale(st, "zero-sale");
         crate::borg_item::borg_find_all_items(st);
         crate::borg_trait::borg_notice(st, true);
-        assert_eq!(crate::borg_town_live::home_melee_spares(), 2, "the shipped cap");
+        assert_eq!(crate::borg_town_live::home_melee_spares(), 2, "the #1448 cap this case sets (#1586 ships 0)");
         assert!(engine::player_opt(crate::headers::list_options_h::OPT_birth_no_selling), "the game's default");
         let slot = st.items.items[..wield].iter().position(artifact).expect("the Glaive of Pain in the pack");
         let item = st.items.items[slot];

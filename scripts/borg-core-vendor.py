@@ -40,6 +40,7 @@ MAP = [
 OURS = {'PIN', 'src/config_file.rs', 'src/params.rs', 'src/core_trace.rs', 'src/attack_preference.rs', 'src/scary_list.rs', 'src/borg_lightless.rs', 'src/borg_town_hunt.rs', 'src/borg_cursed.rs', 'src/borg_fast_fragile.rs', 'src/borg_kit.rs', 'src/borg_lone_target.rs', 'src/borg_unseen_belief.rs', 'src/borg_stair_scum.rs', 'src/borg_trap_way.rs', 'src/borg_leash.rs', 'src/borg_poison.rs', 'src/borg_loop.rs', 'src/borg_ranged.rs', 'src/borg_combat_heal.rs', 'src/borg_healing_restock.rs', 'src/borg_town_home.rs', 'src/borg_town_loadout.rs', 'src/borg_town_recall_loadout.rs'}
 OURS.add('src/borg_spare_gear.rs')
 OURS.update({'src/borg_town_home_budget.rs', 'src/borg_town_gate_reserve.rs'})  # #1435, #1417
+OURS.add('src/borg_town_carry.rs')  # #1577
 # borg-rs files that carry our changes (marked `borg-reborn-rs (#2xx)`, or
 # the package rename and lints table in Cargo.toml).
 HOOKED = {
@@ -85,11 +86,15 @@ HOOKED = {
     'src/borg_flow.rs',  # #551: a Druid's flight step casts Fox Form first; #1361, #1464: carried_digger_skill restores the teleport readiness
     'build.rs',  # #328: receiving recorder integrity checker path
     'src/headers/option_h.rs',  # #328: receiving upstream player_options ABI
+    'src/borg_fight_perm.rs',  # review of #1584: no Heroism that expires before the next action (#1604)
+    'src/borg_town_stock.rs',  # #1589: a light that gives the class no light is not counted (#1604)
 
     'Cargo.toml', 'src/borg_power.rs', 'src/borg_item_use.rs', 'src/borg_fight_defend.rs', 'src/borg_fight_attack.rs', 'src/borg_caution.rs', 'src/borg_danger.rs', 'src/borg_escape.rs', 'src/borg_recover.rs', 'src/borg_io.rs', 'src/borg_commands.rs', 'src/borg_init.rs', 'src/borg_messages.rs', 'src/borg_think.rs',
     'src/borg_messages_react.rs',  # #1213: remove the unknown-item Recall prompt exception
+    'src/borg_headers/borg_fight_attack_h.rs',  # #1507: attack ids 170-175 (Dragon's Breath wand, Dispel Undead scroll)
     'src/borg_log.rs',  # #1303: return cleanly when a map export cannot open a file
     'src/borg_think_dungeon.rs', 'src/borg_think_dungeon_util.rs', 'src/engine.rs', 'src/lib.rs',
+    'src/borg_formulas.rs',  # #1577: a durable try-on leaves out the encumbrance
 }
 
 

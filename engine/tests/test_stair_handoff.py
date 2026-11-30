@@ -41,6 +41,9 @@ PINNED_TOWN_SETTINGS = [
     # not exempt with item_use_idle pinned off) and the intentional drinks
     # postdate these recorded routes.
     ("town_refused_kind_policy", 0), ("item_use_drink_experience", 0), ("item_use_star_enlightenment", 0),
+    # #1507-#1510: the wares' use rules postdate these recorded routes.
+    ("item_use_cure_light_staff", 0), ("item_use_second_sight", 0), ("item_use_emergency_mushroom", 0),
+    ("item_use_restoration_rod", 0), ("attack_dragons_breath_wand", 0), ("attack_dispel_undead_scroll", 0),
     # #1273: preserve the original lighting and inventory-use decisions.
     ("light_scroll_idle_spend", 0),
     # #1253: keep the recorded inventory actions and the turns they took.
@@ -61,6 +64,17 @@ PINNED_TOWN_SETTINGS = [
     # 2026-11-29: the tails past each row's minimum (CCW, the prepared remedies,
     # devices, healing potions and the single needs) postdate these routes.
     ("town_prepared_ccw_tail_percent", 0), ("town_prepared_tail_percent", 0), ("town_requirement_tail_percent", 0),
+    # #1504 (owner, 2026-11-29): the multi-cure bonus for devices and mushrooms
+    # postdates these routes.
+    ("town_multicure_percent", 0),
+    # #1503 (owner, 2026-11-29): the caps on Phase Door, Word of Recall and Detect
+    # Invisible postdate these routes.
+    ("town_phase_max", 0), ("town_recall_max", 0), ("town_invisible_max", 0), ("town_teleport_max", 0),
+    # #1503 (owner, 2026-11-29): the rows' rise with the purse postdates these routes.
+    ("town_wealth_healing_copies", 0), ("town_wealth_escape_copies", 0), ("town_wealth_cures_copies", 0), ("town_wealth_gear_percent", 0), ("town_wealth_all_percent", 0),
+    ("town_wealth_healing_percent", 0), ("town_wealth_escape_percent", 0), ("town_wealth_protection_percent", 0),
+    ("town_wealth_cures_percent", 0), ("town_wealth_upkeep_percent", 0),
+    ("town_wealth_speed_percent", 0), ("town_wealth_stats_percent", 0),
     # #1433: the Cure Critical Wounds are bought toward the DL10 gate from DL5.
     ("town_ccw_gate_floor_from_depth", 0),
     # #1433 (owner, 2026-11-29): a little less Phase Door (knee 12 to 10, scale 175
@@ -289,7 +303,7 @@ class EmergencyStairHandoffTest(unittest.TestCase):
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class HealingRestockTest(unittest.TestCase):
-    def run_case(self, case, depth, live=True):
+    def run_case(self, case, depth, live=True, settings=None):
         with tempfile.TemporaryDirectory(prefix="healing-restock-") as directory:
             paths = {name: Path(directory) / name for name in ("user", "save", "archive", "panic", "scores")}
             for path in paths.values():
@@ -301,6 +315,7 @@ class HealingRestockTest(unittest.TestCase):
             shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
             env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
             env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF=f"healing-restock-{case}")
+            env.update(settings or {})
             if case.startswith("town"):
                 # Isolate purchase execution from the unrelated town-monster flight.
                 env.update(BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1",
@@ -320,6 +335,12 @@ class HealingRestockTest(unittest.TestCase):
 
     def test_shallow_depletion_blocked_route_and_retry_funding(self):
         self.run_case("dungeon", 2)
+
+    def test_failed_return_route_leaves_the_exit_to_the_ordinary_choice(self):
+        # #1625: the fixture reads the setting and asserts either outcome.
+        for value in ("1", "0"):
+            with self.subTest(restock_return_route_fallback=value):
+                self.run_case("dungeon", 2, settings={"BORG_PARAM_RESTOCK_RETURN_ROUTE_FALLBACK": value})
 
     def test_short_reserve_returns_while_one_potion_remains(self):
         self.run_case("short", 2)
@@ -779,6 +800,58 @@ class StaleKoboldDoorTest(unittest.TestCase):
 
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class GraniteDigLoopTest(unittest.TestCase):
+    """#1587: the two granite digging loops, against the engine's terrain.
+
+    Case A: a stair flight's first step `+4` into a remembered kobold in a
+    granite grid. The engine's "You chip away futilely" must forget the
+    record (futile_dig_forgets_target) and replan; with 0 the record stays
+    (the 577-repeat loop of the recorded game is not reproduced: the
+    fixture's CL5 character reads an escape scroll at the next think).
+    Case B: vault excavation at one diggable granite wall issues
+    `T6` at every think; vault_dig_max_commands leaves the wall after that
+    many commands, with 0 it never does.
+    """
+
+    def run_case(self, case, setting, value, passed, *, race="8", player_class="6", depth="1"):
+        with tempfile.TemporaryDirectory(prefix="granite-dig-") as directory:
+            paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+            for path in paths.values():
+                path.mkdir()
+            config = (ROOT / "harness/pborg.yaml").read_text()
+            config, changed = re.subn(fr"^{setting}: .*$", f"{setting}: {value}", config, flags=re.M)
+            self.assertEqual(changed, 1, setting)
+            write_pborg_config(paths["user"], config)
+            shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+            env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
+            env.update(BORG_CORE="borg-rs", BORG_CORE_TRACE="off", BORG_TEST_STAIR_HANDOFF=case)
+            result = subprocess.run(
+                [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                 "--", "-seed", "101", "-race", race, "-class", player_class, "-menu-letters",
+                 "-start-depth", depth, "-keys", "250"],
+                cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(passed, result.stdout)
+
+    def test_a_futile_dig_forgets_the_stale_target_and_the_flight_replans(self):
+        self.run_case("stale-kobold-granite-on", "borg_param_futile_dig_forgets_target", 1,
+                      "stale-kobold-granite passed: on (#1587)")
+
+    def test_without_the_switch_the_futile_alter_repeats(self):
+        self.run_case("stale-kobold-granite-off", "borg_param_futile_dig_forgets_target", 0,
+                      "stale-kobold-granite passed: off (#1587)")
+
+    def test_vault_excavation_leaves_a_wall_when_its_dig_budget_is_spent(self):
+        self.run_case("vault-dig-budget-on", "borg_param_vault_dig_max_commands", 10,
+                      "vault-dig-budget passed: on (#1587)")
+
+    def test_without_a_budget_the_vault_dig_repeats(self):
+        self.run_case("vault-dig-budget-off", "borg_param_vault_dig_max_commands", 0,
+                      "vault-dig-budget passed: off (#1587)")
+
+
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
 class WandAttackProbeTest(unittest.TestCase):
     """#1475: the wand attack simulation against a real target, with an empty
     wand as the smallest pile beside a charged stack."""
@@ -803,6 +876,29 @@ class WandAttackProbeTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(f"wand probe passed: {case}", result.stdout)
+
+
+@unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")
+class NecromancerAttackTest(unittest.TestCase):
+    def test_necromancer_spell_targets_and_outcomes(self):
+        with tempfile.TemporaryDirectory(prefix="necromancer-attacks-") as directory:
+            paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
+            for path in paths.values():
+                path.mkdir()
+            write_pborg_config(paths["user"])
+            shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+            env = {k: v for k, v in os.environ.items() if not k.startswith(("BORG_", "BORGH_"))}
+            env.update(BORG_CORE="borg-rs", BORG_TEST_STAIR_HANDOFF="necromancer-attacks")
+            for setting, expected in [(None, "necromancer attacks passed"), ("0", "necromancer comparison passed")]:
+                if setting is not None:
+                    env["BORG_PARAM_ATTACK_NECROMANCER_SPELL_SCORING"] = setting
+                result = subprocess.run(
+                    [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
+                     "--", "-seed", "42", "-race", "0", "-class", "4", "-menu-letters", "-keys", "250"],
+                    cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(expected, result.stdout)
 
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")

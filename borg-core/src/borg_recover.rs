@@ -20,7 +20,7 @@ use crate::params::{value as param, Param};
 use crate::borg_danger::borg_danger;
 use crate::borg_io::{borg_keypress, borg_note, KC_ENTER};
 use crate::borg_item_use::{
-    borg_activate_item, borg_eat, borg_quaff_crit, borg_quaff_potion, borg_recover_hunger,
+    borg_activate_item, borg_eat, borg_quaff_crit, try_in_order, UseKind::{Consumable, Device, Other}, borg_quaff_potion, borg_recover_hunger,
     borg_use_staff_fail, borg_zap_rod,
 };
 use crate::borg_light::{borg_check_light_only, borg_maintain_light, BorgNeed};
@@ -37,10 +37,17 @@ use crate::borg_headers::borg_trait_h::{
     BI_ISFIXSTR, BI_ISFIXWIS, BI_ISHEAVYSTUN, BI_ISHUNGRY, BI_ISIMAGE, BI_ISPOISONED, BI_ISSTUN,
     BI_ISWEAK, BI_LIGHT, BI_MAXHP, BI_MAXSP,
 };
+use crate::headers::list_player_flags_h::PF_COMBAT_REGEN;
 use crate::headers::list_tvals_h::{TV_FOOD, TV_MUSHROOM, TV_ROD};
 use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
 use crate::state::BorgState;
+
+/// borg-reborn-rs (#1510): whether the cut is small enough for the Staff of
+/// Cure Light Wounds (`item_use_cure_light_cut_max`).
+fn cure_light_cuts_ok() -> bool {
+    crate::borg_item_use::cure_light_cut_ok(i32::from(engine::player_timed(crate::headers::list_player_timed_h::TMD_CUT)))
+}
 
 /// `GOAL_RECOVER` (borg-flow.h): the goal of flowing somewhere safe to rest.
 const GOAL_RECOVER: i16 = 9;
@@ -381,6 +388,8 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         && (borg_activate_item(st, st.act.restore_exp)
             || borg_activate_item(st, st.act.restore_st_lev)
             || borg_activate_item(st, st.act.restore_life)
+            // borg-reborn-rs (#1508): RESTORE_EXP, with the stats.
+            || crate::borg_item_use::borg_zap_restoration_rod(st)
             || borg_spell(st, REVITALIZE)
             || borg_spell(st, REMEMBRANCE)
             || (st.borg.tr(BI_CURHP) > param(Param::recover_unholy_min_hp) && borg_spell(st, UNHOLY_REPRIEVE)))
@@ -395,7 +404,10 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         || st.borg.tr(BI_ISFIXDEX) != 0
         || st.borg.tr(BI_ISFIXCON) != 0
         || st.borg.tr(BI_ISFIXALL) != 0)
-        && (borg_spell(st, RESTORATION) || borg_spell(st, REVITALIZE))
+        && (borg_spell(st, RESTORATION)
+            || borg_spell(st, REVITALIZE)
+            // borg-reborn-rs (#1508): RESTORE_STAT for all five.
+            || crate::borg_item_use::borg_zap_restoration_rod(st))
     {
         return true;
     }
@@ -412,12 +424,16 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     // Cure stun
     // (the HEAL1 and HEAL2 activations cure only cuts, not stun; patch 0134)
+    // borg-reborn-rs (#1558): `try_in_order` puts the consumables first
+    // under `item_use_consumables_first`; at 0 the order is as written.
     if st.borg.tr(BI_ISSTUN) != 0
         && q < param(Param::recover_costly_stun_chance)
-        && (borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_quaff_crit(st, false))
+        && try_in_order(st, &[
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_crit(st, false)),
+        ])
     {
         return true;
     }
@@ -436,12 +452,15 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     // Cure cuts
     if st.borg.tr(BI_ISCUT) != 0
         && q < param(Param::recover_costly_cut_chance)
-        && (borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_activate_item(st, st.act.heal1)
-            || borg_activate_item(st, st.act.heal2)
-            || borg_quaff_crit(st, st.borg.tr(BI_CURHP) < param(Param::recover_critical_ccw_hp)))
+        && try_in_order(st, &[
+            (Device(&|st| cure_light_cuts_ok() && crate::borg_item_use::cure_light_staff_fires(st)), &|st| cure_light_cuts_ok() && crate::borg_item_use::borg_use_cure_light_staff(st)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Other, &|st| borg_activate_item(st, st.act.heal1)),
+            (Other, &|st| borg_activate_item(st, st.act.heal2)),
+            (Consumable, &|st| { let low = st.borg.tr(BI_CURHP) < param(Param::recover_critical_ccw_hp); borg_quaff_crit(st, low) }),
+        ])
     {
         return true;
     }
@@ -466,12 +485,17 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     // (Waybread cures only poison, so it is not tried here; patch 0134)
     if st.borg.tr(BI_ISBLIND) != 0
         && q < param(Param::recover_costly_blind_chance)
-        && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-            || borg_quaff_crit(st, false)
-            || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_curing))
+        && try_in_order(st, &[
+            (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
+            // borg-reborn-rs (#1509): CURE:BLIND, then telepathy.
+            (Consumable, &|st| crate::borg_item_use::borg_eat_second_sight(st)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
+            (Device(&|st| crate::borg_item_use::cure_light_staff_fires(st)), &|st| crate::borg_item_use::borg_use_cure_light_staff(st)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+            (Consumable, &|st| borg_quaff_crit(st, false)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
+        ])
     {
         return true;
     }
@@ -482,6 +506,7 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
             || borg_quaff_crit(st, false)
+            || crate::borg_item_use::borg_use_cure_light_staff(st)
             || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
             || borg_activate_item(st, st.act.cure_confusion)
             || borg_zap_rod(st, st.item_val.sv_rod_curing))
@@ -513,10 +538,14 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     // Heal damage
     if st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP) / param(Param::recover_costly_heal_hp_divisor)
         && q < param(Param::recover_costly_heal_chance)
-        && (borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-            || borg_quaff_crit(st, false)
-            || borg_activate_item(st, st.act.cure_serious))
+        // borg-reborn-rs (#1558): the second effect: any of these meets this
+        // need (HP back above the divisor's share, out of danger).
+        && try_in_order(st, &[
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+            (Consumable, &|st| borg_quaff_crit(st, false)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_serious)),
+        ])
     {
         return true;
     }
@@ -564,21 +593,19 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     /*** Just Rest ***/
 
-    // Rest until healed
-    let rest_sp = rest_sp_floor(st);
-    let rest_hp = st.borg.tr(BI_ISBLIND) == 0
+    // Rest until healed or a timed condition clears.
+    let timed_recovery = [BI_ISCONFUSED, BI_ISIMAGE, BI_ISAFRAID, BI_ISSTUN, BI_ISHEAVYSTUN]
+        .iter().any(|&condition| st.borg.tr(condition) != 0);
+    let combat_regen = engine::player_has(PF_COMBAT_REGEN);
+    let (y, x) = (st.borg.c.y, st.borg.c.x);
+    let bat_walk = crate::borg_escape::bat_form_defers_rest(st);
+    let rest_hp = !bat_walk && st.borg.tr(BI_ISBLIND) == 0
         && st.borg.tr(BI_ISPOISONED) == 0
         && st.borg.tr(BI_ISCUT) == 0
         && st.borg.tr(BI_ISWEAK) == 0
         && st.borg.tr(BI_ISHUNGRY) == 0
-        && (st.borg.tr(BI_ISCONFUSED) != 0
-            || st.borg.tr(BI_ISIMAGE) != 0
-            || st.borg.tr(BI_ISAFRAID) != 0
-            || st.borg.tr(BI_ISSTUN) != 0
-            || st.borg.tr(BI_ISHEAVYSTUN) != 0
-            || st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP)
-            || st.borg.tr(BI_CURSP) < rest_sp)
-        && borg_flow_misc::borg_check_rest(st, st.borg.c.y, st.borg.c.x)
+        && complete_rest_due(st, timed_recovery, combat_regen)
+        && borg_flow_misc::borg_rest_safe(st, y, x)
         && !st.borg.mon.scary
         && p <= i32::from(
             st.danger.fear_region[(st.borg.c.y / 11) as usize][(st.borg.c.x / 11) as usize],
@@ -608,7 +635,11 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
             if cure_before_rest(st) {
                 return true;
             }
-            borg_note(st, "# Resting to recover HP/SP...");
+            if timed_recovery && combat_regen && st.borg.tr(BI_CURHP) == st.borg.tr(BI_MAXHP) {
+                borg_note(st, "# Resting to clear a timed condition...");
+            } else {
+                borg_note(st, "# Resting to recover HP/SP...");
+            }
 
             // Rest until done
             rest(st, b'&');
@@ -635,7 +666,7 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     // Rest until HP and SP are full (player-util.c:1500-1501).
     // Combat regenerators have no mana-rest floor because their SP drains.
-    if mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
+    if !bat_walk && mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
         && p < mana_rest_danger_gate(
             param(Param::recover_mana_rest_full_hp) != 0,
             st.borg.tr(BI_CURHP),
@@ -1320,6 +1351,12 @@ fn hunt_before_rest(hunt: bool, cur_hp: i32, max_hp: i32, hp_percent: i32) -> bo
     hp_percent > 0 && hunt && i64::from(cur_hp) * 100 >= i64::from(max_hp) * i64::from(hp_percent)
 }
 
+fn complete_rest_due(st: &BorgState, timed_recovery: bool, combat_regen: bool) -> bool {
+    timed_recovery
+        || st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP)
+        || (!combat_regen && st.borg.tr(BI_CURSP) < rest_sp_floor(st))
+}
+
 fn rest_sp_floor(st: &BorgState) -> i32 {
     let tenths = if st.borg.tr(BI_CDEPTH) > param(Param::recover_rest_high_depth) {
         param(Param::recover_rest_high_sp_tenths)
@@ -1352,7 +1389,7 @@ fn mana_rest_sp_floor(st: &BorgState) -> Option<i32> {
     // Combat regeneration drains SP on world ticks (game-world.c:648,
     // player-util.c:507). The all-points rest cannot fill that mana pool.
     (sp != 0
-        && !engine::player_has(crate::headers::list_player_flags_h::PF_COMBAT_REGEN)
+        && !engine::player_has(PF_COMBAT_REGEN)
         && (st.borg.tr(BI_CLEVEL) <= param(Param::recover_mana_rest_max_level)
             || st.borg.tr(BI_CDEPTH) >= param(Param::recover_mana_rest_deep_depth)))
     .then(|| sp * param(Param::recover_mana_rest_sp_tenths) / 10)
@@ -1362,6 +1399,27 @@ fn mana_rest_sp_floor(st: &BorgState) -> Option<i32> {
 /// branch start resting solely because of mana.
 pub(crate) fn recovery_sp_floor(st: &BorgState) -> i32 {
     rest_sp_floor(st).max(mana_rest_sp_floor(st).unwrap_or(0))
+}
+
+#[cfg(test)]
+mod complete_rest_tests {
+    use crate::borg_headers::borg_trait_h::BI_MAX;
+    use super::*;
+
+    #[test]
+    fn combat_regenerator_can_clear_conditions_at_full_hp() {
+        let mut st = BorgState::default();
+        st.borg.trait_.resize(BI_MAX as usize, 0);
+        st.borg.trait_[BI_CURHP as usize] = 40;
+        st.borg.trait_[BI_MAXHP as usize] = 40;
+        st.borg.trait_[BI_CURSP as usize] = 1;
+        st.borg.trait_[BI_MAXSP as usize] = 12;
+        assert!(complete_rest_due(&st, true, true));
+        assert!(!complete_rest_due(&st, false, true));
+        assert!(complete_rest_due(&st, false, false));
+        st.borg.trait_[BI_CURHP as usize] -= 1;
+        assert!(complete_rest_due(&st, false, true));
+    }
 }
 
 #[cfg(test)]
@@ -1724,5 +1782,20 @@ mod unseen_tests {
         assert!(unseen_followed_next(true, true, false), "stays set within the window");
         assert!(!unseen_followed_next(true, false, true), "the window lapsed");
         assert!(!unseen_followed_next(false, false, true), "a first attack");
+    }
+}
+
+#[cfg(test)]
+mod cure_light_staff_tests {
+    /// #1510: object.txt: the staff takes 20 off a cut and off confusion, and
+    /// cures blindness, which is why only a small cut is its business
+    /// (`item_use_cure_light_cut_max`, 40: two uses).
+    #[test]
+    fn the_staff_does_what_the_data_says() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let staff = object.split("name:Cure Light Wounds\ntype:staff").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert!(staff.contains("effect:TIMED_DEC:CUT\ndice:20"));
+        assert!(staff.contains("effect:TIMED_DEC:CONFUSED\ndice:20"));
+        assert!(staff.contains("effect:CURE:BLIND"));
     }
 }

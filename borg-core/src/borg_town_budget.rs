@@ -276,12 +276,17 @@ impl Budget {
         let configured = i64::from(st.cfg(crate::borg_headers::borg_h::BORG_BLACK_MARKET_MAX_PERCENTAGE));
         let percentage = black_market_percentage(st, facts.gold);
         let recall_urgent = crate::borg_town_utility::recall_urgent(st);
-        let mut budget = Self::build_with_reserve(&facts, stock, &crate::borg_town_utility::urgent_needs(st, trip), reserve, |c| {
+        let readable = crate::borg_item_use::can_read_now(st);
+        let mut budget = Self::build_with_reserve(&facts, stock, &crate::borg_town_utility::urgent_needs(st, trip, readable), reserve, |c| {
             if !urgent_market_allows(c, facts.gold, black_market_reserve, configured) {
                 return Vec::new();
             }
             let ware = &st.store.shops[usize::from(c.shop)].ware[usize::from(c.slot)];
-            let mut served = crate::borg_town_stock::needs_served(st, ware);
+            // #1564: an unreadable Remove Hunger scroll does not feed the Borg now.
+            let hunger_scroll = u32::from(ware.tval) == crate::headers::list_tvals_h::TV_SCROLL
+                && i32::from(ware.sval) == st.item_val.sv_scroll_satisfy_hunger;
+            let mut served = crate::borg_town_utility::urgent_food_served(
+                crate::borg_town_stock::needs_served(st, ware), hunger_scroll, readable);
             // #859: a Word of Recall serves the urgent Recall need.
             if recall_urgent && is_recall_scroll(st, ware.tval, ware.sval) { served.push(Need::Trip); }
             served

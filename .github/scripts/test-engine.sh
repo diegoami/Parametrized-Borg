@@ -14,6 +14,7 @@ test_combat_heal.py
 test_town_loadout.py
 test_exploration_pack.py
 test_town_arrival_unload.py
+test_town_unload_spares.py
 test_town_recall_loadout.py
 test_cursed_spares.py
 test_junk_consumables.py
@@ -25,6 +26,7 @@ test_stair_handoff.py CcwShortageNoteTest
 test_stair_handoff.py CcwRowTest
 test_stair_handoff.py UsableEscapesTest
 test_stair_handoff.py WandAttackProbeTest
+test_stair_handoff.py NecromancerAttackTest
 test_stair_handoff.py HealingRestockTest
 test_stair_handoff.py LeaveLevelUpstairsTest
 test_stair_handoff.py DarkVeinLoopTest
@@ -36,6 +38,7 @@ test_stair_handoff.py BreederDoorLoopTest
 test_stair_handoff.py DiggerSwapLoopTest
 test_stair_handoff.py WeightSwapLoopTest
 test_stair_handoff.py StaleKoboldDoorTest
+test_stair_handoff.py GraniteDigLoopTest
 test_stair_handoff.py StairScumLootRoutesTest
 FIXTURES
     exit

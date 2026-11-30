@@ -5,15 +5,42 @@ frontend (TE.2), bindings (TE.3) and build (TE.4) follow.*
 
 ## The tree: `engine/angband/`
 
-Upstream Angband at `574b618c3bfec595f3503a58f8e488b1c4ae3a46`,
+Upstream Angband at `c14fa18b0c94c29904ce834f243a5d2af1152935`,
 **byte for byte** (`engine/UPSTREAM`). It was extracted from the upstream
 repository (`git archive` of that commit), not from borg-rs. Its tree id,
-`88b243a5eba440cef82007fd5a2c6477467a95f7`, equals the commit's tree.
+`096169a136fd6f9ecfc078cbbb91696337444418`, equals the commit's tree.
 `engine/tests/test_engine.py` checks that at `HEAD` and refuses local
 changes. The tree is never edited: changes are patches applied to a copy at
 build time (`engine/apply-patches.sh DEST`).
 
-Re-pinned from `42cd156ac` on 2026-11-20 (#724, owner: "update engine"):
+Re-pinned from `574b618c` on 2026-11-30 (#1591, owner: "move the engine
+first, and then take v16"): `c14fa18b` is upstream `master` 17 commits later,
+and the engine borg-rs `4.2.6-impact-v16` plays (#1585 refreshes borg-core to
+it). The changes that touch the game: the monster lore functions refactored
+(`mon-lore.c` and its callers in `mon-attack.c`, `mon-blows.c`, `mon-move.c`,
+`mon-timed.c`, `mon-util.c`, `project-mon.c`, `obj-slays.c`,
+`effect-handler-general.c`, `cmd-cave.c`), with a new constant
+`lore_cast_threshold` (`constants.txt`, `init.c/.h`); `lore.txt` and
+`window.prf` (the death save, a `<player>` entry); and debugging commands
+that use `wiz_hack_map()` keep to the UI boundary (a new `EVENT_HACK_MAP`,
+`game-event.c/.h`). Three commits are the C Borg's (`src/borg`, listed in
+`engine/upstream-borg.txt`); the rest are CI, Windows, SDL2 and doxygen.
+No file is added or removed, so the core source list is unchanged. The patch
+series applied unchanged (one more hunk at a new offset: 08, 18 lines; 10's
+fuzz 2 on `borg-commands.c` predates this pin). The bindings gain one field,
+`angband_constants::lore_cast_threshold`, in what was padding (offset 150):
+no other offset or size moves. borg-core's own headers (borg-rs's, at
+`borg-core/PIN`) lacked the field and `EVENT_HACK_MAP`. They read correctly
+anyway: the field is in padding, the events borg-core uses keep their
+values, and it reaches `game_event_data` only through a pointer. But
+`EVENT_END` was 64, not 65, so `engine.rs`'s `N_GAME_EVENTS` guard was one
+slot too permissive (review of #1595). `headers/game_event_h.rs` and
+`init_h.rs` are now borg-rs v16's, declared hooked until #1585 moves `PIN`. Every game plays as before:
+smoke-borg-rs 4/4, smoke-borg-rs-defaults 4/4, smoke-rust 4/4,
+smoke-exact-rust 3/3, full-rust 45/45 identical, so no reference is
+re-recorded (each `REFERENCE` still names the engine it was made on).
+
+The previous re-pin: re-pinned from `42cd156ac` on 2026-11-20 (#724, owner: "update engine"):
 `574b618c` is upstream `master` 10 commits later. The changes that touch the
 game: trap display made consistent (`cave-map.c`, `ui-target.c`,
 `ui-display.c`, `trap.c`, `trap.h`), two effect handlers

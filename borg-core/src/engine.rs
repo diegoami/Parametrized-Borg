@@ -1615,6 +1615,18 @@ pub fn store_stock(access: &Access, store: usize) -> Vec<StoreObject<'_>> {
     list.iter().take_while(|o| !o.is_null()).map(|&o| StoreObject(o, PhantomData)).collect()
 }
 
+/// Re-review of #1583 at 3d8be19b (P2): the stock slots `store` has free
+/// (store.c:841: `stock_num < stock_size` takes a new stack).
+pub fn store_free_slots(access: &Access, store: usize) -> i32 {
+    check_access(access);
+    assert!(store < usize::from(z_info().store_max), "store index out of range");
+    // SAFETY: stores has store_max entries (checked); the fields are plain data.
+    unsafe {
+        let shop = crate::headers::store_h::stores.add(store);
+        i32::from((*shop).stock_size) - i32::from((*shop).stock_num)
+    }
+}
+
 fn native_sale_quote(obj: *const crate::headers::object_h::object, shop: usize, quantity: i32) -> i32 {
     assert!(shop < usize::from(z_info().store_max));
     assert!(quantity >= 1);
@@ -1659,6 +1671,21 @@ fn object_number(source: *const crate::headers::object_h::object) -> i32 {
 /// borg-reborn-rs (#1354): `quantity` copies can be split from a stack of `number`.
 fn quantity_in_stack(quantity: i32, number: i32) -> bool {
     quantity > 0 && quantity <= number
+}
+
+impl<'a> StoreObject<'a> {
+    /// Review of #1602 at a8e8a52d (P2): `quark_str(obj->note)`, the stack's
+    /// inscription, as bytes ("" without one). The Borg's store descriptions
+    /// (ODESC_STORE) leave it out. The slice lives as long as the handle's
+    /// `access` borrow (#1483).
+    pub(crate) fn note(self) -> &'a [u8] {
+        // SAFETY: the handle borrows a live stock object; quark_str returns a
+        // NUL-terminated string owned by the quark table.
+        unsafe {
+            let q = (*self.0).note;
+            if q == 0 { b"" } else { c_bytes(crate::headers::z_quark_h::quark_str(q)) }
+        }
+    }
 }
 
 impl StoreObject<'_> {
@@ -1942,6 +1969,40 @@ impl CarriedObject<'_> {
             let known = (*self.0).known;
             !known.is_null() && (*known).notice & OBJ_NOTICE_IGNORE as u8 != 0
         }
+    }
+
+    /// #1573 (third review of #1578): whether `quantity` copies of this stack,
+    /// split as the deposit command would, merge into the Home stack `home`, as
+    /// store.c:store_check_num asks for the Home (847: `object_mergeable` in
+    /// `OSTACK_PACK` mode, obj-pile.c:512).
+    pub fn merges_into(self, home: StoreObject<'_>, quantity: i32) -> bool {
+        use crate::headers::object_h::object;
+        extern "C" {
+            fn object_mergeable(obj1: *const object, obj2: *const object, mode: u32) -> bool;
+        }
+        const OSTACK_PACK: u32 = 0x02; // obj-pile.h:32
+        with_object_quantity(self.0, quantity, |split| {
+            // SAFETY: the Home stack and the temporary split are live for this query.
+            unsafe { object_mergeable(home.0, split, OSTACK_PACK) }
+        })
+        .unwrap_or(false)
+    }
+
+    /// Re-review of #1583 at 3d8be19b (P2): whether `quantity` copies of this
+    /// stack, split as the sale command would, merge into the shop stack `stock`,
+    /// as store.c:store_check_num asks for a shop (854: `object_mergeable` in
+    /// `OSTACK_STORE` mode).
+    pub fn merges_into_shop(self, stock: StoreObject<'_>, quantity: i32) -> bool {
+        use crate::headers::object_h::object;
+        extern "C" {
+            fn object_mergeable(obj1: *const object, obj2: *const object, mode: u32) -> bool;
+        }
+        const OSTACK_STORE: u32 = 0x01; // obj-pile.h:31
+        with_object_quantity(self.0, quantity, |split| {
+            // SAFETY: the shop stack and the temporary split are live for this query.
+            unsafe { object_mergeable(stock.0, split, OSTACK_STORE) }
+        })
+        .unwrap_or(false)
     }
 
     /// Check the store's capacity for the same quantity the command would split.
@@ -2800,7 +2861,10 @@ pub(crate) fn set_test_terrain(st: &mut BorgState, at: loc, feat: u32) {
         fn square_memorize(c: *mut chunk, grid: loc);
     }
     assert!(square_in_bounds_fully(at.x, at.y));
-    assert!(matches!(feat, headers::list_terrain_h::FEAT_CLOSED | headers::list_terrain_h::FEAT_OPEN));
+    assert!(matches!(
+        feat,
+        headers::list_terrain_h::FEAT_CLOSED | headers::list_terrain_h::FEAT_OPEN | headers::list_terrain_h::FEAT_GRANITE
+    ));
     // SAFETY: the initialized native fixture owns the engine thread. The
     // grid and feature are valid, and redraw events may re-enter the Borg.
     lend(st, || unsafe {
@@ -4578,6 +4642,21 @@ pub fn player_notice() -> PlayerNotice {
         new_spells,
         obj_k_modifiers,
     }
+}
+
+/// borg-reborn-rs (review of #1565): the player knows the resistance rune
+/// of `elem`: `player->obj_k->el_info[elem].res_level == 1`, what
+/// `player_learn_rune` stores (`obj-knowledge.c:1300-1302`, only 0 or 1)
+/// and what `equip_learn_element` (`obj-knowledge.c:2131-2140`) tests before
+/// it writes its exposure marker. With the rune known, every object's known
+/// resistance to `elem` is its real one.
+pub fn player_knows_element_rune(elem: u32) -> bool {
+    let p = player_ref();
+    assert!(!p.obj_k.is_null(), "player not set up");
+    assert!(elem < crate::headers::object_h::ELEM_MAX, "element out of range");
+    // SAFETY: `obj_k` is allocated with the player (checked non-NULL above)
+    // and lives for the game; `elem` is below ELEM_MAX (checked above).
+    unsafe { (*p.obj_k).el_info[elem as usize].res_level == 1 }
 }
 
 /// `modify_stat_value(value, amount)` (player-util.c): a stat value

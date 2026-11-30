@@ -44,6 +44,9 @@ def copies(word):
     return 1 if word in ("a", "an") else int(word)
 
 
+# #1577: this file checks the town weight allowance (BI_CARRY / 2) that the
+# speed carry cost replaces; pin the compiled default (0). The carry cost's own
+# native cases are #1598.
 class Visit:
     def __init__(self, log, kit):
         self.log = log
@@ -119,7 +122,8 @@ class TownArrivalUnloadTest(unittest.TestCase):
             extra_env = env or {}
             env = {key: value for key, value in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
             env.update(BORG_CORE="borg-rs", BORG_RUN_DIR=str(root), BORGH_TEST_JUNK_CONSUMABLES="town",
-                       BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1")
+                       BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1",
+                       BORG_PARAM_TOWN_CARRY_SPEED_COST="0")
             if not shipped:
                 env.update(BORG_PARAM_TOWN_ARRIVAL_PLANNED_DISPOSALS="0", BORG_PARAM_JUNK_DROP_BY_VALUE="0")
             if store_without:
@@ -151,7 +155,9 @@ class TownArrivalUnloadTest(unittest.TestCase):
 
     def test_the_old_order_drops_recall_before_the_planner_sells(self):
         # The defect this fixture reproduces, with both switches off.
-        visit = self.first_visit(8, shipped=False)
+        # #1433 and #1503 lowered the Phase Door reserve (6 to 3) after this fixture: the
+        # reserve of 6 is pinned so the visit still reaches the Recall drop.
+        visit = self.first_visit(8, shipped=False, settings={"borg_param_town_phase_reserve": 6})
         self.assertIn("Word of Recall", visit.drops())
         self.assertLess(visit.log.index("You drop a Scroll of Word of Recall"),
                         visit.log.index("# Selling Books of Magic Spells"))
@@ -227,8 +233,11 @@ class TownArrivalUnloadTest(unittest.TestCase):
         # alone (no staff to store, no Home reserve, no planner storing), with
         # every Home command dropped as if the game refused it
         # (BORG_TEST_DROP_STORE_COMMAND, test-town-review builds).
+        # The Phase Door reserve of 6 is pinned (#1433, #1503 lowered it to 3), so the visit
+        # still attempts the Cure Critical Wounds deposit.
         setup = dict(kit={DETECT_EVIL_STAFF: 0},
-                     settings={"borg_param_town_home_reserve": 0, "borg_param_town_store_keep_min": 99})
+                     settings={"borg_param_town_home_reserve": 0, "borg_param_town_store_keep_min": 99,
+                               "borg_param_town_phase_reserve": 6})
         accepted = self.first_visit(5, **setup)
         self.assertRegex(accepted.log, r"You drop (?:an?|\d+) Potions? of Cure Critical Wounds \(")
         refused = self.first_visit(5, **setup, env={"BORG_TEST_DROP_STORE_COMMAND": "7"})

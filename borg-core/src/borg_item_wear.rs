@@ -801,6 +801,15 @@ pub fn borg_backup_swap(st: &mut BorgState, p: i32) -> bool {
         /* Wear it */
         borg_keypress(st, keycode_t::from(b'w'));
         borg_keypress(st, swap_letter(swap));
+        let left = inven_left();
+        let right = inven_right();
+        // The equipment prompt only appears when both rings are occupied.
+        if st.items.items.get(swap as usize).is_some_and(|item| u32::from(item.tval) == TV_RING)
+            && st.items.items[left as usize].iqty != 0
+            && st.items.items[right as usize].iqty != 0
+        {
+            borg_keypress(st, letter(left - inven_wield()));
+        }
 
         /* Did something */
         return true;
@@ -1077,6 +1086,11 @@ pub fn borg_wear_stuff(st: &mut BorgState) -> bool {
         if u32::from(item.tval) == TV_LIGHT && i32::from(item.sval) == st.item_val.sv_light_torch
             && !burning_torch(item)
         {
+            continue;
+        }
+
+        // borg-reborn-rs (#1546): the worn torch, then the partial ones, burn first.
+        if crate::borg_light::torch_waits(st, item) {
             continue;
         }
 
@@ -1536,6 +1550,11 @@ fn borg_best_stuff_aux(st: &mut BorgState, n: i32, test: &mut [u16], best: &mut 
             if u32::from(item.tval) == TV_LIGHT && i32::from(item.sval) == st.item_val.sv_light_torch
                 && !burning_torch(item)
             {
+                continue;
+            }
+
+            // borg-reborn-rs (#1546): the worn torch, then the partial ones, burn first.
+            if crate::borg_light::torch_waits(st, item) {
                 continue;
             }
 

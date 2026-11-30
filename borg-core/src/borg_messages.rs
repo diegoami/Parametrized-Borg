@@ -379,16 +379,25 @@ pub fn borg_get_messages(st: &mut BorgState, key: &mut keypress, cursor: loc) ->
         borg_prompt = false;
     }
 
-    // borg-reborn-rs (#551): "Change back and <verb> (y/n) or (r)eturn to
-    // normal?" (player_get_resume_normal_shape), with escape_fox_form.
+    // "Change back and <verb> (y/n) or (r)eturn to normal?"
+    // (player-util.c:player_get_resume_normal_shape).
     if borg_prompt
         && !engine::inkey_flag()
-        && crate::borg_escape::any_fox_form_on()
+        && (crate::borg_escape::any_fox_form_on() || (crate::borg_escape::bat_form_on() && crate::borg_escape::is_bat()))
         && prefix(cstr(&buffer[off..]), b"Change back and")
     {
         let answer = crate::borg_escape::change_back_answer(st);
+        let bat = crate::borg_escape::is_bat();
+        if bat && answer == b'y' {
+            crate::borg_escape::note_bat_reversion(st);
+        }
         if answer == b'y' {
-            borg_note(st, "# Fox Form: reverting for an item or a spell");
+            let note = if bat {
+                "# Bat Form: reverting for an item or a spell"
+            } else {
+                "# Fox Form: reverting for an item or a spell"
+            };
+            borg_note(st, note);
         } else {
             st.fight_attack.pending_unseen.clear();
         }
@@ -929,11 +938,25 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
 
     // check for trying to dig when you can't
     if prefix(msg, b"You chip away futilely ") {
+        // borg-reborn-rs (#1587): a zero chance of digging proves the grid
+        // the Borg acted on (`goal.g`, set by borg_play_step) holds no
+        // monster: the engine attacks one there before it digs
+        // (cmd-cave.c do_cmd_alter_aux). The record is stale whatever the
+        // goal was, a stair flight included, and the goal is replanned.
+        // That proof needs the Borg not confused: a confused alter goes in a
+        // random direction 75% of the time (player-util.c player_confuse_dir),
+        // so the new rule (`futile_forgets`) does not apply then. The
+        // inherited `GOAL_KILL` forgetting below is unchanged and does.
+        let futile_forgets = crate::params::value(crate::params::Param::futile_dig_forgets_target) != 0
+            && st.borg.tr(BI_ISCONFUSED) == 0;
         // get rid of the goal monster we were chasing
-        if i32::from(st.borg.goal.type_0) == GOAL_KILL {
+        if i32::from(st.borg.goal.type_0) == GOAL_KILL || futile_forgets {
             let k = st.cave.grid(g.x, g.y).kill;
             if k != 0 {
                 borg_flow_kill::borg_delete_kill(st, i32::from(k));
+                if futile_forgets {
+                    st.borg.goal.type_0 = 0;
+                }
             }
         }
         return;

@@ -948,7 +948,7 @@ fn borg_defend_aux_resist_e(st: &mut BorgState, mut p1: i32) -> i32 {
         }
 
         /* (C's note says RAcid here too) */
-        borg_note(st, "# Attempting to cast RAcid");
+        borg_note(st, "# Attempting to cast RElec");
 
         /* do it! */
         if borg_spell(st, RESISTANCE) {
@@ -1371,8 +1371,13 @@ fn borg_defend_aux_hero(st: &mut BorgState, p1: i32) -> i32 {
     }
 
     /* Heroism part of the heroism spell only kicks in after level 19 */
+    // borg-reborn-rs (review of #1584): and only while its shortest HERO
+    // outlasts the ticks to the next action; slowed at the unlock level it
+    // expires first and the defence would cast it again every turn. The
+    // potion is unchanged.
     let spell = borg_spell_okay_fail(st, HEROISM, fail_allowed)
-        && tr(st, BI_CLEVEL) >= borg_heroism_level(st);
+        && tr(st, BI_CLEVEL) >= borg_heroism_level(st)
+        && crate::borg_caution::heroism_spell_boosts_now(st);
     let potion = -1 != borg_slot(st, TV_POTION as i32, st.item_val.sv_potion_heroism);
     if !potion && !spell {
         return 0;

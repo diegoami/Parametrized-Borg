@@ -93,6 +93,41 @@ pub struct FlowMiscState {
     /// The rubble grid the last `T`unnel keypress aimed at (#1353): the
     /// "You have removed the rubble" message clears only this grid.
     pub dug_rubble: Option<loc>,
+    /// borg-reborn-rs (#1587): the `T`unnel commands vault excavation has
+    /// spent on each wall grid of the level `vault_digs_level` (`time.level`).
+    /// No cap: a level's map bounds the grids, so no spent budget is ever
+    /// forgotten while the Borg stays on the level.
+    pub vault_digs: std::collections::HashMap<(i32, i32), i32>,
+    pub vault_digs_level: BorgTime,
+}
+
+impl FlowMiscState {
+    /// The `T`unnel commands spent at `at` on the level `level`.
+    pub fn vault_dig_commands(&self, at: loc, level: BorgTime) -> i32 {
+        if self.vault_digs_level != level {
+            return 0;
+        }
+        self.vault_digs.get(&(at.x, at.y)).copied().unwrap_or(0)
+    }
+
+    /// Count one more `T`unnel command at `at` on `level`; the counts of
+    /// another level are dropped. Returns the commands spent there so far.
+    pub fn vault_dig_spend(&mut self, at: loc, level: BorgTime) -> i32 {
+        if self.vault_digs_level != level {
+            self.vault_digs.clear();
+            self.vault_digs_level = level;
+        }
+        let spent = self.vault_digs.entry((at.x, at.y)).or_insert(0);
+        *spent += 1;
+        *spent
+    }
+}
+
+/// borg-reborn-rs (#1587): has vault excavation spent its budget
+/// (`vault_dig_max_commands`, 0 = no budget) on the wall grid `at`?
+pub fn vault_dig_exhausted(st: &BorgState, at: loc) -> bool {
+    let max = crate::params::value(crate::params::Param::vault_dig_max_commands);
+    max > 0 && st.flow_misc.vault_dig_commands(at, st.borg.time.level) >= max
 }
 
 /// `borg_timer(t)`: game turns since `t`.
@@ -199,6 +234,11 @@ pub fn borg_flow_reverse(
 /// returning to the stairs and trying to explore in anohter direction.
 /// The leash is different for exploring vs trying to get something.
 pub fn borg_get_leash(st: &BorgState, pick_up: bool) -> i32 {
+    // borg-reborn-rs (`explore_stair_exit_stranded`): teleported, or the up
+    // staircases unreachable: no leash.
+    if crate::borg_leash::stranded(st) {
+        return crate::borg_flow::c_leash().unbounded;
+    }
     // borg-reborn-rs (#732): C's numbers are parameters (`c_leash`).
     let c = crate::borg_flow::c_leash();
     let twitch = i32::from(st.borg.times_twitch);
@@ -837,7 +877,11 @@ pub fn borg_flow_spastic(st: &mut BorgState, bored: bool) -> bool {
             }
 
             /* Skip ones that make me wander too far unless twitchy (Leash)*/
-            if b_stair != -1 && clevel < 15 && i32::from(st.borg.avoidance) <= st.borg.tr(BI_CURHP) {
+            if b_stair != -1
+                && clevel < 15
+                && i32::from(st.borg.avoidance) <= st.borg.tr(BI_CURHP)
+                && !crate::borg_leash::stranded(st) // borg-reborn-rs (`explore_stair_exit_stranded`)
+            {
                 let (sy, sx) = (st.stairs.less.y[b_stair as usize], st.stairs.less.x[b_stair as usize]);
 
                 /* Check the distance of this grid to the stair */
@@ -1056,6 +1100,12 @@ pub fn borg_flow_vault(st: &mut BorgState, nearness: i32) -> bool {
             }
 
             let feat = u32::from(st.cave.grid(x, y).feat);
+
+            // borg-reborn-rs (#1587): a wall already dug at for its budget
+            // is left, whatever the chance of the engine's last turn.
+            if vault_dig_exhausted(st, loc { x, y }) {
+                continue;
+            }
 
             /* only deal with excavatable walls */
             if feat != FEAT_RUBBLE
@@ -1408,13 +1458,20 @@ pub fn borg_goto_dir(st: &BorgState, y1: i32, x1: i32, y2: i32, x2: i32) -> i32 
 
 /// check to make sure there are no monsters around that should prevent resting
 pub fn borg_check_rest(st: &mut BorgState, y: i32, x: i32) -> bool {
-    let mut borg_in_vault = false;
-
-    /* never rest to recover SP (if HP at max) if you only recover */
-    /* sp in combat */
     if st.borg.tr(BI_CURHP) == st.borg.tr(BI_MAXHP) && engine::player_has(PF_COMBAT_REGEN) {
         return false;
     }
+    borg_rest_safe(st, y, x)
+}
+
+/// Shared safety checks for ordinary rests and recovery from timed conditions.
+/// Keep the full-HP combat-regeneration guard in `borg_check_rest` so the
+/// complete recovery rest can use these checks directly.
+/// Complete rest permits full-HP combat regenerators to wait for timed effects
+/// (player-util.c:player_resting_complete_special:1495-1510 and
+/// player-timed.c:player_timed_continues_rest:1142-1153).
+pub(crate) fn borg_rest_safe(st: &mut BorgState, y: i32, x: i32) -> bool {
+    let mut borg_in_vault = false;
 
     /* Do not rest recently after killing a multiplier */
     /* This will avoid the problem of resting next to */
@@ -1593,6 +1650,10 @@ pub fn borg_flow_far_from_stairs_dist(
     distance: i32,
 ) -> bool {
     let c = crate::borg_flow::c_leash(); // borg-reborn-rs (#732)
+    // borg-reborn-rs (`explore_stair_exit_stranded`): no leash.
+    if crate::borg_leash::stranded(st) {
+        return false;
+    }
     // borg-reborn-rs (#840): a short kit puts the stair check on at any depth.
     if (st.borg.tr(BI_CDEPTH) >= st.borg.tr(BI_CLEVEL) - c.depth_margin && st.borg.tr(BI_CLEVEL) < c.stairs_max_level)
         || crate::borg_kit::leash_active(st)
@@ -1703,5 +1764,24 @@ mod tests {
         assert_eq!(st.flow_misc.track_vein.x.len(), 100);
         borg_free_flow_misc(&mut st);
         assert!(st.flow_misc.track_shop_x.is_empty() && st.flow_misc.track_vein.x.is_empty());
+    }
+
+    /// #1587: the vault dig budget counts per grid and per level, and no
+    /// spent budget is forgotten on the level.
+    #[test]
+    fn vault_digs_count_per_grid_and_level() {
+        let mut f = FlowMiscState::default();
+        let (a, b) = (loc { x: 40, y: 20 }, loc { x: 41, y: 20 });
+        assert_eq!(f.vault_dig_commands(a, 7), 0);
+        assert_eq!((f.vault_dig_spend(a, 7), f.vault_dig_spend(a, 7), f.vault_dig_spend(b, 7)), (1, 2, 1));
+        assert_eq!((f.vault_dig_commands(a, 7), f.vault_dig_commands(b, 7)), (2, 1));
+        assert_eq!(f.vault_dig_commands(a, 8), 0, "another level starts again");
+        assert_eq!(f.vault_dig_spend(a, 8), 1);
+        assert_eq!(f.vault_digs.len(), 1, "the old level's grids are dropped");
+        for x in 0..200 {
+            f.vault_dig_spend(loc { x, y: 1 }, 8);
+        }
+        assert_eq!(f.vault_dig_commands(a, 8), 1, "a spent count is kept however many grids follow");
+        assert_eq!(f.vault_digs.len(), 201);
     }
 }

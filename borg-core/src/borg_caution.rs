@@ -43,13 +43,13 @@ use crate::borg_headers::borg_trait_h::{
 use crate::borg_inventory::borg_slot;
 use crate::borg_io::{borg_keypress, borg_note, borg_note_bytes, KC_ENTER};
 use crate::borg_item_use::{
-    borg_activate_failure, borg_activate_item, borg_eat, borg_eat_food_any, borg_try_planned_hunger_spells,
+    borg_activate_failure, borg_activate_item, borg_eat, try_in_order, UseKind::{Consumable, Device, Other}, borg_eat_food_any, borg_try_planned_hunger_spells,
     borg_equips_staff_fail, borg_quaff_crit, borg_quaff_potion, borg_read_scroll, borg_use_staff, borg_use_staff_fail, borg_zap_rod,
 };
 use crate::borg_item_val::borg_lookup_kind;
 use crate::borg_item_wear::borg_backup_swap;
 use crate::borg_light::{borg_maintain_light, BorgNeed};
-use crate::borg_magic::{borg_spell, borg_spell_fail, borg_spell_legal};
+use crate::borg_magic::{borg_heroism_level, borg_spell, borg_spell_fail, borg_spell_legal};
 use crate::borg_store_sell::borg_count_sell;
 use crate::engine;
 use crate::headers::list_mon_race_flags_h::{RF_MULTIPLY, RF_NEVER_MOVE, RF_NO_CONF, RF_UNIQUE};
@@ -138,6 +138,20 @@ fn start_fleeing(st: &mut BorgState, why: &str) {
         borg_note(st, why);
         st.borg.goal.fleeing = true;
     }
+}
+
+/// borg-reborn-rs (#1509): the HP an Emergency mushroom heals (object.txt:
+/// `HEAL_HP` dice 200).
+const EMERGENCY_HEAL: i32 = 200;
+
+/// borg-reborn-rs (#1509, `item_use_emergency_mushroom`): whether the
+/// Emergency mushroom is eaten as step one of `borg_heal`: the switch is on,
+/// the Borg is not already hallucinating (the mushroom adds `TIMED_INC:IMAGE`
+/// for 25+5d5 turns) and the danger is below the HP the Borg can reach: the
+/// HP it has plus the 200 it heals, at most its maximum (review of #1519: at
+/// 60 of 100 HP, danger 150 is not outlived by a heal that stops at 100).
+fn emergency_mushroom_wanted(on: bool, hallucinating: bool, danger: i32, curhp: i32, maxhp: i32) -> bool {
+    on && !hallucinating && danger < maxhp.min(curhp + EMERGENCY_HEAL)
 }
 
 /// `*_heal = (hp_down * pct / 100)`, at least `min`.
@@ -366,14 +380,20 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             return true;
         }
         if danger < st.borg.tr(BI_CURHP) + csw_heal
-            && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)
-                || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-                || borg_quaff_crit(st, false)
-                || (confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
-                || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-                || borg_activate_item(st, st.act.cure_confusion)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_curing))
+            // borg-reborn-rs (#1558): the Potion of Healing before the staffs.
+            && try_in_order(st, &[
+                (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+                (Consumable, &|st| borg_quaff_crit(st, false)),
+                (Consumable, &|st| confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
+                // borg-reborn-rs (#1510): the Staff of Cure Light Wounds takes
+                // off the same 20 turns of confusion as the potion.
+                (Device(&|st| confusion_clw_cure() && crate::borg_item_use::cure_light_staff_fires(st)), &|st| confusion_clw_cure() && crate::borg_item_use::borg_use_cure_light_staff(st)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+                (Other, &|st| borg_activate_item(st, st.act.cure_confusion)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            ])
         {
             borg_note(st, "# Fixing Confusion. Level 2");
             return true;
@@ -435,14 +455,23 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             && st.borg.tr(BI_CURHP)
                 > st.borg.tr(BI_MAXHP) / p(Param::caution_blind_warrior_hp_divisor)
             && st.borg.tr(BI_ESP) != 0;
+        // borg-reborn-rs (#1558, review of #1569): the Potion of Healing heals
+        // and cures blindness as the Staff of Healing does, so it is a
+        // consumable like the others and comes before the staffs.
         if !esp_warrior
-            && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
-                || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
-                || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-                || borg_quaff_crit(st, true)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-                || borg_quaff_potion(st, st.item_val.sv_potion_healing))
+            && try_in_order(st, &[
+                (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
+                // borg-reborn-rs (#1509): CURE:BLIND, then telepathy.
+                (Consumable, &|st| crate::borg_item_use::borg_eat_second_sight(st)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
+                // borg-reborn-rs (#1510): CURE:BLIND, as the potion's.
+                (Device(&|st| crate::borg_item_use::cure_light_staff_fires(st)), &|st| crate::borg_item_use::borg_use_cure_light_staff(st)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+                (Consumable, &|st| borg_quaff_crit(st, true)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+            ])
         {
             borg_note(st, "# Fixing Blindness.");
             return true;
@@ -677,6 +706,24 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         return true;
     }
 
+    // Generally continue to heal.  But if we are preparing for the end
+    // game uniques, then bail out (below, after Level 6) in order to save our
+    // heal pots. (unless morgoth is dead)
+    // Priests won't need to bail, they have good heal spells.
+    let conserve_heal_pots = st.borg.tr(BI_MAXDEPTH) >= p(Param::caution_conserve_heal_depth)
+        && st.borg.tr(BI_KING) == 0
+        && st.borg.near.unique == 0
+        && st.borg.tr(BI_CLASS) != CLASS_PRIEST;
+    // borg-reborn-rs (#1558, review of #1569): the Potion of Healing is the
+    // Staff of Healing's equal (object.txt: HEAL_HP 300+m35 and the same six
+    // cures), so under `item_use_consumables_first` Level 6 drinks it before
+    // the staff, when Level 7 could: its loss gate
+    // (`caution_heal_potion_min_loss`) and the reserve above. The Rod of
+    // Healing (HEAL_HP 500, only CUT and STUN) and the 200-HP Emergency
+    // mushroom (#1509) are not its equals and keep their places.
+    let potion_before_staff = level6_potion_eligible(crate::borg_item_use::consumables_first(),
+        conserve_heal_pots, pct_down, p(Param::caution_heal_potion_min_loss));
+
     // Heal step one (200hp)
     if pct_down >= p(Param::caution_heal_device_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
@@ -687,21 +734,30 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             || borg_activate_item(st, st.act.heal1)
             || borg_activate_item(st, st.act.heal2)
             || borg_activate_item(st, st.act.heal3)
+            // Re-review of #1569: only when the staff would fire too (carried,
+            // charged, within its failure limit), so a potion is never spent
+            // early in place of the Healing spell that would have acted.
+            || (level6_potion_before_staff(potion_before_staff,
+                    crate::borg_item_use::device_would_fire(st, TV_STAFF, st.item_val.sv_staff_healing))
+                && borg_quaff_potion(st, st.item_val.sv_potion_healing))
             || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || borg_spell_fail(st, HEALING, allow_fail))
+            || borg_spell_fail(st, HEALING, allow_fail)
+            // borg-reborn-rs (#1509): a 200-HP mushroom, after the rest.
+            || (emergency_mushroom_wanted(
+                    crate::borg_item_use::emergency_mushroom_on(),
+                    st.borg.tr(BI_ISIMAGE) != 0,
+                    danger,
+                    st.borg.tr(BI_CURHP),
+                    st.borg.tr(BI_MAXHP),
+                )
+                && borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_emergency)))
     {
         borg_note(st, "# Healing Level 6.");
         return true;
     }
 
-    // Generally continue to heal.  But if we are preparing for the end
-    // game uniques, then bail out here in order to save our heal pots.
-    // (unless morgoth is dead)
-    // Priests won't need to bail, they have good heal spells.
-    if st.borg.tr(BI_MAXDEPTH) >= p(Param::caution_conserve_heal_depth)
-        && st.borg.tr(BI_KING) == 0
-        && st.borg.near.unique == 0
-        && st.borg.tr(BI_CLASS) != CLASS_PRIEST
+    // Bail out here to save the heal pots (`conserve_heal_pots`, above).
+    if conserve_heal_pots
     {
         // Bail out to save the heal pots for Morgoth
         return false;
@@ -710,12 +766,16 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // Heal step two (300hp)
     if pct_down > p(Param::caution_heal_potion_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
-        && (borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || (st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail))
-            || borg_spell_fail(st, HEALING, allow_fail)
-            || (rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing))
-            || borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing))
+        // borg-reborn-rs (#1558, re-review of #1569): the Potion of Healing
+        // takes the Staff of Healing's place under `item_use_consumables_first`.
+        && try_in_order(st, &[
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
+            (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
+            (Device(&|st| rod_ok(st, rod_good) && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+        ])
     {
         borg_note(st, "# Healing Level 7.");
         return true;
@@ -724,17 +784,21 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // Healing step three (300hp).
     if pct_down > p(Param::caution_heal_all_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
-        && ((st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail))
-            || (rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing))
-            || borg_spell_fail(st, HEALING, allow_fail)
-            || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-            || borg_activate_item(st, st.act.cure_full)
-            || borg_activate_item(st, st.act.cure_full2)
-            || borg_activate_item(st, st.act.cure_nonorlybig)
-            || borg_activate_item(st, st.act.heal1)
-            || borg_activate_item(st, st.act.heal2)
-            || borg_activate_item(st, st.act.heal3))
+        // borg-reborn-rs (#1558, re-review of #1569): the potion takes the
+        // rod's place.
+        && try_in_order(st, &[
+            (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
+            (Device(&|st| rod_ok(st, rod_good) && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
+            (Other, &|st| borg_activate_item(st, st.act.heal1)),
+            (Other, &|st| borg_activate_item(st, st.act.heal2)),
+            (Other, &|st| borg_activate_item(st, st.act.heal3)),
+        ])
     {
         borg_note(st, "# Healing Level 8.");
         return true;
@@ -743,21 +807,26 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // Healing.  First use of EZ_Heals
     if pct_down > p(Param::caution_heal_unique_reserve_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
-        && ((st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail))
-            || borg_spell_fail(st, HEALING, allow_fail)
-            || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || (rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing))
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-            || borg_activate_item(st, st.act.cure_full)
-            || borg_activate_item(st, st.act.cure_full2)
-            || borg_activate_item(st, st.act.cure_nonorlybig)
-            || borg_activate_item(st, st.act.heal1)
-            || borg_activate_item(st, st.act.heal2)
-            || borg_activate_item(st, st.act.heal3)
-            || (st.borg.near.unique != 0
+        // borg-reborn-rs (#1558, re-review of #1569): the potion takes the
+        // staff's place; the unique's reserve potions keep their own gate,
+        // last (`Other`).
+        && try_in_order(st, &[
+            (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
+            (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Device(&|st| rod_ok(st, rod_good) && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
+            (Other, &|st| borg_activate_item(st, st.act.heal1)),
+            (Other, &|st| borg_activate_item(st, st.act.heal2)),
+            (Other, &|st| borg_activate_item(st, st.act.heal3)),
+            (Other, &|st| st.borg.near.unique != 0
                 && (borg_quaff_potion(st, st.item_val.sv_potion_star_healing)
                     || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-                    || borg_quaff_potion(st, st.item_val.sv_potion_life))))
+                    || borg_quaff_potion(st, st.item_val.sv_potion_life))),
+        ])
     {
         borg_note(st, "# Healing Level 9.");
         return true;
@@ -790,25 +859,30 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     if st.borg.tr(BI_ISPOISONED) != 0
         && st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP) / p(Param::caution_poison_cure_hp_divisor)
     {
-        if borg_spell_fail(st, CURE_POISON, p(Param::caution_poison_cure_fail))
-            || borg_spell_fail(st, HERBAL_CURING, p(Param::caution_poison_herbal_fail))
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_poison)
-            || borg_activate_item(st, st.act.cure_body)
-            || borg_activate_item(st, st.act.cure_critical)
-            || borg_activate_item(st, st.act.cure_temp)
-            || borg_activate_item(st, st.act.rem_fear_pois)
-            || borg_activate_item(st, st.act.cure_full)
-            || borg_activate_item(st, st.act.cure_full2)
-            || borg_activate_item(st, st.act.cure_nonorlybig)
-            || borg_use_staff(st, st.item_val.sv_staff_curing)
-            || borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
-            || borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_purging)
-            || borg_activate_item(st, st.act.shroom_purging)
+        // borg-reborn-rs (#1558): spells and activations are `Other`: they
+        // keep their places; the Staff of Curing moves behind the mushrooms
+        // and the CCW under `item_use_consumables_first`.
+        if try_in_order(st, &[
+            (Other, &|st| borg_spell_fail(st, CURE_POISON, p(Param::caution_poison_cure_fail))),
+            (Other, &|st| borg_spell_fail(st, HERBAL_CURING, p(Param::caution_poison_herbal_fail))),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_poison)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_body)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_critical)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_temp)),
+            (Other, &|st| borg_activate_item(st, st.act.rem_fear_pois)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
+            (Device(&|st| crate::borg_item_use::staff_charged(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff(st, st.item_val.sv_staff_curing)),
+            (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
+            (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_purging)),
+            (Other, &|st| borg_activate_item(st, st.act.shroom_purging)),
             // buy time
-            || borg_quaff_crit(st, true)
-            || borg_spell_fail(st, HEALING, p(Param::caution_poison_healing_fail))
-            || borg_spell_fail(st, HOLY_WORD, p(Param::caution_poison_holy_fail))
-            || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
+            (Consumable, &|st| borg_quaff_crit(st, true)),
+            (Other, &|st| borg_spell_fail(st, HEALING, p(Param::caution_poison_healing_fail))),
+            (Other, &|st| borg_spell_fail(st, HOLY_WORD, p(Param::caution_poison_holy_fail))),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+        ])
         {
             borg_note(st, "# Curing.");
             return true;
@@ -2034,7 +2108,8 @@ fn confusion_clw_cure() -> bool {
 /// Serious Wounds, Cure Critical Wounds (only above `item_use_ccw_min_stock`,
 /// as `borg_quaff_crit` keeps the last ones), Cure Light Wounds with
 /// `caution_confused_clw_cure`, a Healing, *Healing* or Life potion, a Staff
-/// of Healing with a charge (`borg_use_staff_fail`). Keep it the same as that
+/// of Healing with a charge (`borg_use_staff_fail`), a Staff of Cure Light
+/// Wounds with a charge under the same switch (#1510). Keep it the same as that
 /// chain. A Staff of Curing is not in it (it is in `borg_heal`'s level 2,
 /// behind its danger gate), and an equipped activation is not carried in the
 /// pack.
@@ -2058,8 +2133,20 @@ pub(crate) fn confusion_cure_carried(st: &mut BorgState) -> bool {
     // A staff the chain can use has a charge left (`borg_use_staff_fail`),
     // in the stack it picks (#1450: `borg_slot_charged`, which is `borg_slot`,
     // possibly an empty pile, with `inventory_staff_charged_stack` 0).
+    // borg-reborn-rs (#1510): the Staff of Cure Light Wounds is in the chain
+    // under the same `caution_confused_clw_cure` switch as the potion.
+    confusion_staff_carried(st, confusion_clw_cure() && p(Param::item_use_cure_light_staff) != 0)
+}
+
+/// `confusion_cure_carried`'s staves: a charged Staff of Healing, and with
+/// `cure_light` a Staff of Cure Light Wounds that `device_would_fire`: a
+/// confused Borg's device skill is cut by a quarter, and a staff the chain
+/// then declines is no cure to hold the stair walk for (review of #1519).
+fn confusion_staff_carried(st: &mut BorgState, cure_light: bool) -> bool {
     let staff = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, st.item_val.sv_staff_healing);
-    staff != -1 && st.items.items[staff as usize].pval != 0
+    (staff != -1 && st.items.items[staff as usize].pval != 0)
+        || (cure_light
+            && crate::borg_item_use::device_would_fire(st, TV_STAFF as u32, st.item_val.sv_staff_cure_light))
 }
 
 /// borg-reborn-rs (#867, owner: "I threw flasks at the patch immediately"):
@@ -3864,8 +3951,11 @@ pub(crate) fn fight_race(st: &mut BorgState, adjacent_only: bool) -> Option<Figh
         turns += t;
         if let Some(c) = cost {
             if c.spell {
-                let per_cast = (mana + c.uses.unwrap_or(1).max(1) - 1) / c.uses.unwrap_or(1).max(1);
-                mana_left = (mana_left - per_cast * used).max(0);
+                if let Some(uses) = c.uses {
+                    let casts = uses.max(1);
+                    let per_cast = (mana + casts - 1) / casts;
+                    mana_left = (mana_left - per_cast * used).max(0);
+                }
             } else { *spent.entry(attack.kind).or_default() += used; }
         }
     }
@@ -6620,6 +6710,13 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
     }
     let v = st.item_val;
     let fail = p(Param::caution_cornered_spell_fail);
+    // borg-reborn-rs (#883): the Heroism spell sets HERO only from
+    // `borg_heroism_level` (Priest 20, Paladin 15: its duration is
+    // `PLAYER_LEVEL - 19 (14)` + d of the same, class.txt:767-777,
+    // 1293-1303). Below it the cast heals 10 HP and cures fear, so HERO
+    // never appears and every think cast it again, at full HP, until the
+    // mana was gone. Below that level the spell is a fear cure, not a boost.
+    let hero_spell = heroism_spell_boosts_now(st);
     let order = boost_order(
         st.borg.tr(BI_ISAFRAID) != 0 && st.borg.tr(BI_CRSFEAR) == 0,
         st.borg.temp.fast,
@@ -6635,7 +6732,9 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
                 borg_quaff_potion(st, v.sv_potion_boldness)
                     || borg_eat(st, TV_MUSHROOM as i32, v.sv_mush_cure_mind)
                     || borg_quaff_potion(st, v.sv_potion_heroism)
-                    || borg_quaff_potion(st, v.sv_potion_berserk),
+                    || borg_quaff_potion(st, v.sv_potion_berserk)
+                    // #883: the spell cures fear at any level (CURE:AFRAID).
+                    || borg_spell_fail(st, HEROISM, fail),
                 "curing fear",
             ),
             Boost::Speed => (
@@ -6643,7 +6742,7 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
                 "Speed",
             ),
             Boost::Heroism => (
-                borg_spell_fail(st, HEROISM, fail) || borg_quaff_potion(st, v.sv_potion_heroism),
+                (hero_spell && borg_spell_fail(st, HEROISM, fail)) || borg_quaff_potion(st, v.sv_potion_heroism),
                 "Heroism",
             ),
             Boost::Berserk => (
@@ -6664,6 +6763,37 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
         }
     }
     false
+}
+
+/// borg-reborn-rs (#883): whether the Heroism spell sets HERO at this
+/// character level (`hero_level`: `borg_heroism_level`) for long enough
+/// to be seen. Duration `B+dS` with `B = S = PLAYER_LEVEL - (hero_level -
+/// 1)` (class.txt:767-777, 1293-1303): none below `hero_level`, at least
+/// `B + 1` world ticks from it (2 at `hero_level`).
+///
+/// Review of #1584: the world (and every timed effect) ticks once every 10
+/// game turns (game-world.c:1079-1080) and the player gains
+/// `extract_energy[speed]` energy a game turn (game-world.c:1092, :136-139)
+/// against `move_energy` 100 an action (constants.txt:125). Slowed to speed
+/// 100 (5 a turn), two ticks pass between actions, so a 2-tick HERO is gone
+/// before the next think and the cast would be made again and again. The
+/// spell counts only when its shortest duration outlasts the ticks to the
+/// next action. `energy` is the energy gained a game turn.
+pub(crate) fn heroism_spell_boosts(clevel: i32, hero_level: i32, energy: i32) -> bool {
+    const MOVE_ENERGY: i32 = 100;
+    if clevel < hero_level {
+        return false;
+    }
+    let shortest = clevel - hero_level + 2;
+    let game_turns = (MOVE_ENERGY + energy.max(1) - 1) / energy.max(1);
+    let ticks = (game_turns + 9) / 10;
+    shortest > ticks
+}
+
+/// `heroism_spell_boosts` for the Borg now: its class, level and speed.
+pub(crate) fn heroism_spell_boosts_now(st: &BorgState) -> bool {
+    let speed = engine::player_combat_speed().clamp(0, 199) as usize;
+    heroism_spell_boosts(st.borg.tr(BI_CLEVEL), borg_heroism_level(st), i32::from(engine::extract_energy(speed)))
 }
 
 /// borg-reborn-rs (#719, owner): with `caution_cornered_throw_first`, a
@@ -6970,6 +7100,23 @@ pub(crate) fn run_desperate_walk_budget_regression(st: &mut BorgState, case: &st
     }
     println!("emergency stair handoff passed: {case}");
     std::process::exit(0);
+}
+
+/// borg-reborn-rs (#1558, review of #1569): a Potion of Healing may be drunk
+/// in Healing Level 6: only with `item_use_consumables_first`, not while the
+/// heal pots are kept for the end game (`conserve`), and only past the
+/// potion's own loss gate (Level 7's).
+fn level6_potion_eligible(first: bool, conserve: bool, pct_down: i32, potion_min_loss: i32) -> bool {
+    first && !conserve && pct_down > potion_min_loss
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): the eligible potion is drunk
+/// before the Staff of Healing only when the staff would fire itself
+/// (`device_would_fire`): the preference applies when both are usable.
+/// Without a ready staff the chain goes on as written (the Healing spell, the
+/// Emergency mushroom) and Level 7 drinks the potion later.
+fn level6_potion_before_staff(eligible: bool, staff_ready: bool) -> bool {
+    eligible && staff_ready
 }
 
 /// borg-reborn-rs (#749): enough HP lost for a Recall buy-time cure: at
@@ -7364,6 +7511,54 @@ pub(crate) fn flight_retreat_ticks() -> i32 {
 /// strategic-retreat threshold.
 pub(crate) fn retreat_danger_threshold(st: &BorgState) -> i32 {
     i32::from(st.borg.avoidance) / p(Param::caution_retreat_danger_divisor)
+}
+
+/// borg-reborn-rs (#1581): the danger at which a held retreat grid (#932)
+/// opens again. It reads the unboosted avoidance: the lower of the
+/// avoidance and the current HP, which is what `boost_bravery` resets the
+/// avoidance to. A stuck Borg's boost (`boost_bravery_2`: four times the max
+/// HP) is there to accept more danger along the way, not to undo a retreat
+/// from a grid where nothing changed. Priest `Borg261130012454` (CL16, HP 110,
+/// borg-cemetery#185): with the avoidance boosted to 440 the cutoff rose
+/// from 36 to 146, above the doorway's 136, and the up-stair route stepped
+/// back through it after every rest.
+pub(crate) fn retreat_hold_threshold(st: &BorgState) -> i32 {
+    retreat_hold_threshold_with(
+        i32::from(st.borg.avoidance),
+        st.borg.tr(BI_CURHP),
+        p(Param::caution_retreat_danger_divisor),
+    )
+}
+
+/// The arithmetic of `retreat_hold_threshold`.
+fn retreat_hold_threshold_with(avoidance: i32, curhp: i32, divisor: i32) -> i32 {
+    avoidance.min(curhp.max(0)) / divisor.max(1)
+}
+
+#[cfg(test)]
+mod retreat_hold_threshold_tests {
+    use super::retreat_hold_threshold_with as cut;
+
+    /// #1581: Priest Borg261130012454's doorway, danger 136, HP 110,
+    /// divisor 3: held at the normal avoidance and under every boost.
+    #[test]
+    fn a_bravery_boost_does_not_open_a_held_retreat_grid() {
+        let doorway = 136;
+        assert_eq!(cut(110, 110, 3), 36, "normal avoidance");
+        assert_eq!(cut(220, 110, 3), 36, "boost_bravery_1: twice the HP");
+        assert_eq!(cut(440, 110, 3), 36, "boost_bravery_2: four times the max HP");
+        assert_eq!(cut(30000, 110, 3), 36, "boost_bravery_3");
+        assert!(doorway > cut(440, 110, 3), "the doorway stays held");
+        assert!(doorway <= 440 / 3, "where the boosted avoidance opened it");
+    }
+
+    #[test]
+    fn the_hold_still_opens_when_the_danger_falls() {
+        assert!(30 <= cut(440, 110, 3), "danger 30 is below the cutoff: open");
+        assert_eq!(cut(20, 110, 3), 6, "an avoidance below the HP is kept");
+        assert_eq!(cut(110, 0, 3), 0, "HP 0");
+        assert_eq!(cut(110, 110, 0), 110, "divisor 0 reads as 1");
+    }
 }
 
 /// #932 (review of #964): the danger of a held grid, over the horizon the
@@ -7963,6 +8158,19 @@ mod tests {
     // borg-reborn-rs#458: lava does 100+1d100 fire damage a turn, so
     // backing away onto it killed full-HP low-level Borgs. (`back_away`
     // itself needs the engine, so the test is on its lava rule.)
+    /// #1558, review of #1569: Level 6's potion keeps the reserve.
+    #[test]
+    fn level6_potion_keeps_the_reserve() {
+        assert!(level6_potion_eligible(true, false, 60, 50));
+        assert!(!level6_potion_eligible(false, false, 60, 50), "switch off: the staff first, as before");
+        assert!(!level6_potion_eligible(true, true, 60, 50), "the heal pots kept for the end game");
+        assert!(!level6_potion_eligible(true, false, 50, 50), "not past the potion's own gate");
+        // Re-review of #1569: both usable, or the chain as written.
+        assert!(level6_potion_before_staff(true, true));
+        assert!(!level6_potion_before_staff(true, false), "no ready staff: the Healing spell keeps its turn");
+        assert!(!level6_potion_before_staff(false, true));
+    }
+
     #[test]
     fn lava_is_a_forbidden_step_without_fire_immunity() {
         let mut st = BorgState::default();
@@ -8487,6 +8695,34 @@ mod cornered_tests {
         assert_eq!(boost_order(false, false, false, false, false, false, false), [Speed, Heroism, Berserk, Blessing]);
         assert_eq!(boost_order(false, true, true, false, true, false, false), [Berserk]);
         assert_eq!(boost_order(false, true, true, true, true, true, true), [], "all active, hands already confusing");
+    }
+
+    #[test]
+    fn heroism_spell_boosts_only_from_the_level_it_sets_hero() {
+        // #883: Priest 399497898 at CL6 cast it five times at full HP.
+        // #1584 review: the stairs prep reads the same test.
+        let b = |clevel, level| super::heroism_spell_boosts(clevel, level, 10);
+        assert!(!b(6, 20), "priest CL6: heal and fear cure only");
+        assert!(!b(19, 20));
+        assert!(b(20, 20), "priest CL20: 1+1d1 turns of HERO");
+        assert!(!b(14, 15) && b(15, 15), "paladin from CL15");
+        assert!(!b(50, 99), "no other class has the spell");
+    }
+
+    /// Review of #1584: energy a game turn is `extract_energy[speed]`
+    /// (game-world.c:68-89): 10 at normal speed, 5 at speed 100, 1 at
+    /// speed 60 or below.
+    #[test]
+    fn heroism_counts_only_when_it_outlasts_the_next_action() {
+        let b = super::heroism_spell_boosts;
+        assert!(b(20, 20, 10), "normal speed: 1 tick to the next action, HERO 2");
+        assert!(!b(20, 20, 5), "speed 100: 2 ticks, a 2-tick HERO is gone");
+        assert!(b(21, 20, 5), "CL21: HERO at least 3");
+        assert!(!b(15, 15, 5) && b(16, 15, 5), "paladin, slowed");
+        assert!(!b(20, 20, 9) && b(20, 20, 10), "9 a turn needs 12 game turns: 2 ticks");
+        assert!(!b(25, 20, 1) && b(30, 20, 1), "speed 60: 10 ticks between actions");
+        assert!(b(30, 20, 49), "fast: one tick");
+        assert!(!b(19, 20, 49), "below the level, never");
     }
 
     #[test]
@@ -9513,5 +9749,61 @@ mod walk_away_tests {
         let walk = src.find(concat!("walk_away_", "step(st)")).expect("walk-away call");
         let para = src.find(concat!("paralyser_", "step_away(st)")).expect("paralyser call");
         assert!(walk < para);
+    }
+}
+
+#[cfg(test)]
+mod emergency_mushroom_tests {
+    use super::*;
+
+    /// #1509: object.txt: Emergency is `HEAL_HP` 200 with `TIMED_INC:IMAGE`.
+    #[test]
+    fn the_emergency_mushroom_heals_what_the_data_says() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let m = object.split("name:Emergency\ntype:mushroom").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert!(m.contains("effect:HEAL_HP\ndice:200"));
+        assert!(m.contains("effect:TIMED_INC:IMAGE"));
+        assert_eq!(EMERGENCY_HEAL, 200);
+    }
+
+    #[test]
+    fn it_is_eaten_only_on_the_switch_unhallucinated_and_within_its_heal() {
+        assert!(emergency_mushroom_wanted(true, false, 250, 60, 400), "250 < 60 + 200");
+        assert!(!emergency_mushroom_wanted(true, false, 260, 60, 400), "the heal does not outlive the danger");
+        assert!(!emergency_mushroom_wanted(false, false, 10, 60, 400), "switch off");
+        assert!(!emergency_mushroom_wanted(true, true, 10, 60, 400), "already hallucinating");
+        // Review of #1519: 60/100 HP, danger 150. The heal stops at 100.
+        assert!(!emergency_mushroom_wanted(true, false, 150, 60, 100), "danger above the maximum HP");
+        assert!(emergency_mushroom_wanted(true, false, 99, 60, 100), "below the maximum HP");
+        assert!(!emergency_mushroom_wanted(true, false, 100, 60, 100), "strictly below");
+    }
+}
+
+#[cfg(test)]
+mod confusion_staff_tests {
+    use super::*;
+    use crate::borg_headers::borg_trait_h::{BI_DEV, BI_MAX};
+
+    /// Review of #1519: `confusion_staff_carried` asks `device_would_fire`,
+    /// whose failure test is `staff_use_ok`. A confused Borg's device skill is
+    /// cut by a quarter, so a staff it could use at rest can be one it would
+    /// decline, and then it is no cure to hold the stair walk for. (The slot
+    /// lookup needs the engine; the failure test is checked here.)
+    #[test]
+    fn a_confused_borg_can_decline_a_staff_it_could_use_at_rest() {
+        let max = p(Param::item_use_staff_use_max_failure);
+        let at = |dev: i32, confused: bool| {
+            let mut st = BorgState::default();
+            st.borg.trait_ = vec![0; BI_MAX as usize];
+            st.borg.trait_[BI_DEV as usize] = dev;
+            st.borg.trait_[BI_ISCONFUSED as usize] = i32::from(confused);
+            crate::borg_item_use::staff_use_ok(&st, 80, max)
+        };
+        let dev = (1..200).find(|&d| at(d, false) && !at(d, true));
+        assert!(dev.is_some(), "some skill fires at rest and not confused (max failure {max})");
+        assert!(at(200, true), "a skilled Borg uses it confused too");
+        assert!(!at(1, false), "a hopeless skill never does");
+        let dev = dev.unwrap();
+        assert!(at(dev, false) && !at(dev, true), "skill {dev}: usable at rest, declined confused");
     }
 }

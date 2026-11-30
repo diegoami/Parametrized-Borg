@@ -580,7 +580,7 @@ pub(crate) fn teaches_on_sale(item: &borg_item) -> bool {
 /// The inscription holds only the game's own tags. obj-desc.c:
 /// obj_desc_inscrip joins the player's note and those tags with ", "
 /// inside one pair of braces.
-fn game_tags_only(desc: &[core::ffi::c_char]) -> bool {
+pub(crate) fn game_tags_only(desc: &[core::ffi::c_char]) -> bool {
     let desc: Vec<u8> = desc.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();
     let Some(open) = desc.iter().position(|&c| c == b'{') else { return true; };
     let inner = desc[open + 1..].split(|&c| c == b'}').next().unwrap_or(&[]);
@@ -673,6 +673,35 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
     let ring = slot == pack + 3;
     let slots = if ring { slot - 1..=slot } else { slot..=slot };
     let capacity = if ring { 2 } else { 1 };
+    // borg-reborn-rs (review of #1583, P2): with the carry cost, a Home piece
+    // is offered when wearing it is worth more than the speed the kit then
+    // costs: the planner's own comparison (`Kit::worn_added` against the power
+    // need's value of its durable gain, `borg_town_carry::worn_effect`).
+    let home_pays: Vec<bool> = {
+        let ware: Vec<borg_item> = st.store.shops[crate::borg_store::BORG_HOME].ware.clone();
+        match crate::borg_town_carry::live(st) {
+            // Re-review of #1583 (P2): a ring is priced on each finger it can
+            // go on (an empty one included, as the engine fills it), and
+            // offered when one of them pays.
+            Some(kit) if include_home => ware.iter().map(|item| {
+                if item.iqty == 0 { return false; }
+                // Second re-review of #1583 (P2): only a finger it can go on.
+                // Third re-review of #1583 (P2): the finger the wear command will
+                // use: an empty one first (the engine fills it before it lets an
+                // occupied one be replaced), else one the ring can replace.
+                let empty: Vec<usize> = slots.clone().filter(|&destination| st.items.items[destination].iqty == 0).collect();
+                let legal: Vec<usize> = if empty.is_empty() {
+                    slots.clone().filter(|&destination| crate::borg_item_wear::allows_ranked_wear(item, &st.items.items[destination])).collect()
+                } else { empty };
+                legal.into_iter().any(|destination| {
+                    let (gain, wear) = crate::borg_town_carry::worn_effect(st, item, destination);
+                    let value = crate::borg_town_utility::Utility::of(st, &[], false).power(gain);
+                    value > kit.worn_added(0, i64::from(item.weight), wear)
+                })
+            }).collect(),
+            _ => vec![true; ware.len()],
+        }
+    };
     let choice = |(source, item): (GearLocation, borg_item)| {
         let observed = !can_rank(&item) && !visible_artifact_weapon(&item)
             && retained_cover(st, &item, source);
@@ -683,7 +712,8 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
         let available = match source {
             GearLocation::Home(index) => !crate::borg_town_live::retained_home_gear(st, index)
                 && !crate::borg_town_live::buy_rejected(st, crate::borg_store::BORG_HOME as i16, index)
-                && crate::borg_town_live::shopping_weight_capacity(st, item.weight) > 0,
+                && crate::borg_town_live::shopping_weight_capacity(st, item.weight) > 0
+                && home_pays.get(index).copied().unwrap_or(true),
             _ => true,
         };
         GearChoice {
