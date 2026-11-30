@@ -1321,6 +1321,83 @@ fn restock_for_return(st: &mut BorgState, depth: i32) -> Option<Reason> {
     restock(st, depth, check_cures)
 }
 
+/// borg-reborn-rs (#1556, owner: "anything that is considered fundamental for the
+/// DL you are supposed to visit with your CL"): the consumable requirements the
+/// depth gate (`borg_prepared_aux`'s static checks, `shallow_requirements` then
+/// `deeper_requirements`) still asks for at `depth`, as (requirement name, copies
+/// missing), in check order. The gate stops at its first failed check; to see the
+/// ones behind it, each failed threshold is relaxed in turn (the parameter read
+/// last before a check fails is the threshold it compared) and the chain runs
+/// again. The consumables: Word of Recall, food, fuel, teleports, the cure counts
+/// and Cure Critical Wounds. Character level, hit points, light radius,
+/// resistances and stats are requirements too, but no pack slot buys them.
+pub(crate) fn consumable_shortfalls(st: &BorgState, depth: i32) -> Vec<(&'static str, i32)> {
+    shortfalls_with(st, depth, borg_spell_stat)
+}
+
+/// `consumable_shortfalls` with the spell stat given (a test has no engine).
+fn shortfalls_with(st: &BorgState, depth: i32, spell_stat: impl Fn() -> i32) -> Vec<(&'static str, i32)> {
+    use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    if depth <= 1 || st.borg.tr(BI_KING) != 0 { return Vec::new(); }
+    // Each parameter's relaxation: 1 = read as very low, 2 = very high, 3 = its
+    // own value again, never relaxed (relaxing it failed an earlier check).
+    let relaxed = RefCell::new(BTreeMap::<usize, u8>::new());
+    let reads = RefCell::new(Vec::<usize>::new());
+    let read = |p: Param| {
+        let i = p as usize;
+        reads.borrow_mut().push(i);
+        match relaxed.borrow().get(&i) { Some(1) => -1_000_000, Some(2) => 1_000_000, _ => value(p) }
+    };
+    let mut out: Vec<(&'static str, i32)> = Vec::new();
+    // How far the chain got (its reads) when the last check failed, and the
+    // parameter relaxed since.
+    let mut reached = 0usize;
+    let mut changed: Option<usize> = None;
+    for _ in 0..256 {
+        reads.borrow_mut().clear();
+        let reason = shallow_requirements(st, depth, &read)
+            .or_else(|| deeper_requirements(st, depth, &read, &spell_stat));
+        let n = reads.borrow().len();
+        // Review of 04165184 (P2): a relaxation that fails a check the chain had
+        // passed (it stops sooner) is put back, never to be relaxed again.
+        if let (Some(_), Some(p)) = (&reason, changed) {
+            if n < reached {
+                relaxed.borrow_mut().insert(p, 3);
+                changed = None;
+                continue;
+            }
+        }
+        let Some(reason) = reason else { break };
+        reached = n;
+        let r = reason.requirement;
+        // Re-review of b02223d6 (P2): a requirement asked again deeper (the DL26
+        // teleports after DL10's) keeps its largest shortage.
+        if CONSUMABLE_REQUIREMENTS.contains(&r.name) && r.required > r.actual {
+            let missing = r.required - r.actual;
+            match out.iter_mut().find(|(name, _)| *name == r.name) {
+                Some(entry) => entry.1 = entry.1.max(missing),
+                None => out.push((r.name, missing)),
+            }
+        }
+        // Relax the last read first, low then high (a minimum passes low, a
+        // level from which a check applies passes high); when the check still
+        // fails, the reads before it, in turn. So a check whose last read cannot
+        // pass it (the deep level check reads its lowest applying level last) is
+        // passed over, and the checks behind it are seen.
+        let next = reads.borrow().iter().rev().copied().find(|i| relaxed.borrow().get(i).is_none_or(|&k| k < 2));
+        let Some(p) = next else { break };
+        *relaxed.borrow_mut().entry(p).or_insert(0) += 1;
+        changed = Some(p);
+    }
+    out
+}
+
+/// borg-reborn-rs (#1556): the requirement names (`Requirement::name`) of the
+/// gate's checks a carried consumable meets.
+pub(crate) const CONSUMABLE_REQUIREMENTS: [&str; 7] = ["recall", "food", "fuel", "teleports",
+    "prepared_cure_min", "cure_critical", "cure_serious_or_critical"];
+
 /// borg-reborn-rs (#557): a descent to `depth` needs its Recall reserve from
 /// `recall_depth` on (C: 5; 0 = never).
 fn recall_applies(depth: i32, recall_depth: i32) -> bool {
@@ -1330,6 +1407,52 @@ fn recall_applies(depth: i32, recall_depth: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::recall_applies;
+
+    /// #1556: every consumable the gate still lacks, behind the checks that fail
+    /// first (hit points, character level), in check order; none at DL1.
+    #[test]
+    fn the_consumable_shortfalls_look_past_the_first_failed_check() {
+        use super::*;
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        for (index, actual) in [(BI_LIGHT, 1), (BI_FOOD, 2), (BI_MAXCLEVEL, 3), (BI_MAXHP, 10), (BI_CDEPTH, 3)] {
+            st.borg.trait_[index as usize] = actual;
+        }
+        let first = shallow_requirements(&st, 6, value).unwrap();
+        assert_eq!(first.requirement.name, "food", "the gate stops at food");
+        assert_eq!(shortfalls_with(&st, 6, || -1), [("food", 3), ("prepared_cure_min", 2), ("recall", 1)],
+            "the hit point and level checks are passed over, the cures and Recall behind them found");
+        st.borg.trait_[BI_FOOD as usize] = 5;
+        st.borg.trait_[BI_ACCW as usize] = 2;
+        st.borg.trait_[BI_RECALL as usize] = 1;
+        assert!(shortfalls_with(&st, 6, || -1).is_empty(), "only level and hit points are short");
+        assert!(shortfalls_with(&st, 1, || -1).is_empty());
+    }
+
+    /// Review of 04165184 (P2): at DL26 a CL25 Blackguard fails the deep level
+    /// check (`clevel < depth + prepared_deep_clevel_offset`), whose last read is
+    /// its lowest applying level: lowering that leaves the check failing. The
+    /// scan must still pass it and report the Cure Serious or Critical Wounds
+    /// the gate asks for behind it.
+    #[test]
+    fn a_check_its_last_read_cannot_relax_hides_nothing_behind_it() {
+        use super::*;
+        let mut st = BorgState::default();
+        st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        for (index, actual) in [(BI_CLASS, CLASS_BLACKGUARD), (BI_MAXCLEVEL, 25), (BI_MAXHP, 400),
+            (BI_LIGHT, 2), (BI_FOOD, 10), (BI_RECALL, 5), (BI_CDEPTH, 26), (BI_MAXDEPTH, 26)] {
+            st.borg.trait_[index as usize] = actual;
+        }
+        let short = shortfalls_with(&st, 26, || -1);
+        assert!(short.iter().any(|(name, _)| *name == "cure_serious_or_critical"), "{short:?}");
+        // Re-review of b02223d6 (P2): no teleports at DL26: the DL26 count, not
+        // the DL10 one the scan met first.
+        let teleports = short.iter().find(|(name, _)| *name == "teleports").map(|&(_, n)| n);
+        assert_eq!(teleports, Some(value(Param::prepared_dl26_min_teleports)), "{short:?}");
+        assert!(value(Param::prepared_dl26_min_teleports) > value(Param::prepared_dl10_min_teleports));
+    }
 
     #[test]
     fn class_overrides_move_prep_and_restock_gates_independently() {
