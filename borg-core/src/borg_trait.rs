@@ -885,7 +885,10 @@ fn borg_notice_equipment(st: &mut BorgState) {
         }
 
         /* if hasting */
-        if crate::params::value(crate::params::Param::trait_speed_timed) != 0 {
+        // borg-reborn-rs (#1577): a durable try-on (`borg_town_carry::durable`)
+        // leaves the timed speed out.
+        if crate::borg_town_carry::durable() {
+        } else if crate::params::value(crate::params::Param::trait_speed_timed) != 0 {
             // borg-reborn-rs (#1033): the engine's own timed speed
             // (player-calcs.c:2176-2187): +10 for FAST or SPRINT, -10 for
             // SLOW, and +10 for TERROR on top of either.
@@ -1415,7 +1418,8 @@ fn borg_notice_equipment(st: &mut BorgState) {
         let mut t = tr(st);
 
         /* Bloating slows the player down (a little) */
-        if t[BI_ISGORGED] != 0 {
+        // borg-reborn-rs (#1577): not in a durable try-on.
+        if t[BI_ISGORGED] != 0 && !crate::borg_town_carry::durable() {
             t[BI_SPEED] -= 10;
         }
 
@@ -2674,7 +2678,8 @@ pub fn borg_notice(st: &mut BorgState, notice_swap: bool) {
     borg_notice_equipment(st);
 
     // shape.txt: the bat moves faster and detects invisible monsters.
-    if st.borg.bat_form_attempt.is_some() && crate::borg_escape::is_bat() {
+    // borg-reborn-rs (#1577): not in a durable try-on.
+    if st.borg.bat_form_attempt.is_some() && !crate::borg_town_carry::durable() && crate::borg_escape::is_bat() {
         let mut traits = tr(st);
         traits[BI_SPEED] += crate::borg_escape::BAT_SPEED_BONUS;
         traits[BI_INFRA] += 5;
@@ -2732,7 +2737,9 @@ pub fn borg_notice(st: &mut BorgState, notice_swap: bool) {
         t[BI_CARRY] = BORG_ADJ_STR_WGT[t[BI_STR_INDEX] as usize] * 100;
 
         /* Apply "encumbrance" from weight */
-        if t[BI_WEIGHT] > t[BI_CARRY] / 2 {
+        // borg-reborn-rs (#1577): a durable try-on leaves the load's penalty
+        // to the carry cost.
+        if t[BI_WEIGHT] > t[BI_CARRY] / 2 && !crate::borg_town_carry::durable() {
             t[BI_SPEED] -= (t[BI_WEIGHT] - (t[BI_CARRY] / 2)) / (t[BI_CARRY] / 10);
         }
 

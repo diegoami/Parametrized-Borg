@@ -118,6 +118,11 @@ pub struct TryOn {
     /// The power gained by wearing it, in `borg_power` points; [`step`]
     /// prices it through the power need's curve.
     pub value: i64,
+    /// borg-reborn-rs (#1577): with the carry cost, what wearing it changes
+    /// in the unloaded durable speed and in the weight limit (`BI_CARRY`);
+    /// the power is then measured without the load (`borg_town_carry::durable`).
+    pub speed: i32,
+    pub carry: i32,
 }
 
 /// One chosen option of the plan (the `plan` field), or the runner-up.
@@ -193,6 +198,10 @@ pub struct PlanRecord {
     pub guard: u8,
     /// v13 (#957) stores six values; v14 adds the per-kind Home limit.
     pub storing: Option<[i64; 7]>,
+    /// borg-reborn-rs (#1577): the carry cost's settings and the kit's
+    /// unloaded speed (`borg_town_carry::Carry`), written only while the
+    /// policy is on; its try-on rows then carry the speed and limit changes.
+    pub carry: Option<[i64; 4]>,
 }
 
 // --- writing -------------------------------------------------------------
@@ -297,6 +306,10 @@ impl PlanRecord {
             field(out, "black_market_percentage");
             num(out, self.black_market_percentage);
         }
+        if let Some(carry) = self.carry {
+            field(out, "carry");
+            ints(out, &carry);
+        }
         field(out, "limits");
         ints(out, &self.limits);
         field(out, "caps");
@@ -324,8 +337,10 @@ impl PlanRecord {
             )
         });
         field(out, "tryon");
+        let carry = self.carry.is_some();
         arr(out, &self.tryon, |o, t| {
-            ints(o, &[i64::from(t.shop), i64::from(t.slot), i64::from(t.eq_slot), t.value])
+            let row = [i64::from(t.shop), i64::from(t.slot), i64::from(t.eq_slot), t.value, i64::from(t.speed), i64::from(t.carry)];
+            ints(o, &row[..if carry { 6 } else { 4 }])
         });
         if let Some(model) = &self.capability {
             if self.schema >= 9 { field(out,"available"); arr(out,&model.available,|o,r| ints(o,&r[..])); }
@@ -588,6 +603,7 @@ impl PlanRecord {
                 14.. => Some(fixed(j.get("storing")?.ints()?, "storing")?),
                 _ => None,
             },
+            carry: j.get("carry").ok().map(|c| c.ints().and_then(|xs| fixed(xs, "carry"))).transpose()?,
             black_market_reserve: j.get("black_market_reserve").map_or(Ok(0), Json::int)?,
             black_market_percentage: j.get("black_market_percentage").map_or(Ok(-1), Json::int)?,
             limits: fixed(j.get("limits")?.ints()?, "limits")?,
@@ -627,9 +643,13 @@ impl PlanRecord {
                 .into_iter()
                 .map(|r| match r[..] {
                     [shop, slot, eq_slot, value] => {
-                        Ok(TryOn { shop: shop as u8, slot: slot as u8, eq_slot: eq_slot as u8, value })
+                        Ok(TryOn { shop: shop as u8, slot: slot as u8, eq_slot: eq_slot as u8, value, speed: 0, carry: 0 })
                     }
-                    _ => Err("a try-on has 4 fields".to_string()),
+                    // #1577: with the carry row, the speed and limit changes.
+                    [shop, slot, eq_slot, value, speed, carry] => {
+                        Ok(TryOn { shop: shop as u8, slot: slot as u8, eq_slot: eq_slot as u8, value, speed: speed as i32, carry: carry as i32 })
+                    }
+                    _ => Err("a try-on has 4 or 6 fields".to_string()),
                 })
                 .collect::<Result<_, _>>()?,
             kit: kit
@@ -722,6 +742,9 @@ pub struct StepInput<'a> {
     /// #957: the storing settings a record carries (v13); None reads the
     /// process's (a live solve, an older record).
     pub storing: Option<crate::borg_town_utility::Storing>,
+    /// borg-reborn-rs (#1577): the carry cost, or None for the carry
+    /// allowance (the policy off, an older record).
+    pub carry: Option<crate::borg_town_carry::Carry>,
 }
 
 /// What a step produces.
@@ -907,7 +930,8 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
     let limits = Limits {
         gold: input.limits.gold + freed.gold,
         pack_slots: input.limits.pack_slots + freed.pack_slots - room.slots,
-        weight: if input.shop_overloaded { i64::MAX } else { input.limits.weight + freed.weight - room.weight },
+        // #1577: with the carry cost, no weight limit; the solver prices the load.
+        weight: if input.shop_overloaded || input.carry.is_some() && input.utility { i64::MAX } else { input.limits.weight + freed.weight - room.weight },
     };
     // #1556: the gate rows a slot was made or held for count in the purchases.
     let way = std::mem::take(&mut utility.made_way);
@@ -1007,11 +1031,18 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
     let groups = if let Some(p) = utility.capability.as_ref().and_then(|m| m.packing.as_ref()) {
         p.bound(groups, &stock.candidates)
     } else { groups };
+    // #1577: the kit the purchases are priced against: its weight after the
+    // dispositions and the urgent purchases, and what each try-on puts on.
+    let wear: Vec<(i32, i32)> = stock.candidates.iter()
+        .map(|c| tryon.get(&(c.shop, c.slot)).map_or((0, 0), |t| (t.speed, t.carry))).collect();
+    let load = crate::borg_town_utility::carry_kit(input, &st).filter(|_| input.utility)
+        .map(|kit| crate::borg_town_carry::Load { carry: kit.carry, weight: kit.now(freed.weight), limit: kit.limit, wear: &wear });
     let groups = if let Some(model) = &utility.capability {
-        crate::borg_town_capability::shared_groups(groups, input, &stock.candidates, model, &limits,
-            (utility.space_weight, i64::from(st.borg.tr(crate::borg_headers::borg_trait_h::BI_CARRY)).max(2) / 2, weights.knowledge))
+        crate::borg_town_capability::shared_groups_with(groups, input, &stock.candidates, model, &limits,
+            (utility.space_weight, i64::from(st.borg.tr(crate::borg_headers::borg_trait_h::BI_CARRY)).max(2) / 2, weights.knowledge), load.as_ref())
     } else if input.utility { crate::borg_town_utility::shared_groups(groups, input, &stock.candidates, &utility, &limits, &st) } else { groups };
-    let solution = if input.utility { crate::borg_town_solve::solve_cash(&groups, &limits, utility.gold_weight) } else { solve(&groups, &limits) };
+    let solution = if let Some(load) = &load { crate::borg_town_solve::solve_load(&groups, &limits, utility.gold_weight, load) }
+        else if input.utility { crate::borg_town_solve::solve_cash(&groups, &limits, utility.gold_weight) } else { solve(&groups, &limits) };
     let ranked = solution.ranked(&groups);
     let plan: Vec<PlanEntry> = ranked.iter().map(|&(g, o)| plan_entry(&groups[g], o)).collect();
     let ranged_purchase = utility.capability.as_ref().and_then(|model| {
@@ -1380,6 +1411,7 @@ impl ReplayParts {
             kit: &rec.kit,
             home_slots: rec.limits[2] as i32,
             storing: rec.storing.map(crate::borg_town_utility::Storing::from_array),
+            carry: rec.carry.map(crate::borg_town_carry::Carry::from_array),
         }
     }
 }
@@ -1592,7 +1624,7 @@ mod tests {
             })
             .collect();
         let limits = Limits::of(&budget);
-        let out = step(&StepInput { departure: false, shop_overloaded: false, storing: None,
+        let out = step(&StepInput { carry: None, departure: false, shop_overloaded: false, storing: None,
             revision: 4,
             capability: None,
             utility: false,
@@ -1616,6 +1648,7 @@ mod tests {
         };
         let rec = PlanRecord {
             storing: None,
+            carry: None,
             capability: None,
             schema: 4,
             legacy_home_21: false,
@@ -1699,6 +1732,36 @@ mod tests {
         assert_eq!(parts.input(&rec).storing, None);
     }
 
+    /// borg-reborn-rs (#1577): a record of a visit with the carry cost on
+    /// carries its settings and the kit's unloaded speed, and its try-ons the
+    /// speed and weight limit they change; a record without it reads as the
+    /// carry allowance, with four-field try-ons.
+    #[test]
+    fn the_carry_cost_travels_with_a_record() {
+        let stock = stock();
+        let tryon = armour_tryon(&stock);
+        let (_, mut rec) = produce(&stock, 300, &traits(), &tryon, &[]);
+        let replay = |rec: &PlanRecord| {
+            let mut line = v2_prefix(&stock, &traits(), 300).replacen("\"v\":4", &format!("\"v\":{}", rec.schema), 1);
+            rec.push_fields(&mut line);
+            line.push('}');
+            (line.clone(), replay_parts(&line).unwrap())
+        };
+        let (line, (parsed, parts)) = replay(&rec);
+        assert!(!line.contains("\"carry\""), "{line}");
+        assert_eq!(parsed.carry, None);
+        assert_eq!(parts.input(&parsed).carry, None);
+        let carry = crate::borg_town_carry::Carry { unit: 4_000, growth: 200, pivot: 110, top: 112 };
+        rec.carry = Some(carry.to_array());
+        rec.tryon[0].speed = 2;
+        rec.tryon[0].carry = 300;
+        let (line, (parsed, parts)) = replay(&rec);
+        assert!(line.contains("\"carry\":[4000,200,110,112]"), "{line}");
+        assert_eq!(parsed.carry, Some(carry.to_array()));
+        assert_eq!(parts.input(&parsed).carry, Some(carry));
+        assert_eq!((parsed.tryon[0].speed, parsed.tryon[0].carry), (2, 300));
+    }
+
     /// The carried items as the step reads them: one torch (the light
     /// tval), matching v2_prefix's equipment row.
     fn carried() -> Vec<(u8, i32)> {
@@ -1738,6 +1801,8 @@ mod tests {
                 slot: c.slot,
                 eq_slot: 6,
                 value: if c.kind == ARMOUR { 60_000 } else { 80_000 },
+                speed: 0,
+                carry: 0,
             })
             .collect()
     }
@@ -2269,7 +2334,7 @@ mod tests {
         let recall = 0;
         let armour = parts.candidates.iter().position(|c| c.kind == ARMOUR).unwrap();
         let candidate = &parts.candidates[armour];
-        let tryon = TryOn { shop: candidate.shop, slot: candidate.slot, eq_slot: 6, value: 500_000 };
+        let tryon = TryOn { shop: candidate.shop, slot: candidate.slot, eq_slot: 6, value: 500_000, speed: 0, carry: 0 };
         for (i, candidate) in parts.candidates.iter_mut().enumerate() {
             candidate.qty = i32::from(i == armour || i == recall);
         }

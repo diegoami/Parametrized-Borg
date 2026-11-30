@@ -804,7 +804,9 @@ fn quiver_drop(st: &BorgState, slot: usize) -> TownAction {
 
 fn enchanted_quiver_trim(st: &BorgState, required_weight: i64) -> Option<TownAction> {
     let room = crate::borg_town_utility::departure_room();
-    let shortfall = room.weight + required_weight - crate::borg_town_budget::Facts::of(st).allowance();
+    // borg-reborn-rs (#1577): with the carry cost, a trim regains a speed point.
+    let shortfall = if crate::borg_town_carry::enabled() { crate::borg_town_carry::trim_shortfall(st) }
+        else { room.weight + required_weight - crate::borg_town_budget::Facts::of(st).allowance() };
     let need_slot = crate::engine::pack_slots_free() < room.slots.max(1);
     crate::borg_junk::town_enchanted_quiver_surplus(st, shortfall, need_slot).map(|slot| quiver_drop(st, slot))
 }
@@ -851,7 +853,8 @@ fn departure_trimming(st: &BorgState) -> bool {
 /// a quiver trim and the lighter Home loadout before a protected copy), with
 /// no purchases until the Borg leaves. `None`: nothing to trim, leave.
 fn departure_trim(st: &mut BorgState) -> Option<bool> {
-    if !planned_disposals_first() || !unload_on_arrival(st) { return None; }
+    // #1577: with the carry cost the planner's own speed pricing unloads.
+    if !planned_disposals_first() || !unload_on_arrival(st) || crate::borg_town_carry::enabled() { return None; }
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
     if allowance >= crate::borg_town_utility::departure_room().weight { return None; }
     let mut drop = crate::borg_junk::surplus_drop(st, true);
@@ -923,7 +926,12 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
         return Some(set_action(st, a));
     }
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
-    let lighten = allowance < crate::borg_town_utility::departure_room().weight;
+    // borg-reborn-rs (#1577): with the carry cost, the arrival lightens while
+    // the load costs speed, and a supply drop must regain more than it loses
+    // (`borg_junk::supply_surplus`).
+    let slowed = crate::borg_town_carry::enabled().then(|| crate::borg_town_carry::slowed(st) > 0);
+    let encumbered = slowed.unwrap_or(allowance < 0);
+    let lighten = slowed.unwrap_or(allowance < crate::borg_town_utility::departure_room().weight);
     // #1473: the planner's own disposals come before any supply drop.
     let planned_first = lighten && planned_disposals_first();
     let mut drop = crate::borg_junk::surplus_drop(st, lighten && !planned_first);
@@ -938,7 +946,7 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
         if drop.is_some_and(|drop| crate::borg_junk::protected_supply_drop(st, &drop)) {
             if enchanted_quiver_trim(st, 0).is_some() {
                 drop = None;
-            } else if allowance < 0 {
+            } else if encumbered {
                 if let Some(a) = lighter_kit(st) { return Some(set_action(st, a)); }
             }
         }
@@ -971,7 +979,7 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
             }));
         }
         if let Some(trim) = trim { return Some(set_action(st, trim)); }
-        if allowance < 0 {
+        if encumbered {
             let tried = st.think.town_live.departure_slots;
             if let Some(swap) = crate::borg_town_home_budget::moves_left(st).then(|| borg_town_loadout::propose(st, &tried, false)).flatten() {
                 borg_note(st, "# Town loadout: preparing a lighter kit at Home");
@@ -1002,6 +1010,9 @@ pub(crate) fn shopping_weight_capacity(st: &BorgState, weight: i16) -> i32 {
         return i32::MAX;
     }
     if departure_trimming(st) { return 0; }
+    // borg-reborn-rs (#1577): with the carry cost, no weight limit here: the
+    // plan priced the load, and slots, gold and the store's own limits remain.
+    if crate::borg_town_carry::enabled() { return i32::MAX; }
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
     copies_under_weight_limit(allowance, weight)
 }
@@ -1010,7 +1021,10 @@ pub(crate) fn shopping_weight_capacity(st: &BorgState, weight: i16) -> i32 {
 /// weight ceiling would block. Recheck the real supply after each transaction.
 fn exploration_restock(st: &BorgState) -> Option<TownAction> {
     use crate::borg_town_stock::{Candidate, Stock};
-    if !crate::borg_junk::exploration_first() || !unload_on_arrival(st) || loadout_pending(st) {
+    // #1577: with the carry cost no weight ceiling blocks a restock.
+    if !crate::borg_junk::exploration_first() || !unload_on_arrival(st) || loadout_pending(st)
+        || crate::borg_town_carry::enabled()
+    {
         return None;
     }
     let mut stock = Stock::of(st);
@@ -1207,8 +1221,10 @@ fn choose_plan(st: &mut BorgState) -> bool {
         let reserve = crate::params::value(crate::params::Param::town_quiver_trim_reserve);
         let allowance = crate::borg_town_budget::Facts::of(st).allowance();
         let required = if recall_first { plan.urgent.weight } else { 0 };
-        let plain = if reserve > 0 && allowance < required {
-            let shortfall = crate::borg_town_utility::departure_room().weight + required - allowance;
+        // #1577: with the carry cost, a plain trim regains a speed point.
+        let carry_short = crate::borg_town_carry::enabled().then(|| crate::borg_town_carry::trim_shortfall(st));
+        let plain = if reserve > 0 && carry_short.map_or(allowance < required, |short| short > 0) {
+            let shortfall = carry_short.unwrap_or(crate::borg_town_utility::departure_room().weight + required - allowance);
             crate::borg_junk::town_quiver_surplus(st, reserve, shortfall).map(|slot| quiver_drop(st, slot))
         } else { None };
         plain.or_else(|| enchanted_quiver_trim(st, required))
@@ -1338,6 +1354,12 @@ fn note_departure_room(st: &mut BorgState) {
     let note = format!("# Town departure room: weight {} free (keep {}), slots {} free (keep {})",
         facts.allowance(), room.weight, slots, room.slots);
     borg_note(st, &note);
+    // borg-reborn-rs (#1577): what the load costs at departure.
+    if crate::borg_town_carry::enabled() {
+        let lost = crate::borg_town_carry::slowed(st);
+        let top = crate::borg_town_carry::live(st).map_or(0, |kit| kit.carry.top);
+        borg_note(st, &format!("# Town departure load: {lost} speed lost to weight (durable speed {} unloaded)", top));
+    }
 }
 
 /// Execute the planned store action; each attempt and its outcome join the

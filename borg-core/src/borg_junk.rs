@@ -867,7 +867,11 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
     // copies a trip relies on only while the pack is encumbered.
     let by_value = crate::params::value(crate::params::Param::junk_drop_by_value) != 0;
     let allowance = crate::borg_town_budget::Facts::of(st).allowance();
-    let encumbered = allowance < 0;
+    // borg-reborn-rs (#1577): in town with the carry cost, the pack is
+    // encumbered while its load costs speed, and a drop must regain a speed
+    // point for more than the copies lose (below).
+    let speed = crate::borg_town_carry::live(st).filter(|_| st.borg.tr(BI_CDEPTH) == 0);
+    let encumbered = if speed.is_some() { crate::borg_town_carry::slowed(st) > 0 } else { allowance < 0 };
     // Review of #1476 (P1): the next depth band's Cure Critical Wounds are a
     // hard floor, whether or not the prepared valuation row is active.
     let ccw_spare = by_value.then(|| {
@@ -915,7 +919,17 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
     // that the targets let go and the weight still asks for: up to the
     // departure room, a protected copy only up to the carry allowance.
     let mut quantity = 1;
-    if by_value && st.borg.tr(BI_CDEPTH) == 0 {
+    if let Some(kit) = speed {
+        // The fewest copies that reach a lower band for more than they lose.
+        let mut most = i64::from(st.items.items[drop.slot].iqty);
+        if is_ccw(drop.slot) { most = most.min(ccw_spare.unwrap_or(most)); }
+        let most = supplies.removable_copies(st, drop.slot, most);
+        let each_loss = if by_value { drop.loss } else { 0 };
+        let (copies, _, _) = kit.best_cut(0, drop.weight, i32::try_from(most).unwrap_or(0),
+            |n| each_loss.saturating_mul(i64::from(n)))?;
+        if exploration_first() && supplies.keeps_exploration_supply(drop.slot, copies.clamp(1, 255) as u8) { return None; }
+        quantity = copies.clamp(1, 255) as u8;
+    } else if by_value && st.borg.tr(BI_CDEPTH) == 0 {
         let room = if drop.protected && !only_protected { 0 } else { crate::borg_town_utility::departure_room().weight };
         let weight = drop.weight.max(1);
         let mut most = ((room - allowance).max(1) + weight - 1) / weight;

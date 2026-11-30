@@ -167,8 +167,22 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
     let readiness = st.prepared.readiness();
     let do_spell = st.think.do_spell;
 
-    let base = i64::from(crate::borg_power::borg_power(st));
-    let base_light = i64::from(crate::borg_power::borg_power_equipment(st));
+    // borg-reborn-rs (#1577): with the carry cost, the power is measured on
+    // the durable kit without its load (`borg_town_carry::durable`), and the
+    // try-on reports what wearing the ware changes in the unloaded speed and
+    // the weight limit; the carry cost prices the load once.
+    let durable = crate::borg_town_carry::enabled();
+    let notice = |st: &mut BorgState| if durable {
+        crate::borg_town_carry::with_durable(|| crate::borg_trait::borg_notice(st, true));
+    } else { crate::borg_trait::borg_notice(st, true) };
+    let power = |st: &mut BorgState, light: bool| {
+        let measure = |st: &mut BorgState| i64::from(if light { crate::borg_power::borg_power_equipment(st) } else { crate::borg_power::borg_power(st) });
+        if durable { crate::borg_town_carry::with_durable(|| measure(st)) } else { measure(st) }
+    };
+    if durable { notice(st); }
+    let base = power(st, false);
+    let base_light = power(st, true);
+    let (base_speed, base_carry) = (st.borg.tr(crate::borg_headers::borg_trait_h::BI_SPEED), st.borg.tr(crate::borg_headers::borg_trait_h::BI_CARRY));
     let mut tryon = Vec::new();
     let mut slots = Vec::new();
     for (i, eq) in wearables {
@@ -178,10 +192,14 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
         let worn = items[eq];
         st.items.items[hole] = worn;
         st.items.items[eq] = ware;
-        crate::borg_trait::borg_notice(st, true);
+        notice(st);
         let (p, before) = if u32::from(ware.tval) == TV_LIGHT {
-            (i64::from(crate::borg_power::borg_power_equipment(st)), base_light)
-        } else { (i64::from(crate::borg_power::borg_power(st)), base) };
+            (power(st, true), base_light)
+        } else { (power(st, false), base) };
+        let (speed, carry) = if durable {
+            (st.borg.tr(crate::borg_headers::borg_trait_h::BI_SPEED) - base_speed,
+                st.borg.tr(crate::borg_headers::borg_trait_h::BI_CARRY) - base_carry)
+        } else { (0, 0) };
         st.items.items[eq] = items[eq];
         st.items.items[hole] = items[hole];
         let lantern_preference = crate::params::value(crate::params::Param::town_lantern_upgrade_power);
@@ -195,7 +213,7 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
         {
             i64::from(lantern_preference)
         } else { 0 };
-        tryon.push(TryOn { shop: c.shop, slot: c.slot, eq_slot: (eq - wield) as u8, value: p - before + lantern_bonus });
+        tryon.push(TryOn { shop: c.shop, slot: c.slot, eq_slot: (eq - wield) as u8, value: p - before + lantern_bonus, speed, carry });
         slots.push((i, i32::from(worn.iqty != 0)));
     }
 
@@ -894,7 +912,10 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     let limits = Limits::of(&budget);
     // #957: the storing settings this solve uses, recorded with it (v13).
     let storing = crate::borg_town_utility::Storing::settings();
-    let out = step(&StepInput { departure, storing: Some(storing),
+    // borg-reborn-rs (#1577): the carry cost, its unit on the trip weight
+    // (`borg_town_w_trip` times the trip's exposure), recorded with the plan.
+    let carry = crate::borg_town_carry::live(st).map(|kit| kit.carry);
+    let out = step(&StepInput { carry, departure, storing: Some(storing),
         shop_overloaded: overloaded_shopping,
         revision,
         capability: Some(&capability),
@@ -998,7 +1019,8 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
                 crate::borg_town_record::acquisition_before_disposal(
                     &stock.candidates, &budget.urgent, &chosen_from, &wares, &kit, pack_slots)
             } else { None };
-            let weight_room = if overloaded_shopping { i64::MAX } else { facts.allowance() };
+            // #1577: with the carry cost, the plan priced the load: no weight room here.
+            let weight_room = if overloaded_shopping || carry.is_some() { i64::MAX } else { facts.allowance() };
             if want_disposal {
                 use crate::borg_town_record::action;
                 // Review of #1476: the planner's own shedding while overweight
@@ -1091,6 +1113,7 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     if file.is_none() { return chosen; }
     let rec = PlanRecord {
         storing: Some(storing.to_array()),
+        carry: carry.map(crate::borg_town_carry::Carry::to_array),
         capability: Some(capability),
         schema: revision,
         legacy_home_21: false,
@@ -1267,7 +1290,7 @@ mod knowledge_only_purchase_tests {
             serves: 1 << need_index(Need::Knowledge) }];
         let mut traits = vec![0; BI_MAX as usize];
         traits[crate::borg_headers::borg_trait_h::BI_CARRY as usize] = 2000;
-        let out = step(&StepInput { departure: false, shop_overloaded: false, storing: None,
+        let out = step(&StepInput { carry: None, departure: false, shop_overloaded: false, storing: None,
             revision: crate::borg_town_record::PLAN_SCHEMA, capability: None, utility, black_market_reserve: 0, black_market_percentage: -1, candidates, facts: &wares,
             tryon: &[], limits: Limits { gold: 500, pack_slots: 10, weight: 1000 }, urgent: Vec::new(), params,
             traits: &traits, power: 1000, carried: &[], cure_spell: false, reads_now: false, kit: &[], home_slots: 10 });

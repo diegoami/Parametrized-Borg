@@ -683,7 +683,10 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
         let available = match source {
             GearLocation::Home(index) => !crate::borg_town_live::retained_home_gear(st, index)
                 && !crate::borg_town_live::buy_rejected(st, crate::borg_store::BORG_HOME as i16, index)
-                && crate::borg_town_live::shopping_weight_capacity(st, item.weight) > 0,
+                && crate::borg_town_live::shopping_weight_capacity(st, item.weight) > 0
+                // borg-reborn-rs (#1577): with the carry cost, a spare from the
+                // Home only while its weight costs no speed point.
+                && crate::borg_town_carry::live(st).is_none_or(|kit| kit.added(0, i64::from(item.weight)) == 0),
             _ => true,
         };
         GearChoice {

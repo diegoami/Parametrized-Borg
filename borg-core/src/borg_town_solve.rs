@@ -420,6 +420,71 @@ pub fn solve_cash(groups: &[Group], limits: &Limits, gold_weight: i64) -> Soluti
     }
 }
 
+/// borg-reborn-rs (#1577): as [`solve_cash`], with no weight limit and the
+/// whole basket's carry cost (`borg_town_carry::Load`) subtracted from its
+/// value: a single-group change is taken while it raises value less the cash
+/// loss less the carry cost, from the cash solution and from an empty basket,
+/// and the better of the two is kept. So a valuable supply still wins when it
+/// slows the Borg, and a low-value spare loses to the lighter kit. The value
+/// reported is that objective; `optimal` is not claimed while the load costs
+/// anything (the dual ignores it).
+pub fn solve_load(groups: &[Group], limits: &Limits, gold_weight: i64, load: &crate::borg_town_carry::Load) -> Solution {
+    let free = Limits { weight: i64::MAX, ..*limits };
+    let base = solve_cash(groups, &free, gold_weight);
+    let cash = Cash { gold: limits.gold.max(0), weight: gold_weight.max(0) };
+    let gold = limits.gold.max(0);
+    let slot_limit = limits.pack_slots.max(0);
+    let objective = |chosen: &[usize]| -> (i64, i64) {
+        let (gross, c, _, w) = totals(groups, chosen);
+        let picks = chosen.iter().enumerate().flat_map(|(g, &o)| groups[g].options[o].picks.iter().copied());
+        let carried = load.cost(w, picks);
+        (gross - cash.loss(c) - carried, carried)
+    };
+    let improve = |mut chosen: Vec<usize>| -> Vec<usize> {
+        // Each change raises the objective strictly, so the loop ends.
+        loop {
+            let (now, _) = objective(&chosen);
+            let (_, c, s, _) = totals(groups, &chosen);
+            let mut pick: Option<(usize, usize, (i64, i64, i32))> = None;
+            for g in 0..chosen.len() {
+                let o = chosen[g];
+                let cur = &groups[g].options[o];
+                for (j, alt) in groups[g].options.iter().enumerate() {
+                    let (nc, ns) = (c - cur.cost + alt.cost, s - cur.slots + alt.slots);
+                    if j == o || nc > gold || ns > slot_limit { continue; }
+                    chosen[g] = j;
+                    let (next, _) = objective(&chosen);
+                    chosen[g] = o;
+                    let key = (next - now, -(alt.cost - cur.cost), -(alt.slots - cur.slots));
+                    if key.0 > 0 && pick.is_none_or(|(_, _, k)| key > k) { pick = Some((g, j, key)); }
+                }
+            }
+            let Some((g, j, _)) = pick else { break };
+            chosen[g] = j;
+        }
+        chosen
+    };
+    let from_cash = improve(base.chosen.clone());
+    let from_empty = improve(vec![0; groups.len()]);
+    let chosen = if objective(&from_empty).0 > objective(&from_cash).0 { from_empty } else { from_cash };
+    let (value, carried) = objective(&chosen);
+    let (_, cost, slots, weight) = totals(groups, &chosen);
+    Solution {
+        chosen,
+        value,
+        cost,
+        slots,
+        weight,
+        lambda: base.lambda,
+        bound: base.bound,
+        optimal: base.optimal && carried == 0 && value >= base.bound,
+        gold_exact: base.gold_exact,
+        slots_met: slots <= limits.pack_slots,
+        weight_met: true,
+        weight_repaired: false,
+    }
+}
+
 /// Build the groups from the stock, after the budget's urgent needs.
 ///
 /// * An option's Black Market copies may spend the configured percentage of

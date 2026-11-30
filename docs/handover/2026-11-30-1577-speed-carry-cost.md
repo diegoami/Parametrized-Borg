@@ -1,0 +1,87 @@
+## 2026-11-30: The weight a kit carries is priced by the speed it costs (#1577)
+
+**Asked.** The owner's revised policy (#1577): remove PBorg's hard weight limit
+on purchases and carried equipment; value carried weight by its effect on the
+Borg's durable speed, each point of slowness dearer than the one before; use
+the same cost to buy, withdraw from the Home, keep, store or discard; reward an
+unload by the reduction in that cost, counted once, scoring items together when
+only together they cross a speed band. The owner's answers to the analysis
+(issue comment of 2026-11-30): the curve reads absolute durable speed; the
+placeholders are a point worth 10 percent of the trip weight at or above speed
+110, twice the point above it for each point below 110; the departure weight
+buffer (`town_departure_free_weight`) is discarded; it ships on; one PR. The
+owner also had this session take over #1561 (#1556), and #1577 is built on its
+head (`e6ea7189`), because both change the dispositions and the step.
+
+**Found.** The engine (`player-calcs.c:2222-2229`) takes a speed point only for
+each full `BI_CARRY / 10` past `BI_CARRY / 2`, so the first point goes at
+`0.6 x BI_CARRY`. The allowance (`BI_CARRY / 2 - BI_WEIGHT`) refused weight that
+cost nothing: at `BI_CARRY` 1200, 12 lb. The #1573 Mage (Colannon +2, observed
+Fast +1, 12.4 lb past the allowance) is consistent with `BI_CARRY <= 1240`, one
+point lost; the save's Strength is not in the extract, so that is an inference.
+`BI_SPEED` includes timed haste, slowness and terror, the gorged -10 and the bat
+form, so durable speed has to be read without them. A try-on's value was the
+`borg_power` difference, which already charged the ware's weight (through
+`BI_SPEED` and the explicit encumbrance penalty); pricing the load again would
+have counted it twice. The hard limit sat in eleven places: the step's limits,
+the solver's weight repair, both shared-group builders, the dispositions'
+overweight and excess triggers, the Home withdrawals, `make_way`'s weight room,
+`shopping_weight_capacity` (with its callers: the executor, the Home upgrade
+take, spare gear, the gate reserve, the shadow caps), the live selector's
+weight room, the arrival unload and departure trim, the supply-surplus drop and
+the quiver trims.
+
+**Done.** One switch, `town_carry_speed_cost` (compiled 0, shipped 1, RULES 28),
+and its three curve settings (`_percent` 10, `_growth` 200, `_pivot` 110):
+
+- `borg_town_carry.rs` (new, ours): the engine's `slowness`, `weight_to_band`,
+  `temporary_speed`, `unloaded_speed`; `Carry` (the curve and the kit's
+  unloaded speed; `marginal`, `cost`, `load`, `delta`); `Load` (a basket's cost,
+  with what try-ons put on); `Kit` (the dispositions' rewards, `cuts`,
+  `best_cut`); `live`, `slowed`, `trim_shortfall`; and the `durable` scope.
+- The try-on (`borg_town_shadow::try_on`) measures power on the durable kit
+  without the load (`borg_trait`, `borg_power`, `borg_formulas` skip the
+  encumbrance, and `borg_trait` the temporary speed, inside the scope) and
+  records each ware's speed and weight-limit change (`TryOn::speed`, `carry`).
+- The step: no weight limit; `solve_load` subtracts the whole basket's load
+  from its value (improving the cash solution and an empty basket by
+  single-group changes, keeping the better); the group options carry no linear
+  weight charge, and a chain extends by gain less its own load.
+- The dispositions: a stack's copies are stored, sold or dropped when the speed
+  they regain beats what they lose (`speed_loss`: keep value less what they
+  are still worth at the Home), only the copies the band needs; then
+  `speed_group` sheds stacks together for a band none crosses alone; Home
+  withdrawals pay the speed they cost.
+- The live layer: no weight limit in the execution checks or the live
+  selector; the arrival unload lightens while the load costs speed and a supply
+  drop must regain a point for more than it loses; trims shed what regains the
+  next point; a Home spare only while it costs no point; `departure_room()`
+  keeps no weight; a departure note `# Town departure load: N speed lost to
+  weight (durable speed T unloaded)`.
+- The plan record: an optional `carry` row and six-field try-ons while the
+  policy is on; a record without them replays as before.
+
+**Checked.** CI's commands: `cargo fmt --check -p borg-reborn-rs`, `cargo clippy
+--workspace --all-targets -- -D warnings`, `cargo test --workspace --exclude
+borg-core`, `cargo test --release -p borg-core`;
+`scripts/check-param-citations.py`. New tests: the engine's penalty bounds, the
+unloaded speed without haste, the rising marginal cost, speed and Strength
+changing the price, a basket's try-on deltas, a record round trip; in the
+planner, the old allowance alone moving nothing, a removal winning only over a
+lesser loss and taking only the copies the band needs, two stacks going only
+together, withdrawals and purchases paying for the speed they cost (a valuable
+supply wins, a low-value ware loses), and a Strength try-on turning a refused
+purchase into a bought one. The smoke suite: see the PR.
+
+**Not checked.** No native case for the live layer with the switch on (the
+compiled default is 0, so unit tests run the live functions with it off): the
+executor, arrival unload, departure note and trims were checked by inspection
+and by the smoke suite only. No zoo measurement: the PR claims no improvement
+(RULES 14), and the curve's values are placeholders.
+
+**Left.** For the owner: the curve's values (a zoo comparison of the switch, and
+of the percent). The Home spare-gear rule (a spare only while it costs no
+point) is a simple rule, not the planner's value comparison; `borg_spare_gear`'s
+lighter-is-better ranking still reads the allowance (a ranking, not a veto).
+The dungeon is unchanged (`borg_junk`'s slowed drop, `borg_power`'s
+encumbrance for wear decisions), as is #1573's spare-equipment rule.
