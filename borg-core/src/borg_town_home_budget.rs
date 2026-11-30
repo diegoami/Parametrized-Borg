@@ -852,6 +852,12 @@ pub(crate) fn gear_fits(st: &BorgState) -> bool {
     gear < budget.gear
 }
 
+/// #1573 (review of #1578): whether `qty` copies of a gear piece fit the gear
+/// group at Home: they merge into a Home stack (no slot), or a slot is free.
+pub(crate) fn gear_room_for(st: &BorgState, item: &borg_item, qty: i32) -> bool {
+    !enabled() || st.store.shops[BORG_HOME].ware.iter().any(|w| home_merge(w, item, qty)) || gear_fits(st)
+}
+
 /// The inscription an object carries: what follows the `{` of its description.
 fn inscription(item: &borg_item) -> Vec<u8> {
     let desc: Vec<u8> = item.desc.iter().map(|&c| c as u8).take_while(|&c| c != 0).collect();

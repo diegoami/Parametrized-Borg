@@ -48,6 +48,17 @@ UPGRADE = [
     "item:14:3:1:-1:0:0:3:0:0:1",   # carried Leather Shield [8,+3]
 ]
 
+# Review of #1578 (P1): a full pack (23 stacks, list-tvals.h 25 scroll, 26
+# potion) and a stack of two Leather Shields [8,+3] that beat the worn Wicker
+# Shield [2,+0]: the plan cannot wear one while the stack would not leave its
+# slot.
+FULL_PACK = [
+    "item:14:1:1:8:0:0:0:0:0:1",
+    "item:14:3:2:-1:0:0:3:0:0:1",
+    *(f"item:25:{sval}:1:-1:0:0:0:0:0:1" for sval in (2, 3, 4, 5, 7, 8)),
+    *(f"item:26:{sval}:1:-1:0:0:0:0:0:1" for sval in range(1, 10)),
+]
+
 
 @unittest.skipUnless(GAME.is_file(), "test-junk-consumables build required")
 class TownUnloadSparesTest(unittest.TestCase):
@@ -111,6 +122,12 @@ class TownUnloadSparesTest(unittest.TestCase):
         for name in (r"Wicker Shield \[2,\+2\]", r"Robe \[2,\+0\]", r"Sling"):
             self.assertRegex(log, rf"You drop an? {name}[^\n]*\{{borg ignore surplus", name)
         self.assertRegex(log, r"You had an? [^\n]*Ring")
+
+    def test_a_full_pack_keeps_one_copy_of_an_upgrade(self):
+        # No Home gear slot either, so the extra copy is dropped, not stored.
+        log = self.first_visit(FULL_PACK, params={"BORG_PARAM_TOWN_HOME_GEAR_SLOTS": "0"})
+        self.assertIn("You are wearing a Leather Shield [8,+3]", log)
+        self.assertNotRegex(log, r"You drop 2 Leather Shields")
 
     def test_off_keeps_the_earlier_cleanup(self):
         log = self.first_visit(SPARES, unload=False)
