@@ -104,8 +104,14 @@ death, play the game again by seed without a window
 
 ## 3. The Borg's commands
 
-Ctrl-Z opens the prompt of the selected Borg. **PBorg** is selected when
-the game starts, and **B** switches to **CBorg** and back. Then:
+Ctrl-Z opens the prompt of the selected Borg. **PBorg**, the **Parametrized
+Borg** from Track P, is selected when the game starts. **B** switches to
+**CBorg**, Angband's upstream **C Borg**, and back.
+
+**RBorg** is the name for the **Reborn Borg** from Track R once that
+redesign is playable.
+
+From the prompt:
 
 - **z** starts the Borg. Any key stops it.
 - **?** lists the commands, which are mostly for looking at what the Borg
