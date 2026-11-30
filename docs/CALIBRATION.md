@@ -9595,7 +9595,7 @@ remain independent.
 |---|---|---|---|---|
 | `restock_healing` | 0 | flag | 0–1 | `borg_healing_restock.rs:182` |
 | `restock_healing_min_potions` | 2 | potions | 1–10 | `borg_healing_restock.rs:186` |
-| `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:134` |
+| `junk_keep_restock_potions` | 0 | flag | 0–1 | `borg_junk.rs:140` |
 | `restock_healing_repeat_turns` | 0 | game turns | 0–1000000 | `borg_healing_restock.rs:216` |
 
 #1593: the dungeon pack cleanups (`borg_drop_hole`, `borg_drop_slow`) used to
@@ -9606,8 +9606,10 @@ its slot. `junk_keep_restock_potions` makes both leave the potions the
 restock minimum counts on; the first pass of the full-pack cleanup then finds
 nothing and the second ranks every other stack, the ones `keep_in_dungeon`
 holds for town included. `restock_healing_repeat_turns` holds a return that
-repeats the last one too soon, with no new maximum depth, as after a failed
-visit, and notes `# Restock loop`. Not measured (RULES 14).
+comes too soon after the last visit that restocked (the phase turned from
+shopping to stocked), with no new maximum depth, as after a failed visit, and
+notes `# Restock loop`. A return cancelled in the dungeon or a visit that could
+not buy opens no window. Not measured (RULES 14).
 
 The additive `healing_potions` field in `trace-core.jsonl` counts the
 known healing potions observed before the Borg's decision. It is available
@@ -9789,7 +9791,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2732` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2742` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10422,7 +10424,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:876` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:882` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:843` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
@@ -10774,3 +10776,37 @@ yet.
 | `town_carry_speed_pivot` | 110 | 110 | speed | 0–199 | `borg_town_carry.rs:103` |
 
 [Handover](handover/2026-11-30-1577-speed-carry-cost.md)
+
+## Covered reserves are not held for town in the dungeon (#1597)
+
+`keep_in_dungeon` (#1241) holds for town, in the dungeon cleanups
+(`borg_drop_junk`, `borg_drop_hole`), the first pack stack of each reserve kind
+that has no copy at the Home. It compares kinds only, so a stack that another
+stack already covers was held too: in #1593's case it held fourteen stacks, and
+the full-pack cleanup's first pass had only the Cure Light Wounds potions left
+to score (#1596's handover).
+
+The owner's rule (2026-11-30: "apply the same logic of removing duplicates and
+leave staples") applies #1556's overlap test to that hold.
+`borg_town_home::released_reserves` takes the held stacks, least valuable first
+(`Model::loss_of`). It releases one when every capability it supplies is
+supplied by another occupied pack stack that can act now and is not itself
+released (`Model::covers`: a consumable or a ready staff or wand covers
+anything, a ready rod only a rod). So one cover always stays.
+
+A released stack is not dropped by force: the cleanup weighs it like any other
+stack. Never released:
+- artifacts;
+- unknown or uninspected stacks;
+- books;
+- exploration reserves;
+- protected trip supplies;
+- a stack supplying a short fundamental row.
+
+Shipped on as the owner's rule (RULES 28), not measured (RULES 14).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_release_covered_reserves` | 0 | 1 | flag | 0–1 | `borg_junk.rs:90` |
+
+[Handover](handover/2026-11-30-1593-restock-cleanup-loop.md)

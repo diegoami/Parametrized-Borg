@@ -2446,11 +2446,19 @@ borg_param_restock_healing_min_potions: 2
 # back to town for a third, again and again. Needs restock_healing.
 borg_param_junk_keep_restock_potions: 1
 # #1593: a return to town for a short healing reserve (not an empty one) that
-# starts within this many game turns of the previous one, with no new maximum
-# depth, is held (the restock waits for gold, as after a failed visit) and
+# starts within this many game turns of the last visit that restocked it, with
+# no new maximum depth, is held (the restock waits for gold, as after a failed visit) and
 # noted "# Restock loop". The loop of #1593 came round every 1500 to 2500 game
 # turns. 0 = no check. Needs restock_healing.
 borg_param_restock_healing_repeat_turns: 5000
+# #1597 (owner, 2026-11-30: "apply the same logic of removing duplicates and
+# leave staples"): the dungeon cleanups no longer hold for town a reserve stack
+# whose every capability another carried stack that can act now also supplies
+# (#1556's overlap rule), the least valuable first, so one cover stays: a Staff
+# of Cure Light Wounds beside the potions, a Rod of Curing beside a Staff of
+# Curing. Shipped on as the owner's rule (RULES 28), not measured; 0 = every
+# first-of-kind reserve stack is held for town as before.
+borg_param_junk_release_covered_reserves: 1
 borg_param_kit_restock: 0
 borg_param_kit_start_reserve: 0
 borg_param_kit_money_first: 0
