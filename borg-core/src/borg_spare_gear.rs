@@ -673,6 +673,22 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
     let ring = slot == pack + 3;
     let slots = if ring { slot - 1..=slot } else { slot..=slot };
     let capacity = if ring { 2 } else { 1 };
+    // borg-reborn-rs (review of #1583, P2): with the carry cost, a Home piece
+    // is offered when wearing it is worth more than the speed the kit then
+    // costs: the planner's own comparison (`Kit::worn_added` against the power
+    // need's value of its durable gain, `borg_town_carry::worn_effect`).
+    let home_pays: Vec<bool> = {
+        let ware: Vec<borg_item> = st.store.shops[crate::borg_store::BORG_HOME].ware.clone();
+        match crate::borg_town_carry::live(st) {
+            Some(kit) if include_home => ware.iter().map(|item| {
+                if item.iqty == 0 { return false; }
+                let (gain, wear) = crate::borg_town_carry::worn_effect(st, item, slot);
+                let value = crate::borg_town_utility::Utility::of(st, &[], false).power(gain);
+                value > kit.worn_added(0, i64::from(item.weight), wear)
+            }).collect(),
+            _ => vec![true; ware.len()],
+        }
+    };
     let choice = |(source, item): (GearLocation, borg_item)| {
         let observed = !can_rank(&item) && !visible_artifact_weapon(&item)
             && retained_cover(st, &item, source);
@@ -684,9 +700,7 @@ pub(crate) fn gear_plan(st: &mut BorgState, slot: usize, include_home: bool) -> 
             GearLocation::Home(index) => !crate::borg_town_live::retained_home_gear(st, index)
                 && !crate::borg_town_live::buy_rejected(st, crate::borg_store::BORG_HOME as i16, index)
                 && crate::borg_town_live::shopping_weight_capacity(st, item.weight) > 0
-                // borg-reborn-rs (#1577): with the carry cost, a spare from the
-                // Home only while its weight costs no speed point.
-                && crate::borg_town_carry::live(st).is_none_or(|kit| kit.added(0, i64::from(item.weight)) == 0),
+                && home_pays.get(index).copied().unwrap_or(true),
             _ => true,
         };
         GearChoice {

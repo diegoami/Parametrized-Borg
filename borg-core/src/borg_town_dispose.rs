@@ -112,6 +112,11 @@ pub struct KitItem {
     /// else. The capability model spreads a flask stack's refuelling bottles
     /// over the whole stack; the light reserve's floor counts real copies.
     pub fuel: i64,
+    /// borg-reborn-rs (review of #1583, P2): with the carry cost, a Home gear
+    /// row's change in the unloaded durable speed and the Strength modifier
+    /// when worn (`borg_town_carry::worn_effect`); recorded as the kit row's
+    /// fields 16 and 17 while the record has its `carry` row.
+    pub wear: [i32; 2],
 }
 
 /// What the dispositions free for the purchases (the second stage).
@@ -317,7 +322,7 @@ mod tests {
             unknown_flavour: false,
             just_bought: false,
             cursed_spare: false,
-            fuel: 0,
+            fuel: 0, wear: [0, 0],
         }
     }
 

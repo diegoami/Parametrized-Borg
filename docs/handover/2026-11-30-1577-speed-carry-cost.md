@@ -91,3 +91,39 @@ point) is a simple rule, not the planner's value comparison; `borg_spare_gear`'s
 lighter-is-better ranking still reads the allowance (a ranking, not a veto).
 The dungeon is unchanged (`borg_junk`'s slowed drop, `borg_power`'s
 encumbrance for wear decisions), as is #1573's spare-equipment rule.
+
+**Review of 6f0ab72b5** (owner-supplied, relayed on PR #1583, comment
+7266171678; one P1 and four P2), fixed here:
+
+- P1, a grouped unload dropped copies a floor kept: with one Home slot and two
+  stacks no shop buys, each with a copy reserved, `speed_group` stored one copy
+  of the first and dropped one of the second, which the executor drops whole.
+  The group now checks the quantity legal for the destination chosen: a drop
+  of a stack that is not fuel and has no buyer only of the whole stack, and
+  never of a part past a floor (`SpeedCandidate::drops_whole`); the single
+  stack's speed cut is kept rather than dropped split. Test:
+  `a_group_never_drops_past_a_floor` (it fails on the old rule).
+- P2, Home gear bypassed the speed price, and the gear organizer refused any
+  piece that cost a point before weighing it worn: both now compare the
+  durable gain of wearing it (the power need's value) with the carry cost of
+  the kit wearing it, its own speed and Strength change included
+  (`borg_town_carry::worn_effect`, `Kit::worn_added`; the kit row's `wear`,
+  recorded with the carry row). With the carry cost the kit's powers are
+  measured on the durable kit (`durable_scope` in `kit_of`), as try-ons are.
+  Test: `a_home_upgrade_pays_for_the_speed_it_costs` (it fails on the old
+  rule).
+- P2, the live selector could carry out half of a speed group: the step
+  reports the group (`StepOutput::speed_group`); the live adapter keeps all of
+  it or none, when a member is barred or the visit's Home moves cannot carry
+  its stores. The next solve prices what is left. Checked by inspection (the
+  adapter needs the engine); the test above checks the group is reported.
+- P2, a quiver trim could drop ammunition without regaining speed: with the
+  carry cost a stack dropped for weight must regain a point with its whole
+  weight for more than its ammunition loses (`carry_trim_pays`); one dropped
+  for a pack slot stands on that. By inspection (live only).
+- P2, several Strength items summed their weight-limit gains: try-ons now
+  record the Strength modifier, the carry row the current Strength and its
+  modifiers, and the limit is the stat's through `borg_trait::carry_limit`
+  (`modify_stat_value`, then the table). Test:
+  `strength_items_combine_through_the_stat` (18/40 with two +1: 3000, not
+  3200).

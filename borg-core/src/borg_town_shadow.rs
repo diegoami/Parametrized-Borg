@@ -182,7 +182,9 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
     if durable { notice(st); }
     let base = power(st, false);
     let base_light = power(st, true);
-    let (base_speed, base_carry) = (st.borg.tr(crate::borg_headers::borg_trait_h::BI_SPEED), st.borg.tr(crate::borg_headers::borg_trait_h::BI_CARRY));
+    // Review of #1583 (P2): the Strength modifier, not the limit, so that
+    // several Strength items combine through the stat.
+    let (base_speed, base_strength) = (st.borg.tr(crate::borg_headers::borg_trait_h::BI_SPEED), st.borg.tr(crate::borg_headers::borg_trait_h::BI_ASTR));
     let mut tryon = Vec::new();
     let mut slots = Vec::new();
     for (i, eq) in wearables {
@@ -196,9 +198,9 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
         let (p, before) = if u32::from(ware.tval) == TV_LIGHT {
             (power(st, true), base_light)
         } else { (power(st, false), base) };
-        let (speed, carry) = if durable {
+        let (speed, strength) = if durable {
             (st.borg.tr(crate::borg_headers::borg_trait_h::BI_SPEED) - base_speed,
-                st.borg.tr(crate::borg_headers::borg_trait_h::BI_CARRY) - base_carry)
+                st.borg.tr(crate::borg_headers::borg_trait_h::BI_ASTR) - base_strength)
         } else { (0, 0) };
         st.items.items[eq] = items[eq];
         st.items.items[hole] = items[hole];
@@ -213,7 +215,7 @@ fn try_on(st: &mut BorgState, stock: &Stock) -> (Vec<TryOn>, Vec<(usize, i32)>) 
         {
             i64::from(lantern_preference)
         } else { 0 };
-        tryon.push(TryOn { shop: c.shop, slot: c.slot, eq_slot: (eq - wield) as u8, value: p - before + lantern_bonus, speed, carry });
+        tryon.push(TryOn { shop: c.shop, slot: c.slot, eq_slot: (eq - wield) as u8, value: p - before + lantern_bonus, speed, strength });
         slots.push((i, i32::from(worn.iqty != 0)));
     }
 
@@ -435,7 +437,7 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
             just_bought,
             // borg-reborn-rs (#1151)
             cursed_spare: place == Place::Pack && it.cursed,
-            fuel: fuel_per_copy(it),
+            fuel: fuel_per_copy(it), wear: [0, 0],
         }
     };
 
@@ -447,26 +449,38 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
     let buffer = st.prepared.buffer.clone();
     let do_spell = st.think.do_spell;
     let hole = usize::try_from(crate::borg_inventory::borg_first_empty_inventory_slot(st)).ok();
+    // borg-reborn-rs (review of #1583, P2): with the carry cost, every power
+    // the kit reads is measured on the durable kit without its load (as a
+    // try-on's), so that the carry cost prices the load once.
+    let carry_on = crate::borg_town_carry::enabled();
+    let _durable = crate::borg_town_carry::durable_scope(carry_on);
+    if carry_on { crate::borg_trait::borg_notice(st, true); }
     let base = i64::from(crate::borg_power::borg_power(st));
     let base_light = i64::from(crate::borg_power::borg_power_equipment(st));
     let light_slot = pack_end + 5;
 
-    let worn_gain = |st: &mut BorgState, it: &borg_item| -> i64 {
+    // Review of #1583 (P2): with the carry cost, also what wearing it changes
+    // in the unloaded speed and the Strength modifier (`KitItem::wear`).
+    let worn_effect = |st: &mut BorgState, it: &borg_item| -> (i64, [i32; 2]) {
         if !home_policy || it.cursed || !it.ident {
-            return 0;
+            return (0, [0, 0]);
         }
-        let Some(slot) = borg_town_home::gear_slot(it) else { return 0; };
+        let Some(slot) = borg_town_home::gear_slot(it) else { return (0, [0, 0]); };
         let worn = st.items.items[slot];
         if worn.one_ring || engine::flag_has(&worn.flags, crate::headers::list_object_flags_h::OF_STICKY as i32) {
-            return 0;
+            return (0, [0, 0]);
         }
+        use crate::borg_headers::borg_trait_h::{BI_ASTR, BI_SPEED};
+        let before = [st.borg.tr(BI_SPEED), st.borg.tr(BI_ASTR)];
         st.items.items[slot] = *it;
         crate::borg_trait::borg_notice(st, true);
         let gain = i64::from(crate::borg_power::borg_power_equipment(st)) - base_light;
+        let wear = if carry_on { [st.borg.tr(BI_SPEED) - before[0], st.borg.tr(BI_ASTR) - before[1]] } else { [0, 0] };
         st.items.items[slot] = worn;
         crate::borg_trait::borg_notice(st, true);
-        gain
+        (gain, wear)
     };
+    let worn_gain = |st: &mut BorgState, it: &borg_item| worn_effect(st, it).0;
 
     let mut kit = Vec::new();
     for (slot, &it) in items.iter().enumerate().take(pack_end) {
@@ -520,9 +534,10 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
             None => 0,
         } };
         crate::borg_trait::borg_notice(st, true);
-        let equipped_gain = worn_gain(st, it);
+        let (equipped_gain, wear) = worn_effect(st, it);
         let gear = home_policy && borg_town_home::gear_slot(it).is_some();
-        kit.push(fact(st, it, Place::Home, slot, if gear { equipped_gain } else { gain }, equipped_gain));
+        let row = fact(st, it, Place::Home, slot, if gear { equipped_gain } else { gain }, equipped_gain);
+        kit.push(KitItem { wear: if gear { wear } else { [0, 0] }, ..row });
     }
 
     reserve_books(&mut kit);
@@ -1007,6 +1022,17 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
             if disposal_barred || source_barred || unsellable || take_moves > remaining {
                 chosen_from.dispositions[pair.disposal] = Disposition::Keep;
                 if let WaySource::Home(j) = pair.source { chosen_from.dispositions[j] = Disposition::Keep; }
+            }
+        }
+        // borg-reborn-rs (review of #1583, P2): stacks shed together for speed
+        // regain it only together: all of them, or none, when a member is barred
+        // or the visit's Home moves cannot carry every store among them (each a
+        // move). The next solve prices what is left afresh.
+        if !out.speed_group.is_empty() {
+            let barred = out.speed_group.iter().any(|&i| chosen_from.dispositions.get(i) == Some(&Disposition::Keep));
+            let stores = out.speed_group.iter().filter(|&&i| chosen_from.dispositions.get(i) == Some(&Disposition::Store)).count();
+            if barred || stores > crate::borg_town_home_budget::moves_remaining(st) {
+                for &i in &out.speed_group { if let Some(d) = chosen_from.dispositions.get_mut(i) { *d = Disposition::Keep; } }
             }
         }
         {

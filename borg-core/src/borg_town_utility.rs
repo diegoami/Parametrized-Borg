@@ -111,6 +111,9 @@ pub struct Utility {
     pub(crate) made_way: Vec<usize>,
     /// borg-reborn-rs (#1556, re-review of 6870cb44, P1): the exchange behind it.
     pub(crate) way_pair: Option<WayPair>,
+    /// borg-reborn-rs (review of #1583, P2): the kit rows `speed_group` shed
+    /// together; the live adapter carries out all of them or none.
+    pub(crate) speed_group: Vec<usize>,
 }
 impl Utility {
     pub fn of(st: &BorgState, kit: &[KitItem], cure_spell: bool) -> Self {
@@ -160,7 +163,7 @@ impl Utility {
             space_weight: i64::from(st.cfg(BORG_TOWN_W_SPACE)).max(0),
             gold_weight: i64::from(st.cfg(BORG_TOWN_W_GOLD)).max(0) * UNIT,
             recall_reserve: i64::from(crate::params::value(crate::params::Param::town_recall_reserve)).max(0),
-            made_way: Vec::new(), way_pair: None }
+            made_way: Vec::new(), way_pair: None, speed_group: Vec::new() }
     }
 
     pub fn total(&self, need: Need, amount: i64) -> i64 {
@@ -1007,6 +1010,11 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
         let unsplittable = action == Disposition::Drop && partial && (reserve > 0 || book_floor > 0 || gate_floor > 0)
             && it.fuel <= 0 && restore_keep <= 0 && !capped && !input.departure;
         let action = if unsplittable { Disposition::Keep } else { action };
+        // Review of #1583 (P1): a speed cut dropped from a stack the executor
+        // cannot split (not fuel) would drop it whole: none, then.
+        let split_drop = kit_load.is_some() && action == Disposition::Drop && it.fuel <= 0 && !worthless
+            && pays.is_some_and(|(n, _, _)| n < whole.qty);
+        let action = if split_drop { Disposition::Keep } else { action };
         out[i] = action;
         // Review of #1155: what goes only because the pack is over its
         // allowance is the copies that cover the deficit, not all past the
@@ -1035,7 +1043,7 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
             && (storable && home_free > 0 || it.sell_shop >= 0 || it.fuel > 0 || it.qty == whole.qty)
         {
             speed_pool.push(SpeedCandidate { index: i, part: *it, storable: storable && home_free > 0,
-                whole_only: !(storable && home_free > 0) && it.sell_shop < 0 && it.fuel <= 0, home_cost });
+                whole_qty: whole.qty, home_cost });
         }
         if action != Disposition::Keep {
             // #1577: a trimmed stack splits too.
@@ -1125,12 +1133,17 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
             u.reserve(n, h) - u.reserve(n, (h - units).max(0))
         }), |m| -m.reserve(it, -1, u.home_discount)) + u.power(it.power) * u.home_discount / UNIT;
         let opening = i32::from(withdrawal.map_or(!it.joins_pack || input.revision < 9, |(qty, merge)| qty > merge));
-        // #1577: with the carry cost, the speed its weight costs.
-        let cost = burden(u.space_weight, opening, if kit_load.is_some() { 0 } else { weight }, slots, carry)
-            + kit_load.map_or(0, |k| k.added(freed.weight, weight));
+        // #1577: with the carry cost, the speed its weight costs; review of
+        // #1583 (P2): a gear row worn, with its speed and Strength change.
+        let carried = kit_load.map_or(0, |k| if it.home_role.gear() { k.worn_added(freed.weight, weight, it.wear) }
+            else { k.added(freed.weight, weight) });
+        let cost = burden(u.space_weight, opening, if kit_load.is_some() { 0 } else { weight }, slots, carry) + carried;
         // borg-reborn-rs (#859): a withdrawal leaves the departure room free.
         let whole = it.qty == input.kit[i].qty;
-        let wearable_upgrade = it.home_role.gear() && it.power > 0;
+        // Review of #1583 (P2): with the carry cost an upgrade is taken only
+        // when wearing it is worth more than the speed the kit then costs.
+        let wearable_upgrade = it.home_role.gear() && it.power > 0
+            && (kit_load.is_none() || u.power(it.power) > carried);
         // #1556: the slot held for a short fundamental supply is not refilled
         // from the Home, unless by a stack of that supply.
         let way_source = !way.is_empty() && u.capability.as_ref()
@@ -1215,9 +1228,16 @@ struct SpeedCandidate {
     part: KitItem,
     /// It may go to the Home (a free slot at the time).
     storable: bool,
-    /// Dropped, it goes whole (no shop buys it, not fuel).
-    whole_only: bool,
+    /// The whole stack's copies: a drop no shop takes, of a stack that is
+    /// not fuel, goes whole (`execute_outside`), so it is legal only when
+    /// `part` is the whole stack (review of #1583, P1).
+    whole_qty: i32,
     home_cost: i64,
+}
+
+impl SpeedCandidate {
+    /// Not stored, it is dropped whole (no shop buys it, not fuel).
+    fn drops_whole(&self, store: bool) -> bool { !store && self.part.sell_shop < 0 && self.part.fuel <= 0 }
 }
 
 /// borg-reborn-rs (#1577, owner: "score groups of items together when
@@ -1252,8 +1272,10 @@ fn speed_group(input: &StepInput, u: &mut Utility, kit: &crate::borg_town_carry:
                 let (n, s) = take[j];
                 if n >= c.part.qty { continue; }
                 let store = if n > 0 { s } else { c.storable && stored < stores };
-                if !store && c.whole_only && n > 0 { continue; }
-                let next = if !store && c.whole_only { c.part.qty } else { n + 1 };
+                // Review of #1583 (P1): the legal quantity for the destination
+                // chosen: a whole drop only of a whole stack, never past a floor.
+                if c.drops_whole(store) && (n > 0 || c.part.qty < c.whole_qty) { continue; }
+                let next = if c.drops_whole(store) { c.part.qty } else { n + 1 };
                 let w = i64::from(c.part.weight.max(0)) * i64::from(next - n);
                 if w <= 0 { continue; }
                 let more = loss(c, next, store) - loss(c, n, store);
@@ -1272,7 +1294,7 @@ fn speed_group(input: &StepInput, u: &mut Utility, kit: &crate::borg_town_carry:
             let w = i64::from(c.part.weight.max(0));
             while take[j].0 > 0 && w > 0 {
                 let (n, s) = take[j];
-                let back = if !s && c.whole_only { n } else { 1 };
+                let back = if c.drops_whole(s) { n } else { 1 };
                 if removed - w * i64::from(back) < need { break; }
                 removed -= w * i64::from(back);
                 take[j] = (n - back, s);
@@ -1285,6 +1307,7 @@ fn speed_group(input: &StepInput, u: &mut Utility, kit: &crate::borg_town_carry:
         }
     }
     let Some((_, take)) = best else { return };
+    u.speed_group = pool.iter().zip(&take).filter(|(_, &(n, _))| n > 0).map(|(c, _)| c.index).collect();
     for (c, &(n, store)) in pool.iter().zip(&take) {
         if n <= 0 { continue; }
         let whole = &input.kit[c.index];
@@ -1681,7 +1704,7 @@ mod tests {
 
     fn recall(place: Place) -> KitItem {
         KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place, slot: 0, kind: 42, qty: 1, weight: 5, need: index(Need::Trip) as i8,
-            reduction: UNIT, serves: 0, power: 0, proceeds: 0, sell_shop: 4, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0 }
+            reduction: UNIT, serves: 0, power: 0, proceeds: 0, sell_shop: 4, unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0] }
     }
 
     #[test]
@@ -3363,7 +3386,7 @@ mod make_way_tests {
         KitItem { home_role: Role::Device, home_room: None, protect_disposal: false, keep_last_book: false, gate_reserve: None,
             home_unwanted: false, home_limited: false, joins_pack: false, place: Place::Pack, slot, kind, qty: 1, weight: 15,
             need: -1, reduction: 0, serves: 0, power: 0, proceeds: 0, sell_shop: 5, unknown: false, unknown_flavour: false,
-            just_bought: false, cursed_spare: false, fuel: 0 }
+            just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0] }
     }
 
     fn ware(shop: u8, slot: u8, kind: u32, price: i32) -> Candidate {
@@ -3801,7 +3824,8 @@ mod carry_tests {
         st
     }
 
-    fn carry(unit: i64) -> Option<Carry> { Some(Carry { unit, growth: 200, pivot: 110, top: 110 }) }
+    /// Strength 18/00: C = 2000.
+    fn carry(unit: i64) -> Option<Carry> { Some(Carry { unit, growth: 200, pivot: 110, top: 110, strength: 18, strength_add: 0 }) }
 
     fn input<'a>(kit: &'a [KitItem], traits: &'a [i32], carry: Option<Carry>) -> StepInput<'a> {
         StepInput { carry, departure: false, shop_overloaded: false, storing: None, revision: 7, capability: None, utility: true,
@@ -3821,7 +3845,7 @@ mod carry_tests {
         KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false,
             home_unwanted: false, home_limited: false, joins_pack: false, place: Place::Pack, slot, kind, qty, weight,
             need: -1, reduction: 0, serves: 0, power: 50_000, proceeds: 0, sell_shop: 4,
-            unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0 }
+            unknown: false, unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0] }
     }
 
     fn storing() -> Storing { Storing { only_overweight: true, ..Storing::default() } }
@@ -3875,6 +3899,52 @@ mod carry_tests {
         assert_eq!(shed(&[a, b], 1215, 1), [Disposition::Keep, Disposition::Keep], "not for a cheap point");
     }
 
+    /// Review of #1583 (P1): one Home slot, two stacks no shop buys, each with
+    /// a copy reserved. Together their spare copies regain a point; with the
+    /// Home holding one, the other could only be dropped, and the executor
+    /// drops a stack it cannot split whole, past its reserve. No such drop.
+    #[test]
+    fn a_group_never_drops_past_a_floor() {
+        let reserved = |slot: u8, kind: u32| KitItem { gate_reserve: Some(1), sell_shop: -1, ..stack(slot, kind, 2, 10) };
+        let kit = [reserved(0, 50), reserved(1, 51)];
+        let st = state(1215);
+        let t = traits(1215);
+        let mut inp = input(&kit, &t, carry(1_000_000 * UNIT));
+        inp.home_slots = 1;
+        let mut u = Utility::of(&st, &kit, false);
+        let (out, _, copies) = dispositions_by(&inp, &mut u, &st, storing());
+        assert!(!out.contains(&Disposition::Drop), "{out:?} {copies:?}");
+        // With a shop for both, the copies past the reserve are sold together.
+        let sold = [KitItem { sell_shop: 4, ..kit[0] }, KitItem { sell_shop: 4, ..kit[1] }];
+        let mut inp = input(&sold, &t, carry(1_000_000 * UNIT));
+        inp.home_slots = 0;
+        let mut u = Utility::of(&st, &sold, false);
+        let (out, freed, copies) = dispositions_by(&inp, &mut u, &st, storing());
+        assert!(out.iter().all(|d| *d == Disposition::Sell), "{out:?}");
+        assert_eq!((freed.weight, copies), (20, vec![1, 1]), "one copy of each, the reserves kept");
+        assert_eq!(u.speed_group, vec![0, 1], "shed together: the live adapter keeps both or neither");
+    }
+
+    /// Review of #1583 (P2): a Home gear upgrade pays for the speed the kit
+    /// wearing it costs, its own speed and Strength included; no short cut.
+    #[test]
+    fn a_home_upgrade_pays_for_the_speed_it_costs() {
+        let gear = KitItem { place: Place::Home, home_role: crate::borg_town_home::Role::Gear, power: 500, ..stack(0, 60, 1, 20) };
+        let st = state(1190);
+        let gain = Utility::of(&st, &[], false).power(500);
+        assert!(gain > 0);
+        // 1190 + 20 = 1210: one point, at 109 twice the unit.
+        assert_eq!(shed(&[gear], 1190, gain), [Disposition::Keep], "the point is dearer than the gain");
+        assert_eq!(shed(&[gear], 1190, gain / 4), [Disposition::Take], "a cheap point");
+        // Worn with +3 Strength (18/30, C 2600) the same load costs nothing.
+        let strong = KitItem { wear: [0, 3], ..gear };
+        assert_eq!(shed(&[strong], 1190, gain), [Disposition::Take], "its Strength carries it");
+        // Worn with +2 speed the point is lost at 111, for the unit alone.
+        let fast = KitItem { wear: [2, 0], ..gear };
+        assert_eq!(shed(&[fast], 1190, gain * 2 / 3), [Disposition::Take], "its speed makes the point cheap");
+        assert_eq!(shed(&[gear], 1190, gain * 2 / 3), [Disposition::Keep]);
+    }
+
     /// A Home withdrawal past the old allowance is not refused for weight; one
     /// that would cost a point dearer than its gain is.
     #[test]
@@ -3893,7 +3963,7 @@ mod carry_tests {
         let wear = |strength: i32, value: i64| {
             let candidates = vec![Candidate { shop: 2, slot: 0, kind: 300, tval: 1, sval: 0, price: 20, qty: 1, weight: 20,
                 slots_cost: 0, stack_count: 0, class: 0 }];
-            let tryon = [TryOn { shop: 2, slot: 0, eq_slot: 7, value, speed: 0, carry: strength }];
+            let tryon = [TryOn { shop: 2, slot: 0, eq_slot: 7, value, speed: 0, strength }];
             let t = traits(1190);
             let mut inp = input(&[], &t, carry(1_000_000 * UNIT));
             inp.candidates = candidates;
@@ -3901,8 +3971,8 @@ mod carry_tests {
             step(&inp).solution.chosen.iter().filter(|&&o| o != 0).count()
         };
         assert_eq!(wear(0, 100_000), 0, "1210 of 2000 costs a dear point");
-        // C 2300: the first point at 1380.
-        assert_eq!(wear(300, 100_000), 1, "worn with +3 Strength it costs none");
+        // Strength 18/30: C 2600, the first point at 1560.
+        assert_eq!(wear(3, 100_000), 1, "worn with +3 Strength it costs none");
     }
 
     fn buy(weight: i32, unit: Option<i64>, reduction: i64) -> usize {

@@ -2032,7 +2032,7 @@ object with less value at home, untile they are not overcarrying again".
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:363` |
+| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:366` |
 
 ## No detection prayer by panel at low level (#685)
 
@@ -6925,7 +6925,7 @@ Word of Recall, weight 5).
 | `town_departure_free_weight` | 0 | tenths of a pound | 0–10000 | `borg_town_utility.rs:323` |
 | `town_departure_free_slots` | 0 | slots | 0–23 | `borg_town_utility.rs:324` |
 | `town_store_keep_min` | 0 | copies | 0–99 | `borg_town_utility.rs:365` |
-| `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:293` |
+| `town_recall_urgent` | 0 | flag | 0–1 | `borg_town_utility.rs:296` |
 | `town_recall_curve_scale_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:1511` |
 
 ## Word of Recall on shallow trips (#984)
@@ -6964,7 +6964,7 @@ switches below are off by default, which reproduces today's play.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:292` |
+| `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:295` |
 | `caution_recall_dl1_hold_up` | 0 | flag | 0–1 | `borg_caution.rs:9325` |
 
 ## Town Word of Recall destination (#1281)
@@ -9318,7 +9318,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1472` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1340` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1366` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9383,7 +9383,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1544` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1562` |
 
 ### Spare lanterns (#1413)
 
@@ -10190,7 +10190,7 @@ weaker digger, a worn combat weapon).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1072` |
+| `digger_keep_best` | 0 | flag | 0–1 | `borg_spare_gear.rs:1086` |
 
 [Handover](handover/2026-11-28-1464-one-digger.md)
 
@@ -10328,7 +10328,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:863` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:816` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:832` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10543,7 +10543,7 @@ hypothesis: no zoo comparison yet.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_overlap_make_way` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:332` |
+| `town_overlap_make_way` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:335` |
 
 [Handover](handover/2026-11-29-1556-overlap-slots.md)
 
@@ -10591,8 +10591,8 @@ yet.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:222` |
-| `town_carry_speed_percent` | 10 | 10 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:101` |
+| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:248` |
+| `town_carry_speed_percent` | 10 | 10 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
 | `town_carry_speed_growth` | 200 | 200 | percent | 100–10000 | `borg_town_carry.rs:102` |
 | `town_carry_speed_pivot` | 110 | 110 | speed | 0–199 | `borg_town_carry.rs:103` |
 

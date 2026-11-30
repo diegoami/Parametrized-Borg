@@ -808,7 +808,23 @@ fn enchanted_quiver_trim(st: &BorgState, required_weight: i64) -> Option<TownAct
     let shortfall = if crate::borg_town_carry::enabled() { crate::borg_town_carry::trim_shortfall(st) }
         else { room.weight + required_weight - crate::borg_town_budget::Facts::of(st).allowance() };
     let need_slot = crate::engine::pack_slots_free() < room.slots.max(1);
-    crate::borg_junk::town_enchanted_quiver_surplus(st, shortfall, need_slot).map(|slot| quiver_drop(st, slot))
+    crate::borg_junk::town_enchanted_quiver_surplus(st, shortfall, need_slot)
+        .filter(|&slot| carry_trim_pays(st, slot, need_slot))
+        .map(|slot| quiver_drop(st, slot))
+}
+
+/// borg-reborn-rs (#1577, review of #1583, P2): with the carry cost, a quiver
+/// stack dropped for weight must regain a speed point (its whole weight
+/// reaching the band) for more than its ammunition loses
+/// (`Model::removal_loss` a copy); one dropped for a pack slot (`for_slot`)
+/// stands on that alone.
+fn carry_trim_pays(st: &BorgState, slot: usize, for_slot: bool) -> bool {
+    let Some(kit) = crate::borg_town_carry::live(st) else { return true };
+    if for_slot { return true; }
+    let item = &st.items.items[slot];
+    let weight = i64::from(item.iqty) * i64::from(item.weight);
+    let loss = crate::borg_town_capability::carried_supplies(st).removal_loss(slot).saturating_mul(i64::from(item.iqty));
+    kit.reward(0, weight) > loss
 }
 
 /// #1473: `town_arrival_planned_disposals`.
@@ -1225,7 +1241,9 @@ fn choose_plan(st: &mut BorgState) -> bool {
         let carry_short = crate::borg_town_carry::enabled().then(|| crate::borg_town_carry::trim_shortfall(st));
         let plain = if reserve > 0 && carry_short.map_or(allowance < required, |short| short > 0) {
             let shortfall = carry_short.unwrap_or(crate::borg_town_utility::departure_room().weight + required - allowance);
-            crate::borg_junk::town_quiver_surplus(st, reserve, shortfall).map(|slot| quiver_drop(st, slot))
+            crate::borg_junk::town_quiver_surplus(st, reserve, shortfall)
+                .filter(|&slot| carry_trim_pays(st, slot, false))
+                .map(|slot| quiver_drop(st, slot))
         } else { None };
         plain.or_else(|| enchanted_quiver_trim(st, required))
     } else { None };

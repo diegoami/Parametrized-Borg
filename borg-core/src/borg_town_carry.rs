@@ -87,6 +87,12 @@ pub(crate) struct Carry {
     pub(crate) pivot: i32,
     /// The kit's unloaded durable speed ([`unloaded_speed`]).
     pub(crate) top: i32,
+    /// Review of #1583 (P2): the current Strength and its modifiers
+    /// (`borg_trait::strength_parts`), so the weight limit of a kit with
+    /// several Strength items is the stat's, capped by the table, not the sum
+    /// of their gains. 0 when unknown: the limit is then the kit's own.
+    pub(crate) strength: i32,
+    pub(crate) strength_add: i32,
 }
 
 impl Carry {
@@ -97,7 +103,10 @@ impl Carry {
         if !enabled() { return None; }
         let weight = i64::from(st.borg.tr(BI_WEIGHT));
         let carry = i64::from(st.borg.tr(BI_CARRY));
+        let (strength, strength_add) = crate::borg_trait::strength_parts(st);
         Some(Carry {
+            strength,
+            strength_add,
             unit: trip_weight.max(0).saturating_mul(i64::from(param(Param::town_carry_speed_percent))) / 100,
             growth: i64::from(param(Param::town_carry_speed_growth)),
             pivot: param(Param::town_carry_speed_pivot),
@@ -135,12 +144,20 @@ impl Carry {
         self.load(after, carry) - self.load(before, carry)
     }
 
-    pub(crate) fn to_array(self) -> [i64; 4] {
-        [self.unit, self.growth, i64::from(self.pivot), i64::from(self.top)]
+    /// The weight limit with `more` Strength modifier points than now, or
+    /// `limit` (the kit's own) when the Strength is not known.
+    pub(crate) fn limit_with(&self, limit: i64, more: i32) -> i64 {
+        if self.strength <= 0 { return limit; }
+        if more == 0 { return limit; }
+        i64::from(crate::borg_trait::carry_limit(self.strength, self.strength_add.saturating_add(more)))
     }
 
-    pub(crate) fn from_array(a: [i64; 4]) -> Self {
-        Carry { unit: a[0], growth: a[1], pivot: a[2] as i32, top: a[3] as i32 }
+    pub(crate) fn to_array(self) -> [i64; 6] {
+        [self.unit, self.growth, i64::from(self.pivot), i64::from(self.top), i64::from(self.strength), i64::from(self.strength_add)]
+    }
+
+    pub(crate) fn from_array(a: [i64; 6]) -> Self {
+        Carry { unit: a[0], growth: a[1], pivot: a[2] as i32, top: a[3] as i32, strength: a[4] as i32, strength_add: a[5] as i32 }
     }
 }
 
@@ -166,6 +183,15 @@ impl Kit {
     /// What taking `weight` more on costs after the moves so far.
     pub(crate) fn added(&self, freed: i64, weight: i64) -> i64 {
         self.carry.delta(self.limit, self.now(freed), self.now(freed) + weight.max(0))
+    }
+
+    /// Review of #1583 (P2): what taking on a piece of `weight` and wearing
+    /// it costs, its unloaded speed and Strength change `wear` included
+    /// ([`worn_effect`]); negative when wearing it regains speed.
+    pub(crate) fn worn_added(&self, freed: i64, weight: i64, wear: [i32; 2]) -> i64 {
+        let limit = self.carry.limit_with(self.limit, wear[1]).max(1);
+        let after = self.carry.cost(self.carry.top + wear[0], slowness(self.now(freed) + weight.max(0), limit));
+        after - self.carry.load(self.now(freed), self.limit)
     }
 
     /// The fewest copies, at `each` tenths of a pound, of at most `most` whose
@@ -231,6 +257,42 @@ thread_local! {
 /// power a ware adds does not count the load the carry cost already prices.
 pub(crate) fn durable() -> bool { DURABLE.with(std::cell::Cell::get) }
 
+/// Review of #1583 (P2): what wearing `item` in the equipment `slot` does on
+/// the durable kit: the equipment power it adds (`borg_power_equipment`),
+/// and its change in the unloaded speed and the Strength modifier. The
+/// state is put back by assignment, as a try-on's.
+pub(crate) fn worn_effect(st: &mut BorgState, item: &crate::borg_headers::borg_item_h::borg_item, slot: usize) -> (i64, [i32; 2]) {
+    use crate::borg_headers::borg_trait_h::BI_ASTR;
+    let (borg, traits, swap, items) = (st.borg.clone(), st.traits.clone(), st.trait_swap.clone(), st.items.items.clone());
+    let (buffer, readiness, do_spell) = (st.prepared.buffer.clone(), st.prepared.readiness(), st.think.do_spell);
+    let measure = |st: &mut BorgState| with_durable(|| {
+        crate::borg_trait::borg_notice(st, true);
+        (i64::from(crate::borg_power::borg_power_equipment(st)), st.borg.tr(BI_SPEED), st.borg.tr(BI_ASTR))
+    });
+    let (p0, s0, a0) = measure(st);
+    if let Some(worn) = st.items.items.get_mut(slot) { *worn = crate::borg_headers::borg_item_h::borg_item { iqty: 1, ..*item }; }
+    let (p1, s1, a1) = measure(st);
+    st.borg = borg;
+    st.traits = traits;
+    st.trait_swap = swap;
+    st.items.items = items;
+    st.prepared.buffer = buffer;
+    st.prepared.set_readiness(readiness);
+    st.think.do_spell = do_spell;
+    (p1 - p0, [s1 - s0, a1 - a0])
+}
+
+/// Review of #1583 (P2): [`durable`] set while the guard lives, when `on`.
+pub(crate) struct DurableScope(bool);
+
+pub(crate) fn durable_scope(on: bool) -> DurableScope {
+    DurableScope(DURABLE.with(|d| d.replace(on || d.get())))
+}
+
+impl Drop for DurableScope {
+    fn drop(&mut self) { DURABLE.with(|d| d.set(self.0)); }
+}
+
 /// Run `f` with [`durable`] set.
 pub(crate) fn with_durable<R>(f: impl FnOnce() -> R) -> R {
     let was = DURABLE.with(|d| d.replace(true));
@@ -241,12 +303,13 @@ pub(crate) fn with_durable<R>(f: impl FnOnce() -> R) -> R {
 
 /// The kit a solve prices the purchases against: the weight the dispositions
 /// leave, the weight limit, and what each candidate a try-on measured changes
-/// in the unloaded speed and the limit (`TryOn::speed`, `TryOn::carry`).
+/// in the unloaded speed and the Strength modifier (`TryOn::speed`,
+/// `TryOn::strength`).
 pub(crate) struct Load<'a> {
     pub(crate) carry: Carry,
     pub(crate) weight: i64,
     pub(crate) limit: i64,
-    /// Per candidate index: (unloaded speed change, weight limit change).
+    /// Per candidate index: (unloaded speed change, Strength modifier change).
     pub(crate) wear: &'a [(i32, i32)],
 }
 
@@ -256,12 +319,13 @@ impl Load<'_> {
     /// put on. A Strength item raises the limit and a speed item lifts where
     /// the points are lost.
     pub(crate) fn cost(&self, weight: i64, picks: impl Iterator<Item = (usize, i32)>) -> i64 {
-        let (speed, limit) = picks.fold((0i32, 0i32), |(s, c), (i, copies)| {
+        let (speed, strength) = picks.fold((0i32, 0i32), |(s, c), (i, copies)| {
             let (ds, dc) = self.wear.get(i).copied().unwrap_or((0, 0));
             if copies > 0 { (s.saturating_add(ds), c.saturating_add(dc)) } else { (s, c) }
         });
         let before = self.carry.load(self.weight, self.limit);
-        let limit = (self.limit + i64::from(limit)).max(1);
+        // Review of #1583 (P2): the modifiers combine through the stat.
+        let limit = self.carry.limit_with(self.limit, strength).max(1);
         let after = self.carry.cost(self.carry.top + speed, slowness(self.weight + weight, limit));
         after - before
     }
@@ -271,7 +335,7 @@ impl Load<'_> {
 mod tests {
     use super::*;
 
-    fn carry() -> Carry { Carry { unit: 100, growth: 200, pivot: 110, top: 112 } }
+    fn carry() -> Carry { Carry { unit: 100, growth: 200, pivot: 110, top: 112, strength: 0, strength_add: 0 } }
 
     /// player-calcs.c:2222-2229: nothing up to C/2 + C/10 - 1, one point from
     /// C/2 + C/10, one more each further tenth.
@@ -336,16 +400,37 @@ mod tests {
     /// A worn Strength or speed item changes the load's price.
     #[test]
     fn a_load_prices_what_the_picks_put_on() {
-        let wear = [(0, 0), (0, 300), (5, 0)];
-        let load = Load { carry: Carry { top: 110, ..carry() }, weight: 700, limit: 1200, wear: &wear };
+        let wear = [(0, 0), (0, 3), (5, 0)];
+        // Strength 10: C = 1200.
+        let load = Load { carry: Carry { top: 110, strength: 10, ..carry() }, weight: 700, limit: 1200, wear: &wear };
         // 4 lb more: the first point.
         assert_eq!(load.cost(40, [(0, 1)].into_iter()), carry().marginal(109));
-        // The same 4 lb with a Strength item: C = 1500, no point lost.
+        // The same 4 lb with a +3 Strength item: Strength 13, C = 1500, no point lost.
         assert_eq!(load.cost(40, [(1, 1)].into_iter()), 0);
         // With +5 speed the point is lost at 114: the unit.
         assert_eq!(load.cost(40, [(2, 1)].into_iter()), 100);
         // A pick of no copies puts nothing on.
         assert_eq!(load.cost(40, [(1, 0)].into_iter()), carry().marginal(109));
+    }
+
+    /// Review of #1583 (P2): at Strength 18/40 (C 2800) each of two +1 items
+    /// alone gains 200, but together they reach 18/60, where the table gives
+    /// 3000, not 3200: 1850 tenths then cost a point.
+    #[test]
+    fn strength_items_combine_through_the_stat() {
+        assert_eq!(crate::borg_trait::carry_limit(58, 0), 2800);
+        assert_eq!(crate::borg_trait::carry_limit(58, 1), 3000);
+        assert_eq!(crate::borg_trait::carry_limit(58, 2), 3000);
+        let wear = [(0, 1), (0, 1)];
+        // 1610 loses nothing at C 2800 (the first point at 1680).
+        let load = Load { carry: Carry { top: 110, strength: 58, ..carry() }, weight: 1610, limit: 2800, wear: &wear };
+        assert_eq!((slowness(1850, 3000), slowness(1850, 3200)), (1, 0), "the table's 3000, not the summed 3200");
+        assert_eq!(load.cost(240, [(0, 1), (1, 1)].into_iter()), carry().marginal(109));
+        // One of them alone: 18/50, also 3000.
+        assert_eq!(load.cost(240, [(0, 1)].into_iter()), carry().marginal(109));
+        // With the Strength unknown the kit's own limit stands.
+        let unknown = Load { carry: Carry { top: 110, ..carry() }, ..load };
+        assert_eq!(unknown.cost(240, [(0, 1), (1, 1)].into_iter()), unknown.carry.load(1850, 2800));
     }
 
     #[test]

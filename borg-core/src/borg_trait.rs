@@ -195,6 +195,32 @@ const BORG_ADJ_WIS_SAV: [i32; 38] = [
     13, 14, 15, 16, 17, 18, 19,
 ];
 
+/// borg-reborn-rs (#1577): the stat index of a "use" stat value, as the
+/// notice below computes it (3..17, 18/00-18/09 .., 18/220+).
+pub(crate) fn stat_index(use_: i32) -> i32 {
+    let ind = if use_ <= 18 { use_ - 3 } else if use_ <= 18 + 219 { 15 + (use_ - 18) / 10 } else { 37 };
+    ind.clamp(0, 37)
+}
+
+/// borg-reborn-rs (#1577): the weight limit (`BI_CARRY`) of a Strength of
+/// `stat_cur` with `add` points of race, class and equipment modifiers
+/// (`player-calcs.c:weight_limit`), so several Strength items combine
+/// through the stat before the table caps them.
+pub(crate) fn carry_limit(stat_cur: i32, add: i32) -> i32 {
+    BORG_ADJ_STR_WGT[stat_index(i32::from(engine::modify_stat_value(stat_cur, add))) as usize] * 100
+}
+
+/// borg-reborn-rs (#1577): the Strength `carry_limit` reads: the current
+/// stat and its modifiers (`BI_ASTR` and the race and class adjustments).
+pub(crate) fn strength_parts(st: &BorgState) -> (i32, i32) {
+    use crate::headers::list_stats_h::STAT_STR;
+    let rb = engine::player_race_info();
+    let cb = engine::player_class_info();
+    let p = engine::player_notice();
+    let i = STAT_STR as usize;
+    (i32::from(p.stat_cur[i]), st.borg.tr(BI_ASTR) + rb.r_adj[i] + cb.c_adj[i])
+}
+
 /// `borg_adj_str_wgt`
 const BORG_ADJ_STR_WGT: [i32; 38] = [
     5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 30, 30, 30, 30, 30,

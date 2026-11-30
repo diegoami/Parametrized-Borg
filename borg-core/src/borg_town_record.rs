@@ -119,10 +119,11 @@ pub struct TryOn {
     /// prices it through the power need's curve.
     pub value: i64,
     /// borg-reborn-rs (#1577): with the carry cost, what wearing it changes
-    /// in the unloaded durable speed and in the weight limit (`BI_CARRY`);
-    /// the power is then measured without the load (`borg_town_carry::durable`).
+    /// in the unloaded durable speed and in the Strength modifier (review of
+    /// #1583: the limit is the stat's, `borg_trait::carry_limit`); the power
+    /// is then measured without the load (`borg_town_carry::durable`).
     pub speed: i32,
-    pub carry: i32,
+    pub strength: i32,
 }
 
 /// One chosen option of the plan (the `plan` field), or the runner-up.
@@ -200,8 +201,8 @@ pub struct PlanRecord {
     pub storing: Option<[i64; 7]>,
     /// borg-reborn-rs (#1577): the carry cost's settings and the kit's
     /// unloaded speed (`borg_town_carry::Carry`), written only while the
-    /// policy is on; its try-on rows then carry the speed and limit changes.
-    pub carry: Option<[i64; 4]>,
+    /// policy is on; its try-on rows then carry the speed and Strength changes.
+    pub carry: Option<[i64; 6]>,
 }
 
 // --- writing -------------------------------------------------------------
@@ -339,7 +340,7 @@ impl PlanRecord {
         field(out, "tryon");
         let carry = self.carry.is_some();
         arr(out, &self.tryon, |o, t| {
-            let row = [i64::from(t.shop), i64::from(t.slot), i64::from(t.eq_slot), t.value, i64::from(t.speed), i64::from(t.carry)];
+            let row = [i64::from(t.shop), i64::from(t.slot), i64::from(t.eq_slot), t.value, i64::from(t.speed), i64::from(t.strength)];
             ints(o, &row[..if carry { 6 } else { 4 }])
         });
         if let Some(model) = &self.capability {
@@ -363,7 +364,12 @@ impl PlanRecord {
                 fields[12..15].copy_from_slice(&room);
                 // borg-reborn-rs (#1151): v20 adds the physical fuel per copy.
                 fields[15] = k.fuel;
-                ints(o, &fields[..if self.schema >= 20 { 16 } else { 15 }]);
+                // borg-reborn-rs (review of #1583, P2): with the carry row, the
+                // worn speed and Strength change of a gear row.
+                let wear = [i64::from(k.wear[0]), i64::from(k.wear[1])];
+                let row: Vec<i64> = fields[..if self.schema >= 20 { 16 } else { 15 }].iter().copied()
+                    .chain(wear.into_iter().filter(|_| self.carry.is_some() && self.schema >= 20)).collect();
+                ints(o, &row);
             } else {
                 ints(o, &row[..if self.schema == 4 { 11 } else { 12 }]);
             }
@@ -566,6 +572,8 @@ impl PlanRecord {
         let rows = |k: &str| -> Result<Vec<Vec<i64>>, String> { j.get(k)?.arr()?.iter().map(Json::ints).collect() };
         let wares = rows("wares")?;
         let kit = rows("kit")?;
+        // #1577: a record with the carry row has two more fields per kit row.
+        let carry_row = j.get("carry").is_ok();
         let legacy_home_21 = schema == 21 && (wares.first().is_some_and(|row| row.len() == 10)
             || wares.is_empty() && kit.iter().any(|row| row.get(10).is_some_and(|flags| flags & (7 << 9) != 0)));
         let home_facts = schema >= 22 || legacy_home_21;
@@ -643,11 +651,11 @@ impl PlanRecord {
                 .into_iter()
                 .map(|r| match r[..] {
                     [shop, slot, eq_slot, value] => {
-                        Ok(TryOn { shop: shop as u8, slot: slot as u8, eq_slot: eq_slot as u8, value, speed: 0, carry: 0 })
+                        Ok(TryOn { shop: shop as u8, slot: slot as u8, eq_slot: eq_slot as u8, value, speed: 0, strength: 0 })
                     }
                     // #1577: with the carry row, the speed and limit changes.
-                    [shop, slot, eq_slot, value, speed, carry] => {
-                        Ok(TryOn { shop: shop as u8, slot: slot as u8, eq_slot: eq_slot as u8, value, speed: speed as i32, carry: carry as i32 })
+                    [shop, slot, eq_slot, value, speed, strength] => {
+                        Ok(TryOn { shop: shop as u8, slot: slot as u8, eq_slot: eq_slot as u8, value, speed: speed as i32, strength: strength as i32 })
                     }
                     _ => Err("a try-on has 4 or 6 fields".to_string()),
                 })
@@ -655,7 +663,7 @@ impl PlanRecord {
             kit: kit
                 .into_iter()
                 .map(|r| {
-                    if r.len() != match schema { 4 => 11, 5..=14 => 12, 15..=19 => 15, _ => 16 } { return Err("wrong kit row length".into()); }
+                    if r.len() != match schema { 4 => 11, 5..=14 => 12, 15..=19 => 15, _ => 16 + 2 * usize::from(carry_row) } { return Err("wrong kit row length".into()); }
                     let serves = if schema == 4 { 0 } else { r[11] as u8 };
                     match r[..11] {
                     [place, slot, kind, qty, weight, need, reduction, power, proceeds, sell_shop, flags] => Ok(KitItem {
@@ -687,6 +695,7 @@ impl PlanRecord {
                         just_bought: flags & 4 != 0,
                         cursed_spare: schema >= 20 && flags & 128 != 0,
                         fuel: if schema >= 20 { r[15] } else { 0 },
+                        wear: if r.len() == 18 { [r[16] as i32, r[17] as i32] } else { [0, 0] },
                     }),
                     _ => Err("a kit stack has 11 fields (v4), 12 (v5)".to_string()),
                 } })
@@ -771,6 +780,10 @@ pub struct StepOutput {
     /// this plan made (the stack that gives way and its supply), so the live
     /// adapter keeps both moves or neither. Not recorded: the step recomputes it.
     pub(crate) made_way: Option<crate::borg_town_utility::WayPair>,
+    /// borg-reborn-rs (review of #1583, P2): the kit rows the dispositions shed
+    /// together for speed (`borg_town_utility::speed_group`): all or none.
+    /// Not recorded: the step recomputes it.
+    pub(crate) speed_group: Vec<usize>,
 }
 
 /// A state the usefulness function can read: the traits, the power, and
@@ -1034,7 +1047,7 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
     // #1577: the kit the purchases are priced against: its weight after the
     // dispositions and the urgent purchases, and what each try-on puts on.
     let wear: Vec<(i32, i32)> = stock.candidates.iter()
-        .map(|c| tryon.get(&(c.shop, c.slot)).map_or((0, 0), |t| (t.speed, t.carry))).collect();
+        .map(|c| tryon.get(&(c.shop, c.slot)).map_or((0, 0), |t| (t.speed, t.strength))).collect();
     let load = crate::borg_town_utility::carry_kit(input, &st).filter(|_| input.utility)
         .map(|kit| crate::borg_town_carry::Load { carry: kit.carry, weight: kit.now(freed.weight), limit: kit.limit, wear: &wear });
     let groups = if let Some(model) = &utility.capability {
@@ -1112,7 +1125,7 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
         if !acquired { return step_with(input, false); }
     }
     StepOutput { revision: input.revision, ranged_purchase, home_purchase, groups, solution, plan, solve: solve_row, displaced, dispositions, freed, copies,
-        made_way: pair }
+        made_way: pair, speed_group: std::mem::take(&mut utility.speed_group) }
 }
 
 /// Reserve purchases use the ordinary purse and Black Market cap. They are
@@ -1751,15 +1764,25 @@ mod tests {
         assert!(!line.contains("\"carry\""), "{line}");
         assert_eq!(parsed.carry, None);
         assert_eq!(parts.input(&parsed).carry, None);
-        let carry = crate::borg_town_carry::Carry { unit: 4_000, growth: 200, pivot: 110, top: 112 };
+        let carry = crate::borg_town_carry::Carry { unit: 4_000, growth: 200, pivot: 110, top: 112, strength: 58, strength_add: 2 };
         rec.carry = Some(carry.to_array());
         rec.tryon[0].speed = 2;
-        rec.tryon[0].carry = 300;
+        rec.tryon[0].strength = 3;
         let (line, (parsed, parts)) = replay(&rec);
-        assert!(line.contains("\"carry\":[4000,200,110,112]"), "{line}");
+        assert!(line.contains("\"carry\":[4000,200,110,112,58,2]"), "{line}");
         assert_eq!(parsed.carry, Some(carry.to_array()));
         assert_eq!(parts.input(&parsed).carry, Some(carry));
-        assert_eq!((parsed.tryon[0].speed, parsed.tryon[0].carry), (2, 300));
+        assert_eq!((parsed.tryon[0].speed, parsed.tryon[0].strength), (2, 3));
+        // Review of #1583 (P2): a gear row's worn speed and Strength change.
+        if let Some(k) = rec.kit.first_mut() {
+            k.wear = [1, 2];
+            rec.schema = rec.schema.max(20);
+            let (_, (parsed, _)) = replay(&rec);
+            assert_eq!(parsed.kit[0].wear, [1, 2]);
+            rec.carry = None;
+            let (_, (parsed, _)) = replay(&rec);
+            assert_eq!(parsed.kit[0].wear, [0, 0], "no carry row, no wear fields");
+        }
     }
 
     /// The carried items as the step reads them: one torch (the light
@@ -1802,7 +1825,7 @@ mod tests {
                 eq_slot: 6,
                 value: if c.kind == ARMOUR { 60_000 } else { 80_000 },
                 speed: 0,
-                carry: 0,
+                strength: 0,
             })
             .collect()
     }
@@ -1969,7 +1992,7 @@ mod tests {
             keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false,
             joins_pack: false, place: Place::Home, slot: 4, kind: 50, qty: 3, weight: 5, need: -1,
             reduction: 0, serves: 0, power: 0, proceeds: 10, sell_shop: 4, unknown: false,
-            unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0 }];
+            unknown_flavour: false, just_bought: false, cursed_spare: false, fuel: 0, wear: [0, 0] }];
         input.facts = &ranked;
         input.kit = &expendable;
         let crowded = step(&input);
@@ -2042,7 +2065,7 @@ mod tests {
         let pack = KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, joins_pack: false, place: Place::Pack, slot: 0, kind: 1, qty: 1,
             weight: 1, need: -1, reduction: 0, power: 0, proceeds: 0,
             sell_shop: 4, unknown: false, unknown_flavour: false,
-            just_bought: false, cursed_spare: false, fuel: 0, serves: 0 };
+            just_bought: false, cursed_spare: false, fuel: 0, serves: 0, wear: [0, 0] };
         let home = KitItem { joins_pack: false, place: Place::Home, slot: 5, ..pack };
         let kit = [pack, home];
         out.dispositions = vec![Disposition::Store, Disposition::Sell];
@@ -2247,7 +2270,7 @@ mod tests {
             unknown_flavour: false,
             just_bought: false,
             cursed_spare: false,
-            fuel: 0,
+            fuel: 0, wear: [0, 0],
         };
         let rations = KitItem { joins_pack: false, place: Place::Home, slot: 0, kind: RATION, qty: 5, weight: 10, need: 1, reduction: 1, proceeds: 0, ..junk };
         let (line, rec) = produce_kit(&s, 300, &traits(), &[], &[], &[junk, rations]);
@@ -2334,7 +2357,7 @@ mod tests {
         let recall = 0;
         let armour = parts.candidates.iter().position(|c| c.kind == ARMOUR).unwrap();
         let candidate = &parts.candidates[armour];
-        let tryon = TryOn { shop: candidate.shop, slot: candidate.slot, eq_slot: 6, value: 500_000, speed: 0, carry: 0 };
+        let tryon = TryOn { shop: candidate.shop, slot: candidate.slot, eq_slot: 6, value: 500_000, speed: 0, strength: 0 };
         for (i, candidate) in parts.candidates.iter_mut().enumerate() {
             candidate.qty = i32::from(i == armour || i == recall);
         }
@@ -2363,7 +2386,7 @@ mod tests {
     fn full_pack_frees_room_before_urgent_buy_and_does_not_queue_an_impossible_buy() {
         let stock=stock();let (line,_)=produce(&stock,300,&traits(),&[],&[]);
         let (_,mut out)=replay(&line).unwrap();
-        let pack=KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, cursed_spare: false, fuel: 0,joins_pack:false,place:Place::Pack,slot:0,kind:1,qty:1,weight:1,need:-1,reduction:0,power:0,
+        let pack=KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, cursed_spare: false, fuel: 0, wear: [0, 0],joins_pack:false,place:Place::Pack,slot:0,kind:1,qty:1,weight:1,need:-1,reduction:0,power:0,
             proceeds:0,sell_shop:4,unknown:false,unknown_flavour:false,just_bought:false,serves:0};
         let kit=[pack];out.dispositions=vec![Disposition::Sell];
         let urgent=[UrgentPurchase {candidate:0,needs:vec![Need::Food]}];
@@ -2436,7 +2459,7 @@ mod tests {
     fn urgent_buy_over_the_weight_allowance_frees_weight_first() {
         let stock=stock();let (line,_)=produce(&stock,300,&traits(),&[],&[]);
         let (_,mut out)=replay(&line).unwrap();
-        let pack=KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, cursed_spare: false, fuel: 0,joins_pack:false,place:Place::Pack,slot:0,kind:1,qty:1,weight:50,need:-1,reduction:0,power:0,
+        let pack=KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false, cursed_spare: false, fuel: 0, wear: [0, 0],joins_pack:false,place:Place::Pack,slot:0,kind:1,qty:1,weight:50,need:-1,reduction:0,power:0,
             proceeds:0,sell_shop:4,unknown:false,unknown_flavour:false,just_bought:false,serves:0};
         let kit=[pack];out.dispositions=vec![Disposition::Store];
         let urgent=[UrgentPurchase {candidate:0,needs:vec![Need::Food]}];
