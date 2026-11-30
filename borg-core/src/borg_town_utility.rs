@@ -1173,9 +1173,11 @@ fn make_way(input: &StepInput, u: &mut Utility, room: Room, limit: usize, ranked
     struct Src { from: WaySource, scope: i64, slot: i64, most: i64, price: i64, weight: i64, slots: bool }
     let mut sources: Vec<Src> = Vec::new();
     for (ci, c) in input.candidates.iter().enumerate() {
-        if c.shop >= 7 || c.is_black_market() || c.qty <= 0 || ammo_tval(c.tval) { continue; }
-        let afford = if c.price > 0 { gold / i64::from(c.price) } else { i64::from(c.qty) };
-        let most = model.fundamental_copies(i64::from(c.shop), i64::from(c.slot), &short, i64::from(c.qty).min(afford));
+        // Re-review of 75fc7129 (P1): the copies offered before the live weight cap.
+        let qty = c.qty.max(model.offer(c.shop, c.slot));
+        if c.shop >= 7 || c.is_black_market() || qty <= 0 || ammo_tval(c.tval) { continue; }
+        let afford = if c.price > 0 { gold / i64::from(c.price) } else { i64::from(qty) };
+        let most = model.fundamental_copies(i64::from(c.shop), i64::from(c.slot), &short, i64::from(qty).min(afford));
         if most > 0 {
             sources.push(Src { from: WaySource::Shop(ci), scope: i64::from(c.shop), slot: i64::from(c.slot), most,
                 price: i64::from(c.price), weight: i64::from(c.weight), slots: c.slots_cost > 0 });
@@ -1192,9 +1194,11 @@ fn make_way(input: &StepInput, u: &mut Utility, room: Room, limit: usize, ranked
     // An urgent purchase the room did not allow (its slot and weight are already
     // taken from the limits).
     let blocked = free < 0 || wroom < 0;
+    // Re-review of 75fc7129 (P2): a free urgent Home stack (shop 7) as well as a
+    // shop's; the live Home checks already cleared its offer.
     for p in input.urgent.iter().filter(|_| blocked) {
         let c = &input.candidates[p.candidate];
-        if c.shop >= 7 || uncredited.fundamental_copies(i64::from(c.shop), i64::from(c.slot), &urgent_short, 1) == 0 { continue; }
+        if c.shop > 7 || uncredited.fundamental_copies(i64::from(c.shop), i64::from(c.slot), &urgent_short, 1) == 0 { continue; }
         sources.push(Src { from: WaySource::Urgent(p.candidate), scope: i64::from(c.shop), slot: i64::from(c.slot),
             most: 1, price: 0, weight: 0, slots: false });
     }
@@ -3299,6 +3303,54 @@ mod make_way_tests {
         // With the weight room, nothing goes.
         inp.limits.weight = 1000;
         assert_eq!(plan(&inp, &m).dispositions, [Disposition::Keep; 3]);
+    }
+
+    #[test]
+    fn an_offer_the_weight_cap_cut_can_still_be_made_room_for() {
+        // Re-review of 75fc7129 (P1): with `town_shop_overloaded` 2 the live adapter
+        // offers only what fits the current weight (here none); the model marks
+        // the five copies on sale (`OFFER`). The staff gives way and the potions are
+        // bought, as many as the freed weight allows.
+        let mut m = curing(6 * U, U);
+        m.supplies.retain(|r| r[2] != ACTION as i64);
+        m.supplies.extend([[PACK, 0, ACTION as i64, ACTS_NOW], [PACK, 1, ACTION as i64, ACTS_NOW]]);
+        m.mark_offer(5, 0, 5);
+        assert_eq!(m.offer(5, 0), 5);
+        let staff = |slot, kind| KitItem { weight: 50, ..stack(slot, kind) };
+        let kit = [staff(0, 1), staff(1, 2), stack(2, 3)];
+        let mut inp = input(&kit, vec![Candidate { qty: 0, ..ware(5, 0, 9, 200) }], &m);
+        inp.limits.pack_slots = 5;
+        inp.limits.weight = 2;
+        let out = plan(&inp, &m);
+        assert_eq!(out.dispositions, [Disposition::Keep, Disposition::Store, Disposition::Keep]);
+        let bought: i32 = out.solution.chosen.iter().enumerate()
+            .flat_map(|(g, &o)| out.groups[g].options[o].picks.clone()).filter(|&(i, _)| i == 0).map(|(_, n)| n).sum();
+        assert!(bought >= 1, "the potion is bought after the staff goes");
+        // Without the marker the offer is invisible: nothing moves.
+        let mut unmarked = m.clone();
+        unmarked.supplies.retain(|r| r[2] != crate::borg_town_capability::OFFER as i64);
+        assert_eq!(plan(&input(&kit, vec![Candidate { qty: 0, ..ware(5, 0, 9, 200) }], &unmarked), &unmarked).dispositions,
+            [Disposition::Keep; 3]);
+    }
+
+    #[test]
+    fn a_blocked_urgent_home_supply_can_have_a_stack_give_way() {
+        // Re-review of 75fc7129 (P2): the urgent budget chose a free ration from the
+        // Home (shop 7); the full pack has no slot for it.
+        let food = GATE + 1;
+        let mut m = curing(6 * U, U);
+        m.curves[food] = [food as i64, 2000, -U, 0, 0];
+        m.supplies.extend([[7, 4, food as i64, U]]);
+        let ration = KitItem { place: Place::Home, slot: 4, kind: 20, ..stack(4, 20) };
+        let kit = [stack(0, 1), stack(1, 2), stack(2, 3), ration];
+        let mut inp = input(&kit, vec![Candidate { price: 0, ..ware(7, 4, 20, 0) }], &m);
+        inp.urgent = vec![crate::borg_town_budget::UrgentPurchase { candidate: 0, needs: vec![Need::Food] }];
+        inp.limits.pack_slots = -1;
+        let storing = Storing { only_overweight: true, make_way: true, ..Storing::default() };
+        let inp = StepInput { storing: Some(storing), ..inp };
+        let out = step(&inp);
+        assert_eq!(out.dispositions[1], Disposition::Store, "{:?}", out.dispositions);
+        assert!(matches!(out.made_way.as_ref().map(|p| p.source), Some(crate::borg_town_utility::WaySource::Urgent(0))));
     }
 
     #[test]

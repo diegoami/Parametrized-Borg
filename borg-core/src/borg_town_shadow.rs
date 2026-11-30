@@ -725,17 +725,23 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
             qty
         }
     };
+    // borg-reborn-rs (#1556, re-review of 75fc7129, P1): the copies each ware
+    // offers without the weight cap, for the make-way rule (`Model::mark_offer`).
+    let mut offered: Vec<i32> = Vec::with_capacity(stock.candidates.len());
     for c in &mut stock.candidates {
         // Unlight supplies sight without a carried torch. Keep this physical
         // suitability gate ahead of fuel, gear try-on and learning bonuses.
         if unsuitable(c.tval, c.sval) { c.qty = 0; }
         c.qty = cap_torch(&st.store.shops[usize::from(c.shop)].ware[usize::from(c.slot)], c.qty);
+        let mut before_weight = c.qty;
         if live {
             c.qty = c.qty.min(crate::borg_town_live::acquisition_room(st, c.tval, c.kind));
+            if crate::borg_town_live::buy_rejected(st, c.shop as i16, c.slot as usize) { c.qty = 0; }
+            before_weight = c.qty;
             let weight = st.store.shops[usize::from(c.shop)].ware[usize::from(c.slot)].weight;
             c.qty = c.qty.min(crate::borg_town_live::shopping_weight_capacity(st, weight));
-            if crate::borg_town_live::buy_rejected(st, c.shop as i16, c.slot as usize) { c.qty = 0; }
         }
+        offered.push(before_weight);
     }
     let mut class = stock.candidates.iter().map(|c| c.class).max().unwrap_or(0).saturating_add(1);
     for (slot, item) in st.store.shops[BORG_HOME].ware.iter().enumerate() {
@@ -773,9 +779,23 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
     }
     // #1511 (review of 2ebe873d, P1): the purchase caps on the candidates the solver
     // and the model are both built from, so a replay of the record sees the same stock.
+    // #1556: the same later caps on the uncut offers.
+    let mut uncut = stock.clone();
+    for (c, &n) in uncut.candidates.iter_mut().zip(&offered) {
+        if usize::from(c.shop) != BORG_HOME && c.price > 0 && recall_floor > 0
+            && crate::borg_town_budget::is_recall_scroll(st, c.tval, c.sval)
+        {
+            let recall_budget = budget.gold.min(crate::borg_store_buy::recall_purchase_budget(gold_after_urgent, recall_floor));
+            c.qty = i64::from(n).min(recall_budget / i64::from(c.price)) as i32;
+        } else if usize::from(c.shop) != BORG_HOME { c.qty = n; }
+    }
     crate::borg_town_capability::cap_stock(st, &mut stock);
-    let capability = crate::borg_town_capability::observe(st, &stock, &kit,
+    crate::borg_town_capability::cap_stock(st, &mut uncut);
+    let mut capability = crate::borg_town_capability::observe(st, &stock, &kit,
         crate::borg_town_utility::Journey::of(st), gold_after_urgent);
+    for (c, u) in stock.candidates.iter().zip(&uncut.candidates) {
+        if u.qty > c.qty { capability.mark_offer(c.shop, c.slot, u.qty); }
+    }
     // PR #1459 rereview: a Home purchase needs a move left for its deposit.
     let may_buy_for_home = reserve_on && budget.unmet.is_empty()
         && crate::borg_town_live::home_buy_available(st)
@@ -937,12 +957,33 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
         // borg-reborn-rs (#1556, re-review of 6870cb44, P1): the make-way exchange
         // is both moves or neither. A barred disposal, or a barred withdrawal of
         // the Home stack it was for, keeps the other in place too.
+        // Re-review of 75fc7129 (P1): the whole exchange fits the visit's Home moves
+        // (each of its moves carries the whole stack, `finish`): a store and a Home
+        // withdrawal are a move each. When both do not fit but the withdrawal does,
+        // the stack is sold (or dropped) instead of stored; else neither move.
         if let Some(pair) = &out.made_way {
             use crate::borg_town_utility::WaySource;
+            let home_source = match pair.source {
+                WaySource::Home(_) => true,
+                WaySource::Urgent(ci) => usize::from(stock.candidates[ci].shop) == BORG_HOME,
+                WaySource::Shop(_) => false,
+            };
             let disposal_barred = chosen_from.dispositions.get(pair.disposal) == Some(&Disposition::Keep);
             let source_barred = matches!(pair.source,
                 WaySource::Home(j) if chosen_from.dispositions.get(j) != Some(&Disposition::Take));
-            if disposal_barred || source_barred {
+            let remaining = crate::borg_town_home_budget::moves_remaining(st);
+            let take_moves = usize::from(home_source);
+            let mut unsellable = false;
+            if !disposal_barred && chosen_from.dispositions[pair.disposal] == Disposition::Store
+                && take_moves + 1 > remaining
+            {
+                let k = &kit[pair.disposal];
+                // The trip-supply protection above holds for this sale too.
+                unsellable = crate::borg_town_live::protects_trip_supplies(st)
+                    && crate::borg_town_capability::carried_supplies(st).protected_supply(st, usize::from(k.slot));
+                chosen_from.dispositions[pair.disposal] = if k.sell_shop >= 0 { Disposition::Sell } else { Disposition::Drop };
+            }
+            if disposal_barred || source_barred || unsellable || take_moves > remaining {
                 chosen_from.dispositions[pair.disposal] = Disposition::Keep;
                 if let WaySource::Home(j) = pair.source { chosen_from.dispositions[j] = Disposition::Keep; }
             }
@@ -1006,7 +1047,19 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
             && kit.iter().enumerate().any(|(i, item)| item.place == Place::Pack && usize::from(item.slot) == slot
                 && out.copies.get(i).is_some_and(|&qty| qty > 0));
         let policy_cleanup = paction == action::SELL_HOME && reserve_on;
-        if paction != action::DROP_HOME && !replenishing && !policy_cleanup && !unloading
+        // #1556 (re-review of 75fc7129, P1): the make-way exchange moves the whole
+        // stack that gives way, and the whole Home stack it is for, in one command,
+        // as `WayPair` priced them.
+        let exchange = out.made_way.as_ref().is_some_and(|pair| {
+            use crate::borg_town_utility::WaySource;
+            let gives = &kit[pair.disposal];
+            let gives_way = gives.place == Place::Pack && usize::from(gives.slot) == slot
+                && matches!(paction, action::STORE | action::SELL);
+            let taken = matches!(pair.source, WaySource::Home(j) if kit[j].place == Place::Home
+                && usize::from(kit[j].slot) == slot && paction == action::TAKE_HOME);
+            gives_way || taken
+        });
+        if paction != action::DROP_HOME && !replenishing && !policy_cleanup && !unloading && !exchange
             && !selling.is_some_and(|item| crate::borg_town_live::batch_home_disposal(st, item))
         {
             act[2] = executed_copies(paction, act[2]);

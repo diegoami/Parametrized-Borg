@@ -950,6 +950,14 @@ fn step_with(input: &StepInput, allow_way: bool) -> StepOutput {
             }
         }
     }
+    // #1556 (re-review of 75fc7129, P1): the exchange's purchase is offered the
+    // copies the live weight cap cut (`Model::offer`); the solver's weight limit,
+    // with the weight the exchange freed, bounds what it buys.
+    if let Some(crate::borg_town_utility::WayPair { source: crate::borg_town_utility::WaySource::Shop(ci), .. }) = &pair {
+        if let (Some(c), Some(model)) = (candidates.get_mut(*ci), input.capability) {
+            if c.qty == input.candidates[*ci].qty { c.qty = c.qty.max(model.offer(c.shop, c.slot)); }
+        }
+    }
     let stock = Stock { candidates, ..Stock::default() };
     let budget = Budget {
         gold: limits.gold,

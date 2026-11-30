@@ -502,7 +502,15 @@ pub(crate) const ACTION: usize = GATE + GATE_COUNT;
 pub(crate) const ACTS_NOW: i64 = 1;
 pub(crate) const ROD_READY: i64 = 2;
 pub(crate) const IDLE: i64 = 3;
-const _: () = assert!(ACTION + 1 == NAMES.len());
+/// borg-reborn-rs (#1556, re-review of 75fc7129, P1): the copies a shop offers
+/// before the live adapter's weight cap (`borg_town_live::shopping_weight_capacity`,
+/// with `town_shop_overloaded` 2), a marker on a ware the cap cut (weight 0: no
+/// capability, no value), so the make-way rule can free weight for it and the
+/// exchange's purchase is offered those copies; the solver's weight limit and the
+/// executor's still bound what is bought. Recorded with the model, so a replay
+/// sees the same offer.
+pub(crate) const OFFER: usize = ACTION + 1;
+const _: () = assert!(OFFER + 1 == NAMES.len());
 const _: () = assert!(GATE_COUNT == crate::borg_prepared::CONSUMABLE_REQUIREMENTS.len());
 /// The most extra afflictions the bonus pays for: a Staff or Rod of Curing
 /// (blindness, cuts, poison, stun, confusion) answers five, four after the first.
@@ -514,7 +522,7 @@ const AFFLICTIONS: [usize; 6] = [POISON, CONFUSION, BLIND, FEAR, CUT, STUN];
 /// (a plan recorded before) scores Detect Invisible with the shared tail, as
 /// then, so a replay does not change an old plan's values.
 pub(crate) const INVISIBLE_UNTAILED: i64 = 1 << 40;
-pub const NAMES: [&str; 97] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
+pub const NAMES: [&str; 98] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
     "ranged damage", "teleport", "level escape", "teleport other", "digging", "trap/door detection",
     "monster detection", "invisible detection", "mapping", "illumination", "speed", "resist fire",
     "resist cold", "resist poison", "resist acid", "resist electricity", "combat buff", "mana",
@@ -526,7 +534,8 @@ pub const NAMES: [&str; 97] = ["light turns", "nutrition", "healing HP", "poison
     "device: attack charges", "device: escape charges", "device: detection charges", "device: control charges",
     "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus", "wealth policy",
     "gate: Recall", "gate: food", "gate: fuel", "gate: teleports", "gate: cures", "gate: Cure Critical Wounds",
-    "gate: Cure Serious or Critical Wounds", "action now"];
+    "gate: Cure Serious or Critical Wounds", "action now",
+    "offer before the weight cap"];
 
 /// Curves: [capability, weight in utility thousandths, demand, carried, Home].
 /// Supplies: [scope (shop 0..7, pack 8, Home 9), slot, capability, units/copy].
@@ -666,6 +675,18 @@ impl Model {
     /// what a slot made or held for them is for.
     pub(crate) fn value_gate(&mut self) {
         for id in GATE..(GATE + GATE_COUNT).min(self.curves.len()) { self.curves[id][4] = 1; }
+    }
+    /// borg-reborn-rs (#1556, re-review of 75fc7129, P1): mark the copies a ware
+    /// offers before the weight cap (`OFFER`); nothing when the row is absent.
+    pub(crate) fn mark_offer(&mut self, shop: u8, slot: u8, copies: i32) {
+        if self.curves.len() > OFFER && copies > 0 {
+            self.supplies.push([i64::from(shop), i64::from(slot), OFFER as i64, i64::from(copies)]);
+        }
+    }
+    /// The copies marked by `mark_offer`, 0 when none.
+    pub(crate) fn offer(&self, shop: u8, slot: u8) -> i32 {
+        self.units(i64::from(shop), i64::from(slot), 1).into_iter().find(|&(id, _)| id == OFFER)
+            .map_or(0, |(_, n)| i32::try_from(n).unwrap_or(0))
     }
     /// borg-reborn-rs (#1556, review of 7c8caf28, P2): whether the stack at
     /// `scope`/`slot` can act now (`ACTION`); a stack without the marker (a model
@@ -911,7 +932,7 @@ impl Model {
     /// solver choose one option for both. Bit 63 stays the packing-room sentinel,
     /// as in #864 (the Recall reserve, id 63, shares it as it did).
     pub fn mask(&self, shop: u8, slot: u8) -> u128 {
-        self.units(i64::from(shop), i64::from(slot), 1).iter().filter(|&&(id, _)| !gate_row(id) && id != ACTION).fold(0, |m, &(id, _)| m | (1u128 << id))
+        self.units(i64::from(shop), i64::from(slot), 1).iter().filter(|&&(id, _)| !gate_row(id) && id != ACTION && id != OFFER).fold(0, |m, &(id, _)| m | (1u128 << id))
     }
     pub fn valid(&self) -> bool {
         self.available.iter().all(|r| (0..=7).contains(&r[0]) && (0..=255).contains(&r[1]) && (0..=255).contains(&r[2]))
@@ -2354,6 +2375,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             set_row(&mut model, [(GATE + i) as i64, weight, if missing > 0 { -missing * UNIT } else { UNIT }, 0, 0]);
         }
         set_row(&mut model, [ACTION as i64, 0, UNIT, 0, 0]);
+        set_row(&mut model, [OFFER as i64, 0, UNIT, 0, 0]);
         model.supplies.extend(gate_rows);
     }
     debug_assert!(model.valid());
@@ -4000,7 +4022,7 @@ mod tests {
         let masks: Vec<u128> = (0..COUNT).map(|i| m.mask(5, i as u8)).collect();
         for (i, &mask) in masks.iter().enumerate() {
             // #1556: the gate row groups nothing (it is no value to the solver).
-            let want = if gate_row(i) || i == ACTION { 0 } else { 1u128 << i };
+            let want = if gate_row(i) || i == ACTION || i == OFFER { 0 } else { 1u128 << i };
             assert_eq!(mask, want, "capability {i}");
         }
         assert!(masks.iter().enumerate().all(|(i, a)| masks.iter().skip(i + 1).all(|b| a & b == 0)), "no two capabilities share a bit");

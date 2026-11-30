@@ -671,6 +671,17 @@ pub(crate) fn moves_left(st: &BorgState) -> bool {
     !exhausted(st, &budget, &st.think.town_live.home_budget)
 }
 
+/// borg-reborn-rs (#1556, re-review of 75fc7129, P1): how many Home commands the
+/// visit may still start (`moves_left`'s count); unbounded without the slot groups
+/// or a move limit.
+pub(crate) fn moves_remaining(st: &BorgState) -> usize {
+    if !enabled() { return usize::MAX; }
+    let budget = Budget::of(st.borg.tr(BI_MAXDEPTH));
+    if budget.max_moves == 0 { return usize::MAX; }
+    let used = st.think.town_live.home_budget.evictions() + crate::borg_town_live::home_moves_count(st);
+    budget.max_moves.saturating_sub(used)
+}
+
 /// #1443: of the incumbents newly put outside, only `remaining` (the lowest
 /// valued first) leave; the others stay inside for the visit.
 pub(crate) fn limit_evictions(entries: &[Entry], fresh: &[usize], placed: &mut Placement, remaining: usize) {
