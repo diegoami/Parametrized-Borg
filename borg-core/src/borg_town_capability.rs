@@ -362,11 +362,195 @@ fn stat_trade_refused(st: &BorgState, tval: u32, sval: i32) -> bool {
 /// Unlight class (the Necromancer, the only `PF_UNLIGHT` class in class.txt),
 /// a Wooden Torch or a Scroll of Light (#1273). It does not read the stack's
 /// knowledge: a caller asks it of a known kind.
+/// borg-reborn-rs (#1572): under `town_weapon_enchant_targets`, also a
+/// weapon-enchant scroll (To-Hit, To-Dam, *Enchant Weapon*) while nothing in
+/// the kit is a target the enchanter would read it on.
 pub(crate) fn refused_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
     worthless(tval, sval)
         || stat_trade_refused(st, tval, sval)
         || (param(Param::town_refused_kind_policy) != 0
             && unlight_refused(st.borg.tr(BI_CLASS), &st.item_val, tval, sval))
+        || covered_cure_kind(st, tval, sval)
+        || untargeted_weapon_enchant(st, tval, sval)
+}
+
+/// borg-reborn-rs (#1557): the afflictions a durable protection prevents, so
+/// a cure carried for them has no use: blindness, confusion and fear by the
+/// object flag `PROT_BLIND`, `PROT_CONF` and `PROT_FEAR`, and poisoning by a
+/// permanent poison resistance (`player_timed.txt`: `fail:1:PROT_BLIND`,
+/// `fail:1:PROT_CONF`, `fail:1:PROT_FEAR`, `fail:2:POIS`). Every source of the
+/// four checks the failure (`player-timed.c:player_inc_check:925-974`; no
+/// `TIMED_INC_NO_RES` names them in `lib/gamedata/`). Stun is not here: a trap
+/// stuns through `PROT_STUN` (`trap.txt`: `TIMED_INC_NO_RES:STUN`), and cuts
+/// have no protection. The flags are the race's and class's
+/// (`player.c:player_flags:303-313`, the warrior's `BRAVERY_30` included) and
+/// the worn gear's, read again at every call, so taking off the gear brings
+/// the cure back. Not `BI_RBLIND`: the trait also counts perfect saves with
+/// light and dark resistance (`borg_trait`), which the engine does not.
+/// Not `BI_RPOIS` either (review of #1565, #1145): a worn item that is not
+/// fully known can carry the engine's exposure marker, a known poison
+/// resistance of 1 written by `equip_learn_element`
+/// (`obj-knowledge.c:2131-2160`) while the rune is unknown, with no real
+/// resistance behind it. So poison counts as covered only by the race's own
+/// resistance (`player->race->el_info`) or a worn item's whose resistance is
+/// real: the item is fully known (`item.ident`: its `el_info` is the
+/// object's, `borg_item_analyze`), or the player knows the poison rune
+/// (`engine::player_knows_element_rune`; re-review of #1565: an item with the
+/// rune known and another property still unknown), and not while a worn item
+/// shows a poison vulnerability.
+/// Temporary protection (`OPP_POIS`, `OPP_CONF`) does not count. An
+/// affliction already on the character keeps its cure.
+/// [poison, confusion, blindness, fear]; all false with `town_covered_cures` 0.
+pub(crate) fn covered_afflictions(st: &BorgState) -> [bool; 4] {
+    use crate::headers::list_object_flags_h::{OF_PROT_BLIND, OF_PROT_CONF, OF_PROT_FEAR};
+    if param(Param::town_covered_cures) == 0 { return [false; 4]; }
+    let race = engine::player_flags();
+    let start = crate::borg_item::inven_wield() as usize;
+    let end = (crate::borg_item::quiver_start() as usize).min(st.items.items.len());
+    let durable = |flag: u32| engine::flag_has(&race, flag as i32)
+        || st.items.items.get(start..end).is_some_and(|worn| worn.iter()
+            .any(|i| i.iqty > 0 && engine::flag_has(&i.flags, flag as i32)));
+    let free = |timed: u32| engine::player_timed(timed) <= 0;
+    let pois = crate::headers::list_elements_h::ELEM_POIS;
+    let worn = st.items.items.get(start..end).unwrap_or(&[]);
+    let rune = engine::player_knows_element_rune(pois);
+    let resists_poison = verified_poison_resistance(engine::player_race_res_level(pois),
+        worn.iter().filter(|i| i.iqty > 0).map(|i| (i.ident || rune, i.el_info[pois as usize].res_level)));
+    [resists_poison && free(TMD_POISONED),
+     durable(OF_PROT_CONF) && free(TMD_CONFUSED),
+     durable(OF_PROT_BLIND) && free(TMD_BLIND),
+     durable(OF_PROT_FEAR) && free(TMD_AFRAID)]
+}
+
+/// borg-reborn-rs (review of #1565): poison resistance the engine really
+/// grants, from the race's level and each worn item's (real, level), where
+/// real means the item is fully known or the poison rune is: the race's or a
+/// real item's above 0, and no worn item below 0. Any other item adds nothing
+/// (its 1 may be the exposure marker) but its known vulnerability still
+/// counts.
+fn verified_poison_resistance(race: i16, worn: impl Iterator<Item = (bool, i16)>) -> bool {
+    let mut resist = race > 0;
+    for (ident, level) in worn {
+        if level < 0 { return false; }
+        if ident && level > 0 { resist = true; }
+    }
+    resist
+}
+
+/// The timed effect `timed` is one `covered_afflictions` names as covered.
+fn covered_timed(covered: [bool; 4], timed: u32) -> bool {
+    match timed {
+        TMD_POISONED => covered[0], TMD_CONFUSED => covered[1],
+        TMD_BLIND => covered[2], TMD_AFRAID => covered[3], _ => false,
+    }
+}
+
+/// borg-reborn-rs (#1557): the effect is a role the planner no longer values:
+/// a cure (`CURE` or `TIMED_DEC`) of a covered affliction, or the timed
+/// telepathy of a Second Sight mushroom (`object.txt`: `TIMED_INC:TELEPATHY`,
+/// the only kind that grants it), which the core never eats for: both of its
+/// use sites cure blindness (`borg_item_use`, `item_use_second_sight`).
+/// `telepathy_idle` is `town_covered_cures` on.
+fn idle_role(covered: [bool; 4], telepathy_idle: bool, effect: u32, subtype: i32) -> bool {
+    match effect {
+        EF_CURE | EF_TIMED_DEC => subtype >= 0 && covered_timed(covered, subtype as u32),
+        EF_TIMED_INC => telepathy_idle && subtype >= 0 && subtype as u32 == TMD_TELEPATHY,
+        _ => false,
+    }
+}
+
+/// borg-reborn-rs (#1557): a kind whose only roles are cures of covered
+/// afflictions (with the idle telepathy and a mushroom's or potion's few
+/// points of food, `NOURISH:INC_BY`, which buys nothing): a Second Sight
+/// mushroom with `PROT_BLIND`, a Potion of Boldness with `PROT_FEAR`, a
+/// Potion of Neutralize Poison with poison resistance. Any other effect (the
+/// healing of a Cure Light Wounds, the mana of a Clear Mind, the cures still
+/// uncovered) keeps the kind. A pure function of the effect list.
+fn covered_only(effects: &[(u16, i32)], covered: [bool; 4]) -> bool {
+    let cures = effects.iter().any(|&(e, sub)| matches!(u32::from(e), EF_CURE | EF_TIMED_DEC)
+        && idle_role(covered, true, u32::from(e), sub));
+    cures && effects.iter().all(|&(e, sub)| idle_role(covered, true, u32::from(e), sub)
+        || (u32::from(e) == EF_NOURISH && sub == 0))
+}
+
+/// borg-reborn-rs (#1557): the potion or mushroom kind (`tval`, `sval`) is
+/// refused because current protection covers every role it has
+/// (`covered_only`): the shop's offers, a pack or Home copy (sold or dropped
+/// in town with `town_home_reject_unwanted`) and the floor (with
+/// `town_refused_kind_policy`) follow `refused_kind`. Always false with
+/// `town_covered_cures` 0.
+fn covered_cure_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
+    use std::sync::OnceLock;
+    static KINDS: OnceLock<Vec<(u32, i32, Vec<(u16, i32)>)>> = OnceLock::new();
+    if param(Param::town_covered_cures) == 0 || !matches!(tval, TV_POTION | TV_MUSHROOM) { return false; }
+    let covered = covered_afflictions(st);
+    if !covered.iter().any(|&c| c) { return false; }
+    KINDS.get_or_init(|| (1..engine::k_max()).filter_map(|k| {
+        let kind = engine::kind(k);
+        let t = kind.tval as u32;
+        matches!(t, TV_POTION | TV_MUSHROOM).then(|| (t, i32::from(kind.sval),
+            engine::kind_effect_values(k, 0).into_iter().map(|(e, sub, _)| (e, sub)).collect()))
+    }).collect())
+        .iter().find(|(t, s, _)| (*t, *s) == (tval, sval))
+        .is_some_and(|(_, _, effects)| covered_only(effects, covered))
+}
+
+/// borg-reborn-rs (#1572): a weapon-enchant scroll (object.txt: Enchant
+/// Weapon To-Hit, `ENCHANT:TOHIT`; To-Dam, `ENCHANT:TODAM`; *Enchant
+/// Weapon*, `ENCHANT:TOBOTH`) with no target in the current weapon, launcher,
+/// swap weapon or ammo: the town neither buys nor keeps one for a possible
+/// later upgrade, and a copy in the pack or Home is sold or dropped. Only the
+/// target is read, not the gates that delay a read (blindness, confusion, the
+/// level timer, light), so a scroll with a target is kept until it can be
+/// read. *Enchant Weapon* is judged at the target it grants, as if held
+/// (review of #1575), to hit or to dam.
+/// borg-reborn-rs (#1579): and the armour scrolls (Enchant Armour,
+/// `ENCHANT:TOAC`; *Enchant Armour*, judged as if held) while no worn armour
+/// is a target of `borg_enchant_to_a`, so a weapon target that turns the
+/// shared enchantment row on gives them no value.
+fn untargeted_weapon_enchant(st: &BorgState, tval: u32, sval: i32) -> bool {
+    use crate::borg_item_enchant::{armour_enchant_target, star_weapon_enchant_target, weapon_enchant_target};
+    param(Param::town_weapon_enchant_targets) != 0
+        && weapon_enchant_without_target(&st.item_val, tval, sval, |scroll| match scroll {
+            WeaponScroll::ToHit => weapon_enchant_target(st, true),
+            WeaponScroll::ToDam => weapon_enchant_target(st, false),
+            WeaponScroll::Star => star_weapon_enchant_target(st),
+            WeaponScroll::Armour => armour_enchant_target(st, false),
+            WeaponScroll::StarArmour => armour_enchant_target(st, true),
+        })
+}
+
+/// borg-reborn-rs (#1572, #1579): the enchant scroll kinds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum WeaponScroll { ToHit, ToDam, Star, Armour, StarArmour }
+
+/// borg-reborn-rs (#1572): `untargeted_weapon_enchant` with the target test
+/// given (`target(kind)`); any other kind is not refused here.
+fn weapon_enchant_without_target(
+    iv: &crate::borg_item_val::ItemValState, tval: u32, sval: i32, target: impl Fn(WeaponScroll) -> bool,
+) -> bool {
+    if tval != TV_SCROLL || sval < 0 { return false; }
+    let kind = if sval == iv.sv_scroll_enchant_weapon_to_hit { WeaponScroll::ToHit }
+        else if sval == iv.sv_scroll_enchant_weapon_to_dam { WeaponScroll::ToDam }
+        else if sval == iv.sv_scroll_star_enchant_weapon { WeaponScroll::Star }
+        else if sval == iv.sv_scroll_enchant_armor { WeaponScroll::Armour }
+        else if sval == iv.sv_scroll_star_enchant_armor { WeaponScroll::StarArmour }
+        else { return false };
+    !target(kind)
+}
+
+/// borg-reborn-rs (#1572, review of #1575, #1579): is the shared enchantment
+/// row worth anything? C's test is the three need traits; under
+/// `town_weapon_enchant_targets` it is the enchanters' own targets
+/// (`targets`: a plain or star scroll's, weapon or armour), so a swap weapon
+/// that is the only target gives its scroll a value and a need with no
+/// target gives none. Each scroll kind is refused without its own target
+/// (`untargeted_weapon_enchant`), so the row a weapon target turns on gives
+/// an armour scroll nothing, and the other way round.
+fn enchant_row_wanted(needs: [i32; 3], policy: bool, targets: impl FnOnce() -> bool) -> bool {
+    let [armour, to_hit, to_dam] = needs;
+    if !policy { return armour + to_hit + to_dam > 0; }
+    targets()
 }
 
 /// borg-reborn-rs (#1375): an Unlight class (class.txt: `PF_UNLIGHT`, the
@@ -1375,6 +1559,13 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         && (sval == st.item_val.sv_mush_restoring || sval == st.item_val.sv_mush_purging);
     let restore_reserve = effects.iter().any(|&(e, sub, _)| u32::from(e) == EF_RESTORE_STAT && (0..5).contains(&sub)
         && restore_reserved(reserve_kind, st.borg.tr(BI_CSTR + sub as u32)));
+    // borg-reborn-rs (#1557): a cure of an affliction current protection
+    // prevents, and the Second Sight's telepathy, supply nothing; the rest of
+    // the item (healing, an uncovered cure, mana) keeps its rows. Its prepared
+    // rows follow (`PREPARED` below), and so does the multi-cure bonus.
+    let covered = covered_afflictions(st);
+    let telepathy_idle = param(Param::town_covered_cures) != 0;
+    effects.retain(|&(e, sub, _)| !idle_role(covered, telepathy_idle, u32::from(e), sub));
     effects.retain(|&(e, sub, _)| {
         if (0..5).contains(&sub) {
             if u32::from(e) == EF_RESTORE_STAT { return st.borg.tr(BI_ISFIXSTR + sub as u32) > 0; }
@@ -1404,7 +1595,8 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         }
         // borg-reborn-rs (#1137): a Neutralize Poison is one copy on its own row
         // (and still one on the shared poison row, as a CCW is).
-        if prepared_neutralize_on(st) && tval == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_poison {
+        if prepared_neutralize_on(st) && tval == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_poison
+            && !covered[0] {
             out.push((PREP_NEUTRALIZE, UNIT));
         }
     }
@@ -1942,6 +2134,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             (STAPLE_FOOD, free(Param::town_staple_food), RATION_NUTRITION * UNIT),
             (STAPLE_LIGHT, if lantern { 0 } else { free(Param::town_staple_light) }, cfg(BORG_TOWN_LIGHT_TURNS).max(1) * UNIT)] {
             let (w, d) = row(copies, units);
+            let d = if id == STAPLE_FOOD { food_knee_demand(d, food_demand) } else { d };
             curve(id, w, d);
         }
     } else if count > STAPLE_LIGHT {
@@ -2039,7 +2232,17 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         curve(DIG, 0, support_demand);
     }
     curve(CURSE, if t(BI_FIRST_CURSED) > 0 { cfg(BORG_TOWN_W_RESTORE) * UNIT } else { 0 }, -UNIT);
-    curve(ENCHANT, if t(BI_NEED_ENCHANT_TO_A) + t(BI_NEED_ENCHANT_TO_H) + t(BI_NEED_ENCHANT_TO_D) > 0 { cfg(BORG_TOWN_W_SUPPORT) * UNIT } else { 0 }, UNIT);
+    // borg-reborn-rs (#1572, review of #1575): the weapon part follows the enchanter's targets.
+    let enchant_wanted = enchant_row_wanted(
+        [t(BI_NEED_ENCHANT_TO_A), t(BI_NEED_ENCHANT_TO_H), t(BI_NEED_ENCHANT_TO_D)].map(|n| n as i32),
+        param(Param::town_weapon_enchant_targets) != 0,
+        || {
+            use crate::borg_item_enchant::{armour_enchant_target, star_weapon_enchant_target, weapon_enchant_target};
+            weapon_enchant_target(st, true) || weapon_enchant_target(st, false) || star_weapon_enchant_target(st)
+                || armour_enchant_target(st, false) || armour_enchant_target(st, true)
+        },
+    );
+    curve(ENCHANT, if enchant_wanted { cfg(BORG_TOWN_W_SUPPORT) * UNIT } else { 0 }, UNIT);
     curve(RECHARGE, cfg(BORG_TOWN_W_SUPPORT) * UNIT, -UNIT);
     curve(RECHARGE_TARGET, 0, UNIT);
     for (cap, resistance) in [(FIRE, BI_RFIRE), (COLD, BI_RCOLD), (RESPOIS, BI_RPOIS), (ACID, BI_RACID), (ELEC, BI_RELEC)] {
@@ -2620,6 +2823,90 @@ mod tests {
         assert_eq!(super::ranged_reserves(0, 3, true), (3, 2));
     }
     use super::*;
+
+    /// #1557: the object.txt effects (effect, subtype) of the kinds the rule
+    /// weighs: Second Sight, Boldness, Neutralize Poison, Clear Mind, Cure
+    /// Light and Critical Wounds, Fast Recovery.
+    fn kinds_1557() -> [(&'static str, Vec<(u16, i32)>); 7] {
+        let e = |x: u32| x as u16;
+        let nourish = (e(EF_NOURISH), 0);
+        [("Second Sight", vec![(e(EF_CURE), TMD_BLIND as i32), (e(EF_TIMED_INC), TMD_TELEPATHY as i32), nourish]),
+         ("Boldness", vec![(e(EF_CURE), TMD_AFRAID as i32)]),
+         ("Neutralize Poison", vec![(e(EF_CURE), TMD_POISONED as i32)]),
+         ("Clear Mind", vec![(e(EF_RESTORE_MANA), 0), (e(EF_CURE), TMD_CONFUSED as i32), (e(EF_CURE), TMD_AFRAID as i32),
+             (e(EF_CURE), TMD_IMAGE as i32), (e(EF_TIMED_INC), TMD_OPP_CONF as i32), nourish]),
+         ("Cure Light Wounds", vec![(e(EF_HEAL_HP), 0), (e(EF_CURE), TMD_BLIND as i32), (e(EF_TIMED_DEC), TMD_CUT as i32),
+             (e(EF_TIMED_DEC), TMD_CONFUSED as i32), nourish]),
+         ("Cure Critical Wounds", vec![(e(EF_HEAL_HP), 0), (e(EF_CURE), TMD_BLIND as i32), (e(EF_CURE), TMD_CUT as i32),
+             (e(EF_CURE), TMD_POISONED as i32), (e(EF_CURE), TMD_STUN as i32), (e(EF_CURE), TMD_AMNESIA as i32),
+             (e(EF_CURE), TMD_CONFUSED as i32), nourish]),
+         ("Fast Recovery", vec![(e(EF_HEAL_HP), 0), (e(EF_CURE), TMD_STUN as i32), (e(EF_CURE), TMD_CUT as i32),
+             (e(EF_CURE), TMD_POISONED as i32), (e(EF_CURE), TMD_BLIND as i32), nourish])]
+    }
+
+    /// #1557: `kinds_1557` is object.txt's effect list for each kind.
+    #[test]
+    fn covered_cures_kinds_match_object_txt() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/angband/lib/gamedata/object.txt")).unwrap();
+        let name = |e: u16| match u32::from(e) {
+            EF_CURE => "CURE", EF_TIMED_DEC => "TIMED_DEC", EF_TIMED_INC => "TIMED_INC", EF_NOURISH => "NOURISH",
+            EF_HEAL_HP => "HEAL_HP", EF_RESTORE_MANA => "RESTORE_MANA", _ => "?" };
+        for (kind, fx) in kinds_1557() {
+            let block = text.split("\nname:").find(|b| b.starts_with(&format!("{kind}\ntype:mushroom"))
+                || b.starts_with(&format!("{kind}\ntype:potion"))).unwrap_or_else(|| panic!("{kind}"));
+            let effects: Vec<&str> = block.lines().filter_map(|l| l.strip_prefix("effect:"))
+                .map(|l| l.split(':').next().unwrap()).collect();
+            assert_eq!(effects, fx.iter().map(|&(e, _)| name(e)).collect::<Vec<_>>(), "{kind}");
+        }
+    }
+
+    /// Review of #1565: an exposure marker on unidentified gear is not
+    /// poison resistance.
+    #[test]
+    fn covered_cures_poison_needs_verified_resistance() {
+        assert!(!verified_poison_resistance(0, [(false, 1)].into_iter()), "the exposure marker");
+        assert!(verified_poison_resistance(0, [(true, 1)].into_iter()),
+            "a fully known item, or one whose poison rune the player knows");
+        assert!(verified_poison_resistance(1, std::iter::empty()), "the race");
+        assert!(!verified_poison_resistance(1, [(false, -1)].into_iter()), "a known vulnerability cancels it");
+        assert!(!verified_poison_resistance(0, std::iter::empty()));
+    }
+
+    /// #1557: which kinds are refused under which protection
+    /// ([poison, confusion, blindness, fear]).
+    #[test]
+    fn covered_cures_refuse_only_kinds_with_no_role_left() {
+        let refused = |covered: [bool; 4]| kinds_1557().into_iter()
+            .filter(|(_, fx)| covered_only(fx, covered)).map(|(name, _)| name).collect::<Vec<_>>();
+        assert!(refused([false; 4]).is_empty(), "an unprotected character refuses none");
+        assert_eq!(refused([false, false, true, false]), vec!["Second Sight"], "a Dwarf (PROT_BLIND)");
+        assert_eq!(refused([false, false, false, true]), vec!["Boldness"], "PROT_FEAR");
+        assert_eq!(refused([true, false, false, false]), vec!["Neutralize Poison"], "poison resistance");
+        assert_eq!(refused([true; 4]), vec!["Second Sight", "Boldness", "Neutralize Poison"],
+            "Clear Mind keeps its mana, the wound potions their healing, Fast Recovery its healing");
+        // Taking the protection off (the flags are re-read) brings the kind back.
+        assert!(refused([false, true, false, true]).iter().all(|&n| n == "Boldness"));
+    }
+
+    /// #1557: a multi-effect item loses only the covered roles.
+    #[test]
+    fn covered_cures_keep_the_other_roles() {
+        let kept = |name: &str, covered: [bool; 4], telepathy: bool| {
+            let fx = kinds_1557().into_iter().find(|(n, _)| *n == name).unwrap().1;
+            fx.into_iter().filter(|&(e, sub)| !idle_role(covered, telepathy, u32::from(e), sub)).collect::<Vec<_>>()
+        };
+        let e = |x: u32| x as u16;
+        let blind = [false, false, true, false];
+        assert_eq!(kept("Cure Light Wounds", blind, true).len(), 4, "only CURE:BLIND goes");
+        assert!(!kept("Cure Light Wounds", blind, true).contains(&(e(EF_CURE), TMD_BLIND as i32)));
+        assert!(kept("Cure Light Wounds", blind, true).contains(&(e(EF_TIMED_DEC), TMD_CONFUSED as i32)),
+            "an uncovered cure stays");
+        assert_eq!(kept("Clear Mind", [false, true, false, true], true).len(), 4, "mana, hallucination, OPP_CONF, food");
+        assert_eq!(kept("Second Sight", [false; 4], true).len(), 2, "unprotected: the cure stays, the telepathy goes");
+        assert_eq!(kept("Second Sight", [false; 4], false).len(), 3, "switch off: as before");
+        assert_eq!(kept("Fast Recovery", [true; 4], true).len(), 4, "stun and cut stay: no protection covers them here");
+    }
+
     fn model() -> Model {
         Model { available: Vec::new(), packing: None, curves: (0..COUNT).map(|i| [i as i64, 100 * UNIT, UNIT, 0, 0]).collect(), supplies: Vec::new() }
     }
@@ -3917,6 +4204,12 @@ mod tests {
         assert_eq!(food_curve(3, 2 * UNIT, 150), (3 * ready, -(RATION_NUTRITION * ready)));
         assert_eq!(food_curve(3, 8 * UNIT, 150), (3 * 12 * UNIT, RATION_NUTRITION * 12 * UNIT));
         assert_eq!(scale_percent(20_000, 150), 30_000, "the light goal: 20,000 reserve turns become 30,000");
+        // #1564 (re-review of 8843324a, P2): a trip of exactly five rations
+        // (borg_town_trip_turns 15000 at 3000 a ration) is the floor, as one
+        // turn shorter is; a sixth ration's worth is a curve.
+        assert_eq!(food_curve(3, 5 * UNIT, 100), food_curve(3, 5 * UNIT - 1, 100));
+        assert_eq!(food_curve(3, 5 * UNIT, 100), (3 * READY_FOOD * UNIT, -(RATION_NUTRITION * READY_FOOD * UNIT)));
+        assert!(food_curve(3, 5 * UNIT + 1, 100).1 > 0);
     }
     #[test]
     fn food_uses_actual_nutrition_and_crunch_is_only_a_message() {
@@ -3940,6 +4233,51 @@ mod tests {
         // a fill-to level at or under the hungry grade adds nothing
         assert!(effect_supply(&[(EF_NOURISH as u16, 3, 15)], 20, 1000).is_empty());
         assert!(effect_supply(&[(EF_NOURISH as u16, 3, 10)], 20, 1000).is_empty());
+    }
+    /// #1564: the food floor counts Remove Hunger scrolls and food together.
+    /// Five scrolls (35 nutrition each when read Hungry) cover the five-ration
+    /// floor, so a ration on offer adds nothing; four leave a gap that one ration
+    /// closes, and a second adds nothing. With no food at all, a ration is worth
+    /// its share of the floor.
+    #[test]
+    fn remove_hunger_scrolls_cover_the_food_floor_before_rations_are_bought() {
+        let scroll = effect_supply(&[(EF_NOURISH as u16, 3, 50)], 20, 1000)[0].1;
+        let ration = effect_supply(&[(EF_NOURISH as u16, 0, 30)], 20, 1000)[0].1;
+        let mut m = staple_model();
+        let (w_food, demand) = food_curve(3, 2 * UNIT, 100);
+        m.curves[FOOD] = [FOOD as i64, w_food, demand, 0, 0];
+        let buy = |m: &Model| m.gain(&[(FOOD, ration)]);
+        assert!(buy(&m) > 0, "no food and no scrolls: a ration is needed");
+        m.curves[FOOD][3] = 5 * scroll;
+        assert_eq!(buy(&m), 0, "five scrolls cover the floor: no ration");
+        m.curves[FOOD][3] = 4 * scroll;
+        assert!(buy(&m) > 0, "four scrolls leave a gap");
+        m.curves[FOOD][3] += ration;
+        assert_eq!(buy(&m), 0, "one ration closes it");
+        // Review of 08f40938, P2: with the shipped knee (town_staple_food 4,
+        // town_staple_decay_percent 80) the floor is still physical: four
+        // scrolls and a Hard Biscuit (10) are 150, so a biscuit or a ration on
+        // offer adds nothing; three scrolls and a biscuit (115) still buy.
+        let biscuit = effect_supply(&[(EF_NOURISH as u16, 0, 10), (EF_CRUNCH as u16, 0, 0)], 20, 1000)[0].1;
+        // A record scored before (the knee at four copies) replays as scored: 144,
+        // so a biscuit was worth buying then.
+        m.curves[STAPLE_FOOD] = [STAPLE_FOOD as i64, knee_row(80, ration), -4 * ration, 0, 0];
+        m.curves[FOOD][3] = 4 * scroll + biscuit;
+        assert_eq!(decayed(150 * UNIT, 4 * ration, ration, 80), 144 * UNIT, "the knee alone credits 144");
+        assert!(m.gain(&[(FOOD, biscuit)]) > 0, "an older record keeps its knee");
+        // The live model starts the knee at the floor.
+        assert_eq!(food_knee_demand(-4 * ration, demand), demand);
+        assert_eq!(food_knee_demand(-6 * ration, demand), -6 * ration, "more free copies than the floor stay");
+        assert_eq!(food_knee_demand(-4 * ration, 10 * ration), -4 * ration, "past the floor: the knee as set");
+        assert_eq!(food_knee_demand(UNIT, demand), UNIT, "no knee stays off");
+        m.curves[STAPLE_FOOD][2] = food_knee_demand(-4 * ration, demand);
+        assert_eq!(m.gain(&[(FOOD, biscuit)]), 0, "the floor is met: no biscuit");
+        assert_eq!(buy(&m), 0, "the floor is met: no ration");
+        m.curves[FOOD][3] = 3 * scroll + biscuit;
+        assert!(buy(&m) > 0, "115 of 150: a ration");
+        // Past the floor (a long trip's positive demand) the knee decays as before.
+        m.curves[FOOD] = [FOOD as i64, w_food, 10 * ration, 6 * ration, 0];
+        assert!(m.value(FOOD, &m.curves[FOOD].clone(), 6 * ration) < coverage(&m.curves[FOOD], 6 * ration));
     }
     #[test]
     fn replenishment_competes_with_existing_and_substitute_stock() {
@@ -4686,11 +5024,22 @@ fn first_cure_count() -> i64 { i64::from(param(Param::town_first_cure)).max(0) }
 fn food_curve(w_food: i64, rations: i64, percent: i32) -> (i64, i64) {
     let rations = scale_percent(rations, percent);
     let ready = scale_percent(READY_FOOD * UNIT, percent);
-    if rations < ready {
+    // #1564 (re-review of 8843324a, P2): five rations exactly is still the floor.
+    if rations <= ready {
         (w_food * ready, -(RATION_NUTRITION * ready))
     } else {
         (w_food * rations, RATION_NUTRITION * rations)
     }
+}
+
+/// borg-reborn-rs (#1564, review of 08f40938, P2; re-review of 8843324a, P1): the
+/// food knee's demand (its free copies, negative) starts no lower than the food
+/// floor while the floor is a requirement, so the floor is met in physical
+/// nutrition: four Remove Hunger scrolls and a Hard Biscuit (150) meet the
+/// five-ration floor, not 144 of it. Set in the live model, so a recorded model
+/// replays with the knee it was scored with.
+fn food_knee_demand(knee: i64, food_demand: i64) -> i64 {
+    if knee < 0 && food_demand < 0 { knee.min(food_demand) } else { knee }
 }
 
 fn scale_percent(value: i64, percent: i32) -> i64 {
@@ -4813,6 +5162,50 @@ mod recall_value_tests {
         assert!(!refused(necromancer, &iv, TV_SCROLL, 5), "any other scroll");
         assert!(!refused(necromancer, &iv, TV_POTION, 17), "a potion of the same sval");
         assert!(!refused(mage, &iv, TV_SCROLL, 17) && !refused(mage, &iv, TV_LIGHT, 2), "a class that sees by light");
+    }
+
+    /// #1572: a weapon-enchant scroll is refused only while its own kind has
+    /// no target; the other kinds and Enchant Armour do not count.
+    #[test]
+    fn a_weapon_enchant_scroll_is_refused_only_without_a_target_for_its_kind() {
+        use super::{weapon_enchant_without_target as refused, WeaponScroll};
+        use crate::headers::list_tvals_h::{TV_POTION, TV_SCROLL};
+        let mut iv = kinds();
+        (iv.sv_scroll_enchant_weapon_to_hit, iv.sv_scroll_enchant_weapon_to_dam) = (20, 21);
+        (iv.sv_scroll_star_enchant_weapon, iv.sv_scroll_enchant_armor) = (22, 23);
+        let none = |_| false;
+        let only = |kind: WeaponScroll| move |k| k == kind;
+        assert!(refused(&iv, TV_SCROLL, 20, none) && refused(&iv, TV_SCROLL, 21, none)
+            && refused(&iv, TV_SCROLL, 22, none), "no target: all three go");
+        assert!(!refused(&iv, TV_SCROLL, 20, only(WeaponScroll::ToHit)) && refused(&iv, TV_SCROLL, 21, only(WeaponScroll::ToHit)),
+            "a to-hit target keeps To-Hit only");
+        assert!(refused(&iv, TV_SCROLL, 20, only(WeaponScroll::ToDam)) && !refused(&iv, TV_SCROLL, 21, only(WeaponScroll::ToDam)),
+            "a to-dam target keeps To-Dam only");
+        assert!(!refused(&iv, TV_SCROLL, 22, only(WeaponScroll::Star)) && refused(&iv, TV_SCROLL, 20, only(WeaponScroll::Star)),
+            "a target only above the plain-scroll target keeps *Enchant Weapon* alone");
+        iv.sv_scroll_star_enchant_armor = 24;
+        assert!(refused(&iv, TV_SCROLL, 23, none) && refused(&iv, TV_SCROLL, 24, none), "#1579: armour scrolls without a target go");
+        let weapons = |k: WeaponScroll| matches!(k, WeaponScroll::ToHit | WeaponScroll::ToDam | WeaponScroll::Star);
+        assert!(refused(&iv, TV_SCROLL, 23, weapons) && !refused(&iv, TV_SCROLL, 20, weapons),
+            "#1579: a weapon-only kit keeps no Enchant Armour");
+        assert!(!refused(&iv, TV_SCROLL, 23, only(WeaponScroll::Armour)) && refused(&iv, TV_SCROLL, 24, only(WeaponScroll::Armour)),
+            "an armour target at the plain target keeps Enchant Armour");
+        assert!(!refused(&iv, TV_POTION, 20, none), "a potion of the same sval");
+        let unknown = crate::borg_item_val::ItemValState { sv_scroll_enchant_weapon_to_hit: -1, ..kinds() };
+        assert!(!refused(&unknown, TV_SCROLL, -1, none), "an unresolved kind is never matched");
+    }
+
+    /// #1572 (review of #1575): under the switch the enchantment row follows
+    /// the enchanter's weapon targets, not the weapon need traits; the armour
+    /// need still turns it on.
+    #[test]
+    fn the_enchantment_row_follows_the_weapon_targets_under_the_switch() {
+        use super::enchant_row_wanted as wanted;
+        assert!(!wanted([0, 0, 0], false, || true) && wanted([0, 3, 0], false, || false), "off: C's need traits");
+        assert!(wanted([0, 0, 0], true, || true), "a swap weapon is the only target: the row is on");
+        assert!(!wanted([0, 3, 5], true, || false), "a weapon need with no target: off");
+        assert!(!wanted([4, 0, 0], true, || false), "#1579: an armour need with no target: off");
+        assert!(wanted([4, 0, 0], false, || false), "off: the armour need still counts");
     }
 
     /// #1374 (review): *Enlightenment* is worth a drink in town only while

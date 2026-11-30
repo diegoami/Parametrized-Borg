@@ -10,6 +10,37 @@ identifies its pre-extraction source and retained mechanics/interface data.
 Each section below is a snapshot: its "registry now holds N" is the count
 right after that change, so older sections show older counts.
 
+## Weapon-enchant scrolls only for a target (#1572)
+
+| Parameter | Default | Unit | Bounds | Reads |
+| --- | --- | --- | --- | --- |
+| `town_weapon_enchant_targets` | 0 (shipped 1) | flag | 0–1 | `borg_town_capability.rs:513` |
+
+The town planner valued every weapon-enchant scroll through one
+enchantment row, on whenever any enchantment need (armour included) was
+above zero, so a kit whose weapons had reached their target kept its scrolls
+in the pack or Home for a later upgrade, and a swap weapon that was the only
+target gave its scroll no value. With the switch on, a weapon-enchant scroll
+is a refused kind (`refused_kind`) while `borg_item_enchant.rs`'s
+`weapon_target`, the selection `borg_enchant_to_h`/`_to_d` read with, finds
+no target for it: Enchant Weapon To-Hit (To-Dam) for its bonus at the
+plain-scroll target, *Enchant Weapon* for either bonus as if it were held
+(the read stops at `borg_enchant_limit`). A refused scroll is not bought,
+sold or dropped in town, cleared from Home, not walked to on the floor. The
+enchantment row is on for an armour need or a weapon target. The reading
+gates (blindness, confusion, the level timer, light) do not count, so a
+scroll with a target waits until it can be read. Hypothesis, not measured.
+
+#1579 extends the switch to the armour scrolls. Enchant Armour, and
+*Enchant Armour* judged as if held, are refused while `borg_enchant_to_a`
+has no worn armour target, so a weapon target that turns the shared row on
+gives an armour scroll nothing; the row is then on only for a weapon or an
+armour target. A star scroll's raised need (`borg_enchant_limit`) counts
+whether a copy is held or not, since the need traits never see one (the
+equipment is noticed before the inventory sets `BI_AENCH_SWEP`/`_SARM`),
+and the reads use it when the pack holds the star scroll. A copy bought for
+a +9 weapon is therefore kept and read, not sold unread.
+
 ## borg-rs v15R fixes: mind blast, retreat adjacency, dark rubble (#1353)
 
 The confusion danger weight remains configurable after #1489.
@@ -8046,6 +8077,24 @@ These are P9 candidates. The shipped settings are neutral during P8.
   `attack_throw_junk_potions`. The effect-based harmful consumables (#1253,
   `borg_junk::harmful_item`) stay a separate rule: they read the kind's
   effects, not its tval and sval.
+- **No cure for a covered affliction** (#1557, `town_covered_cures`, shipped
+  1). `covered_afflictions` reads the durable protections: `PROT_BLIND`,
+  `PROT_CONF` and `PROT_FEAR` from the race and class flags
+  (`player.c:player_flags`, a level-30 Warrior's `BRAVERY_30` included) or the
+  worn gear, and a verified permanent poison resistance: the race's, or a
+  fully known worn item's, not `BI_RPOIS` (an unidentified item can carry the
+  engine's exposure marker, #1145; review of #1565). Every engine
+  source of these four afflictions checks that protection
+  (`player-timed.c:player_inc_check`; no `TIMED_INC_NO_RES` names them).
+  Stun is left out: a trap stuns through `PROT_STUN`. In `supplies_of_kind` a
+  cure role of a covered affliction, and the Second Sight mushroom's
+  telepathy (the core eats it only as a blindness cure), supply nothing,
+  so the prepared rows and the multi-cure bonus lose them too; the item's
+  other roles stay. A potion or mushroom left with no role (`covered_only`:
+  Second Sight with `PROT_BLIND`, Boldness with `PROT_FEAR`, Neutralize Poison
+  with poison resistance) is a `refused_kind`: not bought, sold or dropped in
+  town, cleared from Home, not walked to on the floor. Nothing is cached, so
+  taking off the gear brings the cure back. Hypothesis, not measured.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
@@ -8065,6 +8114,7 @@ These are P9 candidates. The shipped settings are neutral during P8.
 | `town_stat_trade_weight_con` | 100 | percent | 0–10000 | `borg_town_capability.rs:335` |
 | `town_stat_trade_floor` | 0 | flag | 0–1 | `borg_town_capability.rs:423` |
 | `town_refused_kind_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:368` |
+| `town_covered_cures` | 0 | flag | 0–1 | `borg_town_capability.rs:406` |
 
 ## Breadth-first exploration from the staircases (#1080, #1085)
 
