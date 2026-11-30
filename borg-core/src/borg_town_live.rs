@@ -1896,16 +1896,19 @@ fn unload_active(st: &BorgState) -> bool {
 
 /// #1573: Home takes `qty` copies of the identified pack piece in `slot`: the
 /// native store has room, the #1435 budget has room in its gear group (a
-/// merge needs no slot, review of #1578) and keeps the piece inside, moves
+/// merge the engine accepts needs no slot, reviews of #1578) and keeps the piece inside, moves
 /// are left, and Home has not refused it this visit.
 fn home_takes_spare(st: &BorgState, slot: usize, qty: u8) -> bool {
     let item = &st.items.items[slot];
     item.aware && !item.needs_ident && crate::borg_town_home_budget::moves_left(st)
         && !crate::borg_town_home_budget::outside(st, item)
-        && crate::borg_town_home_budget::gear_room_for(st, item, i32::from(qty))
         && !sale_rejected(st, BORG_HOME as i16, item)
-        && crate::engine::inven_object(&st.access, slot)
-            .is_some_and(|o| o.store_accepts_quantity(BORG_HOME, i32::from(qty)))
+        && crate::engine::inven_object(&st.access, slot).is_some_and(|o| {
+            let merges = crate::engine::store_stock(&st.access, BORG_HOME).into_iter()
+                .any(|home| o.merges_into(home, i32::from(qty)));
+            crate::borg_town_home_budget::gear_room_for(st, merges)
+                && o.store_accepts_quantity(BORG_HOME, i32::from(qty))
+        })
 }
 
 /// #1416: a released melee weapon is over the cap of spare melee weapons at
