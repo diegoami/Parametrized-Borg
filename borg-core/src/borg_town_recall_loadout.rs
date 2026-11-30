@@ -353,7 +353,8 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
         "trim" => 188,
         _ => panic!("unknown town loadout fixture {case}"),
     };
-    assert!(enabled(st));
+    // #1652: the quiver case runs without this loadout (no exchange offered).
+    assert_eq!(enabled(st), case != "full-pack-quiver");
     if st.borg.tr(BI_CDEPTH) != 0 {
         eprintln!("left town before resupplying in {case}");
         std::process::exit(1);
@@ -419,9 +420,10 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
         return;
     }
     if st.borg.tr(BI_RECALL) > 0 && case == "full-pack-quiver" {
-        // #1652: the full pack's slot for Recall comes from the quiver's extra
-        // allocation (57 missiles, two pack slots), not from the mace: the
-        // mace stays worn and the quiver keeps one allocation.
+        // #1652: with no exchange offered (the Recall-first loadout off), the
+        // full pack's slot for Recall comes from the quiver's extra allocation
+        // (57 missiles, two pack slots): the mace stays worn and the quiver
+        // keeps one allocation.
         assert_eq!(st.items.items[inven_wield() as usize].weight, 180);
         let missiles = st.borg.tr(BI_AMISSILES);
         assert!((1..=40).contains(&missiles), "{missiles} missiles");

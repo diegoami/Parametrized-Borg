@@ -9453,9 +9453,11 @@ shipped only the trim reserve is set below the Ranger, which runs this off). Bel
   stacks only: the drop inscribes the stack `borg ignore`). Its drop is
   marked, so only it runs at a `town_quiver_trim_reserve` of 0, and the kind
   is not bought back on the same visit (`pending_quiver_trim`, set for it in
-  every mode). In the loadout modes (`town_shop_overloaded` 0 and 1) it runs
-  before the #1239 Recall-first exchange; the native case `full-pack-quiver`
-  covers it, and the #1239 cases pin it off.
+  every mode). With the #1239 Recall-first loadout (`town_shop_overloaded` 0
+  and 1) the exchange goes first (owner, review of #1653: it frees the weight
+  as well as the slot), and the quiver gives way only when it offers
+  nothing; the #1239 cases run at the shipped value and keep their quiver.
+  The native case `full-pack-quiver` runs without that loadout.
 - **Buying.** The copies of a purchase that land past the first allocation
   and the reserve are worth the class's percent of what they add
   (`Packing::extra_copies`), so a cheap top-up into an extra allocation loses
@@ -9523,7 +9525,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1744` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1750` |
 
 ### Spare lanterns (#1413)
 
@@ -10819,7 +10821,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2253` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2259` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 

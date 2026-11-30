@@ -32,12 +32,13 @@ class TownRecallLoadoutTest(unittest.TestCase):
                 BORG_CORE="borg-rs",
                 BORG_TEST_TOWN_RECALL_LOADOUT=case,
                 BORG_PARAM_TOWN_SHOP_OVERLOADED="0",
-                BORG_PARAM_TOWN_LOADOUT_POWER_LOSS="3000",
+                # #1652: the quiver case runs without the Recall-first loadout
+                # (no exchange offered) and without the ranked spare cleanup,
+                # which would drop the kit's filler gloves first.
+                BORG_PARAM_TOWN_LOADOUT_POWER_LOSS="0" if case == "full-pack-quiver" else "3000",
+                BORG_PARAM_JUNK_GEAR_ALTERNATIVES="0" if case == "full-pack-quiver" else "1",
                 BORG_PARAM_TOWN_CARRY_SPEED_COST="0",
                 BORG_PARAM_TOWN_QUIVER_TRIM_RESERVE__PRIEST="20" if case == "trim" else "0",
-                # #1652: the extra quiver allocation gives way only in its own
-                # case; the #1239 cases check the gear exchange (shipped 46).
-                BORG_PARAM_TOWN_QUIVER_EXTRA_SLOT_PERCENT__PRIEST="46" if case == "full-pack-quiver" else "100",
                 BORG_PARAM_TOWN_RECALL_URGENT_DEPTH="5",
                 BORG_PARAM_CAUTION_TOWN_NEVER_SCARY="1",
                 BORG_PARAM_CAUTION_SCARY_NAMED_MONSTERS="0",
@@ -69,8 +70,10 @@ class TownRecallLoadoutTest(unittest.TestCase):
         self.run_case("full-pack")
 
     def test_full_pack_quiver_allocation_gives_way_for_recall(self):
-        # #1652: with the Priest's shipped percent, the slot Recall needs comes
-        # from the quiver's second allocation; the mace is not exchanged.
+        # #1652: at the Priest's shipped 46, without the Recall-first
+        # exchange, the slot Recall needs comes from the quiver's second
+        # allocation. The #1239 cases run at the same shipped value: there the
+        # exchange goes first (owner, review of #1653).
         log = self.run_case("full-pack-quiver")
         self.assertIn("# Quiver gives way", log)
         self.assertNotIn("# Town loadout: wearing replacement", log)

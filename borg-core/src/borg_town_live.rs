@@ -1371,12 +1371,14 @@ fn choose_plan(st: &mut BorgState) -> bool {
     }
     let plan = crate::borg_town_shadow::live_plan(st);
     let a = plan.action;
+    let recall_first = recall_loadout::enabled(st);
     // #1652: a purchase the pack has no slot for: an extra quiver allocation
-    // gives way first.
-    if !no_sale && !plan.urgent_action && !loadout_pending(st) {
+    // gives way first. With the Recall-first loadout (#1239) the exchange
+    // goes first (owner, review of #1653: it frees the weight as well as the
+    // slot), and the trim waits for it below.
+    if !recall_first && !no_sale && !plan.urgent_action && !loadout_pending(st) {
         if let Some(trim) = allocation_trim(st, plan.slot_value) { return set_action(st, trim); }
     }
-    let recall_first = recall_loadout::enabled(st);
     // After urgent shopping, clear redundant gear before optional purchases
     // can consume the rest of this town visit.
     let cutoff = crate::borg_junk::gear_alternatives();
@@ -1446,11 +1448,15 @@ fn choose_plan(st: &mut BorgState) -> bool {
         return set_action(st, drop);
     }
     if !overloaded_shopping {
-        if recall_first && !no_sale && !plan.urgent_action
+        let may_start = recall_first && !no_sale && !plan.urgent_action
             && (!st.borg.in_shop || (st.think.shop_num == BORG_HOME as i16
-                && crate::borg_town_budget::Facts::of(st).allowance() >= plan.urgent.weight))
-        {
+                && crate::borg_town_budget::Facts::of(st).allowance() >= plan.urgent.weight));
+        if may_start {
             if let Some(swap) = crate::borg_town_home_budget::moves_left(st).then(|| recall_loadout::start(st, plan.urgent, plan.gold)).flatten() { return set_action(st, swap); }
+        }
+        // #1652: the exchange offered nothing (or is done): the quiver gives way.
+        if may_start && !loadout_pending(st) {
+            if let Some(trim) = allocation_trim(st, plan.slot_value) { return set_action(st, trim); }
         }
         if a.code == action::LEAVE && !no_sale {
             if let Some(decision) = departure_trim(st) { return decision; }
