@@ -388,9 +388,12 @@ pub(crate) fn refused_kind(st: &BorgState, tval: u32, sval: i32) -> bool {
 /// resistance of 1 written by `equip_learn_element`
 /// (`obj-knowledge.c:2131-2160`) while the rune is unknown, with no real
 /// resistance behind it. So poison counts as covered only by the race's own
-/// resistance (`player->race->el_info`) or a fully known worn item's
-/// (`item.ident`: its `el_info` is the object's, `borg_item_analyze`), and
-/// not while a worn item shows a poison vulnerability.
+/// resistance (`player->race->el_info`) or a worn item's whose resistance is
+/// real: the item is fully known (`item.ident`: its `el_info` is the
+/// object's, `borg_item_analyze`), or the player knows the poison rune
+/// (`engine::player_knows_element_rune`; re-review of #1565: an item with the
+/// rune known and another property still unknown), and not while a worn item
+/// shows a poison vulnerability.
 /// Temporary protection (`OPP_POIS`, `OPP_CONF`) does not count. An
 /// affliction already on the character keeps its cure.
 /// [poison, confusion, blindness, fear]; all false with `town_covered_cures` 0.
@@ -406,8 +409,9 @@ pub(crate) fn covered_afflictions(st: &BorgState) -> [bool; 4] {
     let free = |timed: u32| engine::player_timed(timed) <= 0;
     let pois = crate::headers::list_elements_h::ELEM_POIS;
     let worn = st.items.items.get(start..end).unwrap_or(&[]);
+    let rune = engine::player_knows_element_rune(pois);
     let resists_poison = verified_poison_resistance(engine::player_race_res_level(pois),
-        worn.iter().filter(|i| i.iqty > 0).map(|i| (i.ident, i.el_info[pois as usize].res_level)));
+        worn.iter().filter(|i| i.iqty > 0).map(|i| (i.ident || rune, i.el_info[pois as usize].res_level)));
     [resists_poison && free(TMD_POISONED),
      durable(OF_PROT_CONF) && free(TMD_CONFUSED),
      durable(OF_PROT_BLIND) && free(TMD_BLIND),
@@ -415,10 +419,11 @@ pub(crate) fn covered_afflictions(st: &BorgState) -> [bool; 4] {
 }
 
 /// borg-reborn-rs (review of #1565): poison resistance the engine really
-/// grants, from the race's level and each worn item's (fully known, level):
-/// the race's or a fully known item's above 0, and no worn item below 0. An
-/// item that is not fully known adds nothing (its 1 may be the exposure
-/// marker) but its known vulnerability still counts.
+/// grants, from the race's level and each worn item's (real, level), where
+/// real means the item is fully known or the poison rune is: the race's or a
+/// real item's above 0, and no worn item below 0. Any other item adds nothing
+/// (its 1 may be the exposure marker) but its known vulnerability still
+/// counts.
 fn verified_poison_resistance(race: i16, worn: impl Iterator<Item = (bool, i16)>) -> bool {
     let mut resist = race > 0;
     for (ident, level) in worn {
@@ -2787,7 +2792,8 @@ mod tests {
     #[test]
     fn covered_cures_poison_needs_verified_resistance() {
         assert!(!verified_poison_resistance(0, [(false, 1)].into_iter()), "the exposure marker");
-        assert!(verified_poison_resistance(0, [(true, 1)].into_iter()), "a fully known item");
+        assert!(verified_poison_resistance(0, [(true, 1)].into_iter()),
+            "a fully known item, or one whose poison rune the player knows");
         assert!(verified_poison_resistance(1, std::iter::empty()), "the race");
         assert!(!verified_poison_resistance(1, [(false, -1)].into_iter()), "a known vulnerability cancels it");
         assert!(!verified_poison_resistance(0, std::iter::empty()));
