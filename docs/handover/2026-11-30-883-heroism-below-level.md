@@ -31,4 +31,4 @@ smoke priest is CL3 and never reached a cornered boost.
 measured it. The CL16 case's other half, retreat and rest returning the
 priest to the same unchanged doorway (danger 136, 100 of it regional fear),
 is not addressed here: without Heroism to spend the mana on, whether it still
-oscillates is unknown. That is left for a new issue.
+oscillates is unknown. That is left to #1581.
