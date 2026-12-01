@@ -328,6 +328,15 @@ pub struct LiveState {
     /// to clear floor sheds nothing). It waits through the walk to the shop
     /// until then, or until a newer shed replaces it, or the visit ends.
     pending_shed: Option<(u32, u32)>,
+    /// borg-reborn-rs (#1673): the copies this visit's planner sold, dropped
+    /// or stored at the Home (any disposal, not only the arrival's); with
+    /// `town_visit_no_buyback` the visit does not buy or take back an
+    /// identical copy (`same_copy`).
+    disposed: Vec<borg_item>,
+    /// #1673: the disposal queued last and the identical copies carried
+    /// then; `settle_disposal` adds it to `disposed` once fewer are carried,
+    /// as `pending_shed`.
+    pending_disposal: Option<(borg_item, u32)>,
     /// borg-reborn-rs (#1652): the stacks of the allocation trim's set still
     /// to drop this visit, in order (`allocation_trim`).
     allocation_trim: Vec<QuiverStack>,
@@ -464,6 +473,7 @@ pub(crate) fn settle_sale(st: &mut BorgState) {
     settle_home(st);
     let items = st.items.items.clone();
     settle_shed(&mut st.think.town_live, |kind| count_kind(&items, kind));
+    settle_disposal(&mut st.think.town_live, |item| count_copies(&items, item));
     if settle_quiver_trim(st) {
         borg_note(st, &format!("# Quiver after trim: {} usable shots, {} free pack slots",
             crate::borg_junk::usable_quiver_count(st), crate::engine::pack_slots_free()));
@@ -531,6 +541,8 @@ pub fn buy_rejected(st: &BorgState, shop: i16, slot: usize) -> bool {
     if st.think.town_live.trimmed_quiver_kinds.contains(&item.kind) { return true; }
     // borg-reborn-rs (#1668): nor what the arrival unload shed this visit.
     if no_buyback() && st.think.town_live.shed_kinds.contains(&item.kind) { return true; }
+    // #1673: nor an identical copy of what the visit's planner disposed of.
+    if visit_no_buyback() && st.think.town_live.disposed.iter().any(|d| same_copy(d, item)) { return true; }
     let context = CarryContext::of(st);
     st.think.town_live.rejected_buys.iter().any(|a|
         a.offer.shop == shop && a.offer.slot == slot && a.offer.matches(item) && a.context == context)
@@ -601,6 +613,7 @@ fn visit_gate(st: &mut BorgState) -> Option<bool> {
 
 pub(crate) fn set_action(st: &mut BorgState, a: TownAction) -> bool {
     let Some((shop, ware, item)) = goal(a) else { why(st, "the planned action has no store"); clear(st); return false; };
+    if visit_no_buyback() { queue_disposal(st, a); }
     st.borg.goal.shop = shop;
     st.borg.goal.ware = ware;
     st.borg.goal.item = item;
@@ -1027,13 +1040,57 @@ fn no_buyback() -> bool {
 /// (a Priest handed a Novice's Handbook over for nothing and bought one for
 /// 25 gold 11 game turns later).
 fn shed_action(st: &mut BorgState, a: TownAction) -> bool {
-    if no_buyback() && matches!(a.code, action::SELL | action::STORE | action::DROP | DROP_SURPLUS) {
-        let item = usize::try_from(a.at[1]).ok().and_then(|slot| st.items.items.get(slot)).copied();
-        if let Some(item) = item.filter(|item| item.iqty > 0) {
+    if no_buyback() {
+        if let Some(item) = disposed_item(st, a) {
             st.think.town_live.pending_shed = Some((item.kind, carried_kind(st, item.kind)));
         }
     }
     set_action(st, a)
+}
+
+/// The carried stack a sale, drop or Home deposit gives up.
+fn disposed_item(st: &BorgState, a: TownAction) -> Option<borg_item> {
+    if !matches!(a.code, action::SELL | action::STORE | action::DROP | DROP_SURPLUS) { return None; }
+    usize::try_from(a.at[1]).ok().and_then(|slot| st.items.items.get(slot)).copied().filter(|item| item.iqty > 0)
+}
+
+/// `town_visit_no_buyback` (#1673).
+fn visit_no_buyback() -> bool {
+    crate::params::value(crate::params::Param::town_visit_no_buyback) != 0
+}
+
+/// borg-reborn-rs (#1673): remember a disposal the visit's planner queues,
+/// whatever chose it. The planner re-solves after every transaction, on a
+/// pack the disposal made lighter: the speed cost is a step per band and
+/// gold is worth nothing to it (`borg_town_w_gold` 0), so it bought the copy
+/// straight back (a Priest handed a Cure Light Wounds potion to the
+/// Alchemist for no gold and bought one for 20 gold 16 game turns later).
+fn queue_disposal(st: &mut BorgState, a: TownAction) {
+    if let Some(item) = disposed_item(st, a) {
+        st.think.town_live.pending_disposal = Some((item, count_copies(&st.items.items, &item)));
+    }
+}
+
+/// #1673: `b` is a copy of `a`: the same object, charges and fuel included,
+/// so buying it back undoes the disposal. A better or a recharged item of the
+/// same kind (another enchantment, a wand with charges, a fresh torch) is
+/// not one: replacing the disposed item with it is a real exchange.
+fn same_copy(a: &borg_item, b: &borg_item) -> bool {
+    borg_town_loadout::same_item(a, b) && b.iqty > 0 && a.pval == b.pval && a.timeout == b.timeout
+}
+
+fn count_copies(items: &[borg_item], item: &borg_item) -> u32 {
+    items.iter().filter(|i| same_copy(item, i)).map(|i| u32::from(i.iqty)).sum()
+}
+
+/// #1673: as `settle_shed`, for `pending_disposal`.
+fn settle_disposal(live: &mut LiveState, carried: impl Fn(&borg_item) -> u32) {
+    if let Some((item, before)) = live.pending_disposal {
+        if carried(&item) < before {
+            if !live.disposed.iter().any(|d| same_copy(d, &item)) { live.disposed.push(item); }
+            live.pending_disposal = None;
+        }
+    }
 }
 
 fn remember_shed(kinds: &mut Vec<u32>, kind: u32) {
@@ -2952,6 +3009,33 @@ mod tests {
         assert_eq!(live.shed_kinds, vec![42]);
         let next = new_level(&mut live, 2, Vec::new());
         assert!(next.shed_kinds.is_empty());
+    }
+    /// #1673: a disposal of the visit is remembered once the inventory
+    /// carries fewer identical copies, for the visit only; it blocks an
+    /// identical copy, not a better or recharged item of the same kind.
+    #[test]
+    fn a_disposed_copy_is_not_bought_back() {
+        let potion = borg_item { kind: 42, iqty: 4, tval: 26, ..crate::borg_item::blank_item() };
+        let mut live = LiveState { pending_disposal: Some((potion, 4)), ..LiveState::default() };
+        settle_disposal(&mut live, |_| 4);
+        assert!(live.disposed.is_empty(), "refused or not yet done: nothing disposed");
+        settle_disposal(&mut live, |_| 3);
+        assert!(live.pending_disposal.is_none());
+        assert_eq!(live.disposed.len(), 1);
+        live.pending_disposal = Some((potion, 3));
+        settle_disposal(&mut live, |_| 2);
+        assert_eq!(live.disposed.len(), 1, "remembered once");
+        let one = borg_item { iqty: 1, ..potion };
+        assert!(live.disposed.iter().any(|d| same_copy(d, &one)), "the same potion, any stack size");
+        let wand = borg_item { kind: 7, iqty: 1, pval: 0, ..crate::borg_item::blank_item() };
+        assert!(!same_copy(&wand, &borg_item { pval: 10, ..wand }), "a charged wand replaces an empty one");
+        let torch = borg_item { kind: 8, iqty: 1, timeout: 1400, ..crate::borg_item::blank_item() };
+        assert!(!same_copy(&torch, &borg_item { timeout: 5000, ..torch }), "a fresh torch replaces a spent one");
+        let dagger = borg_item { kind: 9, iqty: 1, ..crate::borg_item::blank_item() };
+        assert!(!same_copy(&dagger, &borg_item { to_h: 3, to_d: 3, ..dagger }), "an enchanted copy is an upgrade");
+        assert!(!same_copy(&dagger, &borg_item { iqty: 0, ..dagger }), "an empty slot");
+        let next = new_level(&mut live, 2, Vec::new());
+        assert!(next.disposed.is_empty() && next.pending_disposal.is_none());
     }
     /// #1664: the departure's carry cost survives the dungeon and the next
     /// town's arrival cleanup; the next visit's own price replaces it only

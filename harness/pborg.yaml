@@ -2550,6 +2550,13 @@ borg_param_junk_slow_shed_percent: 100
 # measured; 0 = the earlier play.
 borg_param_town_arrival_no_buyback: 1
 borg_param_junk_town_exact_loss: 1
+# town_visit_no_buyback (#1673): the same for every disposal of the visit,
+# not only the arrival's: the planner re-solves after each sale on the lighter
+# pack and bought the copy straight back (a Cure Light Wounds potion handed to
+# the Alchemist for nothing, one bought for 20 gold 16 game turns later). An
+# identical copy only; a better or recharged item of the kind is still bought.
+# Shipped as a fix (RULES 28), not measured; 0 = the earlier play.
+borg_param_town_visit_no_buyback: 1
 borg_param_kit_restock: 0
 borg_param_kit_start_reserve: 0
 borg_param_kit_money_first: 0

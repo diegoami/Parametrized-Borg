@@ -9415,7 +9415,7 @@ cannot be selected. Zero disables this trim.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_quiver_trim_reserve` | 0 | usable quivered ammunition | 0–999 | `borg_town_live.rs:1465` |
+| `town_quiver_trim_reserve` | 0 | usable quivered ammunition | 0–999 | `borg_town_live.rs:1601` |
 
 ## Extra quiver allocations by shooting skill (#1652)
 
@@ -9511,7 +9511,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:832` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:846` |
 
 ### Drops from clear floor (#1397)
 
@@ -9525,7 +9525,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1873` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1930` |
 
 ### Spare lanterns (#1413)
 
@@ -10524,7 +10524,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1008` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1057` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1114` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10821,7 +10821,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2382` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2439` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 
@@ -10931,8 +10931,34 @@ round trip exists, so it was not replayed.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1018` |
+| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1032` |
 | `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1053` |
+
+## The visit does not buy back what it disposed of (#1673)
+
+`town_arrival_no_buyback` (#1668) covers the arrival unload only. The ordinary
+planner re-solves after each transaction on the pack the last one left, so a
+copy it sold, dropped or stored to make the load lighter can cost no speed on
+the lighter pack (a speed band is a step), and gold is worth nothing to it
+(`borg_town_w_gold` 0): a Half-Elf Priest handed a Cure Light Wounds potion to
+the Alchemist for no gold and bought one for 20 gold 16 game turns later
+(borg-cemetery#196).
+
+- `town_visit_no_buyback`: every sale, drop or Home deposit the planner queues
+  (`set_action`) is remembered once the inventory carries fewer identical
+  copies (`settle_disposal`), for the visit; `buy_rejected` then refuses an
+  identical copy (`same_copy`: `borg_town_loadout::same_item` with the charges
+  and the fuel), from the shops and the Home. A better or recharged item of
+  the same kind is not a copy, so an upgrade or a fresh torch is still bought.
+
+Shipped at 1 as a fix (RULES 28), not measured. On the replay of the #1663
+save it removed every same-visit buy-back (3 to turn 622,580, 7 to 800,000);
+the gold at the end of a stretch moved both ways (lower to 622,580, higher to
+800,000), with the trajectories, after the first refused buy-back.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1059` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
 
