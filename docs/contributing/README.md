@@ -34,7 +34,7 @@ happens in **tracks**, each with its milestones listed in
 | Track | Label | What | Integration branch |
 | --- | --- | --- | --- |
 | **P** | `track:P` | calibration of borg-rs's core: named parameters, a decision trace, fixes behind switches | `track-p` |
-| **R** | `track:R` | the redesign: borg-rs's decisions re-expressed in our own domain, behind a shadow check | its own (PLAN.md) |
+| **R** | `track:R` | the redesign: borg-rs's decisions re-expressed in our own domain, behind a shadow check | `feature/track-r` |
 | Q | `track:Q` | the query surface for language models (only when the owner opens it) | |
 
 A session works on one track, the one the owner names. Inside it, a session
@@ -51,7 +51,7 @@ gh issue list --label task --label "track:P" --label P9 --state open
 
 **Worktrees** (RULES 5a). Each task works in a git worktree of its own,
 never in the shared checkout. The branch is `task/T<issue>-<short-name>`,
-from `origin/track-p` for track P, otherwise from `origin/main`:
+from the integration branch for its track. For example, start a P task with:
 
 ```bash
 git worktree add .worktrees/t1234 -b task/T1234-short-name origin/track-p

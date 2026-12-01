@@ -29,7 +29,7 @@ copies that a live tool still produces are in `reference/`. Which is which:
 | [GAME-KNOWLEDGE.md](GAME-KNOWLEDGE.md) | What game knowledge the Borg reads while playing, what analysis reads and in which order, and the survey of strategy guides |
 | [research/](research/KNOWLEDGE.md) | Digests of the moving sources; [borg-agent's knowledge](research/borg-agent/knowledge/README.md) |
 
-## Using the Borg
+## Developer references for settings, decisions and recording
 
 | Document | What |
 | --- | --- |
@@ -59,6 +59,7 @@ copies that a live tool still produces are in `reference/`. Which is which:
 | [SOURCES.md](SOURCES.md), [PROVENANCE.md](PROVENANCE.md) | What every related project is for here; what was copied from where |
 | [ZOO-INTERFACE.md](ZOO-INTERFACE.md) | The contract borg-zoo's adapter calls |
 | [VALIDATION-RECEIPTS.md](VALIDATION-RECEIPTS.md), [REFERENCE-RECEIPTS.md](REFERENCE-RECEIPTS.md), [DOSSIER-IMPORT.md](DOSSIER-IMPORT.md) | How validation evidence is recorded and imported |
+| [RELEASING.md](RELEASING.md) | Build, check and publish release packages |
 | [CORE-SWEEP.md](CORE-SWEEP.md) | Track P's owner-run sweep prompt |
 | [handover/](handover/README.md), [HANDOVER.md](HANDOVER.md) | Where the work stands, one note per task; the older archive |
 | [examples/](examples/) | Example calibration catalogues and profiles |

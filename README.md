@@ -2,48 +2,39 @@
 
 # borg-reborn-rs
 
-[Angband](https://github.com/angband/angband) 4.2.6 with a **Borg**: a
+[Angband](https://github.com/angband/angband) with a **Borg**: a
 computer player that plays the game for you while you watch. The Borg is
-written in Rust. The game is upstream Angband, unchanged.
+written in Rust. The engine revision is recorded in [engine/UPSTREAM](engine/UPSTREAM).
 
-There are two ways to get it: download a ready package, or build it from
-this repository.
+**To play**, build the game from this branch using the steps below, then follow
+the [play guide](docs/user/GUIDE.md) for commands, settings and saves.
+**To contribute**, start with the [contributor guide](docs/contributing/README.md)
+for the development setup, tests, and review process.
 
-## Option 1: download a package
+## Get the game
 
-On the [Releases page](https://github.com/diegoami/borg-reborn-rs/releases),
-pick the package for your system:
-
-| System | Package | To start |
-| --- | --- | --- |
-| Linux x86_64 | `borg-reborn-rs-VERSION-linux-x86_64.tar.gz` | `tar -xzf` it, `cd` into the folder, `./angband` |
-| Windows 10/11 | `borg-reborn-rs-VERSION-windows-x86_64.zip` | *Extract all*, then double-click `angband.exe` |
-
-Also download `SHA256SUMS.txt` and check the package before you unpack it.
-On Linux:
-
-```bash
-sha256sum -c --ignore-missing SHA256SUMS.txt
-```
-
-On Windows, in PowerShell, compare the hash it prints with the package's
-line in `SHA256SUMS.txt`:
-
-```powershell
-Get-FileHash .\borg-reborn-rs-VERSION-windows-x86_64.zip -Algorithm SHA256
-```
-
-Nothing is installed. Saves go to `lib/save/` inside the folder. The
-package's `PLAYING.txt` says what each system needs. No release has been
-published yet, so for now use option 2.
-[docs/RELEASING.md](docs/RELEASING.md) lists what a package contains.
-
-## Option 2: build from source
+Check [Releases](https://github.com/diegoami/borg-reborn-rs/releases) for
+published downloads. If a package is available, follow its `PLAYING.txt`
+for that version's requirements and controls. The instructions below build
+the version on `track-p`.
 
 ### Clone the sources
 
 Track P carries a byte-for-byte copy of Angband at the commit recorded in
-[engine/UPSTREAM](engine/UPSTREAM). To get that source directly from upstream,
+[engine/UPSTREAM](engine/UPSTREAM). For a regular source build, the following checkout includes the engine:
+
+```sh
+git clone --config core.autocrlf=false --branch track-p https://github.com/diegoami/borg-reborn-rs.git
+cd borg-reborn-rs
+```
+
+Continue with the build steps for your platform. If you want an independent
+upstream checkout at the pinned revision, use the alternative below.
+
+<details>
+<summary>Clone the engine directly from upstream</summary>
+
+To get that source directly from upstream,
 run these commands in Bash or PowerShell. The sparse checkout makes room
 under `engine/angband/` for the upstream clone.
 
@@ -75,6 +66,8 @@ Return to a full checkout so future Track P updates keep the engine files.
 ```sh
 git sparse-checkout disable
 ```
+
+</details>
 
 The build applies the [Borg patches](engine/patches/) to a copy of
 `engine/angband/` and links the Rust Borg into the game. See

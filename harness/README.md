@@ -40,8 +40,8 @@ observed-tier projection has its separately declared inventory/knowledge rules.
 
 Depth is a positive decimal integer below the engine's `max_depth` (the shell
 also bounds its input to 1..999). Zero, malformed/overflowing values, duplicates,
-loaded saves and random birth are refused. Unsupported build/kit options are
-refused by the frontend; this slice supports only the normal `birth` kit.
+loaded saves and random birth are refused. The default example uses the normal birth kit. For the supported Human Warrior
+record format, see [Run-derived P1 character tier](#run-derived-p1-character-tier).
 
 The dungeon is **one-way**, not confined to a single level. Native
 `birth_force_descend` blocks upstairs; `birth_no_recall` blocks recall for these
@@ -77,9 +77,8 @@ Bounded checks: `flock /tmp/angband-validation.lock python3 -m unittest discover
 at each of depths 5/10/20 with a 20-second child wall limit, compare all three
 logs, exercise a real death, and test invalid requests and rejected receipts.
 These tests are included in the existing engine CI job. Raw outputs stay outside
-Git. Run-derived character builds, null-move exposure diagnostics, suite
-generation/classification and build-impact reports are later slices of
-#371 / cemetery #5, not capabilities of this contract.
+Git. [capabilities.json](capabilities.json) declares the supported character
+build schema and limits for this checkout.
 
 ```sh
 BORG_IMPL=rust flock /tmp/angband-validation.lock harness/build.sh
