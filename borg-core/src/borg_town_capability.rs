@@ -1834,9 +1834,10 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
             let mut rows: Vec<usize> = DEVICE_ROWS.iter().filter(|&&(cap, row)| out.iter().any(|&(id, units)| id == cap && units > 0)
                 && (row != DEV_ATTACK || attack)).map(|&(_, row)| row).collect();
             rows.sort_unstable(); rows.dedup();
-            // borg-reborn-rs (#1688, `town_device_detect_devices`): a charged
-            // detection device is one device on its row, whatever its charges.
-            for row in rows { out.push((row, if row == DEV_DETECT && detect_devices() { UNIT } else { charges })); }
+            // borg-reborn-rs (#1688, `town_device_detect_devices`; #1694,
+            // `town_device_rows_devices`): a charged device is one device on a
+            // row that counts devices, whatever its charges.
+            for row in rows { out.push((row, if counts_devices(row) { UNIT } else { charges })); }
         }
     }
     // borg-reborn-rs (#1504): a device or mushroom that answers several
@@ -2094,7 +2095,9 @@ impl Model {
             // past the first of its kind are spares, priced like any other
             // (their charges' worth on the shared detection curves); the
             // first copy is the requirement, its charges the town's to refill.
-            TV_STAFF | TV_WAND | TV_ROD if detect_devices() && supply(DEV_DETECT) > 0 => (count_kind(), 1, 1),
+            // #1694 (`town_device_rows_devices`): the same for the attack,
+            // escape and control rows, when every device row it feeds counts devices.
+            TV_STAFF | TV_WAND | TV_ROD if device_spare(&supplies) => (count_kind(), 1, 1),
             // borg-reborn-rs (#1681, `junk_spare_books`): the copies of a
             // spellbook past its requirement row's target (one per book: the
             // class book the Borg reads). A spare is worth a requirement tail,
@@ -2427,9 +2430,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         let percent = param(Param::town_device_percent);
         for (row, charges) in [(DEV_ATTACK, Param::town_device_attack), (DEV_ESCAPE, Param::town_device_escape),
             (DEV_DETECT, Param::town_device_detect), (DEV_CONTROL, Param::town_device_control)] {
-            // borg-reborn-rs (#1688): with `town_device_detect_devices` the
-            // detection row asks for one charged device, not charges.
-            let wanted = if row == DEV_DETECT && detect_devices() { 1 } else { param(charges) };
+            // borg-reborn-rs (#1688, #1694): a row that counts devices
+            // (`counts_devices`) asks for one charged device, not charges.
+            let wanted = if counts_devices(row) { 1 } else { param(charges) };
             let (weight, demand) = device_row(trip_weight, percent, wanted);
             curve(row, weight, demand);
         }
@@ -3799,6 +3802,24 @@ mod tests {
         m.curves[DEV_DETECT][1] = weight;
         assert!(m.removal_loss_of(&[(0, 2)]) >= curve_only + weight);
     }
+
+    /// #1694: a device is a spare only when every device row it feeds counts
+    /// devices; a wand on the detection row alone follows that row's switch.
+    #[test]
+    fn a_device_is_a_spare_only_on_rows_that_count_devices() {
+        let detect_only = |row| row_counts_devices(row, true, false);
+        assert!(spare_device(&[(MONSTERS, UNIT), (DEV_DETECT, UNIT)], detect_only));
+        assert!(!spare_device(&[(ATTACK, UNIT), (DEV_ATTACK, UNIT)], detect_only), "attack still counts charges");
+        assert!(!spare_device(&[(DEV_DETECT, UNIT), (DEV_CONTROL, UNIT)], detect_only), "one row still counts charges");
+        assert!(!spare_device(&[(MONSTERS, UNIT)], detect_only), "no device row");
+        assert!(!spare_device(&[(DEV_ATTACK, 0)], |_| true), "an empty device feeds nothing");
+        let all = |row| row_counts_devices(row, true, true);
+        assert!(spare_device(&[(DEV_DETECT, UNIT), (DEV_CONTROL, UNIT)], all));
+        assert!(spare_device(&[(TELEPORT, UNIT), (DEV_ESCAPE, UNIT)], all));
+        assert!(all(DEV_ATTACK) && !all(MONSTERS));
+        assert!(!row_counts_devices(DEV_ESCAPE, true, false) && row_counts_devices(DEV_ESCAPE, false, true));
+    }
+
 
     /// #1681 (owner): a group cut may take Phase Door, not Recall, escapes or cures.
     #[test]
@@ -5967,6 +5988,35 @@ fn device_on(st: &BorgState) -> bool { variety_started(st) && param(Param::town_
 /// is one device on it, so a second copy of the kind is a spare; the charges
 /// are refilled by recharging or bought (`RECHARGE_TARGET`, the shared curves).
 pub(crate) fn detect_devices() -> bool { param(Param::town_device_detect_devices) != 0 }
+
+/// borg-reborn-rs (#1694, owner: the other device rows too): with
+/// `town_device_rows_devices` the attack, escape and control device rows
+/// (`DEV_ATTACK`, `DEV_ESCAPE`, `DEV_CONTROL`) count one charged device, as the
+/// detection row does with `town_device_detect_devices`.
+fn rows_devices() -> bool { param(Param::town_device_rows_devices) != 0 }
+
+/// The device `row` asks for one charged device and counts each charged copy as one.
+fn counts_devices(row: usize) -> bool { row_counts_devices(row, detect_devices(), rows_devices()) }
+
+/// `counts_devices` with the two switches given: `detect` for the detection
+/// row, `others` for the attack, escape and control rows.
+fn row_counts_devices(row: usize, detect: bool, others: bool) -> bool {
+    match row {
+        DEV_DETECT => detect,
+        DEV_ATTACK | DEV_ESCAPE | DEV_CONTROL => others,
+        _ => false,
+    }
+}
+
+/// A device's copy past the first of its kind is a spare (`Model::discard_copies`):
+/// it feeds at least one device row, and every device row it feeds counts devices.
+fn device_spare(supplies: &[(usize, i64)]) -> bool { spare_device(supplies, counts_devices) }
+
+fn spare_device(supplies: &[(usize, i64)], counts: impl Fn(usize) -> bool) -> bool {
+    let rows: Vec<usize> = supplies.iter().filter(|&&(cap, n)| n > 0 && (DEV_ATTACK..=DEV_CONTROL).contains(&cap))
+        .map(|&(cap, _)| cap).collect();
+    !rows.is_empty() && rows.into_iter().all(counts)
+}
 
 /// borg-reborn-rs (#895): a device row's weight and demand: a requirement of
 /// `charges` charges worth `percent` of the trip weight together, each an Nth.
