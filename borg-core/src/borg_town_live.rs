@@ -322,6 +322,12 @@ pub struct LiveState {
     /// dropped or stored to shed weight; with `town_arrival_no_buyback` the
     /// visit does not buy or take them back.
     shed_kinds: Vec<u32>,
+    /// Review of #1672 (P2-1): the kind an arrival shed was queued for and
+    /// the copies carried then; `settle_sale` adds it to `shed_kinds` only
+    /// when the refreshed inventory carries fewer (a refused sale or a step
+    /// to clear floor sheds nothing). It waits through the walk to the shop
+    /// until then, or until a newer shed replaces it, or the visit ends.
+    pending_shed: Option<(u32, u32)>,
     /// borg-reborn-rs (#1652): the stacks of the allocation trim's set still
     /// to drop this visit, in order (`allocation_trim`).
     allocation_trim: Vec<QuiverStack>,
@@ -456,6 +462,8 @@ pub(crate) fn settle_sale(st: &mut BorgState) {
         st.think.town_live = new_level(&mut st.think.town_live, st.borg.time.level, retained_gear);
     }
     settle_home(st);
+    let items = st.items.items.clone();
+    settle_shed(&mut st.think.town_live, |kind| count_kind(&items, kind));
     if settle_quiver_trim(st) {
         borg_note(st, &format!("# Quiver after trim: {} usable shots, {} free pack slots",
             crate::borg_junk::usable_quiver_count(st), crate::engine::pack_slots_free()));
@@ -1022,7 +1030,7 @@ fn shed_action(st: &mut BorgState, a: TownAction) -> bool {
     if no_buyback() && matches!(a.code, action::SELL | action::STORE | action::DROP | DROP_SURPLUS) {
         let item = usize::try_from(a.at[1]).ok().and_then(|slot| st.items.items.get(slot)).copied();
         if let Some(item) = item.filter(|item| item.iqty > 0) {
-            remember_shed(&mut st.think.town_live.shed_kinds, item.kind);
+            st.think.town_live.pending_shed = Some((item.kind, carried_kind(st, item.kind)));
         }
     }
     set_action(st, a)
@@ -1030,6 +1038,19 @@ fn shed_action(st: &mut BorgState, a: TownAction) -> bool {
 
 fn remember_shed(kinds: &mut Vec<u32>, kind: u32) {
     if !kinds.contains(&kind) { kinds.push(kind); }
+}
+
+/// Review of #1672 (P2-1): the queued shed's kind joins `shed_kinds` when
+/// `carried` (that kind's copies now) is below what was carried when it was
+/// queued; until then it stays queued (the sale is queued outside and made
+/// in the shop, thinks later).
+fn settle_shed(live: &mut LiveState, carried: impl Fn(u32) -> u32) {
+    if let Some((kind, before)) = live.pending_shed {
+        if carried(kind) < before {
+            remember_shed(&mut live.shed_kinds, kind);
+            live.pending_shed = None;
+        }
+    }
 }
 
 fn planned_disposals_first() -> bool {
@@ -2918,6 +2939,13 @@ mod tests {
     /// rebuild on a new level clock forgets it.
     #[test]
     fn a_shed_kind_lasts_the_visit() {
+        // Review of #1672 (P2-1): only a shed the inventory confirms counts.
+        let mut live = LiveState { pending_shed: Some((42, 4)), ..LiveState::default() };
+        settle_shed(&mut live, |_| 4);
+        assert!(live.shed_kinds.is_empty(), "refused or not yet done: nothing shed");
+        assert_eq!(live.pending_shed, Some((42, 4)), "still waiting for the shop");
+        settle_shed(&mut live, |kind| if kind == 42 { 3 } else { 9 });
+        assert_eq!((live.shed_kinds.clone(), live.pending_shed), (vec![42], None));
         let mut live = LiveState::default();
         remember_shed(&mut live.shed_kinds, 42);
         remember_shed(&mut live.shed_kinds, 42);

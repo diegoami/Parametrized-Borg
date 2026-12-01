@@ -37,6 +37,14 @@ After #1669 (#1664) and #1670 (#1663).
   every carried oil stack.
 - `scripts/borg-core-vendor.py` declares `borg_town_packing.rs` hooked
   (#1652's change; the check reported it), a commit of its own.
+- Review of #1672 at `f1b762ac`:
+  - P2-1: a kind joins `shed_kinds` only once the refreshed inventory carries
+    fewer of it (`pending_shed`, settled in `settle_sale`, as the quiver
+    trim's kinds): a refused sale or a step to clear floor blocks nothing.
+  - P2-2: the priced cuts (dungeon and, with `junk_town_exact_loss`, town)
+    try every allowed stack in the pick's order until one's batch pays
+    (`Supply::Cuts`); before, a first stack whose batch did not pay ended
+    the search though a heavier one later in the order would have.
 - Unit test `a_shed_kind_lasts_the_visit`.
 - Replay of the #1663 save (turn 532,580 to 622,580, shipped settings, the
   two switches both 0, then both 1): at 0 it reproduces the round trip (15
