@@ -386,6 +386,11 @@ pub struct LiveState {
     /// update after the last departure from town, which the dungeon's slowed
     /// drop and priced pickups let grow by `junk_slow_shed_slack` percent.
     trip_weight: Option<i64>,
+    /// borg-reborn-rs (#1680, review of #1682 at `f4d171b`): the speed
+    /// points that load cost at departure, with the weight limit then
+    /// (`borg_town_carry::slowness`), so a later Strength change does not
+    /// rewrite the baseline `junk_slow_shed_slack_points` counts from.
+    trip_penalty: Option<i32>,
 }
 
 /// borg-reborn-rs (#1664): the carry cost of the last departure from town;
@@ -402,11 +407,12 @@ pub(crate) fn trip_carry(st: &BorgState) -> Option<crate::borg_town_carry::Carry
 pub(crate) fn observe_depth(st: &mut BorgState) {
     let depth = st.borg.tr(BI_CDEPTH);
     let weight = i64::from(st.borg.tr(crate::borg_headers::borg_trait_h::BI_WEIGHT));
-    observe(&mut st.think.town_live, depth, weight);
+    let carry = i64::from(st.borg.tr(crate::borg_headers::borg_trait_h::BI_CARRY));
+    observe(&mut st.think.town_live, depth, weight, carry);
 }
 
-fn observe(live: &mut LiveState, depth: i32, weight: i64) {
-    if live.observed_depth == Some(0) && depth > 0 { depart(live, weight); }
+fn observe(live: &mut LiveState, depth: i32, weight: i64, carry: i64) {
+    if live.observed_depth == Some(0) && depth > 0 { depart(live, weight, carry); }
     live.observed_depth = Some(depth);
 }
 
@@ -416,16 +422,25 @@ pub(crate) fn trip_weight(st: &BorgState) -> Option<i64> {
     st.think.town_live.trip_weight
 }
 
+/// borg-reborn-rs (#1680, review of #1682 at `f4d171b`): the speed points
+/// the departure's load cost when the Borg left town; None before any
+/// departure.
+pub(crate) fn trip_penalty(st: &BorgState) -> Option<i32> {
+    st.think.town_live.trip_penalty
+}
+
 /// borg-reborn-rs (#1664, review of #1669 at `de841a4c`): a new character
 /// (reincarnation reuses the state) starts with no carry price saved.
 pub(crate) fn forget_carry(st: &mut BorgState) {
     let live = &mut st.think.town_live;
     (live.town_carry, live.trip_carry, live.observed_depth, live.trip_weight) = (None, None, None, None);
+    live.trip_penalty = None;
 }
 
-fn depart(live: &mut LiveState, weight: i64) {
+fn depart(live: &mut LiveState, weight: i64, limit: i64) {
     if let Some(carry) = live.town_carry.take() { live.trip_carry = Some(carry); }
     live.trip_weight = Some(weight);
+    live.trip_penalty = Some(crate::borg_town_carry::slowness(weight, limit));
 }
 
 /// borg-reborn-rs (#1664): this visit's carry cost as the planner prices the
@@ -474,6 +489,7 @@ fn new_level(old: &mut LiveState, level: i32, retained_gear: Vec<borg_item>) -> 
         trip_carry: old.trip_carry,
         observed_depth: old.observed_depth,
         trip_weight: old.trip_weight,
+        trip_penalty: old.trip_penalty,
         ..LiveState::default()
     }
 }
@@ -3266,42 +3282,44 @@ mod tests {
         let (a, b) = (Carry { unit: 100, top: 110, ..Carry::default() }, Carry { unit: 300, top: 112, ..Carry::default() });
         // Visit A prices at `a` in town; no departure yet.
         let mut live = LiveState { clock: Some(100), town_carry: Some(a), ..LiveState::default() };
-        observe(&mut live, 0, 1000);
+        observe(&mut live, 0, 1000, 1500);
         assert_eq!(live.trip_carry, None);
         // A clock reset in town (borg_money_scum) rebuilds the state: the
         // visit's history goes, the prices stay where they were.
         live.cleared_kinds.push(7);
         let mut live = new_level(&mut live, 1, Vec::new());
-        observe(&mut live, 0, 1000);
+        observe(&mut live, 0, 1000, 1500);
         assert!(live.cleared_kinds.is_empty());
         assert_eq!((live.town_carry, live.trip_carry), (Some(a), None));
         // Leaving town: `a` is the trip's, and the load it left with (#1667).
-        observe(&mut live, 1, 1079);
+        observe(&mut live, 1, 1079, 1500);
         assert_eq!((live.town_carry, live.trip_carry, live.trip_weight), (None, Some(a), Some(1079)));
+        // #1680: and the speed points that load cost then (1079 under 1500: two).
+        assert_eq!(live.trip_penalty, Some(2));
         // Deeper, and back in town: still `a`, and the departure's load.
         let mut live = new_level(&mut live, 102, Vec::new());
-        observe(&mut live, 3, 1400);
+        observe(&mut live, 3, 1400, 1500);
         assert_eq!(live.trip_weight, Some(1079));
         let mut live = new_level(&mut live, 103, Vec::new());
-        observe(&mut live, 0, 1000);
+        observe(&mut live, 0, 1000, 1500);
         assert_eq!(live.trip_carry, Some(a));
         // The visit saves its first price `b`; the arrival cleanup reads `a`,
         // and so does a clock reset in town.
         live.town_carry = Some(b);
         assert_eq!(live.trip_carry, Some(a), "the arrival cleanup keeps the departure's price");
         let mut live = new_level(&mut live, 1, Vec::new());
-        observe(&mut live, 0, 1000);
+        observe(&mut live, 0, 1000, 1500);
         assert_eq!(live.trip_carry, Some(a), "a clock reset in town is no departure");
         // Leaving again: `b`.
-        observe(&mut live, 2, 1000);
+        observe(&mut live, 2, 1000, 1500);
         assert_eq!(live.trip_carry, Some(b));
         // A departure with no town price saved (carry cost off) keeps `b`.
-        observe(&mut live, 0, 1000);
-        observe(&mut live, 1, 1000);
+        observe(&mut live, 0, 1000, 1500);
+        observe(&mut live, 1, 1000, 1500);
         assert_eq!(live.trip_carry, Some(b));
         // Moving between dungeon levels departs nothing.
         live.town_carry = Some(a);
-        observe(&mut live, 4, 1000);
+        observe(&mut live, 4, 1000, 1500);
         assert_eq!(live.trip_carry, Some(b));
     }
     /// Review of #1669 at `de841a4c` (P2): the departure is read from the
@@ -3312,14 +3330,14 @@ mod tests {
         use crate::borg_town_carry::Carry;
         let a = Carry { unit: 100, top: 110, ..Carry::default() };
         let mut live = LiveState { town_carry: Some(a), ..LiveState::default() };
-        observe(&mut live, 0, 1000);
+        observe(&mut live, 0, 1000, 1500);
         // The reset rebuilds the state (old_depth 126 makes a new level).
         let mut live = new_level(&mut live, 5, Vec::new());
-        observe(&mut live, 1, 1000);
+        observe(&mut live, 1, 1000, 1500);
         assert_eq!(live.trip_carry, Some(a));
         // A state that never saw the town (loaded in the dungeon) departs nothing.
         let mut fresh = LiveState { town_carry: Some(a), ..LiveState::default() };
-        observe(&mut fresh, 2, 1000);
+        observe(&mut fresh, 2, 1000, 1500);
         assert_eq!((fresh.trip_carry, fresh.trip_weight), (None, None));
     }
     #[test]
