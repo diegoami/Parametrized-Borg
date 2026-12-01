@@ -715,9 +715,9 @@ pub(crate) mod fixture {
         for (t, v) in [(BI_CDEPTH, 5), (BI_ACLW, 0), (BI_ACSW, 0), (BI_ACCW, 0), (BI_CURSP, 0)] {
             st.borg.trait_[t as usize] = v;
         }
-        // Five snagas five to six grids north, ten from the corridor's
-        // channel grid (within hopeless_reach_turns of both).
-        for x in [36, 38, 40, 42, 44] {
+        // Seven snagas (hopeless_min_attackers) five grids north, ten to eleven
+        // from the corridor's channel grid (within hopeless_reach_turns of both).
+        for x in 37..=43 {
             // In "channel-forbidden" the middle one, in reach of the corridor,
             // is a cave orc the test's scary list forbids the Borg to melee
             // (throws only): the snagas' melee rate must not win the corridor

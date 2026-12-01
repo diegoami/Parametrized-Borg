@@ -938,6 +938,15 @@ borg_param_caution_recall_pending_escape: 0
 # borg-zoo measurement (borg-zoo#904); the cost in ordinary play is not
 # measured yet.
 borg_param_hopeless_fight: 1
+# hopeless_min_attackers (owner, 2026-12-01: "Horde I was at least 7"; the
+# #1677 death had about 20): the horde verdict needs at least this many
+# attackers in reach; a smaller fight is never hopeless and is played as usual.
+borg_param_hopeless_min_attackers: 7
+# hopeless_surrounded_adjacent (owner, 2026-12-01: three monsters in the grids
+# next to the Borg): inside a hopeless fight with Recall counting down, Phase
+# Door when at least this many awake monsters are adjacent (or none of the
+# adjacent grids is free).
+borg_param_hopeless_surrounded_adjacent: 3
 # caution_recall_wait_no_explore = 0/1 (#754): while Recall counts down in the
 # dungeon, wait in place (rest when safe and borg_check_rest allows it, else
 # stay still) instead of exploring; the think ends there. With

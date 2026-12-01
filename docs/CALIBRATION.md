@@ -3983,7 +3983,7 @@ and at each source location. The prefix `caution_` is part of every name.
 | `hopeless_fight` | 0 (shipped 1) | flag | 0–1 | `borg_hopeless.rs:65` |
 | `hopeless_reach_turns` | 10 | turns | 1–100 | `borg_hopeless.rs:218` |
 | `hopeless_archer_share_percent` | 10 | percent | 0–100 | `borg_hopeless.rs:219` |
-| `hopeless_min_attackers` | 3 | count | 1–100 | `borg_hopeless.rs:228` |
+| `hopeless_min_attackers` | 7 | count | 1–100 | `borg_hopeless.rs:228` |
 | `hopeless_ccw_reserve` | 2 | count | 0–20 | `borg_hopeless.rs:243` |
 | `hopeless_stairs_radius` | 10 | steps | 0–30 | `borg_hopeless.rs:421` |
 | `hopeless_channel_radius` | 6 | grids | 0–20 | `borg_hopeless.rs:375` |
