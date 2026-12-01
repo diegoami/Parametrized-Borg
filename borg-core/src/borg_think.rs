@@ -253,6 +253,12 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
         crate::borg_combat_heal::fixture::run(st, &case);
     }
 
+    // borg-reborn-rs (#1678): the hopeless fight's channel fixture.
+    #[cfg(feature = "test-hopeless")]
+    if let Ok(case) = std::env::var("BORG_TEST_HOPELESS") {
+        crate::borg_hopeless::fixture::run(st, &case);
+    }
+
     #[cfg(feature = "test-town-loadout")]
     if let Ok(case) = std::env::var("BORG_TEST_EXPLORATION_PACK") {
         if crate::borg_spare_gear::fixture(st, &case) {

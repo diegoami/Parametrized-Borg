@@ -58,6 +58,8 @@ pub struct BorgState {
     pub leash: crate::borg_leash::LeashState,
     /// borg-reborn-rs (#1140): the poison triage's notes and town actions.
     pub poison: crate::borg_poison::PoisonState,
+    /// borg-reborn-rs (#1678): the hopeless-fight latch.
+    pub hopeless: crate::borg_hopeless::HopelessState,
     /// The token engine object handles borrow (`engine::Access`): a handle
     /// made from `&st.access` cannot be kept across an engine call that
     /// takes `&mut BorgState` (docs/SELF-REVIEW.md L4).
