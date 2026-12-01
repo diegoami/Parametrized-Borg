@@ -3094,7 +3094,11 @@ borg_param_item_use_cure_light_staff: 1
 borg_param_item_use_second_sight: 1
 # #1558: a potion or mushroom before a staff or rod for the same need.
 borg_param_item_use_consumables_first: 1
-borg_param_item_use_emergency_mushroom: 1
+# #1656 (owner, 2026-11-30): off. The mushroom's TIMED_INC:IMAGE (25+5d5
+# turns) costs the Borg its item attacks and its reading of the monster list,
+# which it cannot play through; it stays a never-used kind, not bought, and
+# discarded as a harmful consumable.
+borg_param_item_use_emergency_mushroom: 0
 borg_param_item_use_restoration_rod: 1
 borg_param_attack_dragons_breath_wand: 1
 borg_param_attack_dispel_undead_scroll: 1
