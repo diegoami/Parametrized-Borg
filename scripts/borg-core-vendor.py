@@ -72,7 +72,7 @@ HOOKED = {
     'src/borg_flow_kill.rs',  # #503: no breeder scary level without an easy escape; melee classes hunt breeders; named scary monsters behind a flag
     'src/borg_flow_stairs.rs',  # #557: no flight down a staircase while rising
     'src/borg_flow_misc.rs',  # #597: the twitch refuses lava
-    'src/borg_update.rs',  # #503: door-opened scare behind caution_scary_named_monsters; #929: a miss in view is not a wall
+    'src/borg_update.rs',  # #503: door-opened scare behind caution_scary_named_monsters; #929: a miss in view is not a wall; #1664: the trip's carry price on leaving town
     'src/borg_store_sell.rs',  # #470: historical chooser sells one of each unaware kind
     'src/borg_town_live.rs',  # #507: a planned purchase asks for its copies
     'src/borg.rs',  # #530: scary goals and stand flags. #1213: removed potion-testing state. #1235: remember planned torch radius.

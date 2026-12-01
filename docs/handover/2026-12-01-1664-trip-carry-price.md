@@ -19,14 +19,15 @@ Step 1 of the plan on #1663
 - Two carry prices in `LiveState`: `town_carry`, the whole `Carry` (unit,
   growth, pivot, unloaded speed, Strength) the planner prices the load at,
   saved at each town think (`choose_plan`, after `visit_gate`); and
-  `trip_carry`, the departure's. On each level change `new_level` (the
-  rebuild `settle_sale` runs, extracted with the same kept fields) moves the
-  visit's `town_carry` to `trip_carry`. So the dungeon and the next town's
-  arrival cleanup (`unload_arrival_kit`, the #1668 caller) read the
-  departure's price, and the next visit's own pricing replaces it only on
-  leaving again. While `LiveState` still belongs to an earlier level (no
-  `settle_sale` on this one yet) the reader takes its town price, which is
-  then the departure's (`trip_carry`, `departure_carry`).
+  `trip_carry`, the departure's. Only leaving town moves the first to the
+  second: `borg_update::new_level` with the old depth 0 calls
+  `borg_town_live::depart_town` (a declared hook in `borg_update.rs`). The
+  `LiveState` rebuild on a new level clock (`new_level` in
+  `borg_town_live.rs`, extracted from `settle_sale` with the same kept
+  fields) carries both prices unchanged, because the level clock also resets
+  within town (`borg_money_scum`, review of #1669 at `926c7d7d`). So the
+  dungeon and the next town's arrival cleanup (`unload_arrival_kit`, the
+  #1668 caller) read the departure's price.
 - `borg_town_carry::trip_kit`: the live weight and weight limit priced at
   the departure's whole `Carry`; `live` when none was saved (a game loaded in
   the dungeon). The unloaded speed is the departure's too (review of #1669,
@@ -36,13 +37,17 @@ Step 1 of the plan on #1663
   `expect(dead_code)`, which removes itself.
 - Unit tests `the_trip_price_is_the_departures` and
   `the_departure_carry_lasts_until_the_next_departure` (the arrival cleanup
-  keeps the previous departure's price, review of #1669, P2-2).
+  and a clock reset in town keep the previous departure's price, reviews of
+  #1669).
 - No change to play: the values are only written. Parameter citations moved
   by the new lines refreshed (`check-param-citations.py --fix`).
 
 ## Left, and for the owner
 
 - #1663 reads `trip_kit` in the dungeon (`best_cut`, `junk_slow_shed_percent`).
+- `scripts/borg-core-vendor.py check` reports `borg_town_packing.rs` as
+  changed and not declared hooked; that comes from #1652, already on
+  `track-p`, not from this task.
 - The prices are not in the save file: after a reload the live price
   stands until the Borg next leaves town.
 - A speed item found in the dungeon does not change the price until the

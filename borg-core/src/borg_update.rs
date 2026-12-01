@@ -2215,6 +2215,11 @@ fn new_level(st: &mut BorgState) {
     st.light.detect_life_attempts.clear();
     st.light.detect_life_last_attempt = None;
     st.light.room_lighting = Default::default();
+    // borg-reborn-rs (#1664): leaving town (the old depth is still the
+    // town's here), the visit's carry price becomes the trip's.
+    if st.borg.status.old_depth == 0 {
+        crate::borg_town_live::depart_town(st);
+    }
     let b = &mut st.borg;
     // Restart the clock
     b.time.level = b.time.now;
