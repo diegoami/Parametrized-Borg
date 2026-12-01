@@ -344,7 +344,7 @@ pub struct LiveState {
     pub(crate) home_budget: crate::borg_town_home_budget::Memory,
     /// borg-reborn-rs (#1664): the carry cost (`Carry`, unloaded speed and
     /// Strength included) this town visit's planner prices the load at, as of
-    /// its latest think. On leaving town (`depart_town`) it becomes
+    /// its latest think. On leaving town (`observe_depth`) it becomes
     /// `trip_carry`.
     town_carry: Option<crate::borg_town_carry::Carry>,
     /// borg-reborn-rs (#1664): the carry cost of the last departure from
@@ -353,6 +353,11 @@ pub struct LiveState {
     /// nor a level clock reset in town (`borg_money_scum`) changes it until
     /// the Borg leaves town again.
     trip_carry: Option<crate::borg_town_carry::Carry>,
+    /// borg-reborn-rs (#1664, review of #1669 at `de841a4c`): the depth the
+    /// last update saw, apart from `status.old_depth`, which a map reset
+    /// sets to a sentinel (126, 128) and so can hide a departure (a Teleport
+    /// Level read after the stuck-in-town reset).
+    observed_depth: Option<i32>,
 }
 
 /// borg-reborn-rs (#1664): the carry cost of the last departure from town;
@@ -361,12 +366,26 @@ pub(crate) fn trip_carry(st: &BorgState) -> Option<crate::borg_town_carry::Carry
     st.think.town_live.trip_carry
 }
 
-/// borg-reborn-rs (#1664): the Borg leaves town (`borg_update::new_level`
-/// with the old depth 0): the visit's price becomes the trip's. Only this
-/// transition moves it: `LiveState`'s rebuild on a new level clock
-/// (`new_level` here) also runs on a clock reset in town.
-pub(crate) fn depart_town(st: &mut BorgState) {
-    depart(&mut st.think.town_live);
+/// borg-reborn-rs (#1664): each update (`borg_update`) reports the depth;
+/// on leaving town (the last depth seen 0, now deeper) the visit's price
+/// becomes the trip's. Only this transition moves it: `LiveState`'s rebuild
+/// on a new level clock (`new_level` here) also runs on a clock reset in
+/// town, and `status.old_depth` can hold a map-reset sentinel.
+pub(crate) fn observe_depth(st: &mut BorgState) {
+    let depth = st.borg.tr(BI_CDEPTH);
+    observe(&mut st.think.town_live, depth);
+}
+
+fn observe(live: &mut LiveState, depth: i32) {
+    if live.observed_depth == Some(0) && depth > 0 { depart(live); }
+    live.observed_depth = Some(depth);
+}
+
+/// borg-reborn-rs (#1664, review of #1669 at `de841a4c`): a new character
+/// (reincarnation reuses the state) starts with no carry price saved.
+pub(crate) fn forget_carry(st: &mut BorgState) {
+    let live = &mut st.think.town_live;
+    (live.town_carry, live.trip_carry, live.observed_depth) = (None, None, None);
 }
 
 fn depart(live: &mut LiveState) {
@@ -406,8 +425,9 @@ pub(crate) fn home_moved(st: &BorgState, item: &borg_item, stored: bool) -> bool
 
 /// The state a new level starts from: the visit's own history dropped, what
 /// lasts across visits kept (the retained gear, already filtered, the Recall
-/// loadout, the Home budget's guards and, #1664, both carry prices, which
-/// only `depart_town` moves: the level clock also resets within town).
+/// loadout, the Home budget's guards and, #1664, both carry prices and the
+/// depth last seen, which only `observe_depth` moves: the level clock also
+/// resets within town).
 fn new_level(old: &mut LiveState, level: i32, retained_gear: Vec<borg_item>) -> LiveState {
     let mut recall_loadout = std::mem::take(&mut old.recall_loadout);
     recall_loadout.new_visit();
@@ -416,6 +436,7 @@ fn new_level(old: &mut LiveState, level: i32, retained_gear: Vec<borg_item>) -> 
         clock: Some(level), retained_gear, recall_loadout, home_budget,
         town_carry: old.town_carry,
         trip_carry: old.trip_carry,
+        observed_depth: old.observed_depth,
         ..LiveState::default()
     }
 }
@@ -2868,34 +2889,62 @@ mod tests {
     fn the_departure_carry_lasts_until_the_next_departure() {
         use crate::borg_town_carry::Carry;
         let (a, b) = (Carry { unit: 100, top: 110, ..Carry::default() }, Carry { unit: 300, top: 112, ..Carry::default() });
-        // Visit A prices at `a`; no departure yet.
+        // Visit A prices at `a` in town; no departure yet.
         let mut live = LiveState { clock: Some(100), town_carry: Some(a), ..LiveState::default() };
+        observe(&mut live, 0);
         assert_eq!(live.trip_carry, None);
         // A clock reset in town (borg_money_scum) rebuilds the state: the
         // visit's history goes, the prices stay where they were.
         live.cleared_kinds.push(7);
         let mut live = new_level(&mut live, 1, Vec::new());
+        observe(&mut live, 0);
         assert!(live.cleared_kinds.is_empty());
         assert_eq!((live.town_carry, live.trip_carry), (Some(a), None));
         // Leaving town: `a` is the trip's.
-        depart(&mut live);
+        observe(&mut live, 1);
         assert_eq!((live.town_carry, live.trip_carry), (None, Some(a)));
         // Deeper, and back in town: still `a`.
         let mut live = new_level(&mut live, 102, Vec::new());
+        observe(&mut live, 3);
         let mut live = new_level(&mut live, 103, Vec::new());
+        observe(&mut live, 0);
         assert_eq!(live.trip_carry, Some(a));
         // The visit saves its first price `b`; the arrival cleanup reads `a`,
         // and so does a clock reset in town.
         live.town_carry = Some(b);
         assert_eq!(live.trip_carry, Some(a), "the arrival cleanup keeps the departure's price");
         let mut live = new_level(&mut live, 1, Vec::new());
+        observe(&mut live, 0);
         assert_eq!(live.trip_carry, Some(a), "a clock reset in town is no departure");
         // Leaving again: `b`.
-        depart(&mut live);
+        observe(&mut live, 2);
         assert_eq!(live.trip_carry, Some(b));
         // A departure with no town price saved (carry cost off) keeps `b`.
-        depart(&mut live);
+        observe(&mut live, 0);
+        observe(&mut live, 1);
         assert_eq!(live.trip_carry, Some(b));
+        // Moving between dungeon levels departs nothing.
+        live.town_carry = Some(a);
+        observe(&mut live, 4);
+        assert_eq!(live.trip_carry, Some(b));
+    }
+    /// Review of #1669 at `de841a4c` (P2): the departure is read from the
+    /// depths themselves, so a map-reset sentinel in `status.old_depth` (the
+    /// stuck-in-town reset, then a Teleport Level) does not hide it.
+    #[test]
+    fn a_departure_after_a_map_reset_is_still_one() {
+        use crate::borg_town_carry::Carry;
+        let a = Carry { unit: 100, top: 110, ..Carry::default() };
+        let mut live = LiveState { town_carry: Some(a), ..LiveState::default() };
+        observe(&mut live, 0);
+        // The reset rebuilds the state (old_depth 126 makes a new level).
+        let mut live = new_level(&mut live, 5, Vec::new());
+        observe(&mut live, 1);
+        assert_eq!(live.trip_carry, Some(a));
+        // A state that never saw the town (loaded in the dungeon) departs nothing.
+        let mut fresh = LiveState { town_carry: Some(a), ..LiveState::default() };
+        observe(&mut fresh, 2);
+        assert_eq!(fresh.trip_carry, None);
     }
     #[test]
     fn same_kind_artifacts_have_independent_home_moves() {

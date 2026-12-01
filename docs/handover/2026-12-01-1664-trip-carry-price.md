@@ -20,13 +20,19 @@ Step 1 of the plan on #1663
   growth, pivot, unloaded speed, Strength) the planner prices the load at,
   saved at each town think (`choose_plan`, after `visit_gate`); and
   `trip_carry`, the departure's. Only leaving town moves the first to the
-  second: `borg_update::new_level` with the old depth 0 calls
-  `borg_town_live::depart_town` (a declared hook in `borg_update.rs`). The
+  second: each `borg_update` reports the depth to
+  `borg_town_live::observe_depth` (a declared hook in `borg_update.rs`),
+  which departs when the depth it last saw was 0 and the new one is deeper.
+  It keeps its own depth, because `status.old_depth` can hold a map-reset
+  sentinel (126 for the stuck-in-town reset, before a Teleport Level; 128)
+  that would hide the departure (review of #1669 at `de841a4c`). The
   `LiveState` rebuild on a new level clock (`new_level` in
   `borg_town_live.rs`, extracted from `settle_sale` with the same kept
-  fields) carries both prices unchanged, because the level clock also resets
-  within town (`borg_money_scum`, review of #1669 at `926c7d7d`). So the
-  dungeon and the next town's arrival cleanup (`unload_arrival_kit`, the
+  fields) carries both prices and that depth unchanged, because the level
+  clock also resets within town (`borg_money_scum`, review at `926c7d7d`).
+  Reincarnation clears all three (`forget_carry`, a declared hook in
+  `borg_reincarnate.rs`). So the dungeon and the next town's arrival cleanup
+  (`unload_arrival_kit`, the
   #1668 caller) read the departure's price.
 - `borg_town_carry::trip_kit`: the live weight and weight limit priced at
   the departure's whole `Carry`; `live` when none was saved (a game loaded in
@@ -38,7 +44,7 @@ Step 1 of the plan on #1663
 - Unit tests `the_trip_price_is_the_departures` and
   `the_departure_carry_lasts_until_the_next_departure` (the arrival cleanup
   and a clock reset in town keep the previous departure's price, reviews of
-  #1669).
+  #1669) and `a_departure_after_a_map_reset_is_still_one`.
 - No change to play: the values are only written. Parameter citations moved
   by the new lines refreshed (`check-param-citations.py --fix`).
 
