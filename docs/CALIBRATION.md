@@ -614,7 +614,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6978` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7003` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -643,7 +643,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6995` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7020` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -701,8 +701,8 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_casts` | 2 | uses | 1–10 | `borg_lone_target.rs:130` |
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1215` |
-| `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:3970` |
-| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3911` |
+| `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:4021` |
+| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3928` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:9319` |
 | `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:9319` |
 
@@ -842,7 +842,7 @@ would be the flask", and "if it has a wand/rod that must be an option too".
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_confused_by_direction` | 0 | flag | 0–1 | `borg_fight_attack.rs:328` |
+| `attack_confused_by_direction` | 0 | flag | 0–1 | `borg_fight_attack.rs:332` |
 
 ## Thrown objects at point blank (#870)
 
@@ -2117,7 +2117,7 @@ one flask and Grip fled.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3382` |
+| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3399` |
 
 - **`attack_throw_as_melee`** (flag, 0 = C; **shipped 1**, owner 2026-11-20). With 1, `borg_attack_aux_object`
   rates a throw on melee's footing:
@@ -4658,8 +4658,8 @@ recommended values.
 | `attack_dispel_escape_penalty` | 750 | multiplier | 2787 |
 | `attack_wand_paranoia_chance` | 2 | percent | 2818 |
 | `attack_wand_charge_penalty` | 50 | score | 2831 |
-| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4526` |
-| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4549` |
+| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4543` |
+| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4566` |
 | `attack_rod_paranoia_chance` | 2 | percent | 2854 |
 | `attack_rod_max_failure` | 500 | permille | 2859 |
 | `attack_unknown_device_paranoia_chance` | 2 | percent | 2911 |
@@ -5883,7 +5883,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7269` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7294` |
 
 ## C Borg dive gates (#768)
 
@@ -7627,7 +7627,7 @@ crows (592754909 on track-p, 1378676237 on main f57499d0).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `attack_reserve_spell_overexert` | 1 | flag | 0–1 | `borg_fight_attack.rs:3963` |
+| `attack_reserve_spell_overexert` | 1 | flag | 0–1 | `borg_fight_attack.rs:4014` |
 
 Since #1057, the shipped value of 0 blocks the cast
 when the spell costs more than the current SP. The setting is present in
