@@ -3970,7 +3970,7 @@ and at each source location. The prefix `caution_` is part of every name.
 | `caution_recall_phase_horizon` | 1 | turns | 1–100000 | `borg_caution.rs:7429` |
 | `caution_recall_phase_fail` | 30 | percent | 0–100 | `borg_caution.rs:7434` |
 | `caution_recall_portal_fail` | 30 | percent | 0–100 | `borg_caution.rs:7435` |
-| `caution_recall_horde_wait` | 0 | flag | 0–1 | `borg_caution.rs:5412` |
+| `caution_recall_horde_wait` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:5412` |
 | `caution_recall_horde_count` | 7 | monsters | 1–100 | `borg_caution.rs:5423` |
 | `caution_recall_horde_radius` | 3 | grids | 1–20 | `borg_caution.rs:5415` |
 | `caution_recall_cure_loss` | 100 | hp | 0–10000 | `borg_caution.rs:7411` |
