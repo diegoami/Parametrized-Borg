@@ -144,6 +144,8 @@ pub struct FightAttackState {
     pub horde_hits_aim: i32,
     pub horde_hits: i32,
     pub est_horde_hits: i32,
+    #[cfg(feature = "test-horde-wait")]
+    horde_probe: Option<horde_fixture::Probe>,
     /// borg-reborn-rs (#637): a wand is being rated in town: only a
     /// dangerous town monster is worth its charge.
     pub town_wand: bool,
@@ -211,6 +213,8 @@ impl Default for FightAttackState {
             horde_hits_aim: 0,
             horde_hits: 0,
             est_horde_hits: 0,
+            #[cfg(feature = "test-horde-wait")]
+            horde_probe: None,
             town_wand: false,
             throwing: false,
             confused_aim: false,
@@ -2453,6 +2457,10 @@ mod druid_blast_tests {
 /// HP damage. The status effects score the danger they remove instead
 /// (re-review of #1691 at 13d46e7: Mass Sleep deals no damage).
 fn note_horde_hit(st: &mut BorgState, i: i32, d: i32, typ: i32) {
+    #[cfg(feature = "test-horde-wait")]
+    if let Some(probe) = st.fight_attack.horde_probe.as_mut() {
+        probe.record_hit(i as usize, d, typ);
+    }
     if d > 0 && deals_hp_damage(typ) && !st.fight_attack.horde.is_empty() && st.fight_attack.horde.contains(&(i.max(0) as usize)) {
         st.fight_attack.horde_hits_aim += 1;
     }
@@ -2602,7 +2610,8 @@ fn choose_bolt_with_score(
 
                 /* Consider it if its a ball spell or right on top of it */
                 let mut aim_hits = 0;
-                if (rad >= 2 && u32::from(grid(st, x, y).feat) != FEAT_NONE) || (y == ty && x == tx) {
+                let scored = (rad >= 2 && u32::from(grid(st, x, y).feat) != FEAT_NONE) || (y == ty && x == tx);
+                if scored {
                     st.fight_attack.horde_hits_aim = 0;
                     n = score(st, y, x, &mut unseen);
                     aim_hits = std::mem::take(&mut st.fight_attack.horde_hits_aim);
@@ -2627,6 +2636,10 @@ fn choose_bolt_with_score(
 
                 /* Skip useless attacks */
                 if n <= 0 {
+                    #[cfg(feature = "test-horde-wait")]
+                    if let Some(probe) = st.fight_attack.horde_probe.as_mut().filter(|_| scored) {
+                        probe.record_aim(loc { x, y }, n, aim_hits, false);
+                    }
                     continue;
                 }
 
@@ -2638,6 +2651,10 @@ fn choose_bolt_with_score(
                 // #1678 (re-review of #1691 at 13d46e7): an aim's horde count
                 // counts only once the aim itself is acceptable.
                 commit_horde_aim(st, aim_hits);
+                #[cfg(feature = "test-horde-wait")]
+                if let Some(probe) = st.fight_attack.horde_probe.as_mut() {
+                    probe.record_aim(loc { x, y }, n, aim_hits, true);
+                }
 
                 /* Collect best attack */
                 if b_i >= 0 && n < b_n {
@@ -6415,6 +6432,10 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
         // line-of-sight dispels, Dispel Life, Whirlwind) leaves its count in
         // the aim counter.
         end_horde_aim(st);
+        #[cfg(feature = "test-horde-wait")]
+        if let Some(probe) = st.fight_attack.horde_probe.as_mut() {
+            probe.finish_candidate(g, raw, st.fight_attack.horde_hits);
+        }
         if raw > 0 {
             horde_hits = horde_hits.max(st.fight_attack.horde_hits);
         }
@@ -6441,6 +6462,10 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     }
 
     crate::core_trace::record_attack_ranking(attack_trace, ranking.winner);
+    #[cfg(feature = "test-horde-wait")]
+    if let Some(probe) = st.fight_attack.horde_probe.as_mut() {
+        probe.winner = ranking.winner;
+    }
     let Some(b_g) = ranking.winner else {
         st.traits.attacking = false;
         return false;
@@ -8223,3 +8248,7 @@ mod dispel_scroll_gate_tests {
         assert!(!rated(true, false, false, false, false), "hallucinating");
     }
 }
+
+#[cfg(feature = "test-horde-wait")]
+#[path = "borg_horde_fixture.rs"]
+pub(crate) mod horde_fixture;
