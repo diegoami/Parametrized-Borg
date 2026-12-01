@@ -337,6 +337,11 @@ pub struct LiveState {
     /// then; `settle_disposal` adds it to `disposed` once fewer are carried,
     /// as `pending_shed`.
     pending_disposal: Option<(borg_item, u32)>,
+    /// Re-review of #1674 at 03cb58cd: offers refused because no quantity the
+    /// Borg could take for use (room and gold as they were) avoided buying
+    /// back a disposal; read by `bought_back` only, with the carried state
+    /// unchanged, so a Home withdrawal that discards the stack never sees it.
+    refused_buybacks: Vec<(SaleStamp, CarryContext)>,
     /// borg-reborn-rs (#1652): the stacks of the allocation trim's set still
     /// to drop this visit, in order (`allocation_trim`).
     allocation_trim: Vec<QuiverStack>,
@@ -542,7 +547,24 @@ pub fn buy_rejected(st: &BorgState, shop: i16, slot: usize) -> bool {
 /// piece (`release_home_stack`, the #1586 displacement) is no buy-back, so it
 /// asks `withdrawal_rejected` instead (review of #1674, P1).
 fn bought_back(st: &BorgState, shop: i16, slot: usize) -> bool {
-    visit_no_buyback() && offers_disposed_copy(st, shop, slot)
+    visit_no_buyback() && (offers_disposed_copy(st, shop, slot) || refused_buyback(st, shop, slot))
+}
+
+fn refused_buyback(st: &BorgState, shop: i16, slot: usize) -> bool {
+    let Some(item) = st.store.shops.get(shop as usize).and_then(|s| s.ware.get(slot)) else { return false; };
+    let context = CarryContext::of(st);
+    st.think.town_live.refused_buybacks.iter().any(|(offer, at)|
+        offer.shop == shop && offer.slot == slot && offer.matches(item) && *at == context)
+}
+
+/// Re-review of #1674 at 03cb58cd (P2): the quantity to take instead of
+/// `wanted`, which would buy back a disposal: the most copies up to `wanted`
+/// that do not, else the fewest above it up to `most` (what room and gold
+/// allow), so a pair of better wands is still bought when one of them would
+/// only replace the wand given away. None when no quantity avoids it.
+fn buyback_free_quantity(disposed: &[borg_item], item: &borg_item, wanted: i32, most: i32) -> Option<i32> {
+    let free = |q: &i32| !undoes_disposal(disposed, item, *q);
+    (1..=wanted.min(most)).rev().find(free).or_else(|| (wanted + 1..=most).find(free))
 }
 
 /// A staff or wand is a copy only at the quantity bought, which the executor
@@ -1940,19 +1962,37 @@ fn execute_store_action(st: &mut BorgState) -> bool {
         } else { None };
         let kind_before = home_intent.map_or(0, |_| carried_kind(st, item.kind));
         // Re-review of #1674 at 8e16e113 (P2): a device bought back is judged
-        // at the quantity settled on here.
-        let buyback = !home_disposal && fits && visit_no_buyback()
-            && undoes_disposal(&st.think.town_live.disposed, &item, qty);
+        // at the quantity settled on here. Re-review at 03cb58cd (P2): another
+        // quantity the room and gold allow is taken instead when it is no
+        // buy-back; the offer is refused (for use only, `refused_buybacks`)
+        // only when none is.
+        if !home_disposal && fits && visit_no_buyback() && undoes_disposal(&st.think.town_live.disposed, &item, qty) {
+            let most = offer.map_or(qty, |offer| {
+                let room = offer.carry_capacity().min(room_under_cap);
+                let most = if purchase {
+                    purchase_quantity(i64::from(item.iqty), item.iqty, room, offer.purchase_quote(shop), purchase_gold)
+                } else { purchase_quantity(i64::from(item.iqty), item.iqty, room, 0, 0) };
+                if purchase && (protects_gold || protects_recall) {
+                    (1..=most).rev().find(|&n| offer.purchase_quote_quantity(shop, n) <= purchase_gold).unwrap_or(qty)
+                } else { most }
+            }).max(qty);
+            match buyback_free_quantity(&st.think.town_live.disposed, &item, qty, most) {
+                Some(other) => {
+                    borg_note(st, &format!("# Town plan: taking {other} instead of {qty}: {qty} would buy back what this visit disposed of"));
+                    qty = other;
+                }
+                None => {
+                    st.think.town_live.refused_buybacks.push((SaleStamp::of(shop as i16, slot, &item), CarryContext::of(st)));
+                    borg_note(st, "# Town plan: the purchase would buy back what this visit disposed of");
+                    recall_loadout::observe_command(st, false);
+                    why(st, "the purchase would buy back what this visit disposed of");
+                    clear(st);
+                    return false;
+                }
+            }
+        }
         let attempt = BuyAttempt { offer: SaleStamp::of(shop as i16, slot, &item),
             context: CarryContext::of(st), item, keep: !home_disposal, home_intent, kind_before, qty };
-        if buyback {
-            st.think.town_live.rejected_buys.push(attempt);
-            borg_note(st, "# Town plan: the purchase would buy back what this visit disposed of");
-            recall_loadout::observe_command(st, false);
-            why(st, "the purchase would buy back what this visit disposed of");
-            clear(st);
-            return false;
-        }
         if !fits {
             st.think.town_live.rejected_buys.push(attempt);
             borg_note(st, "# Town plan: native carrying preflight rejected purchase");
@@ -3161,6 +3201,10 @@ mod tests {
         assert!(!undoes_disposal(&[wands], &better, 2), "the pair is better");
         assert!(undoes_disposal(&[one], &borg_item { iqty: 1, pval: 5, ..wands }, 1), "the deposited wand itself");
         assert!(!undoes_disposal(&[one], &borg_item { iqty: 1, pval: 10, ..wands }, 1));
+        // Re-review of #1674 at 03cb58cd (P2): another quantity, not the offer refused.
+        assert_eq!(buyback_free_quantity(&[wands], &better, 1, 2), Some(2), "the better pair instead of one");
+        assert_eq!(buyback_free_quantity(&[wands], &better, 1, 1), None, "only one affordable: refused");
+        assert_eq!(buyback_free_quantity(&[one], &borg_item { iqty: 1, pval: 5, ..wands }, 1, 1), None);
         assert_eq!(transferred(&wands, 9).iqty, 2, "never more than the stack");
         let mut resist = borg_item { kind: 9, iqty: 1, ..crate::borg_item::blank_item() };
         resist.el_info[3].res_level = 1;
@@ -3184,6 +3228,14 @@ mod tests {
         st.think.town_live.disposed.push(robe);
         assert!(offers_disposed_copy(&st, BORG_HOME as i16, 0), "a take for use is refused (with the switch)");
         assert!(!withdrawal_rejected(&st, BORG_HOME as i16, 0), "a release to discard it is not");
+        // Re-review of #1674 at 03cb58cd (P2): a refused buy-back is for use only.
+        st.think.town_live.disposed.clear();
+        let refusal = (SaleStamp::of(BORG_HOME as i16, 0, &robe), CarryContext::of(&st));
+        st.think.town_live.refused_buybacks.push(refusal);
+        assert!(refused_buyback(&st, BORG_HOME as i16, 0));
+        assert!(!withdrawal_rejected(&st, BORG_HOME as i16, 0), "an eviction still may take it");
+        st.items.items[0].iqty = 1;
+        assert!(!refused_buyback(&st, BORG_HOME as i16, 0), "scoped to the carried state");
     }
     /// #1664: the departure's carry cost survives the dungeon and the next
     /// town's arrival cleanup; the next visit's own price replaces it only
