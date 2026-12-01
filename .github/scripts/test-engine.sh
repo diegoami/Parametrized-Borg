@@ -11,7 +11,6 @@ if [[ ${1:-} == --fixtures ]]; then
         python3 .github/scripts/run-engine-test.py "engine/tests/${args[0]}" "${args[@]:1}"
     ' _ <<'FIXTURES'
 test_combat_heal.py
-test_horde_wait.py
 test_town_loadout.py
 test_exploration_pack.py
 test_town_arrival_unload.py

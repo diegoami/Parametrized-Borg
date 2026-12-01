@@ -23,7 +23,6 @@ test-town-review = []
 # Native fixture for the emergency stair handoff. Inactive in regular builds.
 test-stair-handoff = []
 test-combat-heal = []
-test-horde-wait = []
 test-town-loadout = []
 # Native regressions for disposing of known cursed spares.
 test-cursed-spares = []

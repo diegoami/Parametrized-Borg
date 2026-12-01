@@ -5411,7 +5411,7 @@ pub(crate) fn recall_restricts(st: &BorgState) -> bool {
 /// #603's `caution_recall_wait_as_usual` keeps the ordinary rules elsewhere.
 /// The #1677 Mage died on DL12 with Recall pending, 12-14 orcs within three
 /// grids and 11 Cure Critical Wounds unused.
-pub(crate) fn horde_wait(st: &mut BorgState) -> bool {
+fn horde_wait(st: &mut BorgState) -> bool {
     if p(Param::caution_recall_horde_wait) == 0 || st.borg.goal.recalling == 0 || st.borg.tr(BI_CDEPTH) < 2 {
         return false;
     }
