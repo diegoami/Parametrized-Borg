@@ -927,8 +927,8 @@ borg_param_caution_recall_wait_as_usual: 1
 borg_param_caution_recall_pending_escape: 0
 # hopeless_fight = 0/1 (#1678): a fight the Borg cannot win and cannot leave.
 # When the horde verdict (attackers that hit at once and the queue behind
-# them, against the Borg's kill rate and cures net of each turn's damage) or
-# the optimistic race is lost: step to a won corridor if one is reached first,
+# them, against the Borg's kill rate and cures net of each turn's damage) is
+# lost: step to a won corridor if one is reached first,
 # else teleport, else read Word of Recall at once and stay alive until it
 # fires (stairs, a held turn, Phase Door when surrounded, cures). The other
 # hopeless_* values stay at their defaults. Constructed #1677 scenarios (50

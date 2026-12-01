@@ -14,9 +14,13 @@
 //! - cures count, capped: a turn spent drinking is a turn without a kill, so
 //!   a potion is worth its heal minus the incoming damage of that turn, and
 //!   `hopeless_ccw_reserve` Cure Critical Wounds stay for the Recall wait;
-//! - Recall first, then a reachable staircase while it counts down (a
-//!   staircase first walked into the crowd: 7 deaths in 41 against 2);
-//! - the last-resort Recall overrides #758's survival forecast;
+//! - Recall first, then a reachable staircase while it counts down (not an
+//!   owner decision: one constructed scenario, where a staircase first
+//!   walked into the crowd, 7 deaths in 41 against 2);
+//! - no #759 race trigger (owner, 2026-12-01: removed; it called a
+//!   one-kobold fight lost by 1 HP and read Recall in a 2-turn fight);
+//! - the last-resort Recall overrides #758's survival forecast, with a cure
+//!   to drink while it counts down, and never under birth_no_recall;
 //! - Phase Door when surrounded, only inside a hopeless fight (as a general
 //!   rule it changed nothing measurable);
 //! - mana is kept for the Borg's teleport spell.
@@ -28,7 +32,9 @@
 //! measures it (RULES 14).
 
 use crate::borg::BorgTime;
-use crate::borg_caution::{fight_incoming, fight_race, forecast_monster_speed};
+use crate::borg_caution::{fight_incoming, forecast_monster_speed};
+use crate::headers::list_options_h::{OPT_birth_force_descend, OPT_birth_no_recall};
+use crate::headers::list_terrain_h::{FEAT_LESS, FEAT_MORE};
 use crate::borg_cave_util::borg_cave_floor_bold;
 use crate::borg_headers::borg_magic_h::{
     borg_spells, DIMENSION_DOOR, PHASE_DOOR, PORTAL, SHADOW_SHIFT, TELEPORT_LEVEL, TELEPORT_SELF,
@@ -278,38 +284,6 @@ fn horde_verdict(st: &mut BorgState, at: loc, point_blank: bool) -> Option<Verdi
     Some(Verdict { attackers: attackers.len(), sides, incoming, rate, taken, budget, unanswered })
 }
 
-/// The optimistic #759 race (review of #1678, P1): each attacker stops
-/// hitting once killed and the Borg's attacks never fail. Lost only if even
-/// this race loses; None when it cannot be certified.
-fn optimistic_race_lost(st: &mut BorgState) -> Option<bool> {
-    let race = fight_race(st, false)?;
-    let mut rows: Vec<(f64, f64)> = race
-        .plans
-        .iter()
-        .map(|&(i, need, a)| (f64::from(need) / (f64::from(a.hp_per_turn_milli.max(1)) / 1000.0), fight_incoming(st, i).hp_per_turn))
-        .collect();
-    Some(race_damage(&mut rows) >= f64::from(race.hp))
-}
-
-/// The damage the optimistic race takes: (turns to kill one attacker,
-/// its damage per turn), one after another; each attacker's full kill
-/// duration is charged against everything still alive (review of #1679 at
-/// 076338e, P1: the durations are not cumulative). The order minimises that
-/// damage (review of #1679 at 80acb80, P1): the least kill time per point of
-/// incoming damage first (Smith's rule for a single target at a time), so
-/// a hard hitter dies before a quick kill that barely hurts.
-fn race_damage(rows: &mut [(f64, f64)]) -> f64 {
-    let ratio = |r: &(f64, f64)| if r.1 > 0.0 { r.0 / r.1 } else { f64::INFINITY };
-    rows.sort_by(|a, b| ratio(a).total_cmp(&ratio(b)));
-    let mut remaining: f64 = rows.iter().map(|r| r.1).sum();
-    let mut taken = 0.0;
-    for &(turns, incoming) in rows.iter() {
-        taken += turns * remaining;
-        remaining -= incoming;
-    }
-    taken
-}
-
 /// The Borg's walks: for each grid it can walk to within `radius`, around
 /// walls and never through a known monster, the walking distance and the
 /// first step of a shortest walk (review of #1679 at 80acb80, P2: the step
@@ -386,20 +360,7 @@ fn find_channel(st: &mut BorgState) -> Option<(loc, (i32, i32))> {
     let count = candidates.len();
     let mut too_late = 0;
     for (steps, g, first_step) in candidates {
-        let theirs = walk_distances(st, g, radius + p(Param::hopeless_reach_turns).max(1) * 2, false);
-        let first = (1..st.kills.nxt.max(0) as usize)
-            .filter_map(|i| {
-                let k = st.kills.kills[i];
-                let r = usize::from(k.r_idx);
-                if r == 0 || !k.awake || engine::race_flag_has(r, RF_NEVER_MOVE) {
-                    return None;
-                }
-                let monster = f64::from(engine::extract_energy(forecast_monster_speed(&k).clamp(0, 199) as usize)).max(1.0);
-                // A monster off the walkable map around the grid is far.
-                let walk = theirs.get(&(k.pos.x, k.pos.y)).copied()?;
-                Some(f64::from((walk - 1).max(0)) * player / monster)
-            })
-            .fold(f64::INFINITY, f64::min);
+        let first = first_arrival(st, g, radius, player);
         if f64::from(steps) >= first {
             too_late += 1;
             continue;
@@ -420,6 +381,71 @@ fn find_channel(st: &mut BorgState) -> Option<(loc, (i32, i32))> {
         borg_note(st, &format!("# Hopeless fight: no channel: {count} grids with at most {max_sides} open sides within {radius} steps, {too_late} reached first by an attacker (#1678)"));
     }
     None
+}
+
+/// The Borg's turns until the first awake moving monster can stand next to
+/// grid `g` (walking distance around walls, at its speed against the
+/// Borg's `player` energy); infinite when none can within the search.
+fn first_arrival(st: &BorgState, g: loc, radius: i32, player: f64) -> f64 {
+    let theirs = walk_distances(st, g, radius + p(Param::hopeless_reach_turns).max(1) * 2, false);
+    (1..st.kills.nxt.max(0) as usize)
+        .filter_map(|i| {
+            let k = st.kills.kills[i];
+            let r = usize::from(k.r_idx);
+            if r == 0 || !k.awake || engine::race_flag_has(r, RF_NEVER_MOVE) {
+                return None;
+            }
+            let monster = f64::from(engine::extract_energy(forecast_monster_speed(&k).clamp(0, 199) as usize)).max(1.0);
+            // A monster off the walkable map around the grid is far.
+            let walk = theirs.get(&(k.pos.x, k.pos.y)).copied()?;
+            Some(f64::from((walk - 1).max(0)) * player / monster)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Owner, 2026-12-01: "accessible stairs is the opposite of hopeless". On a
+/// staircase the Borg takes it (up only where birth_force_descend allows);
+/// otherwise it walks to the nearest known staircase within
+/// hopeless_stairs_radius steps that it reaches before any awake monster can
+/// stand next to it (the channel's arrival test). True when it acted.
+fn stairs_out(st: &mut BorgState) -> bool {
+    let up_ok = !engine::player_opt(OPT_birth_force_descend);
+    let c = st.borg.c;
+    let feat = u32::from(st.cave.grid(c.x, c.y).feat);
+    if (feat == FEAT_LESS && up_ok) || feat == FEAT_MORE {
+        let up = feat == FEAT_LESS;
+        borg_note(st, &format!("# Hopeless fight: standing on a staircase, taking it {} (#1678)", if up { "up" } else { "down" }));
+        borg_keypress(st, keycode_t::from(if up { b'<' } else { b'>' }));
+        return true;
+    }
+    let radius = p(Param::hopeless_stairs_radius);
+    if radius <= 0 {
+        return false;
+    }
+    let mut stairs: Vec<loc> = Vec::new();
+    if up_ok {
+        stairs.extend((0..st.stairs.less.num.max(0) as usize).map(|i| loc { x: st.stairs.less.x[i], y: st.stairs.less.y[i] }));
+    }
+    stairs.extend((0..st.stairs.more.num.max(0) as usize).map(|i| loc { x: st.stairs.more.x[i], y: st.stairs.more.y[i] }));
+    if stairs.is_empty() {
+        return false;
+    }
+    let mine = borg_walks(st, c, radius);
+    let mut reachable: Vec<(i32, loc, (i32, i32))> =
+        stairs.iter().filter_map(|&g| mine.get(&(g.x, g.y)).map(|&(d, first)| (d, g, first))).filter(|&(d, _, _)| d > 0).collect();
+    reachable.sort_by_key(|&(d, g, _)| (d, g.y, g.x));
+    let player = f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0);
+    for (steps, g, first_step) in reachable {
+        let first = first_arrival(st, g, radius, player);
+        if f64::from(steps) < first {
+            if let Some(key) = step_key(first_step) {
+                borg_note(st, &format!("# Hopeless fight: staircase at ({},{}) {steps} steps, first attacker {first:.1}: walking to it (#1678)", g.x, g.y));
+                borg_keypress(st, keycode_t::from(key));
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The key for a step (`dx`, `dy`).
@@ -489,12 +515,18 @@ pub(crate) fn think(st: &mut BorgState, pos_danger: i32) -> bool {
                 v.attackers, v.sides, v.incoming, v.rate, v.taken, v.budget, if v.lost() { "lost" } else { "won" }
             ));
         }
-        let horde_lost = verdict.as_ref().is_some_and(Verdict::lost);
-        let race_lost = !horde_lost && p(Param::hopeless_race_trigger) != 0 && optimistic_race_lost(st) == Some(true);
-        if !horde_lost && !race_lost {
+        // The horde verdict alone (owner, 2026-12-01: the #759 race trigger
+        // is removed; it called a one-kobold fight lost by 1 HP).
+        if !verdict.as_ref().is_some_and(Verdict::lost) {
             return false;
         }
-        if horde_lost && p(Param::hopeless_channel_radius) > 0 {
+        // Stairs before anything else: a staircase the Borg can take or reach
+        // first is a way out, not a hopeless fight.
+        if stairs_out(st) {
+            st.hopeless.latched = Some(level_key(st));
+            return true;
+        }
+        if p(Param::hopeless_channel_radius) > 0 {
             if let Some((g, step)) = find_channel(st) {
                 if let Some(key) = step_key(step) {
                     borg_note(st, &format!("# Hopeless fight: a channel at ({},{}) is reached first and won there: moving (#1678)", g.x, g.y));
@@ -504,16 +536,16 @@ pub(crate) fn think(st: &mut BorgState, pos_danger: i32) -> bool {
             }
         }
         st.hopeless.latched = Some(level_key(st));
-        borg_note(st, &format!(
-            "# Hopeless fight ({}; danger {pos_danger}, HP {hp}): escape, else Recall and stay alive (#1678)",
-            if horde_lost { "horde verdict lost" } else { "optimistic race lost" }
-        ));
+        borg_note(st, &format!("# Hopeless fight (horde verdict lost; danger {pos_danger}, HP {hp}): escape, else Recall and stay alive (#1678)"));
     } else if awake_within(st, st.borg.c, p(Param::hopeless_unlatch_distance)) == 0 && pos_danger < hp / 2 {
         st.hopeless.latched = None;
         borg_note(st, "# Hopeless fight over: no awake monster near (#1678)");
         return false;
     }
 
+    if stairs_out(st) {
+        return true;
+    }
     if st.borg.goal.recalling != 0 {
         // A reachable staircase while Recall counts down (#539's check).
         if crate::borg_caution::stairs_before_recall(st)
@@ -563,8 +595,16 @@ pub(crate) fn think(st: &mut BorgState, pos_danger: i32) -> bool {
         borg_note(st, "# Hopeless fight: teleporting out (#1678)");
         return true;
     }
+    // Recall does nothing under birth_no_recall: the turn would be lost.
+    if engine::player_opt(OPT_birth_no_recall) {
+        return false;
+    }
+    // #758's forecast is overridden only with cures to drink while Recall
+    // counts down (the owner's "stay alive with heal potions"); without any,
+    // the Borg fights on.
     let forecast = crate::borg_caution::flight_recall_survivable(st);
-    if !forecast && p(Param::hopeless_recall_overrides_forecast) == 0 {
+    let cures = st.borg.tr(BI_ACLW) + st.borg.tr(BI_ACSW) + st.borg.tr(BI_ACCW) > 0;
+    if !forecast && (p(Param::hopeless_recall_overrides_forecast) == 0 || !cures) {
         return false;
     }
     if crate::borg_escape::borg_recall(st) {
@@ -693,6 +733,23 @@ pub(crate) mod fixture {
         }
         let channel = loc { x: 40, y: 25 };
         assert_eq!(open_sides(st, channel), 2);
+        // Owner, 2026-12-01: "accessible stairs is the opposite of hopeless".
+        // "stairs": a down staircase three steps south, reached long before
+        // the snagas; "stairs-on": the Borg stands on one.
+        let stair = match case {
+            "stairs" => Some(loc { x: 40, y: 23 }),
+            "stairs-on" => Some(start),
+            _ => None,
+        };
+        if let Some(g) = stair {
+            st.cave.grid_mut(g.x, g.y).feat = FEAT_MORE as u8;
+            if st.stairs.more.x.is_empty() {
+                st.stairs.more.init(16);
+            }
+            st.stairs.more.x[0] = g.x;
+            st.stairs.more.y[0] = g.y;
+            st.stairs.more.num = 1;
+        }
 
         let here = horde_verdict(st, start, false).expect("a verdict where the Borg stands");
         let there = horde_verdict(st, channel, true).expect("a melee verdict in the corridor");
@@ -715,6 +772,8 @@ pub(crate) mod fixture {
             "channel" => assert!(stepped, "a step south towards the corridor: {keys:?}"),
             "channel-late" => assert!(!stepped, "no step: the corridor's attackers are nearer: {keys:?}"),
             "channel-forbidden" => assert!(!stepped, "no step: the corridor is not won on a borrowed melee rate: {keys:?}"),
+            "stairs" => assert!(stepped, "a step towards the staircase: {keys:?}"),
+            "stairs-on" => assert!(acted && keys == [u32::from(b'>')], "the staircase taken: {keys:?}"),
             _ => panic!("unknown #1678 fixture: {case}"),
         }
         println!("#1678 channel passed: {case}");
@@ -725,20 +784,6 @@ pub(crate) mod fixture {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_race_charges_each_full_kill_duration_in_the_cheapest_order() {
-        // Reviews of #1679: one and two turns to kill, one and ten HP a turn.
-        // Each full kill duration is charged against everything still alive
-        // (076338e), and the hard hitter dies first (80acb80): 2 x 11 + 1 x 1
-        // = 23. Fastest first would take 1 x 11 + 2 x 10 = 31.
-        assert_eq!(race_damage(&mut [(1.0, 1.0), (2.0, 10.0)]), 23.0);
-        // At 27 HP, between the two orders, the race is won.
-        assert!(race_damage(&mut [(1.0, 1.0), (2.0, 10.0)]) < 27.0);
-        assert_eq!(race_damage(&mut [(3.0, 4.0)]), 12.0);
-        assert_eq!(race_damage(&mut [(1.0, 0.0), (2.0, 5.0)]), 10.0, "a harmless attacker last");
-        assert_eq!(race_damage(&mut []), 0.0);
-    }
 
     #[test]
     fn a_step_has_a_key_and_standing_still_has_none() {
