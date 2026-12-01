@@ -2087,6 +2087,16 @@ impl Model {
                 (count_kind(), i64::from(param(Param::caution_reserve_escape_count)).max(1), 1)
             }
             TV_FOOD | TV_MUSHROOM | TV_SCROLL if supply(FOOD) > 0 => coverage(FOOD),
+            // borg-reborn-rs (#1681, `junk_shed_unvalued`): a potion, scroll
+            // or food of no staple that serves only requirements (a negative
+            // demand: a target, nothing past it) and whose leaving copies the
+            // curves value at nothing: an Identify Rune backlog, while no
+            // item needs its runes learnt or past the one copy that would.
+            // The stack keeps one copy, the rest is surplus. A kind no row
+            // knows, or one on a curve (a Potion of Speed, even where its
+            // weight is 0), is not judged here.
+            TV_POTION | TV_SCROLL | TV_FOOD | TV_MUSHROOM if crate::borg_junk::shed_unvalued() && self.requirements_only(&supplies)
+                && self.removed_loss(st, slot, copies) == 0 => (i64::from(item.iqty), 1, 1),
             _ => return None,
         };
         if target <= 0 || per_copy <= 0 || copies < 1 || held - per_copy * copies < target {
@@ -2101,6 +2111,29 @@ impl Model {
             return None;
         }
         Some((held - target, target))
+    }
+
+    /// borg-reborn-rs (#1681): `units` serve at least one capability, and
+    /// every one they serve is a requirement (negative demand) or a gate row,
+    /// whose worth stops at its target; the markers and policy rows (no
+    /// capability) are left out.
+    fn requirements_only(&self, units: &[(usize, i64)]) -> bool {
+        let rows: Vec<usize> = units.iter().map(|&(cap, _)| cap)
+            .filter(|&cap| ![ACTION, OFFER, TAIL_POLICY, WEALTH_POLICY].contains(&cap)).collect();
+        !rows.is_empty() && rows.iter().all(|&cap| gate_row(cap) || self.curves.get(cap).is_some_and(|row| row[2] < 0))
+    }
+
+    /// borg-reborn-rs (#1681, `junk_shed_unvalued`): of the copies of a pack
+    /// slot the targets let go (`removable_copies`), the most, up to `most`,
+    /// whose leaving costs nothing on the supply curves (`removed_loss` 0); 0
+    /// when none, or with the switch off. The loss only grows with the
+    /// copies, so every smaller count costs nothing too. Such copies are shed
+    /// first while the load costs speed, together, even when they reach no
+    /// lower band alone.
+    pub(crate) fn unvalued_copies(&self, st: &BorgState, slot: usize, most: i64) -> i64 {
+        if !crate::borg_junk::shed_unvalued() { return 0; }
+        let most = self.removable_copies(st, slot, most);
+        (1..=most).rev().find(|&n| self.removed_loss(st, slot, n) == 0).unwrap_or(0)
     }
 
     /// borg-reborn-rs (#1473): what removing one copy of this pack or
@@ -3667,6 +3700,47 @@ mod tests {
         // A single all-fuel stack: its bottles are fuel.
         let lamp = [stack(0, 3, 3)];
         assert_eq!(light(&oil_removed(&lamp, 0, 2)), 2 * fuel * UNIT);
+    }
+
+    /// #1681: the Gnome Mage of #1677 carried 18 Remove Hunger scrolls (35
+    /// nutrition each read Hungry) against a food floor of 150 and 21 Identify
+    /// Rune with no item to learn. The copies past a requirement's target cost
+    /// nothing on the curves, so `junk_shed_unvalued` sheds them first; one
+    /// more eats into the target and costs.
+    #[test]
+    fn copies_past_a_requirement_cost_nothing() {
+        let mut m = model();
+        m.curves[FOOD] = [FOOD as i64, 500 * UNIT, -150 * UNIT, 18 * 35 * UNIT, 0];
+        m.supplies = vec![[PACK, 0, FOOD as i64, 35 * UNIT], [PACK, 0, ACTION as i64, ACTS_NOW]];
+        // 630 held, 150 needed: 13 scrolls leave 175, 14 leave 140.
+        assert_eq!(m.removal_loss_of(&[(0, 13)]), 0);
+        assert!(m.removal_loss_of(&[(0, 14)]) > 0, "the fourteenth eats into the floor");
+        // Identify Rune: a requirement of one copy, weighted 0 while no item
+        // needs its runes learnt, and a weight once one does: either way the
+        // copies past the first are worth nothing (no tail percent recorded).
+        for weight in [0, 300 * UNIT] {
+            m.curves[IDENTIFY] = [IDENTIFY as i64, weight, -UNIT, 21 * UNIT, 0];
+            m.supplies = vec![[PACK, 1, IDENTIFY as i64, UNIT], [PACK, 1, ACTION as i64, ACTS_NOW]];
+            assert_eq!(m.removal_loss_of(&[(1, 20)]), 0, "weight {weight}");
+            assert_eq!(m.removal_loss_of(&[(1, 21)]) > 0, weight > 0, "the last copy, weight {weight}");
+        }
+    }
+
+    /// #1681: only a kind that serves requirements is judged by its zero loss.
+    /// A Potion of Speed is on a curve: even where the curve weighs nothing it
+    /// is not "unvalued", so it is never shed as surplus by this rule.
+    #[test]
+    fn only_requirements_make_a_kind_unvalued() {
+        let mut m = model();
+        m.curves[IDENTIFY] = [IDENTIFY as i64, 0, -UNIT, 21 * UNIT, 0];
+        m.curves[SPEED] = [SPEED as i64, 0, 1661, 0, 0];
+        let marker = (ACTION, ACTS_NOW);
+        assert!(m.requirements_only(&[(IDENTIFY, UNIT), marker]));
+        assert!(!m.requirements_only(&[(SPEED, UNIT), marker]), "a curve, at weight 0");
+        assert!(!m.requirements_only(&[(IDENTIFY, UNIT), (SPEED, UNIT), marker]), "a curve beside a requirement");
+        assert!(!m.requirements_only(&[marker]), "a marker alone serves nothing");
+        assert!(!m.requirements_only(&[]));
+        assert!(m.requirements_only(&[(GATE, UNIT)]), "a gate row stops at its target");
     }
 
     #[test]
