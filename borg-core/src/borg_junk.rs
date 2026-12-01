@@ -974,9 +974,64 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
         // priced cut, so the cures stay while a backlog of scrolls is carried.
         Supply::Cuts { stacks, kit, percent, supplies } => stacks.iter()
             .find_map(|&(slot, _, most)| dungeon_unvalued(st, slot, most, &supplies))
-            .or_else(|| stacks.into_iter()
-                .find_map(|(slot, weight, most)| dungeon_cut(st, slot, weight, most, kit, percent, &supplies))),
+            .or_else(|| stacks.iter()
+                .find_map(|&(slot, weight, most)| dungeon_cut(st, slot, weight, most, kit, percent, &supplies)))
+            .or_else(|| dungeon_group(st, &stacks, kit, percent, &supplies)),
     }
+}
+
+/// borg-reborn-rs (#1681): `junk_spare_books`, a spellbook's copies past its
+/// requirement are supply candidates (`Model::discard_copies`).
+pub(crate) fn spare_books() -> bool {
+    crate::params::value(crate::params::Param::junk_spare_books) != 0
+}
+
+/// borg-reborn-rs (#1681): `junk_shed_group`, several stacks shed together
+/// when no stack's cut reaches a band alone (`Kit::group_cut`).
+pub(crate) fn shed_group() -> bool {
+    crate::params::value(crate::params::Param::junk_shed_group) != 0
+}
+
+/// borg-reborn-rs (#1681, `junk_shed_group`): the stacks a group cut may take
+/// copies of, with the loss of their first copies (`Model::removed_loss`).
+/// Owner (#1681): Word of Recall, the teleport and level escapes and the
+/// healing potions are never in a group (`Model::group_keeps`); Phase Door
+/// may be. Oil
+/// is left out: the joint loss (`Model::removal_loss_of`) spreads its fuel over
+/// the stack, and the single cut prices its throwing bottles first (#1670).
+fn group_stacks(st: &BorgState, supplies: &crate::borg_town_capability::Model, stacks: &[(usize, i64, i32)])
+    -> Vec<crate::borg_town_carry::GroupStack>
+{
+    stacks.iter().filter(|&&(slot, _, most)| most > 0 && !supplies.group_keeps(slot) && {
+        let item = &st.items.items[slot];
+        !(u32::from(item.tval) == TV_FLASK && i32::from(item.sval) == st.item_val.sv_flask_oil)
+    }).map(|&(slot, weight, most)| crate::borg_town_carry::GroupStack {
+        id: slot,
+        each: weight,
+        losses: (0..=i64::from(most.min(255))).map(|n| if n == 0 { 0 } else { supplies.removed_loss(st, slot, n) }).collect(),
+    }).collect()
+}
+
+/// borg-reborn-rs (#1681, `junk_shed_group`): the slowed dungeon drop's group
+/// cut: the group whose speed regained (at the departure's price, times
+/// `percent`) exceeds the loss of its copies together, the exploration reserve
+/// kept by the group as a whole; its first stack, the cheapest per pound, is
+/// dropped now, with `dungeon_cut`'s restock and return checks, and the next
+/// slowed think prices what is left of the band. None with the switch off.
+fn dungeon_group(st: &mut BorgState, stacks: &[(usize, i64, i32)], kit: crate::borg_town_carry::Kit,
+    percent: i64, supplies: &crate::borg_town_capability::Model) -> Option<SurplusDrop>
+{
+    if !shed_group() { return None; }
+    let candidates = group_stacks(st, supplies, stacks);
+    let group = kit.group_cut(&candidates, percent, |group| {
+        let removed: Vec<(usize, i64)> = group.iter().map(|&(slot, n)| (slot, i64::from(n))).collect();
+        (!(exploration_first() && supplies.keeps_exploration_supplies(&removed))).then(|| supplies.removal_loss_of(&removed))
+    })?;
+    let &(slot, copies) = group.first()?;
+    let returns_now = return_guard() && crate::borg_prepared::supply_return(st);
+    let copies = copies.clamp(1, 255);
+    if keeps_restock_copies(st, slot, copies) || removal_sends_home(st, slot, copies as u8, returns_now) { return None; }
+    Some(SurplusDrop { slot, quantity: copies as u8, sell_first: false })
 }
 
 /// borg-reborn-rs (#1681, `junk_shed_unvalued`): the slowed dungeon drop's
@@ -1269,7 +1324,7 @@ fn supply_choice(st: &BorgState, only_protected: bool, unvalued_only: bool, refu
             // #1668: the dungeon's rule in town: the exact loss whatever
             // `junk_drop_by_value`, and the exploration reserve per cut;
             // review of #1672: each stack in turn until one pays.
-            return ranked.iter().find_map(|c| {
+            let single = ranked.iter().find_map(|c| {
                 let (copies, _, _) = kit.shed_cut(c.weight, most_of(c.slot), shed_percent, |n| {
                     let copies = i64::from(n);
                     (!(exploration_first() && supplies.removed_breaks_exploration(st, c.slot, copies)))
@@ -1277,6 +1332,16 @@ fn supply_choice(st: &BorgState, only_protected: bool, unvalued_only: bool, refu
                 })?;
                 Some(Supply::Drop(SurplusDrop { slot: c.slot, quantity: copies.clamp(1, 255) as u8, sell_first: false }))
             });
+            if single.is_some() || !shed_group() { return single; }
+            // #1681 (`junk_shed_group`): several stacks together, as the
+            // dungeon drop does; the first, the cheapest per pound, goes now.
+            let stacks: Vec<(usize, i64, i32)> = ranked.iter().map(|c| (c.slot, c.weight, most_of(c.slot))).collect();
+            let group = kit.group_cut(&group_stacks(st, &supplies, &stacks), shed_percent, |group| {
+                let removed: Vec<(usize, i64)> = group.iter().map(|&(slot, n)| (slot, i64::from(n))).collect();
+                (!(exploration_first() && supplies.keeps_exploration_supplies(&removed))).then(|| supplies.removal_loss_of(&removed))
+            })?;
+            let &(slot, copies) = group.first()?;
+            return Some(Supply::Drop(SurplusDrop { slot, quantity: copies.clamp(1, 255) as u8, sell_first: false }));
         }
         let each_loss = if by_value { drop.loss } else { 0 };
         let (copies, _, _) = kit.shed_cut(drop.weight, most_of(drop.slot), shed_percent, |n| Some(each_loss.saturating_mul(i64::from(n))))?;

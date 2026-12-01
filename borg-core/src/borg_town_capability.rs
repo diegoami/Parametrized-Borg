@@ -2087,6 +2087,16 @@ impl Model {
                 (count_kind(), i64::from(param(Param::caution_reserve_escape_count)).max(1), 1)
             }
             TV_FOOD | TV_MUSHROOM | TV_SCROLL if supply(FOOD) > 0 => coverage(FOOD),
+            // borg-reborn-rs (#1681, `junk_spare_books`): the copies of a
+            // spellbook past its requirement row's target (one per book: the
+            // class book the Borg reads). A spare is worth a requirement tail,
+            // not nothing, so the cuts price it; alone it seldom reaches a
+            // band (3 lb), together with others it can (`junk_shed_group`).
+            TV_MAGIC_BOOK | TV_PRAYER_BOOK | TV_NATURE_BOOK | TV_SHADOW_BOOK | TV_OTHER_BOOK
+                if crate::borg_junk::spare_books() && supplies.iter().any(|&(cap, n)| n > 0 && (BOOKS..BOOKS + 9).contains(&cap)) => {
+                let cap = supplies.iter().find(|&&(cap, n)| n > 0 && (BOOKS..BOOKS + 9).contains(&cap)).map_or(BOOKS, |&(cap, _)| cap);
+                coverage(cap)
+            }
             // borg-reborn-rs (#1681, `junk_shed_unvalued`): a potion, scroll
             // or food of no staple that serves only requirements (a negative
             // demand: a target, nothing past it) and whose leaving copies the
@@ -2159,6 +2169,15 @@ impl Model {
     }
 
     /// The supply rows that make a copy protected.
+    /// borg-reborn-rs (#1681, owner: group cuts may drop Phase Door, not
+    /// escapes, Recall or cures): a pack slot a group cut leaves alone: Word of
+    /// Recall, a teleport or level escape, or a healing potion (any healing or
+    /// healing-reserve row, Cure Critical Wounds included).
+    pub(crate) fn group_keeps(&self, slot: usize) -> bool {
+        self.units(PACK, slot as i64, 1).iter().any(|&(cap, n)| n > 0
+            && (matches!(cap, RECALL | RECALL_RESERVE | TELEPORT | LEVEL | HEAL | HEAL_RESERVE) || HEAL_KINDS.contains(&cap)))
+    }
+
     fn protected_units(&self, slot: usize) -> bool {
         self.units(PACK, slot as i64, 1).iter()
             .any(|&(cap, n)| n > 0 && matches!(cap, RECALL | RECALL_RESERVE | TELEPORT | LEVEL | STAPLE_CCW))
@@ -3741,6 +3760,18 @@ mod tests {
         assert!(!m.requirements_only(&[marker]), "a marker alone serves nothing");
         assert!(!m.requirements_only(&[]));
         assert!(m.requirements_only(&[(GATE, UNIT)]), "a gate row stops at its target");
+    }
+
+    /// #1681 (owner): a group cut may take Phase Door, not Recall, escapes or cures.
+    #[test]
+    fn group_cuts_keep_escapes_recall_and_cures() {
+        let mut m = model();
+        m.supplies = vec![
+            [PACK, 0, RECALL as i64, UNIT], [PACK, 1, PHASE as i64, UNIT], [PACK, 1, PHASE_RESERVE as i64, UNIT],
+            [PACK, 2, HEAL as i64, 20 * UNIT], [PACK, 3, STAPLE_CCW as i64, UNIT], [PACK, 4, TELEPORT as i64, UNIT],
+            [PACK, 5, LEVEL as i64, UNIT], [PACK, 6, BOOKS as i64, UNIT], [PACK, 7, FOOD as i64, 30 * UNIT],
+        ];
+        assert_eq!([0, 1, 2, 3, 4, 5, 6, 7].map(|slot| m.group_keeps(slot)), [true, false, true, true, true, true, false, false]);
     }
 
     #[test]
