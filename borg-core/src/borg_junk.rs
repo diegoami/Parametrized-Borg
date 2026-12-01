@@ -1075,7 +1075,10 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
             let (excess, target) = supplies.discard_surplus(st, slot)?;
             let copy = SupplyCopy {
                 slot, excess, target,
-                loss: if by_value { supplies.removal_loss(slot) } else { 0 },
+                // Re-review of #1670 (P2-1): the dungeon's priced cut ranks the
+                // stacks by the loss it charges (oil's throwing bottles first).
+                loss: if !by_value { 0 } else if priced_dungeon { supplies.removed_loss(st, slot, 1) }
+                    else { supplies.removal_loss(slot) },
                 weight: i64::from(st.items.items[slot].weight),
                 protected: by_value && supplies.protected_supply(st, slot),
             };
