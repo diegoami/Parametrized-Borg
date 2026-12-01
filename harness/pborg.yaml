@@ -2539,17 +2539,17 @@ borg_param_junk_keep_return_supplies: 1
 # ships the pair with town_carry_speed_percent). Shipped as a fix (RULES 28),
 # not measured; 0 = one copy a turn down to the staple targets.
 borg_param_junk_slow_shed_percent: 100
-# #1667: the town leaves room for loot below the next speed band and the
-# dungeon tolerates some drift past one before it sheds, so a pickup no
-# longer makes the slowed drop throw away supplies the town just paid for (the
-# Priest of #1663 left town 0.1 lb under a band edge, took a fifth torch and
-# dropped two flasks of oil). Room and slack are percent of a band (a tenth
-# of the weight limit); the dungeon also does not walk to more copies of a
-# held potion, scroll or food than their speed is worth. In the replay of the
-# borg-cemetery#196 save, 50 and 50 took the slowed drops from 11 to 0.
+# #1667: the town leaves room for loot below the next speed band, and the
+# dungeon lets the load grow past what it left town with before it sheds, so
+# a pickup no longer makes the slowed drop throw away supplies the town just
+# paid for (the Priest of #1663 left town 0.1 lb under a band edge, took a
+# fifth torch and dropped two flasks of oil). Room: percent of a band (a
+# tenth of the weight limit). Slack: percent of the departure's load (owner:
+# leave with 100 lb, shed from 140 lb). The dungeon also does not walk to
+# more copies of a held potion, scroll or food than their speed is worth.
 # Shipped as fixes (RULES 28), not measured (#1666); 0 = the earlier play.
 borg_param_town_carry_loot_room: 50
-borg_param_junk_slow_shed_slack: 50
+borg_param_junk_slow_shed_slack: 40
 borg_param_flow_take_carry_cost: 1
 # #1668: the arrival unload prices a copy against the load it arrives with,
 # the purchase solve after it against the lighter pack, where the same copy can

@@ -2665,6 +2665,12 @@ pub(crate) struct CLeash {
     pub take_max_level: i32,
 }
 
+/// borg-reborn-rs (#1667): `flow_take_carry_cost`, the object flows' carry
+/// gate (`borg_junk::take_slows`).
+pub(crate) fn take_carry_cost() -> bool {
+    crate::params::value(crate::params::Param::flow_take_carry_cost) != 0
+}
+
 /// borg-reborn-rs (#761, owner: "make sure it picks it up"): the floor rule
 /// for a Phase Door while the Borg holds fewer than `flow_take_phase_short_below`
 /// of them (0 = off): the stair leash of `take_select` does not apply to it;

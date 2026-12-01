@@ -250,22 +250,38 @@ pub(crate) fn live(st: &BorgState) -> Option<Kit> {
 /// pound: in town the load plus `town_carry_loot_room` percent of a speed
 /// band (a tenth of the weight limit), so the town buys, takes from the Home
 /// and keeps with room left below the next band for what the trip picks up;
-/// in the dungeon, with the priced shed (`junk_slow_shed_percent` above 0),
-/// the load less `junk_slow_shed_slack` percent of a band, so the slowed drop
-/// (and the priced pickups) start only once the load is that far past a band
-/// edge, not at the first tenth of a pound over it. The town Priest of #1663
-/// left with 107.9 lb against a band edge at 108.0: any pickup crossed it,
-/// and two flasks of oil went for a fifth torch. Both 0: the load as it is.
+/// elsewhere the load as it is. The Priest of #1663 left town with 107.9 lb
+/// against a band edge at 108.0: any pickup crossed it, and two flasks of
+/// oil went for a fifth torch.
 pub(crate) fn priced_weight(st: &BorgState) -> i64 {
-    let weight = i64::from(st.borg.tr(BI_WEIGHT));
-    let band = i64::from(st.borg.tr(BI_CARRY)).max(0) / 10;
-    if st.borg.tr(BI_CDEPTH) == 0 {
-        weight + band * i64::from(param(Param::town_carry_loot_room).max(0)) / 100
-    } else if param(Param::junk_slow_shed_percent) > 0 {
-        (weight - band * i64::from(param(Param::junk_slow_shed_slack).max(0)) / 100).max(0)
-    } else {
-        weight
-    }
+    room_weight(i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)),
+        st.borg.tr(BI_CDEPTH) == 0, param(Param::town_carry_loot_room))
+}
+
+/// `priced_weight` for a `weight` and weight limit `carry`: in town plus
+/// `room` percent of a band.
+pub(crate) fn room_weight(weight: i64, carry: i64, town: bool, room: i32) -> i64 {
+    if town { weight + carry.max(0) / 10 * i64::from(room.max(0)) / 100 } else { weight }
+}
+
+/// borg-reborn-rs (#1667, owner: "if I leave the town carrying 100 lb I would
+/// be allowed to shed weight in the dungeon when I reach 140 lb"): the
+/// dungeon's priced shed and pickups let the load grow `junk_slow_shed_slack`
+/// percent past the load it left town with (`borg_town_live::trip_weight`)
+/// before a speed point it costs is priced: true while the load plus `extra`
+/// stays within that. Always false with no departure saved, the slack at 0,
+/// or the priced shed off.
+pub(crate) fn within_slack(st: &BorgState, extra: i64) -> bool {
+    if param(Param::junk_slow_shed_percent) <= 0 { return false; }
+    tolerated(i64::from(st.borg.tr(BI_WEIGHT)) + extra.max(0),
+        crate::borg_town_live::trip_weight(st), crate::borg_junk::shed_slack())
+}
+
+/// `within_slack` for a load `weight`, the departure's load `left` and the
+/// slack in percent of it.
+pub(crate) fn tolerated(weight: i64, left: Option<i64>, slack: i32) -> bool {
+    let Some(left) = left else { return false };
+    slack > 0 && weight <= left + left.max(0) * i64::from(slack) / 100
 }
 
 /// borg-reborn-rs (#1664): the live weight and weight limit, priced at the
@@ -289,8 +305,10 @@ fn priced(kit: Kit, carry: Option<Carry>) -> Kit {
 }
 
 /// The speed points the load costs now (the engine's penalty).
-/// borg-reborn-rs (#1667): at the priced weight (`priced_weight`).
+/// borg-reborn-rs (#1667): at the priced weight (`priced_weight`), and 0
+/// in the dungeon while the load is within the slack (`within_slack`).
 pub(crate) fn slowed(st: &BorgState) -> i32 {
+    if within_slack(st, 0) { return 0; }
     slowness(priced_weight(st), i64::from(st.borg.tr(BI_CARRY)))
 }
 
@@ -394,6 +412,22 @@ mod tests {
     use super::*;
 
     fn carry() -> Carry { Carry { unit: 100, growth: 200, pivot: 110, top: 112, strength: 0, strength_add: 0 } }
+
+    /// #1667: the Priest of #1663 left town at 107.9 lb against a band edge
+    /// at 108.0 (C = 180.0 lb): at 50 the town prices it 9 lb heavier, past
+    /// the edge. At a slack of 40 the dungeon tolerates up to 151.0 lb
+    /// (107.9 x 1.4) before it sheds: two bands past the departure's.
+    #[test]
+    fn the_town_keeps_room_and_the_dungeon_slack() {
+        let (w, c) = (1079, 1800);
+        assert_eq!(slowness(w, c), 0);
+        assert_eq!(slowness(room_weight(w, c, true, 50), c), 1);
+        assert_eq!(room_weight(w, c, false, 50), w, "no room in the dungeon");
+        assert!(tolerated(1510, Some(w), 40));
+        assert!(!tolerated(1511, Some(w), 40));
+        assert!(!tolerated(w, Some(w), 0), "0: off");
+        assert!(!tolerated(w, None, 40), "no departure saved");
+    }
 
     /// player-calcs.c:2222-2229: nothing up to C/2 + C/10 - 1, one point from
     /// C/2 + C/10, one more each further tenth.

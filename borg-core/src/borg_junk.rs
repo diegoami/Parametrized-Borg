@@ -1001,6 +1001,12 @@ fn dungeon_cut(st: &mut BorgState, slot: usize, weight: i64, most: i32, kit: cra
     Some(SurplusDrop { slot, quantity: copies.clamp(1, 255) as u8, sell_first: false })
 }
 
+/// borg-reborn-rs (#1667): `junk_slow_shed_slack`, the percent past the
+/// departure's load the dungeon tolerates (`borg_town_carry::within_slack`).
+pub(crate) fn shed_slack() -> i32 {
+    crate::params::value(crate::params::Param::junk_slow_shed_slack)
+}
+
 /// borg-reborn-rs (#1667): with `flow_take_carry_cost` and the dungeon's
 /// priced shed (`junk_slow_shed_percent` above 0), the object flows do not
 /// go to more copies of a consumable the pack already holds when taking them
@@ -1020,7 +1026,7 @@ fn dungeon_cut(st: &mut BorgState, slot: usize, weight: i64, most: i32, kit: cra
 /// the way joins a supply stack the slowed drop prices like any other (P2).
 pub(crate) fn take_slows(st: &BorgState, kidx: usize, copies: i64, weight: i64) -> bool {
     use crate::params::{value, Param};
-    if value(Param::flow_take_carry_cost) == 0 || st.borg.tr(BI_CDEPTH) == 0 || copies <= 0 {
+    if !crate::borg_flow::take_carry_cost() || st.borg.tr(BI_CDEPTH) == 0 || copies <= 0 {
         return false;
     }
     let percent = i64::from(value(Param::junk_slow_shed_percent));
@@ -1038,6 +1044,10 @@ pub(crate) fn take_slows(st: &BorgState, kidx: usize, copies: i64, weight: i64) 
     let supplies = crate::borg_town_capability::carried_supplies(st);
     let units = supplies.units(crate::borg_town_capability::PACK, slot as i64, copies);
     if units.is_empty() {
+        return false;
+    }
+    // The owner's slack: a load still within it after the pickup costs nothing.
+    if crate::borg_town_carry::within_slack(st, weight) {
         return false;
     }
     let Some(kit) = crate::borg_town_carry::trip_kit(st) else { return false };
