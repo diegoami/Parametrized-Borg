@@ -133,6 +133,12 @@ pub struct FightAttackState {
     pub kill_acc: f64,
     pub kill_best: f64,
     pub est_kills: f64,
+    /// borg-reborn-rs (#1678): the largest radius `borg_launch_bolt` was
+    /// asked for while the current attack kind was rated (-1 beam, 0 bolt,
+    /// 1-3 ball, 10 dispel), and whether the estimate's winner was an area
+    /// attack (radius at least 1: a ball, a storm or a dispel).
+    pub sim_rad: i32,
+    pub est_area: bool,
     /// borg-reborn-rs (#637): a wand is being rated in town: only a
     /// dangerous town monster is worth its charge.
     pub town_wand: bool,
@@ -196,6 +202,8 @@ impl Default for FightAttackState {
             kill_acc: 0.0,
             kill_best: 0.0,
             est_kills: 0.0,
+            sim_rad: i32::MIN,
+            est_area: false,
             town_wand: false,
             throwing: false,
             confused_aim: false,
@@ -2439,6 +2447,7 @@ mod druid_blast_tests {
 /// and "balls" have a "rad" of "2" or "3", depending on "blast radius".
 ///  dispel spells have a rad  of 10
 pub fn borg_launch_bolt(st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, ammo_location: i32) -> i32 {
+    st.fight_attack.sim_rad = st.fight_attack.sim_rad.max(rad);
     let attack = choose_bolt(st, rad, dam, typ, max, ammo_location);
     let score = attack.score;
     if !simulating(st) {
@@ -6327,9 +6336,11 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     let mut winning_cost = None;
     let mut no_mana: Vec<(i32, i32)> = Vec::new();
     let mut winning_kills = 0.0;
+    let mut winning_rad = i32::MIN;
     /* Analyze the possible attacks */
     for g in attack_ids {
         /* Simulate */
+        st.fight_attack.sim_rad = i32::MIN;
         st.fight_attack.dmg_best = 0;
         st.fight_attack.cost = None;
         st.fight_attack.kill_best = 0.0;
@@ -6353,6 +6364,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
             winning_damage = st.fight_attack.dmg_best;
             winning_cost = st.fight_attack.cost;
             winning_kills = st.fight_attack.kill_best;
+            winning_rad = st.fight_attack.sim_rad;
         }
         if let Some(trace) = attack_trace.as_mut() {
             trace.candidate(class, g, raw, &candidate, changed);
@@ -6375,6 +6387,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
         // would otherwise outlive its charges).
         st.fight_attack.est_fallback = fallback_without(&no_mana, b_g);
         st.fight_attack.est_kills = winning_kills;
+        st.fight_attack.est_area = winning_rad >= 1;
         st.traits.simulate = false;
         st.traits.attacking = false;
         return false;
@@ -7160,6 +7173,7 @@ pub(crate) fn attack_on_sight(st: &mut BorgState) -> bool {
 /// the random numbers `borg_attack` would.
 pub(crate) fn borg_attack_estimate(st: &mut BorgState) -> Option<i32> {
     st.traits.estimate = None;
+    st.fight_attack.est_area = false;
     st.fight_attack.est_cost = None;
     st.fight_attack.est_fallback = 0;
     st.fight_attack.est_kills = 0.0;

@@ -4883,7 +4883,9 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     // phase and cure_anythings.
     // borg-reborn-rs (#603): with caution_recall_wait_as_usual the ordinary
     // escape and attack decisions apply instead.
-    if recall_restricts(st)
+    // borg-reborn-rs (#1678, owner 2026-12-01): a horde attacking with no
+    // group attack to answer it also buys time, at any depth.
+    if (recall_restricts(st) || horde_wait(st))
         && pos_danger > i32::from(st.borg.avoidance) * p(Param::caution_recall_danger_multiplier)
         && buy_time_for_recall(st)
     {
@@ -5392,6 +5394,41 @@ pub(crate) fn recall_restricts(st: &BorgState) -> bool {
         p(Param::caution_recall_wait_as_usual) != 0,
         st.borg.tr(BI_CDEPTH),
     )
+}
+
+/// borg-reborn-rs (#1678, owner 2026-12-01: "should_just_heal while
+/// recalling, when a horde is attacking and he has no group attack"): with
+/// `caution_recall_horde_wait`, Word of Recall counting down on DL2 or deeper,
+/// at least `caution_recall_horde_count` awake monsters within
+/// `caution_recall_horde_radius` grids, and no area attack (a ball, storm or
+/// dispel: `borg_launch_bolt` radius 1 or more) as the attack `borg_attack`
+/// would choose now. Then the buy-time rules (`buy_time_for_recall`: Phase
+/// Door through #584's landing check, cures past
+/// `caution_recall_cure_min_loss_percent`) run as they do on DL1, although
+/// #603's `caution_recall_wait_as_usual` keeps the ordinary rules elsewhere.
+/// The #1677 Mage died on DL12 with Recall pending, 12-14 orcs within three
+/// grids and 11 Cure Critical Wounds unused.
+fn horde_wait(st: &mut BorgState) -> bool {
+    if p(Param::caution_recall_horde_wait) == 0 || st.borg.goal.recalling == 0 || st.borg.tr(BI_CDEPTH) < 2 {
+        return false;
+    }
+    let radius = p(Param::caution_recall_horde_radius);
+    let c = st.borg.c;
+    let near = (1..st.kills.nxt.max(0) as usize)
+        .filter(|&i| {
+            let k = st.kills.kills[i];
+            k.r_idx != 0 && k.awake && engine::distance(c, k.pos) <= radius
+        })
+        .count();
+    if (near as i32) < p(Param::caution_recall_horde_count) {
+        return false;
+    }
+    let _ = crate::borg_fight_attack::borg_attack_estimate(st);
+    if st.fight_attack.est_area {
+        return false;
+    }
+    borg_note(st, &format!("# Horde waiting for Recall: {near} awake monsters within {radius} grids, no area attack (#1678)"));
+    true
 }
 
 fn recall_restricts_with(recalling: bool, as_usual: bool, depth: i32) -> bool {
