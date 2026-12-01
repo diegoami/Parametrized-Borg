@@ -342,6 +342,26 @@ pub struct LiveState {
     pub(crate) recall_loadout: recall_loadout::Loadout,
     /// #1435: the Home budget's loop guards, across visits.
     pub(crate) home_budget: crate::borg_town_home_budget::Memory,
+    /// borg-reborn-rs (#1664): the value of a speed point (`Carry::unit`)
+    /// the planner last priced the load at in town, kept across visits and
+    /// levels, so that the dungeon prices weight as the purchases were
+    /// priced (`borg_town_carry::trip_kit`). None until a town visit with
+    /// the carry cost on.
+    trip_carry_unit: Option<i64>,
+}
+
+/// borg-reborn-rs (#1664): the speed point's value saved at the last town
+/// think (`trip_carry_unit`).
+pub(crate) fn trip_carry_unit(st: &BorgState) -> Option<i64> {
+    st.think.town_live.trip_carry_unit
+}
+
+/// borg-reborn-rs (#1664): save the speed point's value the planner prices
+/// the load at now; the last town think before departure is the trip's.
+fn save_trip_carry(st: &mut BorgState) {
+    if let Some(kit) = crate::borg_town_carry::live(st) {
+        st.think.town_live.trip_carry_unit = Some(kit.carry.unit);
+    }
 }
 
 /// #1435: the Home stores and withdrawals this visit has confirmed.
@@ -367,6 +387,20 @@ pub(crate) fn home_moved(st: &BorgState, item: &borg_item, stored: bool) -> bool
     st.think.town_live.home_moves.contains(&(stock, stored))
 }
 
+/// The state a new level starts from: the visit's own history dropped, what
+/// lasts across visits kept (the retained gear, already filtered, the Recall
+/// loadout, the Home budget's guards and, #1664, the trip's carry price).
+fn new_level(old: &mut LiveState, level: i32, retained_gear: Vec<borg_item>) -> LiveState {
+    let mut recall_loadout = std::mem::take(&mut old.recall_loadout);
+    recall_loadout.new_visit();
+    let home_budget = std::mem::take(&mut old.home_budget).new_visit();
+    LiveState {
+        clock: Some(level), retained_gear, recall_loadout, home_budget,
+        trip_carry_unit: old.trip_carry_unit,
+        ..LiveState::default()
+    }
+}
+
 /// The native store may reject an otherwise plausible offer (for example,
 /// its stock is full). A queued command is not proof of a transaction.
 pub(crate) fn settle_sale(st: &mut BorgState) {
@@ -375,12 +409,7 @@ pub(crate) fn settle_sale(st: &mut BorgState) {
         let mut retained_gear = std::mem::take(&mut st.think.town_live.retained_gear);
         retained_gear.retain(|saved| st.store.shops.get(BORG_HOME).is_some_and(|home|
             home.ware.iter().any(|item| borg_town_loadout::same_item(item, saved))));
-        let mut recall_loadout = std::mem::take(&mut st.think.town_live.recall_loadout);
-        recall_loadout.new_visit();
-        let home_budget = std::mem::take(&mut st.think.town_live.home_budget).new_visit();
-        st.think.town_live = LiveState {
-            clock: Some(st.borg.time.level), retained_gear, recall_loadout, home_budget, ..LiveState::default()
-        };
+        st.think.town_live = new_level(&mut st.think.town_live, st.borg.time.level, retained_gear);
     }
     settle_home(st);
     if settle_quiver_trim(st) {
@@ -1306,6 +1335,7 @@ fn choose_plan(st: &mut BorgState) -> bool {
     st.think.town_live.exit_reason = None;
     st.think.town_live.now_turn = Some((crate::engine::game_turn(), st.borg.time.now));
     if let Some(result) = visit_gate(st) { return result; }
+    save_trip_carry(st);
     // borg-reborn-rs (#1140, `deal_with_poison`): the poison first, and no
     // sale or excess trip while selling pays nothing during it.
     if let Some(a) = crate::borg_poison::town_triage_action(st) {
@@ -2811,6 +2841,17 @@ mod tests {
         // A new visit rebuilds LiveState (settle_sale), dropping the moves.
         st.think.town_live = LiveState::default();
         assert!(!home_moved(&st, &item, true));
+    }
+    /// #1664: the trip's carry price survives the rebuild on a new level,
+    /// which drops the visit's own history.
+    #[test]
+    fn the_trip_carry_price_survives_a_new_level() {
+        let mut old = LiveState { clock: Some(100), trip_carry_unit: Some(4_321), ..LiveState::default() };
+        old.cleared_kinds.push(7);
+        let next = new_level(&mut old, 101, Vec::new());
+        assert_eq!(next.clock, Some(101));
+        assert!(next.cleared_kinds.is_empty(), "the visit's history is dropped");
+        assert_eq!(next.trip_carry_unit, Some(4_321));
     }
     #[test]
     fn same_kind_artifacts_have_independent_home_moves() {

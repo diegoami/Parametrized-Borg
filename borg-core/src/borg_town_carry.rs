@@ -231,6 +231,27 @@ pub(crate) fn live(st: &BorgState) -> Option<Kit> {
     })
 }
 
+/// borg-reborn-rs (#1664): the live kit priced at the speed point's value
+/// the town last priced the load at (`borg_town_live::trip_carry_unit`), so
+/// that the dungeon sheds weight at the price the purchases paid, not at one
+/// recomputed from the journey as it looks below ground (depth, forecast),
+/// and so that `town_carry_speed_percent` does not move the dungeon's price
+/// apart from the town's. The kit itself (weight, limit, unloaded speed,
+/// Strength) stays live: a Strength drain or a speed item found counts. With
+/// nothing saved (a game loaded in the dungeon), `live`. #1663 reads it in
+/// the dungeon; until then the marker below removes itself.
+#[expect(dead_code)]
+pub(crate) fn trip_kit(st: &BorgState) -> Option<Kit> {
+    live(st).map(|kit| priced(kit, crate::borg_town_live::trip_carry_unit(st)))
+}
+
+/// `kit` with the speed point worth `unit`, when one was saved.
+#[cfg_attr(not(test), expect(dead_code))]
+fn priced(mut kit: Kit, unit: Option<i64>) -> Kit {
+    if let Some(unit) = unit { kit.carry.unit = unit.max(0); }
+    kit
+}
+
 /// The speed points the load costs now (the engine's penalty).
 pub(crate) fn slowed(st: &BorgState) -> i32 {
     slowness(i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)))
@@ -431,6 +452,22 @@ mod tests {
         // With the Strength unknown the kit's own limit stands.
         let unknown = Load { carry: Carry { top: 110, ..carry() }, ..load };
         assert_eq!(unknown.cost(240, [(0, 1), (1, 1)].into_iter()), unknown.carry.load(1850, 2800));
+    }
+
+    /// #1664: the saved price replaces the live one whatever the journey
+    /// makes of it below ground; the kit itself stays live.
+    #[test]
+    fn the_trip_price_is_the_departures() {
+        let kit = |unit| Kit { carry: Carry { unit, ..carry() }, weight: 840, limit: 1200 };
+        // Deeper, the live unit doubles; the saved one stands.
+        let (town, deeper) = (kit(100), kit(200));
+        let trip = priced(deeper, Some(town.carry.unit));
+        assert_eq!(trip.carry, town.carry);
+        assert_eq!((trip.weight, trip.limit), (deeper.weight, deeper.limit));
+        assert_eq!(trip.reward(0, 121), town.reward(0, 121), "the same reward for the same shed");
+        // Nothing saved: the live kit as it is.
+        let live = priced(deeper, None);
+        assert_eq!(live.carry, deeper.carry);
     }
 
     #[test]
