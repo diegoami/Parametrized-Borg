@@ -965,7 +965,8 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
     }
     match supply_choice(st, false, |_| false)? {
         Supply::Drop(drop) => Some(drop),
-        Supply::Cut { slot, weight, most, kit, percent, supplies } => dungeon_cut(st, slot, weight, most, kit, percent, &supplies),
+        Supply::Cuts { stacks, kit, percent, supplies } => stacks.into_iter()
+            .find_map(|(slot, weight, most)| dungeon_cut(st, slot, weight, most, kit, percent, &supplies)),
     }
 }
 
@@ -974,7 +975,8 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
 /// `dungeon_cut` sizes (it needs the state mutably, for the return check).
 enum Supply {
     Drop(SurplusDrop),
-    Cut { slot: usize, weight: i64, most: i32, kit: crate::borg_town_carry::Kit, percent: i64, supplies: crate::borg_town_capability::Model },
+    /// The stacks in the pick's order: (slot, weight of one copy, most copies).
+    Cuts { stacks: Vec<(usize, i64, i32)>, kit: crate::borg_town_carry::Kit, percent: i64, supplies: crate::borg_town_capability::Model },
 }
 
 /// borg-reborn-rs (#1663): the batch of the chosen stack the slowed dungeon
@@ -1019,12 +1021,12 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
         Supply::Drop(drop) => Some(drop),
         // Not reached: the dungeon's priced cut comes only through
         // `surplus_drop`, and `protected_room_surplus` is town only.
-        Supply::Cut { .. } => None,
+        Supply::Cuts { .. } => None,
     }
 }
 
 /// `supply_surplus`'s pick of the stack, and its sizing except the dungeon's
-/// priced cut (`Supply::Cut`).
+/// priced cuts (`Supply::Cuts`).
 fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -> bool) -> Option<Supply> {
     let supplies = crate::borg_town_capability::carried_supplies(st);
     // borg-reborn-rs (#1473): the cheapest copy per pound first, and the
@@ -1046,7 +1048,12 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
     // Review of #1670 (P2-2): the dungeon's priced cut takes oil's throwing
     // bottles first, for the reserve checks too.
     let priced_dungeon = dungeon && speed.is_some();
-    let breaks_exploration = |slot: usize| if priced_dungeon { supplies.removed_breaks_exploration(st, slot, 1) }
+    // #1668: in town too with `junk_town_exact_loss`, so the arrival does not
+    // drop oil for fuel the stack keeps, nor price a batch as one copy's
+    // loss times its copies, against the purchase solve's exact curves.
+    let exact = priced_dungeon || !dungeon && speed.is_some()
+        && crate::params::value(crate::params::Param::junk_town_exact_loss) != 0;
+    let breaks_exploration = |slot: usize| if exact { supplies.removed_breaks_exploration(st, slot, 1) }
         else { supplies.keeps_exploration_supply(slot, 1) };
     // Review of #1476 (P1): the next depth band's Cure Critical Wounds are a
     // hard floor, whether or not the prepared valuation row is active.
@@ -1058,7 +1065,7 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
         let item = &st.items.items[slot];
         u32::from(item.tval) == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_critical
     };
-    let drop = (0..pack_size() as usize).chain(quiver_start() as usize..quiver_end() as usize)
+    let candidates = (0..pack_size() as usize).chain(quiver_start() as usize..quiver_end() as usize)
         .filter_map(|slot| {
             if exploration_first() && breaks_exploration(slot) {
                 return None;
@@ -1077,7 +1084,7 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
                 slot, excess, target,
                 // Re-review of #1670 (P2-1): the dungeon's priced cut ranks the
                 // stacks by the loss it charges (oil's throwing bottles first).
-                loss: if !by_value { 0 } else if priced_dungeon { supplies.removed_loss(st, slot, 1) }
+                loss: if !by_value { 0 } else if exact { supplies.removed_loss(st, slot, 1) }
                     else { supplies.removal_loss(slot) },
                 weight: i64::from(st.items.items[slot].weight),
                 protected: by_value && supplies.protected_supply(st, slot),
@@ -1085,36 +1092,60 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
             let allowed = if only_protected { copy.protected } else { !copy.protected || encumbered };
             allowed.then_some(copy)
         })
-        .reduce(|a, b| {
-            // Greater: `b` goes first.
-            let preferred = if by_value { cheaper_copy(&b, &a).reverse() } else { std::cmp::Ordering::Equal };
-            let ratio = (i128::from(b.excess) * i128::from(a.target)).cmp(&(i128::from(a.excess) * i128::from(b.target)));
-            let (first, second) = (&st.items.items[a.slot], &st.items.items[b.slot]);
-            let order = preferred.then(ratio).then_with(|| {
-                if first.tval == second.tval && matches!(u32::from(first.tval), TV_SHOT | TV_ARROW | TV_BOLT) {
-                    let damage = |ammo: &borg_item| crate::borg_ranged::missile_damage_twice(ammo, 0);
-                    damage(first).cmp(&damage(second))
-                } else {
-                    std::cmp::Ordering::Equal
-                }
-            }).then_with(|| second.weight.cmp(&first.weight));
-            if order.is_gt() { b } else { a }
-        })?;
+        .collect::<Vec<_>>();
+    // Greater: `b` goes before `a`.
+    let order = |a: &SupplyCopy, b: &SupplyCopy| {
+        let preferred = if by_value { cheaper_copy(b, a).reverse() } else { std::cmp::Ordering::Equal };
+        let ratio = (i128::from(b.excess) * i128::from(a.target)).cmp(&(i128::from(a.excess) * i128::from(b.target)));
+        let (first, second) = (&st.items.items[a.slot], &st.items.items[b.slot]);
+        preferred.then(ratio).then_with(|| {
+            if first.tval == second.tval && matches!(u32::from(first.tval), TV_SHOT | TV_ARROW | TV_BOLT) {
+                let damage = |ammo: &borg_item| crate::borg_ranged::missile_damage_twice(ammo, 0);
+                damage(first).cmp(&damage(second))
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        }).then_with(|| second.weight.cmp(&first.weight))
+    };
+    // Review of #1672 (P2-2): every allowed stack in the order the pick took
+    // (a stable sort keeps the earlier of two equal stacks first, as the
+    // pairwise pick did), so the priced cuts can go on to the next stack
+    // when the first one's batch does not pay.
+    let mut ranked = candidates;
+    ranked.sort_by(|x, y| order(y, x).reverse());
+    let drop = *ranked.first()?;
     // Review of #1476: in town, drop together the copies of the chosen stack
     // that the targets let go and the weight still asks for: up to the
     // departure room, a protected copy only up to the carry allowance.
     let mut quantity = 1;
     if let Some(kit) = speed {
         // The fewest copies that reach a lower band for more than they lose.
-        let mut most = i64::from(st.items.items[drop.slot].iqty);
-        if is_ccw(drop.slot) { most = most.min(ccw_spare.unwrap_or(most)); }
-        let most = i32::try_from(supplies.removable_copies(st, drop.slot, most)).unwrap_or(0);
+        let most_of = |slot: usize| {
+            let mut most = i64::from(st.items.items[slot].iqty);
+            if is_ccw(slot) { most = most.min(ccw_spare.unwrap_or(most)); }
+            i32::try_from(supplies.removable_copies(st, slot, most)).unwrap_or(0)
+        };
         if dungeon {
-            // #1663: sized by `dungeon_cut`, which can run the return check.
-            return Some(Supply::Cut { slot: drop.slot, weight: drop.weight, most, kit, percent: shed_percent, supplies });
+            // #1663: sized by `dungeon_cut`, which can run the return check;
+            // review of #1672: each stack in turn until one pays.
+            let stacks = ranked.iter().map(|c| (c.slot, c.weight, most_of(c.slot))).collect();
+            return Some(Supply::Cuts { stacks, kit, percent: shed_percent, supplies });
+        }
+        if exact {
+            // #1668: the dungeon's rule in town: the exact loss whatever
+            // `junk_drop_by_value`, and the exploration reserve per cut;
+            // review of #1672: each stack in turn until one pays.
+            return ranked.iter().find_map(|c| {
+                let (copies, _, _) = kit.shed_cut(c.weight, most_of(c.slot), shed_percent, |n| {
+                    let copies = i64::from(n);
+                    (!(exploration_first() && supplies.removed_breaks_exploration(st, c.slot, copies)))
+                        .then(|| supplies.removed_loss(st, c.slot, copies))
+                })?;
+                Some(Supply::Drop(SurplusDrop { slot: c.slot, quantity: copies.clamp(1, 255) as u8, sell_first: false }))
+            });
         }
         let each_loss = if by_value { drop.loss } else { 0 };
-        let (copies, _, _) = kit.shed_cut(drop.weight, most, shed_percent, |n| Some(each_loss.saturating_mul(i64::from(n))))?;
+        let (copies, _, _) = kit.shed_cut(drop.weight, most_of(drop.slot), shed_percent, |n| Some(each_loss.saturating_mul(i64::from(n))))?;
         if exploration_first() && supplies.keeps_exploration_supply(drop.slot, copies.clamp(1, 255) as u8) { return None; }
         quantity = copies.clamp(1, 255) as u8;
     } else if by_value && st.borg.tr(BI_CDEPTH) == 0 {

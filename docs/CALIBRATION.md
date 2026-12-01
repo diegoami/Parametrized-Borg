@@ -9511,7 +9511,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:819` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:832` |
 
 ### Drops from clear floor (#1397)
 
@@ -9525,7 +9525,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1820` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1873` |
 
 ### Spare lanterns (#1413)
 
@@ -9890,7 +9890,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3045` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3076` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10524,7 +10524,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1008` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1004` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1057` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10821,7 +10821,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2329` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2382` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 
@@ -10905,6 +10905,34 @@ modest slowdown is kept and a heavy overload is still relieved
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:1042` |
+
+## The arrival unload does not shed what the visit buys back (#1668)
+
+With `town_shop_overloaded = 2` and the carry cost, the arrival unload sheds
+first (the planner's own first disposal, `town_arrival_planned_disposals`, then
+supply surplus), priced against the load the Borg arrives with; the purchase
+solve after it prices the lighter pack. The speed cost is a step per band, so a
+copy the arrival shed to regain a point can cost nothing on the lighter pack,
+and gold is worth nothing to the planner (`borg_town_w_gold` 0): a Half-Elf
+Priest handed a Novice's Handbook to the bookseller for no gold and bought one
+for 25 gold 11 game turns later (borg-cemetery#196).
+
+- `town_arrival_no_buyback`: a kind the arrival unload sells, drops or stores is
+  not bought or taken from the Home again on the same visit (`buy_rejected`, as
+  the quiver trim's kinds). A visit that needs it again buys it on the next.
+- `junk_town_exact_loss`: the arrival's supply drop prices a batch as the slowed
+  dungeon drop does (#1663): the exact loss of the copies together, whatever
+  `junk_drop_by_value`, with oil's throwing bottles leaving before its lantern
+  fuel over every carried oil stack, for the loss, the stack order and the
+  exploration reserve.
+
+Shipped at 1 as fixes (RULES 28), not measured; no save before the recorded
+round trip exists, so it was not replayed.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1018` |
+| `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1053` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
 

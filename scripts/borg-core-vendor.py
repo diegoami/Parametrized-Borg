@@ -74,6 +74,7 @@ HOOKED = {
     'src/borg_flow_misc.rs',  # #597: the twitch refuses lava
     'src/borg_update.rs',  # #503: door-opened scare behind caution_scary_named_monsters; #929: a miss in view is not a wall; #1664: the depth for the carry price on leaving town
     'src/borg_store_sell.rs',  # #470: historical chooser sells one of each unaware kind
+    'src/borg_town_packing.rs',  # #1652: extra quiver allocations at the class's percent (Packing::extra, slots_for_units)
     'src/borg_town_live.rs',  # #507: a planned purchase asks for its copies
     'src/borg.rs',  # #530: scary goals and stand flags. #1213: removed potion-testing state. #1235: remember planned torch radius.
     'src/borg_store_buy.rs',  # #507: types the purchase quantity, logs the copies bought
