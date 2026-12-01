@@ -925,6 +925,19 @@ borg_param_caution_recall_wait_as_usual: 1
 # staircase reached on foot is still taken (on DL1: town, where the Recall
 # fires and returns the Borg to its maximum depth). 0 = #530.
 borg_param_caution_recall_pending_escape: 0
+# hopeless_fight = 0/1 (#1678): a fight the Borg cannot win and cannot leave.
+# When the horde verdict (attackers that hit at once and the queue behind
+# them, against the Borg's kill rate and cures net of each turn's damage) or
+# the optimistic race is lost: step to a won corridor if one is reached first,
+# else teleport, else read Word of Recall at once and stay alive until it
+# fires (stairs, a held turn, Phase Door when surrounded, cures). The other
+# hopeless_* values stay at their defaults. Constructed #1677 scenarios (50
+# seeds each, borg-cemetery incidents/2026-12-01-watch-gnome-mage-snaga-2710105):
+# the orc horde 2 deaths against 12 shipped, a 7-orc fight 0 against 3.
+# Shipped 1 (owner, 2026-12-01: "use settings to turn features on") before the
+# borg-zoo measurement (borg-zoo#904); the cost in ordinary play is not
+# measured yet.
+borg_param_hopeless_fight: 1
 # caution_recall_wait_no_explore = 0/1 (#754): while Recall counts down in the
 # dungeon, wait in place (rest when safe and borg_check_rest allows it, else
 # stay still) instead of exploring; the think ends there. With

@@ -3980,7 +3980,7 @@ and at each source location. The prefix `caution_` is part of every name.
 | `caution_combat_heal_min_loss` | 20 | percent | 0–100 | `borg_combat_heal.rs:108` |
 | `caution_heal_when_outmatched` | 0 | flag | 0–1 | `borg_caution.rs:252` |
 | `caution_heal_outmatched_min_loss` | 50 | percent | 0–100 | `borg_caution.rs:256` |
-| `hopeless_fight` | 0 | flag | 0–1 | `borg_hopeless.rs:60` |
+| `hopeless_fight` | 0 (shipped 1) | flag | 0–1 | `borg_hopeless.rs:60` |
 | `hopeless_reach_turns` | 10 | turns | 1–100 | `borg_hopeless.rs:213` |
 | `hopeless_archer_share_percent` | 10 | percent | 0–100 | `borg_hopeless.rs:214` |
 | `hopeless_min_attackers` | 3 | count | 1–100 | `borg_hopeless.rs:228` |
