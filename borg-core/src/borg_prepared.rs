@@ -1522,7 +1522,8 @@ mod tests {
         use super::*;
         use crate::params::test_class_values;
 
-        let config = "borg_param_prepared_dl20_min_depth__warrior = 19\n\
+        let config = "borg_param_prepared_dl20_min_depth = 20\n\
+                      borg_param_prepared_dl20_min_depth__warrior = 19\n\
                       borg_param_restock_dl20_min_teleports__warrior = 5";
         let warrior = test_class_values(config, CLASS_WARRIOR as usize);
         let mage = test_class_values(config, CLASS_MAGE as usize);

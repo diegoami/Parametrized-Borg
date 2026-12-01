@@ -41,10 +41,8 @@
 #            BORG_SCARY_LIST keeps the compiled C list: no file, no hash.
 #     PBORG_SET="name=value;..." overrides keys in the run's
 #            pborg.yaml (part of pborg_yaml_sha256): harness/pborg.yaml's copy, or
-#            borg-core/pborg.yaml's with BORG_CORE_OVERRIDES=off, which has no
-#            borg_param_* or borg_reborn_* keys. With the shipped borg-rs
-#            template, core parameters may also be added and validated by
-#            the core. Names and values are limited
+#            the historical regression profile with BORG_CORE_OVERRIDES=off.
+#            Core parameters are validated by the core. Names and values are limited
 #            to [A-Za-z0-9_.-]; anything else fails the run.
 #     BORG_PROFILE=FILE the reborn Borg's profile (rust arm only; default
 #            harness/profiles/reborn-default.txt). Its SHA-256 goes into
@@ -221,7 +219,7 @@ if [ "$CHECKPOINT_EVERY" != 0 ]; then
     mkdir -p "$OUT/checkpoints"
     BORGH_FLAGS+=(-checkpoint-every "$CHECKPOINT_EVERY" -checkpoint-dir "$OUT/checkpoints")
 fi
-# The parity run uses the donor's YAML defaults.
+# The historical regression uses the donor profile and explicit legacy values.
 PBORG_TEMPLATE="$ROOT/harness/pborg.yaml"
 if [ "${BORG_CORE_OVERRIDES:-on}" = off ] && [ -z "${BORG_CORE+set}" ]; then
     export BORG_CORE=borg-rs
@@ -240,7 +238,11 @@ BIRTH_SETTINGS=(--set "borg_respawn_race=$RACE" --set "borg_respawn_class=$CLASS
 if [ "${BORG_CORE:-}" = reborn ]; then
     BIRTH_SETTINGS+=(--set borg_reborn_core=reborn)
 fi
-edit_settings "$PBORG_TEMPLATE" edit "${BIRTH_SETTINGS[@]}" > "$SETTINGS"
+if [ "$PBORG_TEMPLATE" = "$ROOT/borg-core/pborg.yaml" ]; then
+    edit_settings <(cat "$PBORG_TEMPLATE" "$ROOT/harness/pborg-legacy-defaults.yaml")         edit "${BIRTH_SETTINGS[@]}" > "$SETTINGS"
+else
+    edit_settings "$PBORG_TEMPLATE" edit "${BIRTH_SETTINGS[@]}" > "$SETTINGS"
+fi
 
 # BORG_TXT_SET is the historical name for the same override interface.
 OVERRIDES="${PBORG_SET-${BORG_TXT_SET:-}}"

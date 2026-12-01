@@ -7763,12 +7763,12 @@ mod outmatched_tests {
     }
 
     #[test]
-    fn true_seeing_blind_cure_is_off_by_default() {
+    fn true_seeing_blind_cure_ships_on() {
         let spec = |name| crate::params::SPECS.iter().find(|s| s.name == name).unwrap();
         let flag = spec("caution_blind_true_seeing");
-        assert_eq!((flag.default, flag.min, flag.max), (0, 0, 1));
-        assert!(!true_seeing_cures_blind(flag.default));
-        assert!(true_seeing_cures_blind(1));
+        assert_eq!((flag.default, flag.min, flag.max), (1, 0, 1));
+        assert!(!true_seeing_cures_blind(0));
+        assert!(true_seeing_cures_blind(flag.default));
     }
 
     #[test]
@@ -7793,10 +7793,10 @@ mod outmatched_tests {
     }
 
     #[test]
-    fn outmatched_heal_is_off_by_default() {
+    fn outmatched_heal_ships_on() {
         let spec = |name| crate::params::SPECS.iter().find(|s| s.name == name).unwrap();
         let flag = spec("caution_heal_when_outmatched");
-        assert_eq!((flag.default, flag.min, flag.max), (0, 0, 1));
+        assert_eq!((flag.default, flag.min, flag.max), (1, 0, 1));
         assert_eq!(spec("caution_heal_outmatched_min_loss").default, 50);
     }
 }

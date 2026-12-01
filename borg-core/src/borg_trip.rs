@@ -812,19 +812,18 @@ mod tests {
     }
 
     fn params() -> TripParams {
-        let cfg: Vec<i32> = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
-        TripParams::of(&cfg)
+        TripParams { policy: 0, depth_margin: 0, pack_slack: 2, unknown_stacks: 4, return_gold: 0 }
     }
 
     #[test]
-    fn the_defaults_are_off_and_valid() {
+    fn shipped_defaults_enable_the_trip_policy() {
         let cfg: Vec<i32> = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
         assert_eq!(config_error(&cfg), None);
         let p = TripParams::of(&cfg);
-        assert_eq!(p, TripParams { policy: 0, depth_margin: 0, pack_slack: 2, unknown_stacks: 4, return_gold: 0 });
+        assert_eq!(p, TripParams { policy: 1, depth_margin: 0, pack_slack: -1, unknown_stacks: 2, return_gold: 0 });
         let mut st = BorgState::default();
         st.core.cfg = cfg;
-        assert!(!acting(&st));
+        assert!(acting(&st));
     }
 
     #[test]
