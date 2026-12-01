@@ -9890,7 +9890,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3130` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3135` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10523,7 +10523,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1064` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1069` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1070` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)

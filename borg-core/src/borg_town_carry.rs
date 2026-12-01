@@ -269,10 +269,10 @@ pub(crate) fn room_weight(weight: i64, carry: i64, town: bool, room: i32) -> i64
 /// dungeon's priced shed and pickups let the load grow `junk_slow_shed_slack`
 /// percent past the load it left town with (`borg_town_live::trip_weight`)
 /// before a speed point it costs is priced: true while the load plus `extra`
-/// stays within that. Always false with no departure saved, the slack at 0,
-/// or the priced shed off.
+/// stays within that. Always false in town, with no departure saved, the
+/// slack at 0, or the priced shed off.
 pub(crate) fn within_slack(st: &BorgState, extra: i64) -> bool {
-    if param(Param::junk_slow_shed_percent) <= 0 { return false; }
+    if st.borg.tr(BI_CDEPTH) == 0 || param(Param::junk_slow_shed_percent) <= 0 { return false; }
     tolerated(i64::from(st.borg.tr(BI_WEIGHT)) + extra.max(0),
         crate::borg_town_live::trip_weight(st), crate::borg_junk::shed_slack())
 }

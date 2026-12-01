@@ -963,6 +963,11 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
     if !lighten {
         return None;
     }
+    // #1667: no supply copy goes while the dungeon load is within the
+    // owner's slack past the departure's (`within_slack`).
+    if crate::borg_town_carry::within_slack(st, 0) {
+        return None;
+    }
     match supply_choice(st, false, |_| false)? {
         Supply::Drop(drop) => Some(drop),
         Supply::Cuts { stacks, kit, percent, supplies } => stacks.into_iter()
