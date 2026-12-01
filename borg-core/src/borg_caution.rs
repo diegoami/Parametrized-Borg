@@ -4296,6 +4296,12 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     // Comment on glyph and stairs
     let (on_upstair, on_dnstair) = note_standing(st);
 
+    // borg-reborn-rs (#1678): a hopeless fight escapes, else reads Recall and
+    // stays alive until it fires (borg_hopeless; hopeless_fight 0 = off).
+    if crate::borg_hopeless::think(st, pos_danger) {
+        return true;
+    }
+
 
     // borg-reborn-rs (#1140, `deal_with_poison`): a fight the pending
     // poison and the poison it adds would finish is lost: leave, and step out
@@ -4908,7 +4914,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
 /// borg-reborn-rs (#539, owner): "use recall only if a stair is not
 /// reachable at all". With `caution_flee_stairs_before_recall`, a fleeing
 /// Borg that can walk to a free staircase does not read Recall.
-fn stairs_before_recall(st: &mut BorgState) -> bool {
+pub(crate) fn stairs_before_recall(st: &mut BorgState) -> bool {
     p(Param::caution_flee_stairs_before_recall) != 0 && stair_reachable(st)
 }
 
