@@ -1343,6 +1343,27 @@ fn oil_supply(quantity: i64, fuel_bottles: i64, damage: i64, fuel: i64) -> Vec<(
     out
 }
 
+/// borg-reborn-rs (review of #1670, P2-2): the units `copies` bottles of a
+/// held oil stack of `quantity` take when they leave, from its per-copy
+/// `rows` (`oil_supply`'s average) and the fuel a bottle holds: the
+/// throwing bottles first, then fuel bottles. The fuel bottles are the
+/// stack's light units over one bottle's fuel; a fuel bottle carries only
+/// light, a throwing bottle only the other rows.
+fn oil_removed(rows: &[(usize, i64)], quantity: i64, fuel: i64, copies: i64) -> Vec<(usize, i64)> {
+    let q = quantity.max(1);
+    let n = copies.clamp(0, q);
+    let light = rows.iter().find(|&&(cap, _)| cap == LIGHT).map_or(0, |&(_, per)| per);
+    let per_bottle = fuel.max(0) * UNIT;
+    let fuel_bottles = if per_bottle > 0 { ((light * q + per_bottle / 2) / per_bottle).clamp(0, q) } else { 0 };
+    let throwing = q - fuel_bottles;
+    let thrown = n.min(throwing);
+    let burnt = n - thrown;
+    rows.iter().map(|&(cap, per)| {
+        let (share, of) = if cap == LIGHT { (burnt, fuel_bottles) } else { (thrown, throwing) };
+        (cap, if of > 0 { per * q * share / of } else { 0 })
+    }).collect()
+}
+
 // Called only after native launcher compatibility and curse checks. Each
 // arrow contributes both damage and one reliable shot, separate objectives.
 fn missile_supply(class: i32, damage: i64) -> Vec<(usize, i64)> {
@@ -1900,6 +1921,40 @@ impl Model {
     /// A whole-stack drop or a weight trim cannot spend the trip's reserves.
     pub(crate) fn keeps_exploration_supply(&self, slot: usize, copies: u8) -> bool {
         copies > 0 && self.units(PACK, slot as i64, i64::from(copies)).into_iter().any(|(cap, units)| {
+            units > 0 && self.exploration_target(cap)
+                .is_some_and(|target| self.curves[cap][3] - units < target)
+        })
+    }
+
+    /// borg-reborn-rs (review of #1670, P2-2): the units `copies` copies of
+    /// a pack slot take with them when they leave. A held oil stack's rows are
+    /// an average over the stack (`oil_supply`: whole bottles go to fuel
+    /// first, the rest to throwing); the copies that leave are the throwing
+    /// bottles first, fuel only past them (`oil_removed`). Any other slot:
+    /// `units`.
+    pub(crate) fn removed_units(&self, st: &BorgState, slot: usize, copies: i64) -> Vec<(usize, i64)> {
+        let item = &st.items.items[slot];
+        let rows = self.units(PACK, slot as i64, 1);
+        if u32::from(item.tval) == TV_FLASK && i32::from(item.sval) == st.item_val.sv_flask_oil
+            && rows.iter().any(|&(cap, n)| cap == LIGHT && n > 0)
+        {
+            return oil_removed(&rows, i64::from(item.iqty), i64::from(item.pval), copies);
+        }
+        self.units(PACK, slot as i64, copies)
+    }
+
+    /// borg-reborn-rs (review of #1670): `removal_loss_of` for one slot, the
+    /// copies leaving as `removed_units` takes them.
+    pub(crate) fn removed_loss(&self, st: &BorgState, slot: usize, copies: i64) -> i64 {
+        let units: Vec<_> = self.removed_units(st, slot, copies).into_iter().map(|(cap, n)| (cap, -n)).collect();
+        if units.is_empty() { return 0; }
+        (-self.gain(&units)).max(0)
+    }
+
+    /// borg-reborn-rs (review of #1670): `keeps_exploration_supply`, the
+    /// copies leaving as `removed_units` takes them.
+    pub(crate) fn removed_breaks_exploration(&self, st: &BorgState, slot: usize, copies: i64) -> bool {
+        copies > 0 && self.removed_units(st, slot, copies).into_iter().any(|(cap, units)| {
             units > 0 && self.exploration_target(cap)
                 .is_some_and(|target| self.curves[cap][3] - units < target)
         })
@@ -3556,6 +3611,27 @@ mod tests {
     }
     /// #1473: a copy's removal loss follows its curves, and Recall, Cure
     /// Critical Wounds and a teleport escape are protected; Phase Door is not.
+    /// Review of #1670 (P2-2): four of 20 flasks are lantern fuel; the first
+    /// 16 to leave are throwing bottles, so dropping five takes no fuel.
+    #[test]
+    fn oil_leaves_throwing_bottles_first() {
+        let (q, fuel_bottles, fuel, damage) = (20, 4, 7500, 300 * UNIT);
+        let rows = oil_supply(q, fuel_bottles, damage, fuel);
+        let light = |v: &[(usize, i64)]| v.iter().find(|r| r.0 == LIGHT).map_or(0, |r| r.1);
+        let attack = |v: &[(usize, i64)]| v.iter().find(|r| r.0 == ATTACK).map_or(0, |r| r.1);
+        let five = oil_removed(&rows, q, fuel, 5);
+        assert_eq!(light(&five), 0, "no fuel among the first five");
+        assert_eq!(attack(&five), damage * 5, "five throwing bottles' damage");
+        // The average would have charged one fuel bottle.
+        assert_eq!(light(&rows) * 5, fuel * UNIT);
+        // Past the 16 throwing bottles, fuel goes.
+        let eighteen = oil_removed(&rows, q, fuel, 18);
+        assert_eq!((light(&eighteen), attack(&eighteen)), (2 * fuel * UNIT, 16 * damage));
+        // The whole stack takes everything it held.
+        let all = oil_removed(&rows, q, fuel, 20);
+        for (cap, per) in &rows { assert_eq!(all.iter().find(|r| r.0 == *cap).unwrap().1, per * q); }
+    }
+
     #[test]
     fn removal_loss_and_protected_supplies() {
         let mut m = model();

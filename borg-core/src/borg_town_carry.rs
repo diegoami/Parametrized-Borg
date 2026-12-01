@@ -211,9 +211,15 @@ impl Kit {
     /// reward counted at `percent` (`junk_slow_shed_percent` in the dungeon,
     /// 100 in town): below 100 a cut must regain more than it loses by that
     /// margin, so stock already paid for is kept through a modest slowdown.
-    pub(crate) fn shed_cut(&self, each: i64, most: i32, percent: i64, loss: impl Fn(i32) -> i64) -> Option<(i32, i64, i64)> {
+    /// `judge(copies)` is the cut's loss, or None when a reserve or guard
+    /// forbids it; a forbidden cut does not hide a smaller one that is
+    /// allowed (review of #1670, P2-3).
+    pub(crate) fn shed_cut(&self, each: i64, most: i32, percent: i64, mut judge: impl FnMut(i32) -> Option<i64>) -> Option<(i32, i64, i64)> {
         let percent = percent.max(1);
-        self.best_cut(0, each, most, |copies| loss(copies).saturating_mul(100) / percent)
+        self.cuts(0, each, most).into_iter()
+            .filter_map(|(copies, reward)| judge(copies).map(|loss| (copies, reward, loss.saturating_mul(100) / percent)))
+            .filter(|&(_, reward, loss)| reward > loss)
+            .max_by_key(|&(copies, reward, loss)| (reward - loss, -copies))
     }
 
     /// Of the cuts, the one that earns most over what it loses
@@ -500,7 +506,7 @@ mod tests {
             let chosen = (0..=80).max_by_key(|&n| (objective(n), n)).unwrap();
             let kit = Kit { carry, weight: base + 10 * i64::from(chosen), limit };
             assert!(slowness(kit.weight, limit) > 0, "top {top}: the town bought into a slow band ({chosen} flasks)");
-            assert_eq!(kit.shed_cut(10, chosen, 100, |r| oil(chosen) - oil(chosen - r)), None,
+            assert_eq!(kit.shed_cut(10, chosen, 100, |r| Some(oil(chosen) - oil(chosen - r))), None,
                 "top {top}: {chosen} flasks bought, none shed");
         }
     }
@@ -514,7 +520,7 @@ mod tests {
         let loss = |r: i32| oil(16) - oil(16 - r);
         assert_eq!(kit.cuts(0, 10, 8), vec![(2, 500)]);
         assert!(loss(2) < 500, "two flasks are worth {} against the point's 500", loss(2));
-        let shed = |percent| kit.shed_cut(10, 8, percent, loss).map(|(copies, _, _)| copies);
+        let shed = |percent| kit.shed_cut(10, 8, percent, |r| Some(loss(r))).map(|(copies, _, _)| copies);
         assert_eq!(shed(100), Some(2), "at 100 the point is worth more than the flasks");
         assert_eq!(shed(50), None, "at 50 they stay");
         let taken: Vec<bool> = [1, 25, 50, 75, 90, 95, 100, 150, 400].iter().map(|&p| shed(p).is_some()).collect();
@@ -523,7 +529,23 @@ mod tests {
         // pivot regain more than the copies past them lose.
         let heavy = Kit { carry: Carry { unit: 500, top: 110, ..carry() }, weight: 900, limit: 1200 };
         let heavy_loss = |r: i32| oil(30) - oil(30 - r);
-        assert!(heavy.shed_cut(10, 30, 50, heavy_loss).is_some());
+        assert!(heavy.shed_cut(10, 30, 50, |r| Some(heavy_loss(r))).is_some());
+    }
+
+    /// Review of #1670 (P2-3): a cut a reserve forbids does not hide a
+    /// smaller one it allows.
+    #[test]
+    fn a_forbidden_cut_leaves_the_smaller_one() {
+        // 970 tenths at 1200: three points lost; 2, 14 and 26 flasks regain
+        // one, two and three of them.
+        let kit = Kit { carry: Carry { unit: 500, top: 110, ..carry() }, weight: 970, limit: 1200 };
+        assert_eq!(kit.cuts(0, 10, 40).into_iter().map(|c| c.0).collect::<Vec<_>>(), vec![2, 14, 26]);
+        let loss = |r: i32| oil(40) - oil(40 - r);
+        let free = kit.shed_cut(10, 40, 100, |r| Some(loss(r)));
+        assert_eq!(free.map(|(copies, _, _)| copies), Some(14), "{free:?}");
+        // A reserve that lets at most ten go: the two-flask cut, not nothing.
+        let capped = kit.shed_cut(10, 40, 100, |r| (r <= 10).then(|| loss(r)));
+        assert_eq!(capped.map(|(copies, _, _)| copies), Some(2), "{capped:?}");
     }
 
     #[test]

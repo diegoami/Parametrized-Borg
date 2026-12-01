@@ -963,7 +963,40 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
     if !lighten {
         return None;
     }
-    supply_surplus(st, false, |_| false)
+    match supply_choice(st, false, |_| false)? {
+        Supply::Drop(drop) => Some(drop),
+        Supply::Cut { slot, weight, most, kit, percent, supplies } => dungeon_cut(st, slot, weight, most, kit, percent, &supplies),
+    }
+}
+
+/// borg-reborn-rs (#1663): what `supply_choice` found: a drop already sized,
+/// or, in the dungeon with `junk_slow_shed_percent`, the stack whose batch
+/// `dungeon_cut` sizes (it needs the state mutably, for the return check).
+enum Supply {
+    Drop(SurplusDrop),
+    Cut { slot: usize, weight: i64, most: i32, kit: crate::borg_town_carry::Kit, percent: i64, supplies: crate::borg_town_capability::Model },
+}
+
+/// borg-reborn-rs (#1663): the batch of the chosen stack the slowed dungeon
+/// drop sheds: of the cuts that reach a lower speed band, the one whose
+/// speed regained (at the departure's carry cost, times `percent`) exceeds
+/// its loss by most. Reviews of #1670: the loss is counted whatever
+/// `junk_drop_by_value` (P2-1), oil leaves its throwing bottles first
+/// (`Model::removed_units`, P2-2), and a cut that would spend an exploration
+/// reserve, a restock potion or send the Borg back to town is ruled out
+/// while the cuts are compared, so a smaller allowed cut still goes (P2-3).
+fn dungeon_cut(st: &mut BorgState, slot: usize, weight: i64, most: i32, kit: crate::borg_town_carry::Kit,
+    percent: i64, supplies: &crate::borg_town_capability::Model) -> Option<SurplusDrop>
+{
+    let returns_now = return_guard() && crate::borg_prepared::supply_return(st);
+    let (copies, _, _) = kit.shed_cut(weight, most, percent, |n| {
+        let copies = i64::from(n);
+        let forbidden = exploration_first() && supplies.removed_breaks_exploration(st, slot, copies)
+            || keeps_restock_copies(st, slot, n)
+            || removal_sends_home(st, slot, n.clamp(1, 255) as u8, returns_now);
+        (!forbidden).then(|| supplies.removed_loss(st, slot, copies))
+    })?;
+    Some(SurplusDrop { slot, quantity: copies.clamp(1, 255) as u8, sell_first: false })
 }
 
 /// borg-reborn-rs (review of #1476): a protected copy (`Model::protected_supply`)
@@ -982,6 +1015,17 @@ pub(crate) fn protected_room_surplus(st: &BorgState, refused: impl Fn(usize) -> 
 /// The supply part of `surplus_drop`. `only_protected`: the protected copies
 /// alone, encumbered or not, for the departure room (`protected_room_surplus`).
 fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -> bool) -> Option<SurplusDrop> {
+    match supply_choice(st, only_protected, refused)? {
+        Supply::Drop(drop) => Some(drop),
+        // Not reached: the dungeon's priced cut comes only through
+        // `surplus_drop`, and `protected_room_surplus` is town only.
+        Supply::Cut { .. } => None,
+    }
+}
+
+/// `supply_surplus`'s pick of the stack, and its sizing except the dungeon's
+/// priced cut (`Supply::Cut`).
+fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -> bool) -> Option<Supply> {
     let supplies = crate::borg_town_capability::carried_supplies(st);
     // borg-reborn-rs (#1473): the cheapest copy per pound first, and the
     // copies a trip relies on only while the pack is encumbered.
@@ -999,6 +1043,11 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
     let speed = if !dungeon { crate::borg_town_carry::live(st) }
         else if shed_percent > 0 { crate::borg_town_carry::trip_kit(st) } else { None };
     let encumbered = if speed.is_some() { crate::borg_town_carry::slowed(st) > 0 } else { allowance < 0 };
+    // Review of #1670 (P2-2): the dungeon's priced cut takes oil's throwing
+    // bottles first, for the reserve checks too.
+    let priced_dungeon = dungeon && speed.is_some();
+    let breaks_exploration = |slot: usize| if priced_dungeon { supplies.removed_breaks_exploration(st, slot, 1) }
+        else { supplies.keeps_exploration_supply(slot, 1) };
     // Review of #1476 (P1): the next depth band's Cure Critical Wounds are a
     // hard floor, whether or not the prepared valuation row is active.
     let ccw_spare = by_value.then(|| {
@@ -1011,7 +1060,7 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
     };
     let drop = (0..pack_size() as usize).chain(quiver_start() as usize..quiver_end() as usize)
         .filter_map(|slot| {
-            if exploration_first() && supplies.keeps_exploration_supply(slot, 1) {
+            if exploration_first() && breaks_exploration(slot) {
                 return None;
             }
             if ccw_spare.is_some_and(|spare| spare < 1) && is_ccw(slot) || refused(slot) {
@@ -1056,18 +1105,14 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
         // The fewest copies that reach a lower band for more than they lose.
         let mut most = i64::from(st.items.items[drop.slot].iqty);
         if is_ccw(drop.slot) { most = most.min(ccw_spare.unwrap_or(most)); }
-        let most = supplies.removable_copies(st, drop.slot, most);
+        let most = i32::try_from(supplies.removable_copies(st, drop.slot, most)).unwrap_or(0);
+        if dungeon {
+            // #1663: sized by `dungeon_cut`, which can run the return check.
+            return Some(Supply::Cut { slot: drop.slot, weight: drop.weight, most, kit, percent: shed_percent, supplies });
+        }
         let each_loss = if by_value { drop.loss } else { 0 };
-        // #1663: in the dungeon the copies' loss together, on the curves
-        // (each copy removed is worth more than the one before it), not one
-        // copy's times their number.
-        let (copies, _, _) = kit.shed_cut(drop.weight, i32::try_from(most).unwrap_or(0), shed_percent, |n| {
-            if dungeon && by_value { supplies.removal_loss_of(&[(drop.slot, i64::from(n))]) }
-            else { each_loss.saturating_mul(i64::from(n)) }
-        })?;
+        let (copies, _, _) = kit.shed_cut(drop.weight, most, shed_percent, |n| Some(each_loss.saturating_mul(i64::from(n))))?;
         if exploration_first() && supplies.keeps_exploration_supply(drop.slot, copies.clamp(1, 255) as u8) { return None; }
-        // #1663: the copies leave together; none of them the restock minimum counts on.
-        if dungeon && keeps_restock_copies(st, drop.slot, copies) { return None; }
         quantity = copies.clamp(1, 255) as u8;
     } else if by_value && st.borg.tr(BI_CDEPTH) == 0 {
         let room = if drop.protected && !only_protected { 0 } else { crate::borg_town_utility::departure_room().weight };
@@ -1081,7 +1126,7 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
         }
         quantity = copies.clamp(1, 255) as u8;
     }
-    Some(SurplusDrop { slot: drop.slot, quantity, sell_first: false })
+    Some(Supply::Drop(SurplusDrop { slot: drop.slot, quantity, sell_first: false }))
 }
 
 /// borg-reborn-rs (#1473): one supply copy a weight disposal may take.
