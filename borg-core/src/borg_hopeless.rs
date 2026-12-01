@@ -258,62 +258,109 @@ fn optimistic_race_lost(st: &mut BorgState) -> Option<bool> {
         .iter()
         .map(|&(i, need, a)| (f64::from(need) / (f64::from(a.hp_per_turn_milli.max(1)) / 1000.0), fight_incoming(st, i).hp_per_turn))
         .collect();
+    Some(race_damage(&mut rows) >= f64::from(race.hp))
+}
+
+/// The damage the optimistic race takes: (turns to kill one attacker,
+/// its damage per turn), killed fastest first, one after another; each
+/// attacker's full kill duration is charged against everything still alive
+/// (review of #1679 at 076338e, P1: the durations are not cumulative).
+fn race_damage(rows: &mut [(f64, f64)]) -> f64 {
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut remaining: f64 = rows.iter().map(|r| r.1).sum();
     let mut taken = 0.0;
-    let mut before = 0.0;
-    for (t, incoming) in rows {
-        taken += (t - before) * remaining;
-        before = t;
+    for &(turns, incoming) in rows.iter() {
+        taken += turns * remaining;
         remaining -= incoming;
     }
-    Some(taken >= f64::from(race.hp))
+    taken
 }
 
-/// A channel: a grid with at most hopeless_channel_max_sides open sides
-/// within hopeless_channel_radius that the Borg reaches before any awake
-/// monster, and where the verdict is won.
+/// Walking distances from `from` over known floor (`borg_cave_floor_bold`)
+/// within `radius` grids, around walls; with `blocked`, grids holding a
+/// known monster are not entered (the Borg cannot walk through them).
+fn walk_distances(st: &BorgState, from: loc, radius: i32, blocked: bool) -> std::collections::HashMap<(i32, i32), i32> {
+    let mut dist = std::collections::HashMap::new();
+    let mut queue = std::collections::VecDeque::new();
+    dist.insert((from.x, from.y), 0);
+    queue.push_back(from);
+    while let Some(c) = queue.pop_front() {
+        let d = dist[&(c.x, c.y)];
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let n = loc { x: c.x + dx, y: c.y + dy };
+                if (dx, dy) == (0, 0) || engine::distance(from, n) > radius || dist.contains_key(&(n.x, n.y)) {
+                    continue;
+                }
+                if !borg_cave_floor_bold(st, n.y, n.x) || (blocked && st.cave.grid(n.x, n.y).kill != 0) {
+                    continue;
+                }
+                dist.insert((n.x, n.y), d + 1);
+                queue.push_back(n);
+            }
+        }
+    }
+    dist
+}
+
+/// A channel (review of #1679 at 076338e, P2): grids with at most
+/// hopeless_channel_max_sides open sides the Borg can walk to within
+/// hopeless_channel_radius steps, in walking order; the first one the Borg
+/// reaches before any awake moving monster can stand next to it (walking
+/// distance around walls, at the monster's speed against the Borg's) and
+/// where the horde verdict is explicitly won.
 fn find_channel(st: &mut BorgState) -> Option<loc> {
     let radius = p(Param::hopeless_channel_radius);
     let max_sides = p(Param::hopeless_channel_max_sides);
     let c = st.borg.c;
-    let mut best: Option<(i32, loc)> = None;
-    for dy in -radius..=radius {
-        for dx in -radius..=radius {
-            let g = loc { x: c.x + dx, y: c.y + dy };
-            if !borg_cave_floor_bold(st, g.y, g.x) || open_sides(st, g) > max_sides || st.cave.grid(g.x, g.y).kill != 0 {
-                continue;
-            }
-            let steps = engine::distance(c, g);
-            let enemy = (1..st.kills.nxt.max(0) as usize)
-                .filter(|&i| st.kills.kills[i].r_idx != 0 && st.kills.kills[i].awake)
-                .map(|i| engine::distance(st.kills.kills[i].pos, g))
-                .min()
-                .unwrap_or(i32::MAX);
-            if steps < enemy && best.is_none_or(|(s, _)| steps < s) {
-                best = Some((steps, g));
-            }
+    let mine = walk_distances(st, c, radius, true);
+    let mut candidates: Vec<(i32, loc)> = mine
+        .iter()
+        .map(|(&(x, y), &d)| (d, loc { x, y }))
+        .filter(|&(d, g)| d > 0 && open_sides(st, g) <= max_sides)
+        .collect();
+    candidates.sort_by_key(|&(d, g)| (d, g.y, g.x));
+    let player = f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0);
+    for (steps, g) in candidates {
+        let theirs = walk_distances(st, g, radius + p(Param::hopeless_reach_turns).max(1) * 2, false);
+        let first = (1..st.kills.nxt.max(0) as usize)
+            .filter_map(|i| {
+                let k = st.kills.kills[i];
+                let r = usize::from(k.r_idx);
+                if r == 0 || !k.awake || engine::race_flag_has(r, RF_NEVER_MOVE) {
+                    return None;
+                }
+                let monster = f64::from(engine::extract_energy(forecast_monster_speed(&k).clamp(0, 199) as usize)).max(1.0);
+                // A monster off the walkable map around the grid is far.
+                let walk = theirs.get(&(k.pos.x, k.pos.y)).copied()?;
+                Some(f64::from((walk - 1).max(0)) * player / monster)
+            })
+            .fold(f64::INFINITY, f64::min);
+        if f64::from(steps) >= first {
+            continue;
+        }
+        if horde_verdict(st, g).is_some_and(|v| !v.lost()) {
+            return Some(g);
         }
     }
-    let (_, g) = best?;
-    match horde_verdict(st, g) {
-        Some(v) if v.lost() => None,
-        _ => Some(g),
-    }
+    None
 }
 
-/// One step toward `g` onto a free floor grid.
+/// One step along the walking path to `g`.
 fn step_toward(st: &mut BorgState, g: loc) -> bool {
     let c = st.borg.c;
+    let back = walk_distances(st, g, p(Param::hopeless_channel_radius) * 2 + 2, false);
+    let Some(&here) = back.get(&(c.x, c.y)) else { return false };
     let mut best: Option<(i32, u8)> = None;
     for (dx, dy, key) in [(-1, 1, b'1'), (0, 1, b'2'), (1, 1, b'3'), (-1, 0, b'4'), (1, 0, b'6'), (-1, -1, b'7'), (0, -1, b'8'), (1, -1, b'9')] {
         let n = loc { x: c.x + dx, y: c.y + dy };
-        if !borg_cave_floor_bold(st, n.y, n.x) || st.cave.grid(n.x, n.y).kill != 0 {
+        if st.cave.grid(n.x, n.y).kill != 0 {
             continue;
         }
-        let d = engine::distance(n, g);
-        if d < engine::distance(c, g) && best.is_none_or(|(bd, _)| d < bd) {
-            best = Some((d, key));
+        if let Some(&d) = back.get(&(n.x, n.y)) {
+            if d < here && best.is_none_or(|(bd, _)| d < bd) {
+                best = Some((d, key));
+            }
         }
     }
     let Some((_, key)) = best else { return false };
@@ -409,9 +456,19 @@ pub(crate) fn think(st: &mut BorgState, pos_danger: i32) -> bool {
             borg_note(st, "# Hopeless fight, Recall pending: walking to a reachable staircase (#1678)");
             return true;
         }
-        // Review of #1678 (P2): a Borg not under immediate threat waits.
+        // Review of #1678 (P2): a Borg not under immediate threat waits; it
+        // holds the turn (review of #1679 at 076338e, P1: returning false
+        // handed it to ordinary caution and combat, which could attack or
+        // walk back into the crowd). The ordinary rest for Recall, when it
+        // can rest here, still comes from borg_caution.
         if !threatened {
-            return false;
+            if crate::borg_flow_misc::borg_check_rest(st, st.borg.c.y, st.borg.c.x) {
+                return false;
+            }
+            borg_note(st, "# Hopeless fight, Recall pending: safe, holding a turn (#1678)");
+            borg_keypress(st, keycode_t::from(b','));
+            st.borg.in_shop = false;
+            return true;
         }
         if teleport(st) {
             borg_note(st, "# Hopeless fight, Recall pending: threatened, teleporting; reassessed next turn (#1678)");
@@ -468,6 +525,16 @@ pub(crate) fn mana_reserved(st: &BorgState, spell: borg_spells) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_race_charges_each_full_kill_duration() {
+        // Review of #1679 at 076338e (P1): one and two turns to kill, one and
+        // ten HP a turn. Fastest first: 1 x 11 + 2 x 10 = 31 (the old loop
+        // charged 1 x 11 + (2 - 1) x 10 = 21).
+        assert_eq!(race_damage(&mut [(2.0, 10.0), (1.0, 1.0)]), 31.0);
+        assert_eq!(race_damage(&mut [(3.0, 4.0)]), 12.0);
+        assert_eq!(race_damage(&mut []), 0.0);
+    }
 
     #[test]
     fn time_for_spends_the_uses_then_the_fallback() {
