@@ -9401,7 +9401,7 @@ borg-cemetery#132:
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_book_lookahead_levels` | 0 | levels | 0–50 | `borg_town_capability.rs:1656` |
-| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1539` |
+| `town_keep_last_class_book` | 0 | flag | 0–1 | `borg_town_shadow.rs:1543` |
 
 ## Quiver surplus in town (#1168, #1272)
 
@@ -9511,7 +9511,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:863` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:876` |
 
 ### Drops from clear floor (#1397)
 
@@ -9525,7 +9525,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1996` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:2032` |
 
 ### Spare lanterns (#1413)
 
@@ -10524,7 +10524,7 @@ the first visit; a visit ends at the first think below the town).
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
 | `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1008` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1180` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1204` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10821,7 +10821,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2505` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2541` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 
@@ -10931,7 +10931,7 @@ round trip exists, so it was not replayed.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1049` |
+| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1062` |
 | `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1053` |
 
 ## The visit does not buy back what it disposed of (#1673)
@@ -10970,7 +10970,7 @@ the gold at the end of a stretch moved both ways (lower to 622,580, higher to
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1076` |
+| `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1089` |
 | `town_partial_no_slot_cost` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:381` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)

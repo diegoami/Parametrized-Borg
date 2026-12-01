@@ -355,7 +355,11 @@ fn kit_of(st: &mut BorgState, live: bool) -> Vec<KitItem> {
         // borg-reborn-rs (#1239): protect retained gear from ordinary Home moves.
         let home_room = if place == Place::Home {
             engine::store_stock(&st.access, BORG_HOME).get(slot).map(|offer| {
-                let blocked = live && (crate::borg_town_live::buy_rejected(st, BORG_HOME as i16, slot)
+                // Re-review of #1674 at 8e16e113 (P2): this carry is also what a
+                // Home disposal may withdraw (`home_disposal_copies`), so #1673's
+                // buy-back guard is not read here; a take for use is refused by
+                // the Home candidates (`available`, below) that ask `buy_rejected`.
+                let blocked = live && (crate::borg_town_live::withdrawal_rejected(st, BORG_HOME as i16, slot)
                     || (!redundant_home_gear && crate::borg_town_live::home_moved(st, it, true))
                     || retained_at_home);
                 let carry = if blocked { 0 } else { offer.carry_capacity() };

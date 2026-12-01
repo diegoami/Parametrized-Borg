@@ -545,9 +545,22 @@ fn bought_back(st: &BorgState, shop: i16, slot: usize) -> bool {
     visit_no_buyback() && offers_disposed_copy(st, shop, slot)
 }
 
+/// A staff or wand is a copy only at the quantity bought, which the executor
+/// sets (`undoes_disposal`, re-review of #1674 at 8e16e113): not here.
 fn offers_disposed_copy(st: &BorgState, shop: i16, slot: usize) -> bool {
     st.store.shops.get(shop as usize).and_then(|s| s.ware.get(slot))
-        .is_some_and(|item| st.think.town_live.disposed.iter().any(|d| same_copy(d, item)))
+        .is_some_and(|item| st.think.town_live.disposed.iter().any(|d| !charged(d) && same_copy(d, item)))
+}
+
+/// Re-review of #1674 at 8e16e113 (P2): `qty` copies taken from `item` undo
+/// one of the visit's disposals: the same piece, and the charges those
+/// copies carry (`distribute_charges`) equal what as many disposed copies
+/// held. Asked with the quantity the executor settled on (room and gold), so
+/// one wand of a better pair, holding what one disposed wand held, is
+/// refused, and the pair is not.
+fn undoes_disposal(disposed: &[borg_item], item: &borg_item, qty: i32) -> bool {
+    let qty = u8::try_from(qty.clamp(1, i32::from(u8::MAX))).unwrap_or(1);
+    disposed.iter().any(|d| same_identity(d, item) && charges_at(d, item, qty))
 }
 
 /// `buy_rejected` without #1673's guard: for a withdrawal that disposes of
@@ -1120,10 +1133,14 @@ fn charges_of(item: &borg_item, copies: u8) -> i32 {
 /// one copy of each holds 5. A rod's `pval` is whether it is charged
 /// (borg_item_analyze.rs, from its timeout), not what it is: not read.
 fn charges_match(a: &borg_item, b: &borg_item) -> bool {
-    use crate::headers::list_tvals_h::TV_ROD;
-    if u32::from(a.tval) == TV_ROD { return true; }
-    if !charged(a) { return a.pval == b.pval; }
-    let copies = a.iqty.min(b.iqty);
+    charges_at(a, b, a.iqty.min(b.iqty))
+}
+
+/// `copies` of `b` hold the charges as many of `a` held (never more copies
+/// than either has). Only staves and wands carry charges.
+fn charges_at(a: &borg_item, b: &borg_item, copies: u8) -> bool {
+    if !charged(a) { return true; }
+    let copies = copies.min(a.iqty).min(b.iqty);
     charges_of(a, copies) == charges_of(b, copies)
 }
 
@@ -1137,10 +1154,17 @@ fn charges_match(a: &borg_item, b: &borg_item) -> bool {
 /// (obj-pile.c:481-482); the elemental resistances count too, since two
 /// pieces of one ego can roll different ones (obj-make.c:407-418, P2-3).
 fn same_copy(a: &borg_item, b: &borg_item) -> bool {
-    use crate::headers::list_tvals_h::TV_LIGHT;
+    same_identity(a, b) && charges_match(a, b)
+}
+
+/// `same_copy` but the charges: what the piece is. A rod's `pval` (charged or
+/// not) and any device's charges are left out.
+fn same_identity(a: &borg_item, b: &borg_item) -> bool {
+    use crate::headers::list_tvals_h::{TV_LIGHT, TV_ROD};
     let light = u32::from(a.tval) == TV_LIGHT;
+    let plain_pval = !charged(a) && u32::from(a.tval) != TV_ROD;
     borg_town_loadout::same_item(a, b) && b.iqty > 0
-        && charges_match(a, b)
+        && (!plain_pval || a.pval == b.pval)
         && (!light || a.timeout == b.timeout)
         && a.el_info.iter().zip(&b.el_info).all(|(x, y)| x.res_level == y.res_level && x.flags == y.flags)
 }
@@ -1915,8 +1939,20 @@ fn execute_store_action(st: &mut BorgState) -> bool {
             Some(HomeIntent::Dispose(destination))
         } else { None };
         let kind_before = home_intent.map_or(0, |_| carried_kind(st, item.kind));
+        // Re-review of #1674 at 8e16e113 (P2): a device bought back is judged
+        // at the quantity settled on here.
+        let buyback = !home_disposal && fits && visit_no_buyback()
+            && undoes_disposal(&st.think.town_live.disposed, &item, qty);
         let attempt = BuyAttempt { offer: SaleStamp::of(shop as i16, slot, &item),
             context: CarryContext::of(st), item, keep: !home_disposal, home_intent, kind_before, qty };
+        if buyback {
+            st.think.town_live.rejected_buys.push(attempt);
+            borg_note(st, "# Town plan: the purchase would buy back what this visit disposed of");
+            recall_loadout::observe_command(st, false);
+            why(st, "the purchase would buy back what this visit disposed of");
+            clear(st);
+            return false;
+        }
         if !fits {
             st.think.town_live.rejected_buys.push(attempt);
             borg_note(st, "# Town plan: native carrying preflight rejected purchase");
@@ -3119,6 +3155,12 @@ mod tests {
         // Re-review of #1674 (P2): compared at the quantity moved.
         assert!(same_copy(&wands, &wands), "the two wands themselves");
         assert!(!same_copy(&wands, &borg_item { pval: 11, ..wands }), "two wands of 11 are better than two of 10");
+        // Re-review of #1674 at 8e16e113 (P2): judged at the quantity bought.
+        let better = borg_item { pval: 11, ..wands };
+        assert!(undoes_disposal(&[wands], &better, 1), "one of the better pair holds what one disposed wand held");
+        assert!(!undoes_disposal(&[wands], &better, 2), "the pair is better");
+        assert!(undoes_disposal(&[one], &borg_item { iqty: 1, pval: 5, ..wands }, 1), "the deposited wand itself");
+        assert!(!undoes_disposal(&[one], &borg_item { iqty: 1, pval: 10, ..wands }, 1));
         assert_eq!(transferred(&wands, 9).iqty, 2, "never more than the stack");
         let mut resist = borg_item { kind: 9, iqty: 1, ..crate::borg_item::blank_item() };
         resist.el_info[3].res_level = 1;
