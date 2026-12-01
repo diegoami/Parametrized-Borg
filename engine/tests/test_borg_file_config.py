@@ -88,7 +88,7 @@ class BorgFileConfigTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         core = json.loads((alone / 'params-core.json').read_text())
         haste = next(p for p in core if p['name'] == 'danger_haste_counted_once')
-        self.assertEqual((haste['value'], haste['origin']), (0, 'default'))
+        self.assertEqual((haste['value'], haste['origin']), (1, 'default'))
         _, result = self.launch('bad-base', b'borg_profile_base: compiled\n')
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn('borg_profile_base', result.stderr)
@@ -97,7 +97,8 @@ class BorgFileConfigTest(unittest.TestCase):
         shipped, result = self.launch('full-profile', shipped=True, turns=3000)
         self.assertEqual(result.returncode, 0, result.stderr)
         compiled, result = self.launch(
-            'compiled-profile', b'borg_profile_base: none\nborg_scary_list: scary_monsters.txt\n',
+            'compiled-profile',
+            b'borg_profile_base: none\nborg_reborn_core: "borg-rs"\nborg_scary_list: scary_monsters.txt\n',
             shipped=True, turns=3000,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
