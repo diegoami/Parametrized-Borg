@@ -2557,6 +2557,14 @@ borg_param_junk_town_exact_loss: 1
 # identical copy only; a better or recharged item of the kind is still bought.
 # Shipped as a fix (RULES 28), not measured; 0 = the earlier play.
 borg_param_town_visit_no_buyback: 1
+# town_partial_no_slot_cost (#1673): the cause of most of those buy-backs. The
+# dispositions charged a whole pack slot to the copies past a stack's floor
+# (town_store_keep_min), though the copies kept still fill it: the fourth Cure
+# Light Wounds potion of four, worth 316 against a slot's 2500, was given away
+# and bought back. With it, such copies go only for what they really cost
+# (weight, through the carry cost) or when they are worth nothing. Shipped as
+# a fix (RULES 28), not measured; 0 = the earlier play.
+borg_param_town_partial_no_slot_cost: 1
 borg_param_kit_restock: 0
 borg_param_kit_start_reserve: 0
 borg_param_kit_money_first: 0

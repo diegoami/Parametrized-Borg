@@ -2032,7 +2032,7 @@ object with less value at home, untile they are not overcarrying again".
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:370` |
+| `town_store_only_overweight` | 0 | flag | 0–1 | `borg_town_utility.rs:373` |
 
 ## No detection prayer by panel at low level (#685)
 
@@ -10951,14 +10951,27 @@ the Alchemist for no gold and bought one for 20 gold 16 game turns later
   and the fuel), from the shops and the Home. A better or recharged item of
   the same kind is not a copy, so an upgrade or a fresh torch is still bought.
 
-Shipped at 1 as a fix (RULES 28), not measured. On the replay of the #1663
-save it removed every same-visit buy-back (3 to turn 622,580, 7 to 800,000);
+- `town_partial_no_slot_cost`: the cause. The dispositions charged a whole
+  pack slot (`burden`) to the copies past a stack's floor
+  (`town_store_keep_min`, the reserves, the book and gate floors), though the
+  copies kept still fill it (`freed.pack_slots` counts none for them): the
+  fourth Cure Light Wounds potion of four, worth 316 against 2500, was
+  "worthless" and given away. With the switch such copies are charged no
+  slot, as a Home take that joins a carried stack opens none; they go only
+  for what they really cost (weight, through the carry cost) or when they
+  are worth nothing. The setting travels in bit 3 of a plan record's
+  `storing` row.
+
+Shipped at 1 as fixes (RULES 28), not measured. With the slot fix the guard
+did not change a key on the replay below; it stays for a speed cut that the
+purchases refill. On the replay of the #1663 save the guard alone removed every same-visit buy-back (3 to turn 622,580, 7 to 800,000);
 the gold at the end of a stretch moved both ways (lower to 622,580, higher to
 800,000), with the trajectories, after the first refused buy-back.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1059` |
+| `town_partial_no_slot_cost` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:381` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
 
