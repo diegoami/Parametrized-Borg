@@ -207,6 +207,15 @@ impl Kit {
         }).collect()
     }
 
+    /// borg-reborn-rs (#1663): `best_cut` from the kit as it is, with the
+    /// reward counted at `percent` (`junk_slow_shed_percent` in the dungeon,
+    /// 100 in town): below 100 a cut must regain more than it loses by that
+    /// margin, so stock already paid for is kept through a modest slowdown.
+    pub(crate) fn shed_cut(&self, each: i64, most: i32, percent: i64, loss: impl Fn(i32) -> i64) -> Option<(i32, i64, i64)> {
+        let percent = percent.max(1);
+        self.best_cut(0, each, most, |copies| loss(copies).saturating_mul(100) / percent)
+    }
+
     /// Of the cuts, the one that earns most over what it loses
     /// (`loss(copies)`), if any earns more: (copies, reward, loss).
     pub(crate) fn best_cut(&self, freed: i64, each: i64, most: i32, loss: impl Fn(i32) -> i64) -> Option<(i32, i64, i64)> {
@@ -241,14 +250,12 @@ pub(crate) fn live(st: &BorgState) -> Option<Kit> {
 /// `town_carry_speed_percent` cannot move the dungeon's price apart from the
 /// town's. A Strength drain still counts, through the live weight limit.
 /// With no departure saved (a game loaded in the dungeon), `live`. #1663
-/// reads it in the dungeon; until then the marker below removes itself.
-#[expect(dead_code)]
+/// reads it in the dungeon (`borg_junk::supply_surplus`).
 pub(crate) fn trip_kit(st: &BorgState) -> Option<Kit> {
     live(st).map(|kit| priced(kit, crate::borg_town_live::trip_carry(st)))
 }
 
 /// `kit` priced at the departure's `carry`, when one was saved.
-#[cfg_attr(not(test), expect(dead_code))]
 fn priced(kit: Kit, carry: Option<Carry>) -> Kit {
     Kit { carry: carry.unwrap_or(kit.carry), ..kit }
 }
@@ -474,6 +481,49 @@ mod tests {
         assert_eq!(priced(faster, Some(town.carry)).reward(0, 1), town.reward(0, 1));
         // Nothing saved: the live kit as it is.
         assert_eq!(priced(below, None).carry, below.carry);
+    }
+
+    /// #1663: an oil curve like the Priest's (150 x the trip, half its value
+    /// at 10 flasks; each flask 1 lb) at a speed point worth 500.
+    fn oil(n: i32) -> i64 { 15_000 * i64::from(n.max(0)) / i64::from(n.max(0) + 10) }
+
+    /// #1663: the guarantee the dungeon's shedding rests on. A count the
+    /// town would choose (the most value less carry cost, any band) is not
+    /// shed at 100: removing any copies loses at least what they regain.
+    #[test]
+    fn what_the_town_buys_the_dungeon_keeps() {
+        let carry = Carry { unit: 500, top: 111, ..carry() };
+        let (base, limit) = (650, 1200);
+        for top in [109, 110, 111, 115] {
+            let carry = Carry { top, ..carry };
+            let objective = |n: i32| oil(n) - carry.load(base + 10 * i64::from(n), limit);
+            let chosen = (0..=80).max_by_key(|&n| (objective(n), n)).unwrap();
+            let kit = Kit { carry, weight: base + 10 * i64::from(chosen), limit };
+            assert!(slowness(kit.weight, limit) > 0, "top {top}: the town bought into a slow band ({chosen} flasks)");
+            assert_eq!(kit.shed_cut(10, chosen, 100, |r| oil(chosen) - oil(chosen - r)), None,
+                "top {top}: {chosen} flasks bought, none shed");
+        }
+    }
+
+    /// #1663: at a fixed carry curve, the percent alone moves the shedding,
+    /// and in one direction: a cut taken at a percent is taken at any higher.
+    #[test]
+    fn the_shed_percent_moves_shedding_one_way() {
+        // 16 flasks, 11 tenths into the first band: two flasks regain it.
+        let kit = Kit { carry: Carry { unit: 500, top: 111, ..carry() }, weight: 730, limit: 1200 };
+        let loss = |r: i32| oil(16) - oil(16 - r);
+        assert_eq!(kit.cuts(0, 10, 8), vec![(2, 500)]);
+        assert!(loss(2) < 500, "two flasks are worth {} against the point's 500", loss(2));
+        let shed = |percent| kit.shed_cut(10, 8, percent, loss).map(|(copies, _, _)| copies);
+        assert_eq!(shed(100), Some(2), "at 100 the point is worth more than the flasks");
+        assert_eq!(shed(50), None, "at 50 they stay");
+        let taken: Vec<bool> = [1, 25, 50, 75, 90, 95, 100, 150, 400].iter().map(|&p| shed(p).is_some()).collect();
+        assert!(taken.windows(2).all(|w| w[0] <= w[1]), "{taken:?}");
+        // A heavy overload is still relieved at 50: two points below the
+        // pivot regain more than the copies past them lose.
+        let heavy = Kit { carry: Carry { unit: 500, top: 110, ..carry() }, weight: 900, limit: 1200 };
+        let heavy_loss = |r: i32| oil(30) - oil(30 - r);
+        assert!(heavy.shed_cut(10, 30, 50, heavy_loss).is_some());
     }
 
     #[test]

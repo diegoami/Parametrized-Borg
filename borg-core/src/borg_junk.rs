@@ -990,7 +990,14 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
     // borg-reborn-rs (#1577): in town with the carry cost, the pack is
     // encumbered while its load costs speed, and a drop must regain a speed
     // point for more than the copies lose (below).
-    let speed = crate::borg_town_carry::live(st).filter(|_| st.borg.tr(BI_CDEPTH) == 0);
+    // #1663: in the dungeon too with `junk_slow_shed_percent`, at the price
+    // of the last departure (`trip_kit`) and the reward counted at that
+    // percent, so the slowed drop no longer sheds whatever the town bought
+    // past the targets: without it, one copy a turn down to the targets.
+    let dungeon = st.borg.tr(BI_CDEPTH) != 0;
+    let shed_percent = if dungeon { i64::from(crate::params::value(crate::params::Param::junk_slow_shed_percent)) } else { 100 };
+    let speed = if !dungeon { crate::borg_town_carry::live(st) }
+        else if shed_percent > 0 { crate::borg_town_carry::trip_kit(st) } else { None };
     let encumbered = if speed.is_some() { crate::borg_town_carry::slowed(st) > 0 } else { allowance < 0 };
     // Review of #1476 (P1): the next depth band's Cure Critical Wounds are a
     // hard floor, whether or not the prepared valuation row is active.
@@ -1051,9 +1058,16 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
         if is_ccw(drop.slot) { most = most.min(ccw_spare.unwrap_or(most)); }
         let most = supplies.removable_copies(st, drop.slot, most);
         let each_loss = if by_value { drop.loss } else { 0 };
-        let (copies, _, _) = kit.best_cut(0, drop.weight, i32::try_from(most).unwrap_or(0),
-            |n| each_loss.saturating_mul(i64::from(n)))?;
+        // #1663: in the dungeon the copies' loss together, on the curves
+        // (each copy removed is worth more than the one before it), not one
+        // copy's times their number.
+        let (copies, _, _) = kit.shed_cut(drop.weight, i32::try_from(most).unwrap_or(0), shed_percent, |n| {
+            if dungeon && by_value { supplies.removal_loss_of(&[(drop.slot, i64::from(n))]) }
+            else { each_loss.saturating_mul(i64::from(n)) }
+        })?;
         if exploration_first() && supplies.keeps_exploration_supply(drop.slot, copies.clamp(1, 255) as u8) { return None; }
+        // #1663: the copies leave together; none of them the restock minimum counts on.
+        if dungeon && keeps_restock_copies(st, drop.slot, copies) { return None; }
         quantity = copies.clamp(1, 255) as u8;
     } else if by_value && st.borg.tr(BI_CDEPTH) == 0 {
         let room = if drop.protected && !only_protected { 0 } else { crate::borg_town_utility::departure_room().weight };

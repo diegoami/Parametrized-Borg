@@ -9890,7 +9890,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2983` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:2997` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10869,12 +10869,39 @@ yet.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:270` |
+| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:277` |
 | `town_carry_speed_percent` | 10 | 10 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
 | `town_carry_speed_growth` | 200 | 200 | percent | 100–10000 | `borg_town_carry.rs:102` |
 | `town_carry_speed_pivot` | 110 | 110 | speed | 0–199 | `borg_town_carry.rs:103` |
 
 [Handover](handover/2026-11-30-1577-speed-carry-cost.md)
+
+## The slowed dungeon drop prices weight as the town did (#1663)
+
+With `town_shop_overloaded = 2` and `town_carry_speed_cost`, `borg_drop_slow`
+dropped supply copies one a turn, down to the staple targets, while the load
+cost any speed: in the dungeon `supply_surplus` did not price the load, so the
+first speed point was worth any amount of stock past the targets, while the
+town priced it at `town_carry_speed_percent` of the trip weight and bought
+into it. A Half-Elf Priest (oil curve 150%, staple 8) bought 16 flasks and
+dropped 8 on DL1; across 90,000 turns it bought 190 flasks and dropped 108,
+and 27 Cure Light Wounds.
+
+With `junk_slow_shed_percent` above 0 the dungeon drop uses the town's rule:
+the fewest copies of the chosen stack that reach a lower speed band go,
+together, only when the speed they regain (at the last departure's carry cost,
+`borg_town_carry::trip_kit`, #1664) times the percent is worth more than they
+lose on the supply curves, all the copies together (`removal_loss_of`: each
+copy removed is worth more than the last, so not one copy's loss times their
+number). At 100 a count the town's solve chose is not shed
+straight away (unit test `what_the_town_buys_the_dungeon_keeps`); below 100 a
+modest slowdown is kept and a heavy overload is still relieved
+(`the_shed_percent_moves_shedding_one_way`). Shipped at 100 as a fix
+(RULES 28), not measured; #1665 ships the pair, #1666 measures it.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:998` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
 
