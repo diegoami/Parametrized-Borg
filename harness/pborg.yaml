@@ -2531,6 +2531,14 @@ borg_param_junk_release_covered_reserves: 1
 # it removed (the loop of #1593, for any supply). Shipped on as the owner's rule
 # (RULES 28), not measured; 0 = no such check.
 borg_param_junk_keep_return_supplies: 1
+# #1663: the slowed dungeon drop sheds supply copies only when the speed they
+# regain, at the carry cost of the last departure from town (#1664), is worth
+# more than they lose on the supply curves: the town's own rule, so what the
+# town just bought is not dropped on DL1 (a Priest bought 16 flasks of oil and
+# dropped 8 at once, its staple). Below 100 a modest slowdown is kept (#1665
+# ships the pair with town_carry_speed_percent). Shipped as a fix (RULES 28),
+# not measured; 0 = one copy a turn down to the staple targets.
+borg_param_junk_slow_shed_percent: 100
 borg_param_kit_restock: 0
 borg_param_kit_start_reserve: 0
 borg_param_kit_money_first: 0
