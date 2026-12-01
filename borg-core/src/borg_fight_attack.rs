@@ -3696,6 +3696,11 @@ fn score_attack_spell(
         return 0;
     }
 
+    // borg-reborn-rs (#1678): in a hopeless fight, keep the teleport spell's mana.
+    if crate::borg_hopeless::mana_reserved(st, spell) {
+        return 0;
+    }
+
     /* Paranoia */
     if simulating(st)
         && ((tr(st, BI_CLASS) != CLASS_MAGE && tr(st, BI_CLASS) != CLASS_NECROMANCER)

@@ -1,0 +1,531 @@
+//! borg-reborn-rs (#1678): the hopeless-fight branch.
+//!
+//! A fight the Borg cannot win and cannot channel (a horde in a big room,
+//! where single-target attacks are too slow) ends with an escape: teleport
+//! if it can, otherwise Word of Recall at once and staying alive until it
+//! fires. Owner decisions, 2026-12-01 (#1678):
+//!
+//! - the horde verdict: only as many attackers hit in melee at once as the
+//!   Borg's grid has open sides, the rest queue and step into each freed
+//!   side; attackers are those that reach the Borg within
+//!   `hopeless_reach_turns`, plus archers in view; the Borg kills them one at
+//!   a time at its pooled sustained rate (each attack kind's limited uses,
+//!   then the best unlimited fallback), fastest kills first;
+//! - cures count, capped: a turn spent drinking is a turn without a kill, so
+//!   a potion is worth its heal minus the incoming damage of that turn, and
+//!   `hopeless_ccw_reserve` Cure Critical Wounds stay for the Recall wait;
+//! - Recall first, then a reachable staircase while it counts down (a
+//!   staircase first walked into the crowd: 7 deaths in 41 against 2);
+//! - the last-resort Recall overrides #758's survival forecast;
+//! - Phase Door when surrounded, only inside a hopeless fight (as a general
+//!   rule it changed nothing measurable);
+//! - mana is kept for the Borg's teleport spell.
+//!
+//! The status rules (poison, cuts, confusion, blindness, hallucination) act
+//! first (review of #1678). Evidence, constructed scenarios only: the
+//! borg-cemetery case incidents/2026-12-01-watch-gnome-mage-snaga-2710105,
+//! ANALYSIS.md sections 5 to 11. Every value is a hypothesis until borg-zoo
+//! measures it (RULES 14).
+
+use crate::borg::BorgTime;
+use crate::borg_caution::{fight_incoming, fight_race, forecast_monster_speed};
+use crate::borg_cave_util::borg_cave_floor_bold;
+use crate::borg_headers::borg_magic_h::{
+    borg_spells, DIMENSION_DOOR, PHASE_DOOR, PORTAL, SHADOW_SHIFT, TELEPORT_LEVEL, TELEPORT_SELF,
+};
+use crate::borg_headers::borg_trait_h::{
+    BI_ACCW, BI_ACLW, BI_ACSW, BI_CDEPTH, BI_CURHP, BI_CURSP, BI_ISBLIND, BI_ISCONFUSED, BI_ISCUT,
+    BI_ISIMAGE, BI_ISPOISONED, BI_MAXHP,
+};
+use crate::borg_io::{borg_keypress, borg_note};
+use crate::borg_item_use::{borg_activate_item, borg_quaff_crit, borg_quaff_potion, borg_read_scroll, borg_use_staff_fail};
+use crate::borg_magic::{borg_get_spell_power, borg_spell_fail, borg_spell_legal};
+use crate::engine;
+use crate::headers::list_mon_race_flags_h::RF_NEVER_MOVE;
+use crate::headers::ui_event_h::keycode_t;
+use crate::headers::z_type_h::loc;
+use crate::params::{value as p, Param};
+use crate::state::BorgState;
+
+/// The latch: the level (depth, arrival time) on which the fight was judged
+/// hopeless. It holds until the Borg leaves the level or the fight ends.
+#[derive(Default, Debug)]
+pub struct HopelessState {
+    latched: Option<(i32, BorgTime)>,
+}
+
+const TELEPORT_SPELLS: [borg_spells; 4] = [TELEPORT_SELF, PORTAL, SHADOW_SHIFT, DIMENSION_DOOR];
+
+fn enabled() -> bool {
+    p(Param::hopeless_fight) != 0
+}
+
+fn level_key(st: &BorgState) -> (i32, BorgTime) {
+    (st.borg.tr(BI_CDEPTH), st.borg.time.level)
+}
+
+fn latched(st: &BorgState) -> bool {
+    st.hopeless.latched == Some(level_key(st))
+}
+
+/// Awake monsters within `r` grids of `at`.
+fn awake_within(st: &BorgState, at: loc, r: i32) -> i32 {
+    (1..st.kills.nxt.max(0) as usize)
+        .filter(|&i| {
+            let k = st.kills.kills[i];
+            k.r_idx != 0 && k.awake && engine::distance(at, k.pos) <= r
+        })
+        .count() as i32
+}
+
+/// Open sides of a grid: how many monsters can stand next to it.
+fn open_sides(st: &BorgState, at: loc) -> i32 {
+    let mut n = 0;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if (dx, dy) != (0, 0) && borg_cave_floor_bold(st, at.y + dy, at.x + dx) {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// An attack plan: limited uses at a burst rate, then an unlimited fallback
+/// rate (HP per Borg turn).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Plan {
+    uses: f64,
+    rate: f64,
+    fallback: f64,
+}
+
+/// Borg turns for `plan` to deal `h` HP (infinite when it cannot).
+fn time_for(plan: Plan, h: f64) -> f64 {
+    if plan.rate <= 0.0 {
+        return f64::INFINITY;
+    }
+    let burst = plan.uses * plan.rate;
+    if h <= burst {
+        h / plan.rate
+    } else if plan.fallback > 0.0 {
+        plan.uses + (h - burst) / plan.fallback
+    } else {
+        f64::INFINITY
+    }
+}
+
+/// Pool the attack kinds (kind -> (uses, rate)) and the fallbacks into one
+/// plan: the limited kinds faster than the best unlimited rate first, each
+/// for its uses, then that unlimited rate. None when nothing deals damage.
+fn pool(kinds: &[(f64, f64)], fallbacks: &[f64]) -> Option<Plan> {
+    let unlimited = kinds
+        .iter()
+        .filter(|k| k.0.is_infinite())
+        .map(|k| k.1)
+        .chain(fallbacks.iter().copied())
+        .fold(0.0, f64::max);
+    let (mut uses, mut dealt) = (0.0, 0.0);
+    for &(u, r) in kinds.iter().filter(|k| k.0.is_finite() && k.1 > unlimited) {
+        uses += u;
+        dealt += u * r;
+    }
+    if uses > 0.0 {
+        Some(Plan { uses, rate: dealt / uses, fallback: unlimited })
+    } else if unlimited > 0.0 {
+        Some(Plan { uses: f64::INFINITY, rate: unlimited, fallback: unlimited })
+    } else {
+        None
+    }
+}
+
+/// The damage taken while killing every attacker (damage per Borg turn,
+/// HP), weakest first: at most `sides` of them hit at once, the strongest in
+/// the sides while the queue lasts, plus `archers`.
+fn damage_to_clear(attackers: &[(f64, i32)], sides: usize, archers: f64, plan: Plan) -> f64 {
+    let mut order = attackers.to_vec();
+    order.sort_by(|a, b| a.1.cmp(&b.1));
+    let incoming = |rest: &[(f64, i32)]| {
+        let mut d: Vec<f64> = rest.iter().map(|a| a.0).collect();
+        d.sort_by(|a, b| b.total_cmp(a));
+        d.iter().take(sides).sum::<f64>() + archers
+    };
+    let (mut taken, mut dealt, mut before) = (0.0, 0.0, 0.0);
+    for k in 0..order.len() {
+        dealt += f64::from(order[k].1);
+        let t = time_for(plan, dealt);
+        if !t.is_finite() {
+            return f64::INFINITY;
+        }
+        taken += (t - before) * incoming(&order[k..]);
+        before = t;
+    }
+    taken
+}
+
+/// HP plus what the cures add net of a turn's `incoming` damage (a drinking
+/// turn kills nothing), `reserve` Cure Critical Wounds kept back.
+fn cure_budget(hp: i32, clw: i32, csw: i32, ccw: i32, reserve: i32, incoming: f64) -> f64 {
+    // object.txt (574b618c): Cure Light, Serious and Critical Wounds heal
+    // 20, 40 and 60 HP.
+    let net = |heal: f64| (heal - incoming).max(0.0);
+    f64::from(hp) + f64::from(clw) * net(20.0) + f64::from(csw) * net(40.0) + f64::from((ccw - reserve).max(0)) * net(60.0)
+}
+
+struct Verdict {
+    attackers: usize,
+    sides: i32,
+    incoming: f64,
+    rate: f64,
+    taken: f64,
+    budget: f64,
+}
+
+impl Verdict {
+    fn lost(&self) -> bool {
+        self.taken >= self.budget
+    }
+}
+
+/// The horde verdict at grid `at` (None: fewer than hopeless_min_attackers
+/// attackers, or no attack this turn).
+fn horde_verdict(st: &mut BorgState, at: loc) -> Option<Verdict> {
+    let reach_turns = f64::from(p(Param::hopeless_reach_turns));
+    let archer_share = f64::from(p(Param::hopeless_archer_share_percent)) / 100.0;
+    let player = f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0);
+    let mut attackers: Vec<(f64, i32)> = Vec::new();
+    let mut archers = 0.0;
+    let mut kinds: std::collections::BTreeMap<i32, (f64, f64)> = std::collections::BTreeMap::new();
+    let mut fallbacks: Vec<f64> = Vec::new();
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = st.kills.kills[i];
+        let r = usize::from(kill.r_idx);
+        if r == 0 || !kill.awake || r >= engine::r_max().saturating_sub(1) {
+            continue;
+        }
+        let damage = fight_incoming(st, i).hp_per_turn;
+        if damage <= 0.0 {
+            continue;
+        }
+        let monster = f64::from(engine::extract_energy(forecast_monster_speed(&kill).clamp(0, 199) as usize)).max(1.0);
+        let reach = f64::from((engine::distance(at, kill.pos) - 1).max(0)) * player / monster;
+        if !engine::race_flag_has(r, RF_NEVER_MOVE) && reach <= reach_turns {
+            let hp = crate::borg_fight_attack::observed_kill_hp(&kill).unwrap_or(i32::from(kill.power).max(1));
+            attackers.push((damage, hp));
+            if let Some(a) = crate::borg_fight_attack::focused_attack(st, i) {
+                let rate = f64::from(a.hp_per_turn_milli) / 1000.0 * f64::from(100 - a.cost.map_or(0, |c| c.fail_pct)) / 100.0;
+                let uses = a.cost.and_then(|c| c.uses).map_or(f64::INFINITY, |u| f64::from(u.max(0)));
+                let best = kinds.entry(a.kind).or_insert((uses, rate));
+                if rate > best.1 {
+                    *best = (uses, rate);
+                }
+                fallbacks.push(f64::from(a.fallback.max(0)) / 1000.0);
+            }
+        } else if kill.ranged_attack != 0 && crate::borg_projection::borg_los(st, at.y, at.x, kill.pos.y, kill.pos.x) {
+            archers += damage * archer_share;
+        }
+    }
+    if attackers.len() < p(Param::hopeless_min_attackers).max(1) as usize {
+        return None;
+    }
+    let plan = pool(&kinds.values().copied().collect::<Vec<_>>(), &fallbacks)?;
+    let sides = open_sides(st, at).max(1);
+    let total: f64 = attackers.iter().map(|a| f64::from(a.1)).sum();
+    let mut strongest: Vec<f64> = attackers.iter().map(|a| a.0).collect();
+    strongest.sort_by(|a, b| b.total_cmp(a));
+    let incoming = strongest.iter().take(sides as usize).sum::<f64>() + archers;
+    let taken = damage_to_clear(&attackers, sides as usize, archers, plan);
+    let budget = cure_budget(
+        st.borg.tr(BI_CURHP),
+        st.borg.tr(BI_ACLW),
+        st.borg.tr(BI_ACSW),
+        st.borg.tr(BI_ACCW),
+        p(Param::hopeless_ccw_reserve),
+        incoming,
+    );
+    let turns = time_for(plan, total);
+    let rate = if turns.is_finite() && turns > 0.0 { total / turns } else { 0.0 };
+    Some(Verdict { attackers: attackers.len(), sides, incoming, rate, taken, budget })
+}
+
+/// The optimistic #759 race (review of #1678, P1): each attacker stops
+/// hitting once killed and the Borg's attacks never fail. Lost only if even
+/// this race loses; None when it cannot be certified.
+fn optimistic_race_lost(st: &mut BorgState) -> Option<bool> {
+    let race = fight_race(st, false)?;
+    let mut rows: Vec<(f64, f64)> = race
+        .plans
+        .iter()
+        .map(|&(i, need, a)| (f64::from(need) / (f64::from(a.hp_per_turn_milli.max(1)) / 1000.0), fight_incoming(st, i).hp_per_turn))
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut remaining: f64 = rows.iter().map(|r| r.1).sum();
+    let mut taken = 0.0;
+    let mut before = 0.0;
+    for (t, incoming) in rows {
+        taken += (t - before) * remaining;
+        before = t;
+        remaining -= incoming;
+    }
+    Some(taken >= f64::from(race.hp))
+}
+
+/// A channel: a grid with at most hopeless_channel_max_sides open sides
+/// within hopeless_channel_radius that the Borg reaches before any awake
+/// monster, and where the verdict is won.
+fn find_channel(st: &mut BorgState) -> Option<loc> {
+    let radius = p(Param::hopeless_channel_radius);
+    let max_sides = p(Param::hopeless_channel_max_sides);
+    let c = st.borg.c;
+    let mut best: Option<(i32, loc)> = None;
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            let g = loc { x: c.x + dx, y: c.y + dy };
+            if !borg_cave_floor_bold(st, g.y, g.x) || open_sides(st, g) > max_sides || st.cave.grid(g.x, g.y).kill != 0 {
+                continue;
+            }
+            let steps = engine::distance(c, g);
+            let enemy = (1..st.kills.nxt.max(0) as usize)
+                .filter(|&i| st.kills.kills[i].r_idx != 0 && st.kills.kills[i].awake)
+                .map(|i| engine::distance(st.kills.kills[i].pos, g))
+                .min()
+                .unwrap_or(i32::MAX);
+            if steps < enemy && best.is_none_or(|(s, _)| steps < s) {
+                best = Some((steps, g));
+            }
+        }
+    }
+    let (_, g) = best?;
+    match horde_verdict(st, g) {
+        Some(v) if v.lost() => None,
+        _ => Some(g),
+    }
+}
+
+/// One step toward `g` onto a free floor grid.
+fn step_toward(st: &mut BorgState, g: loc) -> bool {
+    let c = st.borg.c;
+    let mut best: Option<(i32, u8)> = None;
+    for (dx, dy, key) in [(-1, 1, b'1'), (0, 1, b'2'), (1, 1, b'3'), (-1, 0, b'4'), (1, 0, b'6'), (-1, -1, b'7'), (0, -1, b'8'), (1, -1, b'9')] {
+        let n = loc { x: c.x + dx, y: c.y + dy };
+        if !borg_cave_floor_bold(st, n.y, n.x) || st.cave.grid(n.x, n.y).kill != 0 {
+            continue;
+        }
+        let d = engine::distance(n, g);
+        if d < engine::distance(c, g) && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, key));
+        }
+    }
+    let Some((_, key)) = best else { return false };
+    borg_keypress(st, keycode_t::from(key));
+    true
+}
+
+fn teleport(st: &mut BorgState) -> bool {
+    let fail = p(Param::hopeless_teleport_fail);
+    borg_read_scroll(st, st.item_val.sv_scroll_teleport)
+        || borg_use_staff_fail(st, st.item_val.sv_staff_teleportation)
+        || borg_activate_item(st, st.act.tele_long)
+        || TELEPORT_SPELLS.iter().any(|&s| borg_spell_fail(st, s, fail))
+        || borg_read_scroll(st, st.item_val.sv_scroll_teleport_level)
+        || borg_spell_fail(st, TELEPORT_LEVEL, fail)
+}
+
+/// Adjacent awake monsters and free adjacent floor grids.
+fn surroundings(st: &BorgState) -> (i32, i32) {
+    let c = st.borg.c;
+    let (mut adjacent, mut free) = (0, 0);
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if (dx, dy) == (0, 0) {
+                continue;
+            }
+            let k = usize::from(st.cave.grid(c.x + dx, c.y + dy).kill);
+            if k != 0 && st.kills.kills[k].r_idx != 0 && st.kills.kills[k].awake {
+                adjacent += 1;
+            } else if borg_cave_floor_bold(st, c.y + dy, c.x + dx) {
+                free += 1;
+            }
+        }
+    }
+    (adjacent, free)
+}
+
+/// The branch, asked by `borg_caution` before its escapes and cures; true
+/// when it took the turn.
+pub(crate) fn think(st: &mut BorgState, pos_danger: i32) -> bool {
+    if !enabled() || st.borg.tr(BI_CDEPTH) == 0 {
+        return false;
+    }
+    // Review of #1678 (P1): the status rules act first.
+    if [BI_ISCONFUSED, BI_ISBLIND, BI_ISIMAGE, BI_ISCUT, BI_ISPOISONED].iter().any(|&t| st.borg.tr(t) != 0) {
+        return false;
+    }
+    let hp = st.borg.tr(BI_CURHP);
+    let max = st.borg.tr(BI_MAXHP).max(1);
+    let threatened = pos_danger >= hp || awake_within(st, st.borg.c, 1) > 0;
+    if !latched(st) {
+        let c = st.borg.c;
+        let verdict = horde_verdict(st, c);
+        if let Some(v) = &verdict {
+            borg_note(st, &format!(
+                "# Horde verdict: {} attackers, {} open sides, incoming {:.1}/turn, kill rate {:.1}/turn, damage to clear {:.0} vs budget {:.0}: {} (#1678)",
+                v.attackers, v.sides, v.incoming, v.rate, v.taken, v.budget, if v.lost() { "lost" } else { "won" }
+            ));
+        }
+        let horde_lost = verdict.as_ref().is_some_and(Verdict::lost);
+        let race_lost = !horde_lost && p(Param::hopeless_race_trigger) != 0 && optimistic_race_lost(st) == Some(true);
+        if !horde_lost && !race_lost {
+            return false;
+        }
+        if horde_lost && p(Param::hopeless_channel_radius) > 0 {
+            if let Some(g) = find_channel(st) {
+                if g == c {
+                    return false;
+                }
+                borg_note(st, &format!("# Hopeless fight: a channel at ({},{}) is reached first and won there: moving (#1678)", g.x, g.y));
+                if step_toward(st, g) {
+                    return true;
+                }
+            }
+        }
+        st.hopeless.latched = Some(level_key(st));
+        borg_note(st, &format!(
+            "# Hopeless fight ({}; danger {pos_danger}, HP {hp}): escape, else Recall and stay alive (#1678)",
+            if horde_lost { "horde verdict lost" } else { "optimistic race lost" }
+        ));
+    } else if awake_within(st, st.borg.c, p(Param::hopeless_unlatch_distance)) == 0 && pos_danger < hp / 2 {
+        st.hopeless.latched = None;
+        borg_note(st, "# Hopeless fight over: no awake monster near (#1678)");
+        return false;
+    }
+
+    if st.borg.goal.recalling != 0 {
+        // A reachable staircase while Recall counts down (#539's check).
+        if crate::borg_caution::stairs_before_recall(st)
+            && (crate::borg_flow_stairs::borg_flow_stair_less(st, crate::borg_flow_stairs::GOAL_FLEE, false)
+                || crate::borg_flow_stairs::borg_flow_stair_both(st, crate::borg_flow_stairs::GOAL_FLEE, false))
+        {
+            borg_note(st, "# Hopeless fight, Recall pending: walking to a reachable staircase (#1678)");
+            return true;
+        }
+        // Review of #1678 (P2): a Borg not under immediate threat waits.
+        if !threatened {
+            return false;
+        }
+        if teleport(st) {
+            borg_note(st, "# Hopeless fight, Recall pending: threatened, teleporting; reassessed next turn (#1678)");
+            return true;
+        }
+        let (adjacent, free) = surroundings(st);
+        if p(Param::hopeless_phase_surrounded) != 0
+            && (adjacent >= p(Param::hopeless_surrounded_adjacent) || (adjacent >= 1 && free == 0))
+            && (borg_read_scroll(st, st.item_val.sv_scroll_phase_door) || borg_spell_fail(st, PHASE_DOOR, p(Param::hopeless_teleport_fail)))
+        {
+            borg_note(st, &format!("# Hopeless fight, Recall pending: surrounded ({adjacent} adjacent, {free} free), Phase Door (#1678)"));
+            return true;
+        }
+        if (max - hp) * 100 / max >= p(Param::hopeless_cure_loss_percent)
+            && (borg_quaff_crit(st, true)
+                || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
+                || borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
+        {
+            borg_note(st, &format!("# Hopeless fight, Recall pending: cure at {hp}/{max} (#1678)"));
+            return true;
+        }
+        return false;
+    }
+    if threatened && teleport(st) {
+        borg_note(st, "# Hopeless fight: teleporting out (#1678)");
+        return true;
+    }
+    let forecast = crate::borg_caution::flight_recall_survivable(st);
+    if !forecast && p(Param::hopeless_recall_overrides_forecast) == 0 {
+        return false;
+    }
+    if crate::borg_escape::borg_recall(st) {
+        borg_note(st, &format!(
+            "# Hopeless fight: no escape, reading Recall (#758 forecast {}) (#1678)",
+            if forecast { "allows" } else { "refuses: overridden" }
+        ));
+        return true;
+    }
+    false
+}
+
+/// Whether casting `spell` as an attack would leave too little mana for the
+/// Borg's teleport spell in a hopeless fight (`score_attack_spell`).
+pub(crate) fn mana_reserved(st: &BorgState, spell: borg_spells) -> bool {
+    if !enabled() || p(Param::hopeless_mana_reserve) == 0 || !latched(st) || TELEPORT_SPELLS.contains(&spell) {
+        return false;
+    }
+    let Some(cost) = TELEPORT_SPELLS.iter().filter(|&&s| borg_spell_legal(st, s)).map(|&s| borg_get_spell_power(st, s)).min() else {
+        return false;
+    };
+    st.borg.tr(BI_CURSP) - borg_get_spell_power(st, spell) < cost
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_for_spends_the_uses_then_the_fallback() {
+        let plan = Plan { uses: 2.0, rate: 10.0, fallback: 5.0 };
+        assert_eq!(time_for(plan, 15.0), 1.5);
+        assert_eq!(time_for(plan, 30.0), 4.0);
+        assert!(time_for(Plan { uses: 1.0, rate: 10.0, fallback: 0.0 }, 30.0).is_infinite());
+    }
+
+    #[test]
+    fn pooled_kinds_never_rate_a_horde_at_zero() {
+        // #1678: one Magic Missile cast (uses 1) or 8 sling shots alone gave
+        // the old prototype a rate of 0 against a horde; pooled with the
+        // unlimited fallback they don't.
+        let plan = pool(&[(1.0, 36.0), (8.0, 21.5)], &[7.5]).unwrap();
+        assert_eq!(plan.uses, 9.0);
+        assert!((plan.rate - (36.0 + 8.0 * 21.5) / 9.0).abs() < 1e-9);
+        assert_eq!(plan.fallback, 7.5);
+        assert!(time_for(plan, 1000.0).is_finite());
+        assert_eq!(pool(&[], &[0.0]), None);
+        assert_eq!(pool(&[(f64::INFINITY, 4.0)], &[]), Some(Plan { uses: f64::INFINITY, rate: 4.0, fallback: 4.0 }));
+    }
+
+    #[test]
+    fn a_drink_is_worth_its_heal_minus_the_turns_damage() {
+        // The owner's point: a turn spent drinking is a turn without a kill.
+        assert_eq!(cure_budget(67, 3, 5, 11, 2, 42.0), 67.0 + 9.0 * 18.0);
+        assert_eq!(cure_budget(67, 3, 5, 11, 2, 28.0), 67.0 + 5.0 * 12.0 + 9.0 * 32.0);
+        assert_eq!(cure_budget(67, 0, 0, 1, 2, 0.0), 67.0);
+    }
+
+    #[test]
+    fn a_room_holds_more_attackers_than_a_corridor() {
+        // 26 snaga-like attackers (3 HP a turn, 35 HP) against 10 HP a turn:
+        // eight open sides take far more than two.
+        let horde = vec![(3.0, 35); 26];
+        let plan = Plan { uses: f64::INFINITY, rate: 10.0, fallback: 10.0 };
+        let room = damage_to_clear(&horde, 8, 0.0, plan);
+        let corridor = damage_to_clear(&horde, 2, 0.0, plan);
+        assert!(room > 3.5 * corridor, "{room} vs {corridor}");
+        // The queue keeps the sides full: in the room the first 18 kills each
+        // take a full 8-side turn rate.
+        assert!(room > 18.0 * 3.5 * 24.0);
+    }
+
+    #[test]
+    fn seven_orcs_are_won_and_the_recorded_horde_is_lost() {
+        // The Gnome Mage of #1677 (67 HP, 3 CLW, 5 CSW, 11 CCW) at about 11
+        // HP a turn: about 7 attackers are won, 26 lost.
+        let plan = Plan { uses: f64::INFINITY, rate: 11.0, fallback: 11.0 };
+        let few = vec![(4.0, 35); 7];
+        let horde = vec![(5.3, 40); 26];
+        let budget = |a: &[(f64, i32)]| {
+            let mut d: Vec<f64> = a.iter().map(|x| x.0).collect();
+            d.sort_by(|x, y| y.total_cmp(x));
+            cure_budget(67, 3, 5, 11, 2, d.iter().take(8).sum())
+        };
+        assert!(damage_to_clear(&few, 8, 0.0, plan) < budget(&few));
+        assert!(damage_to_clear(&horde, 8, 0.0, plan) > budget(&horde));
+    }
+}
