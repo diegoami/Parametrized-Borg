@@ -1012,6 +1012,13 @@ pub(crate) fn shed_slack() -> i32 {
     crate::params::value(crate::params::Param::junk_slow_shed_slack)
 }
 
+/// borg-reborn-rs (owner, 2026-12-01): `junk_slow_shed_slack_points`, the
+/// speed points past the departure's the dungeon tolerates; -1 = the
+/// percent rule (`shed_slack`).
+pub(crate) fn shed_slack_points() -> i32 {
+    crate::params::value(crate::params::Param::junk_slow_shed_slack_points)
+}
+
 /// borg-reborn-rs (#1667): with `flow_take_carry_cost` and the dungeon's
 /// priced shed (`junk_slow_shed_percent` above 0), the object flows do not
 /// go to more copies of a consumable the pack already holds when taking them
