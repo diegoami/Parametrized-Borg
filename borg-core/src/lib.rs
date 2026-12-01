@@ -30,7 +30,6 @@ pub(crate) mod borg_buy_strategy;
 pub(crate) mod borg_cave;
 pub(crate) mod borg_caution;
 mod borg_combat_heal;
-mod borg_hopeless; // borg-reborn-rs (#1678)
 mod borg_healing_restock;
 pub(crate) mod borg_cave_light;
 pub(crate) mod borg_cave_view;
