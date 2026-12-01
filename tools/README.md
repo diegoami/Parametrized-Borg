@@ -10,7 +10,7 @@ gave is covered by determinism and the Borg's own logs.*
 
 | Tool | What |
 | --- | --- |
-| `export-death.py` | Run by `harness/run.sh` after every run: a natural death gets a dossier in borg-cemetery (RULES 12; explicit temporary destinations supported), with the trace tail and the parameters |
+| `export-death.py` | Called by `harness/run.sh` after ordinary runs (synthetic depth starts skip export): a natural death gets a dossier in borg-cemetery (RULES 12; explicit temporary destinations supported), with the trace tail and the parameters |
 | `death_registry.py` | Forwards registry maintenance to cemetery ownership; explicit historical/temporary registries remain supported (`python3 tools/death_registry.py`) |
 | `rerun-death.py` | Replays a birth dossier with its recorded controller and parameter provenance; verifies executable, configuration, endpoint and all key/state/message streams in `OUT/reproduction.json`. Runs `build/rust`, clears ambient policy and refuses loaded-save reconstruction from a birth dossier alone; supports `--checkpoint-every N` |
 | `reconcile-deaths.py` | CI: every death of a CI run is in the registry; with `--runs DIR …`, every natural death in those run outputs has a dossier of the same encounter family and key stream (E review finding 3, M2 review finding 7). The comparison baseline is `--registry` (default the retained `docs/deaths/`) |
