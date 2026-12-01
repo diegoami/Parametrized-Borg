@@ -34,10 +34,11 @@ FIXTURE = ROOT / "engine/tests/fixtures/arrival-supply-surplus.build"
 # tval:sval, list-tvals.h and object.txt at the pin in engine/UPSTREAM.
 CURE_LIGHT, CURE_SERIOUS, CURE_CRITICAL = "26:8", "26:9", "26:10"
 PHASE_DOOR = "25:1"
+REMOVE_HUNGER = "25:22"
 DETECT_EVIL_STAFF = "22:10"
 SURPLUS_DROP = re.compile(r"You drop (an?|\d+) (.*?) \{borg ignore surplus\}")
 NAMES = {"Word of Recall": "Scrolls? of Word of Recall", "Cure Critical Wounds": "Potions? of Cure Critical Wounds",
-         "Phase Door": "Scrolls? of Phase Door"}
+         "Phase Door": "Scrolls? of Phase Door", "Remove Hunger": "Scrolls? of Remove Hunger"}
 
 
 def copies(word):
@@ -103,6 +104,7 @@ class TownArrivalUnloadTest(unittest.TestCase):
             "Word of Recall": int(re.search(r"(?m)^item:25:24:(\d+):", records)[1]),
             "Cure Critical Wounds": int(re.search(r"(?m)^item:26:10:(\d+):", records)[1]),
             "Phase Door": int(re.search(r"(?m)^item:25:1:(\d+):", records)[1]),
+            "Remove Hunger": int(re.search(r"(?m)^item:25:22:(\d+):", records)[1]),
         }
         with tempfile.TemporaryDirectory(prefix="arrival-unload-") as directory:
             root = Path(directory)
@@ -254,6 +256,31 @@ class TownArrivalUnloadTest(unittest.TestCase):
         self.assertEqual(visit.lost("Cure Critical Wounds"), 0)
         self.assertEqual(visit.lost("Word of Recall"), 0)
         visit.room()  # the planner reached its departure
+
+    def test_the_unvalued_shed_keeps_the_cure_critical_floor(self):
+        # #1681, re-review of #1684 at 44afb883 (P2): with the carry cost, a
+        # slowed arrival first sheds the copies the curves value at nothing
+        # (junk_shed_unvalued), before the planner's priced disposals, through
+        # the same guarded pick as any supply drop. A DL10 trip with no prepared
+        # Cure Critical Wounds row (town_prepared_percent 0) still keeps the
+        # gate's three: the Remove Hunger backlog goes first, no CCW goes.
+        # An outcome test: here a CCW copy is never worth nothing (the healing
+        # curve values it), so the old unguarded pick (44afb883) passes too.
+        # The guard is structural: unvalued_drop is supply_choice's own pick,
+        # with its gate floor (ccw_spare) and quantity cap (most_of).
+        env = {"BORG_PARAM_TOWN_CARRY_SPEED_COST": "1", "BORG_PARAM_TOWN_PREPARED_PERCENT": "0"}
+        visit = self.first_visit(3, kit={CURE_CRITICAL: 3, REMOVE_HUNGER: 20},
+                                 settings={"borg_town_target_depth": 10}, env=env)
+        drop = re.search(r"You drop (\d+) Scrolls of Remove Hunger \{borg ignore surplus\}", visit.log)
+        self.assertIsNotNone(drop, "the backlog was not shed")
+        sale = re.search(r"# Selling ", visit.log)
+        self.assertTrue(sale is None or drop.start() < sale.start(), "a planner sale came before the backlog")
+        self.assertEqual(visit.lost("Cure Critical Wounds"), 0)
+        self.assertGreaterEqual(visit.carried("Cure Critical Wounds"), 3)
+        # Off, the backlog is not shed on arrival.
+        off = self.first_visit(3, kit={CURE_CRITICAL: 3, REMOVE_HUNGER: 20}, settings={"borg_town_target_depth": 10},
+                               env={**env, "BORG_PARAM_JUNK_SHED_UNVALUED": "0"})
+        self.assertGreaterEqual(off.carried("Remove Hunger"), visit.carried("Remove Hunger"))
 
     def test_no_safe_fit_still_departs_and_spends_protected_copies_last(self):
         # Encumbered with nothing safe left to shed, Recall and Cure Critical
