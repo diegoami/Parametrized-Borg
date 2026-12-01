@@ -1834,7 +1834,9 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
             let mut rows: Vec<usize> = DEVICE_ROWS.iter().filter(|&&(cap, row)| out.iter().any(|&(id, units)| id == cap && units > 0)
                 && (row != DEV_ATTACK || attack)).map(|&(_, row)| row).collect();
             rows.sort_unstable(); rows.dedup();
-            for row in rows { out.push((row, charges)); }
+            // borg-reborn-rs (#1688, `town_device_detect_devices`): a charged
+            // detection device is one device on its row, whatever its charges.
+            for row in rows { out.push((row, if row == DEV_DETECT && detect_devices() { UNIT } else { charges })); }
         }
     }
     // borg-reborn-rs (#1504): a device or mushroom that answers several
@@ -2087,6 +2089,12 @@ impl Model {
                 (count_kind(), i64::from(param(Param::caution_reserve_escape_count)).max(1), 1)
             }
             TV_FOOD | TV_MUSHROOM | TV_SCROLL if supply(FOOD) > 0 => coverage(FOOD),
+            // borg-reborn-rs (#1688, owner: count devices, not charges; with
+            // `town_device_detect_devices`): the copies of a detection device
+            // past the first of its kind are spares, priced like any other
+            // (their charges' worth on the shared detection curves); the
+            // first copy is the requirement, its charges the town's to refill.
+            TV_STAFF | TV_WAND | TV_ROD if detect_devices() && supply(DEV_DETECT) > 0 => (count_kind(), 1, 1),
             // borg-reborn-rs (#1681, `junk_spare_books`): the copies of a
             // spellbook past its requirement row's target (one per book: the
             // class book the Borg reads). A spare is worth a requirement tail,
@@ -2419,7 +2427,10 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         let percent = param(Param::town_device_percent);
         for (row, charges) in [(DEV_ATTACK, Param::town_device_attack), (DEV_ESCAPE, Param::town_device_escape),
             (DEV_DETECT, Param::town_device_detect), (DEV_CONTROL, Param::town_device_control)] {
-            let (weight, demand) = device_row(trip_weight, percent, param(charges));
+            // borg-reborn-rs (#1688): with `town_device_detect_devices` the
+            // detection row asks for one charged device, not charges.
+            let wanted = if row == DEV_DETECT && detect_devices() { 1 } else { param(charges) };
+            let (weight, demand) = device_row(trip_weight, percent, wanted);
             curve(row, weight, demand);
         }
     } else if count > DEV_CONTROL {
@@ -3760,6 +3771,33 @@ mod tests {
         assert!(!m.requirements_only(&[marker]), "a marker alone serves nothing");
         assert!(!m.requirements_only(&[]));
         assert!(m.requirements_only(&[(GATE, UNIT)]), "a gate row stops at its target");
+    }
+
+    /// #1688 (owner: count devices, not charges): the #1677 Mage's two Staves
+    /// of Detect Evil, 3 charges each. Counted in charges against a target of
+    /// 5, the second staff holds part of the requirement and its removal costs
+    /// the row's weight; counted in devices (one wanted, each charged staff one),
+    /// the second is a spare whose loss is its charges on the shared curve.
+    #[test]
+    fn a_second_detection_device_is_a_spare() {
+        let (weight, charges) = device_row(50 * 1000, 24, 5);
+        let detect = |m: &mut Model, demand: i64, each: i64| {
+            m.curves[DEV_DETECT] = [DEV_DETECT as i64, weight, demand, 2 * each, 0];
+            m.curves[MONSTERS] = [MONSTERS as i64, 1000, 20 * UNIT, 6 * UNIT, 0];
+            m.supplies = vec![[PACK, 0, MONSTERS as i64, 3 * UNIT], [PACK, 0, DEV_DETECT as i64, each]];
+        };
+        let mut m = model();
+        detect(&mut m, charges, 3 * UNIT);
+        let by_charges = m.removal_loss_of(&[(0, 1)]);
+        let (_, one) = device_row(50 * 1000, 24, 1);
+        detect(&mut m, one, UNIT);
+        let by_devices = m.removal_loss_of(&[(0, 1)]);
+        let curve_only = { m.curves[DEV_DETECT][1] = 0; m.removal_loss_of(&[(0, 1)]) };
+        assert_eq!(by_devices, curve_only, "the second staff costs only its charges on the curve");
+        assert!(by_charges >= by_devices + weight / 5, "counted in charges it held part of the target: {by_charges} {by_devices}");
+        // The first device is still the requirement.
+        m.curves[DEV_DETECT][1] = weight;
+        assert!(m.removal_loss_of(&[(0, 2)]) >= curve_only + weight);
     }
 
     /// #1681 (owner): a group cut may take Phase Door, not Recall, escapes or cures.
@@ -5923,6 +5961,12 @@ fn restore_stat_on(st: &BorgState) -> bool {
 
 /// borg-reborn-rs (#895): device rows apply once variety starts.
 fn device_on(st: &BorgState) -> bool { variety_started(st) && param(Param::town_device_percent) > 0 }
+
+/// borg-reborn-rs (#1688, owner: "count devices, not charges"): the detection
+/// device row (`DEV_DETECT`) asks for one charged device and each charged copy
+/// is one device on it, so a second copy of the kind is a spare; the charges
+/// are refilled by recharging or bought (`RECHARGE_TARGET`, the shared curves).
+pub(crate) fn detect_devices() -> bool { param(Param::town_device_detect_devices) != 0 }
 
 /// borg-reborn-rs (#895): a device row's weight and demand: a requirement of
 /// `charges` charges worth `percent` of the trip weight together, each an Nth.
