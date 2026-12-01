@@ -9526,7 +9526,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:911` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:927` |
 
 ### Drops from clear floor (#1397)
 
@@ -9540,7 +9540,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:2085` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:2101` |
 
 ### Spare lanterns (#1413)
 
@@ -9905,7 +9905,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3139` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3146` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10538,8 +10538,8 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1073` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1239` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1080` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1255` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10836,7 +10836,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2594` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2610` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 
@@ -10884,7 +10884,7 @@ yet.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:334` |
+| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:352` |
 | `town_carry_speed_percent` | 10 | 10 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
 | `town_carry_speed_growth` | 200 | 200 | percent | 100–10000 | `borg_town_carry.rs:102` |
 | `town_carry_speed_pivot` | 110 | 110 | speed | 0–199 | `borg_town_carry.rs:103` |
@@ -10946,7 +10946,7 @@ round trip exists, so it was not replayed.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1097` |
+| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1113` |
 | `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1118` |
 
 ## The visit does not buy back what it disposed of (#1673)
@@ -10985,7 +10985,7 @@ the gold at the end of a stretch moved both ways (lower to 622,580, higher to
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1124` |
+| `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1140` |
 | `town_partial_no_slot_cost` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:381` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
@@ -11288,3 +11288,33 @@ of a loop, shipped on (RULES 28), not measured. Unit test:
 | `town_digger_one` | 0 | 1 | flag | 0–1 | `borg_town_capability.rs:2400` |
 
 [Handover #1655](handover/2026-11-30-1655-one-digger.md)
+
+## Carry speed retune: the slack in speed points, a steeper town price (owner, 2026-12-01)
+
+The Gnome Mage of #1677 died at Slow (-3), carrying 129 lb under a 150 lb
+limit. Two settings let it get there:
+
+- **Dungeon (#1667):** `junk_slow_shed_slack` 40 let the load grow 40% past
+  the departure load before any shed. From a departure at about 86 lb, that
+  alone reaches -3.
+- **Town (#1577):** `town_carry_speed_percent` 10 with growth 200 priced the
+  first lost point at 20% of the trip weight, the second at 40% and the third
+  at 80%. A stack of 21 Identify Rune scrolls or a second Staff of Detect
+  Evil outbid that.
+
+The owner's choices:
+
+- **The dungeon's slack in speed points:** `junk_slow_shed_slack_points` 1.
+  The load may cost at most one speed point more than the load the Borg left
+  town with (`borg_town_carry::tolerated_points`). -1 keeps the percent rule.
+- **A steeper town curve:** `town_carry_speed_percent` 30 and
+  `town_carry_speed_growth` 300. The points cost 90%, 270% and 810% of the
+  trip weight.
+
+All three are hypotheses until borg-zoo measures them.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_slow_shed_slack_points` | -1 | 1 | speed points | -1–10 | `borg_junk.rs:1019` |
+| `town_carry_speed_percent` | 10 | 30 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
+| `town_carry_speed_growth` | 200 | 300 | percent | 100–10000 | `borg_town_carry.rs:102` |

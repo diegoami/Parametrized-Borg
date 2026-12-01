@@ -283,8 +283,26 @@ pub(crate) fn room_weight(weight: i64, carry: i64, town: bool, room: i32) -> i64
 /// slack at 0, or the priced shed off.
 pub(crate) fn within_slack(st: &BorgState, extra: i64) -> bool {
     if st.borg.tr(BI_CDEPTH) == 0 || param(Param::junk_slow_shed_percent) <= 0 { return false; }
-    tolerated(i64::from(st.borg.tr(BI_WEIGHT)) + extra.max(0),
-        crate::borg_town_live::trip_weight(st), crate::borg_junk::shed_slack())
+    let weight = i64::from(st.borg.tr(BI_WEIGHT)) + extra.max(0);
+    let left = crate::borg_town_live::trip_weight(st);
+    // Owner, 2026-12-01 (the Gnome Mage of #1677 at Slow (-3) with 129 lb
+    // under a 150 lb limit): the slack in speed points, not in a percent of
+    // the load, when junk_slow_shed_slack_points is 0 or more.
+    let points = crate::borg_junk::shed_slack_points();
+    if points >= 0 {
+        return tolerated_points(weight, i64::from(st.borg.tr(BI_CARRY)), crate::borg_town_live::trip_penalty(st), points);
+    }
+    tolerated(weight, left, crate::borg_junk::shed_slack())
+}
+
+/// `within_slack` in speed points: the live load `weight` under the live
+/// weight limit `carry` costs at most `points` more speed points
+/// (`slowness`) than the load cost at departure (`departed`, saved with the
+/// limit of that moment: review of #1682 at `f4d171b`, a later Strength
+/// change does not rewrite it).
+pub(crate) fn tolerated_points(weight: i64, carry: i64, departed: Option<i32>, points: i32) -> bool {
+    let Some(departed) = departed else { return false };
+    slowness(weight, carry) <= departed.saturating_add(points.max(0))
 }
 
 /// `within_slack` for a load `weight`, the departure's load `left` and the
@@ -447,6 +465,26 @@ mod tests {
     fn a_pickup_that_leaves_the_slack_pays_for_the_whole_load() {
         let kit = Kit { carry: carry(), weight: 1399, limit: 1800 };
         assert!(tolerated(1399, Some(1000), 40) && !tolerated(1401, Some(1000), 40));
+        // Owner, 2026-12-01: in speed points. A 150 lb limit (1500): bands
+        // from 750, each 150 wide. Leaving at 860 (0 points), one point is
+        // tolerated up to 1049, the second band (1050) is not.
+        let left = |w| Some(slowness(w, 1500));
+        assert!(tolerated_points(1049, 1500, left(860), 1));
+        assert!(!tolerated_points(1050, 1500, left(860), 1));
+        assert!(tolerated_points(899, 1500, left(860), 0) && !tolerated_points(900, 1500, left(860), 0));
+        assert!(!tolerated_points(860, 1500, None, 1), "no departure saved");
+        // The #1677 Mage's 1290 is three points: tolerated only from a
+        // departure at two points or more with one point of slack.
+        assert!(!tolerated_points(1290, 1500, left(1040), 1) && tolerated_points(1290, 1500, left(1050), 1));
+        // Review of #1682 at f4d171b: Strength drain mid-trip. Leaving at
+        // 1050 under 1500 costs two points. The limit falls to 1200: the same
+        // 1050 is now three points (one past the departure: tolerated), and
+        // 1200 is five, not the four a departure re-read at 1200 would allow.
+        assert_eq!(left(1050), Some(2));
+        assert_eq!(slowness(1050, 1200), 3);
+        assert!(tolerated_points(1050, 1200, left(1050), 1));
+        assert_eq!(slowness(1140, 1200), 4);
+        assert!(!tolerated_points(1140, 1200, left(1050), 1), "four points: past the departure's two plus one");
         assert_eq!(kit.added(0, 2), 0, "the same band");
         assert_eq!(kit.pickup_cost(2, true), kit.carry.load(1401, 1800));
         assert!(kit.pickup_cost(2, true) > 0);
