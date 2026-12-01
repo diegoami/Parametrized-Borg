@@ -3764,6 +3764,12 @@ impl FloorObject<'_> {
         unsafe { (*self.0).pval }
     }
 
+    /// borg-reborn-rs (#1667): `obj->number`, the pile's copies (shown on the floor).
+    pub fn number(self) -> u8 {
+        // SAFETY: a live floor object (plain field read).
+        unsafe { (*self.0).number }
+    }
+
     /// `obj->known != NULL`.
     pub fn has_known(self) -> bool {
         // SAFETY: a live floor object (plain field read).

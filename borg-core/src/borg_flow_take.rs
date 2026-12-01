@@ -621,6 +621,11 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
             continue;
         }
 
+        // borg-reborn-rs (#1667): more copies of a held kind than their speed is worth.
+        if take_slows(st, &take) {
+            continue;
+        }
+
         // borg-reborn-rs (#1061): outside stair_scum's radius.
         if scum.as_ref().is_some_and(|m| !crate::borg_stair_scum::admit(st, m, y, x)) {
             continue;
@@ -691,6 +696,18 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
 
     /* Nothing to take */
     st.flow.temp_n != 0
+}
+
+/// borg-reborn-rs (#1667): `borg_junk::take_slows` for the pile the take
+/// stands for, with the copies and weight the player sees on the floor.
+fn take_slows(st: &BorgState, take: &BorgTake) -> bool {
+    let Some(o) = engine::top_floor_object(&st.access, i32::from(take.x), i32::from(take.y)) else { return false };
+    let kind = o.kind();
+    if kind.kidx != take.kidx {
+        return false;
+    }
+    let copies = i64::from(o.number());
+    crate::borg_junk::take_slows(st, take.kidx as usize, copies, copies * i64::from(kind.weight))
 }
 
 fn take_priority(phase_first: bool, ranged: impl FnOnce() -> bool) -> u8 {

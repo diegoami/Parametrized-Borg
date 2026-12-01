@@ -9890,7 +9890,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3076` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3112` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10523,7 +10523,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1008` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1046` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1057` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
@@ -10904,7 +10904,7 @@ modest slowdown is kept and a heavy overload is still relieved
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:1042` |
+| `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:1020` |
 
 ## The arrival unload does not shed what the visit buys back (#1668)
 
@@ -10932,7 +10932,7 @@ round trip exists, so it was not replayed.
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1018` |
-| `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1053` |
+| `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1091` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
 

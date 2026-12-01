@@ -2539,6 +2539,14 @@ borg_param_junk_keep_return_supplies: 1
 # ships the pair with town_carry_speed_percent). Shipped as a fix (RULES 28),
 # not measured; 0 = one copy a turn down to the staple targets.
 borg_param_junk_slow_shed_percent: 100
+# #1667: the dungeon does not walk to more copies of a kind the pack holds
+# when the speed they cost, at the departure's price times
+# junk_slow_shed_percent, is worth more than they add on the supply curves:
+# the slowed drop's rule turned round, so a pickup no longer makes it shed
+# paid supplies (the Priest of #1663 took a fifth torch, then dropped two
+# flasks of oil). Shipped as a fix (RULES 28), not measured; 0 = pickups
+# ignore the load.
+borg_param_flow_take_carry_cost: 1
 # #1668: the arrival unload prices a copy against the load it arrives with,
 # the purchase solve after it against the lighter pack, where the same copy can
 # cost no speed (a speed band is a step). A Priest handed a Novice's Handbook
