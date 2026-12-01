@@ -14,3 +14,8 @@ effective knowledge weight stored in each record.
 
 Review with #1651, which provides the file layering and the opt-out used by
 the legacy harness profile.
+
+Review follow-up: the archived town Phase Door and wild-cat fixtures stage
+the recorded settings with explicit historical defaults for missing keys.
+Their saves, run inputs and outcome assertions stay pinned to the original
+evidence. The branch includes the Recall fixture already merged in #1698.

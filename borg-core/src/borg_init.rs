@@ -1662,7 +1662,7 @@ mod tests {
             }
             let s = setting(name).unwrap_or_else(|| panic!("{name} is missing from the table"));
             assert_eq!(s.kind, *kind, "{name}");
-            let expected = if *name == "borg_self_scum" { 0 } else { *default };
+            let expected = OUR_DEFAULTS.iter().find(|(n, _)| n == name).map_or(*default, |(_, v)| *v);
             assert_eq!(s.default_value, expected, "{name}");
         }
     }

@@ -54,12 +54,26 @@ class BorgFileConfigTest(unittest.TestCase):
                                 capture_output=True, timeout=60)
         return out, result
 
+    def assert_parameter_sources(self, actual, explicit, file_parameters=()):
+        actual = json.loads((actual / 'params-core.json').read_text())
+        explicit = json.loads((explicit / 'params-core.json').read_text())
+        for param in explicit:
+            if param['name'] in file_parameters:
+                continue
+            scopes = [param, *param.get('class_values', {}).values(),
+                      *param.get('race_values', {}).values()]
+            for scope in scopes:
+                if scope['origin'] == 'borg.txt':
+                    scope['origin'] = 'embedded'
+        self.assertEqual(actual, explicit)
+
     def test_missing_file_plays_like_the_shipped_settings(self):
         shipped, result = self.launch('shipped', shipped=True, turns=3000)
         self.assertEqual(result.returncode, 0, result.stderr)
         cases = {
             'missing-yaml': {'shipped': True, 'remove_yaml': True},
             'empty-user': {},
+            'empty-file': {'content': b''},
             'empty-user-forced-core': {'overrides': {'BORG_CORE': 'borg-rs'}},
         }
         for name, options in cases.items():
@@ -67,9 +81,10 @@ class BorgFileConfigTest(unittest.TestCase):
                 missing, result = self.launch(name, turns=3000, **options)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 warning = 'pborg.yaml is missing; using the built-in PBorg profile'
-                self.assertEqual(result.stderr.count(warning), 1, result.stderr)
-                self.assertFalse((missing / 'user/pborg.yaml').exists())
-                for log in ('params-core.json', 'settings-resolved.json',
+                self.assertEqual(result.stderr.count(warning), int(name != 'empty-file'), result.stderr)
+                self.assertEqual((missing / 'user/pborg.yaml').exists(), name == 'empty-file')
+                self.assert_parameter_sources(missing, shipped)
+                for log in ('settings-resolved.json',
                             'keys.log', 'messages.log', 'state.log'):
                     self.assertEqual((missing / log).read_bytes(), (shipped / log).read_bytes(), log)
 
@@ -79,10 +94,12 @@ class BorgFileConfigTest(unittest.TestCase):
         # borg_profile_base: none it plays its own settings alone.
         shipped, result = self.launch('shipped-full', shipped=True, turns=3000)
         self.assertEqual(result.returncode, 0, result.stderr)
-        partial, result = self.launch('partial', b'borg_reborn_core: "borg-rs"\n', turns=3000)
+        partial, result = self.launch(
+            'partial', b'borg_reborn_core: "borg-rs"\nborg_param_danger_haste_counted_once: 1\n', turns=3000)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('is missing', result.stderr)
-        for log in ('params-core.json', 'settings-resolved.json', 'keys.log', 'messages.log', 'state.log'):
+        self.assert_parameter_sources(partial, shipped, ('danger_haste_counted_once',))
+        for log in ('settings-resolved.json', 'keys.log', 'messages.log', 'state.log'):
             self.assertEqual((partial / log).read_bytes(), (shipped / log).read_bytes(), log)
         alone, result = self.launch('alone', b'borg_profile_base: none\nborg_reborn_core: "borg-rs"\n')
         self.assertEqual(result.returncode, 0, result.stderr)
