@@ -970,9 +970,31 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
     }
     match supply_choice(st, false, |_| false)? {
         Supply::Drop(drop) => Some(drop),
-        Supply::Cuts { stacks, kit, percent, supplies } => stacks.into_iter()
-            .find_map(|(slot, weight, most)| dungeon_cut(st, slot, weight, most, kit, percent, &supplies)),
+        // #1681: the copies the curves value at nothing go first, before any
+        // priced cut, so the cures stay while a backlog of scrolls is carried.
+        Supply::Cuts { stacks, kit, percent, supplies } => stacks.iter()
+            .find_map(|&(slot, _, most)| dungeon_unvalued(st, slot, most, &supplies))
+            .or_else(|| stacks.into_iter()
+                .find_map(|(slot, weight, most)| dungeon_cut(st, slot, weight, most, kit, percent, &supplies))),
     }
+}
+
+/// borg-reborn-rs (#1681, `junk_shed_unvalued`): the slowed dungeon drop's
+/// batch of copies the supply curves value at nothing (`Model::unvalued_copies`):
+/// all of them that the guards of `dungeon_cut` let go, while the load costs
+/// speed. They are shed whether or not they reach a lower band alone: no
+/// speed band is worth keeping them for, and each pound brings the next band
+/// nearer. Within the slack the drop does not run (`surplus_drop`).
+fn dungeon_unvalued(st: &mut BorgState, slot: usize, most: i32, supplies: &crate::borg_town_capability::Model) -> Option<SurplusDrop> {
+    if crate::borg_town_carry::slowed(st) <= 0 { return None; }
+    let returns_now = return_guard() && crate::borg_prepared::supply_return(st);
+    let free = supplies.unvalued_copies(st, slot, i64::from(most)).clamp(0, 255);
+    let copies = (1..=free).rev().find(|&n| {
+        !(exploration_first() && supplies.removed_breaks_exploration(st, slot, n)
+            || keeps_restock_copies(st, slot, n as i32)
+            || removal_sends_home(st, slot, n as u8, returns_now))
+    })?;
+    Some(SurplusDrop { slot, quantity: copies as u8, sell_first: false })
 }
 
 /// borg-reborn-rs (#1663): what `supply_choice` found: a drop already sized,
@@ -1004,6 +1026,13 @@ fn dungeon_cut(st: &mut BorgState, slot: usize, weight: i64, most: i32, kit: cra
         (!forbidden).then(|| supplies.removed_loss(st, slot, copies))
     })?;
     Some(SurplusDrop { slot, quantity: copies.clamp(1, 255) as u8, sell_first: false })
+}
+
+/// borg-reborn-rs (#1681): `junk_shed_unvalued`, the copies the supply
+/// curves value at nothing go first (`dungeon_unvalued`, the arrival's
+/// `supply_choice`, `Model::unvalued_copies`).
+pub(crate) fn shed_unvalued() -> bool {
+    crate::params::value(crate::params::Param::junk_shed_unvalued) != 0
 }
 
 /// borg-reborn-rs (#1667): `junk_slow_shed_slack`, the percent past the
@@ -1195,6 +1224,16 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
             return Some(Supply::Cuts { stacks, kit, percent: shed_percent, supplies });
         }
         if exact {
+            // #1681: first the copies the curves value at nothing, whole,
+            // while the load costs speed, as the dungeon drop does.
+            if encumbered {
+                if let Some(drop) = ranked.iter().find_map(|c| {
+                    let free = supplies.unvalued_copies(st, c.slot, i64::from(most_of(c.slot))).clamp(0, 255);
+                    let copies = (1..=free).rev()
+                        .find(|&n| !(exploration_first() && supplies.removed_breaks_exploration(st, c.slot, n)))?;
+                    Some(Supply::Drop(SurplusDrop { slot: c.slot, quantity: copies as u8, sell_first: false }))
+                }) { return Some(drop); }
+            }
             // #1668: the dungeon's rule in town: the exact loss whatever
             // `junk_drop_by_value`, and the exploration reserve per cut;
             // review of #1672: each stack in turn until one pays.

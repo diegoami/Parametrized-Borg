@@ -2577,6 +2577,16 @@ borg_param_town_visit_no_buyback: 1
 # (weight, through the carry cost) or when they are worth nothing. Shipped as
 # a fix (RULES 28), not measured; 0 = the earlier play.
 borg_param_town_partial_no_slot_cost: 1
+# junk_shed_unvalued (#1681): while the load costs speed, the arrival unload and
+# the slowed dungeon drop shed first, together, the copies the supply curves
+# value at nothing (Remove Hunger past the food floor, an Identify Rune backlog:
+# a requirement's copies past its target), even when they reach no lower band
+# alone, and a potion, scroll or food that serves only requirements is a
+# candidate at all (keeping one copy). Before, each cut had to cross a band by
+# itself: a Gnome Mage (#1677) kept 21 Identify Rune and 18 Remove Hunger, about
+# 20 lb, at Slow (-3). Shipped as a fix (RULES 28), not measured; 0 = the
+# earlier play.
+borg_param_junk_shed_unvalued: 1
 borg_param_kit_restock: 0
 borg_param_kit_start_reserve: 0
 borg_param_kit_money_first: 0
