@@ -3144,6 +3144,18 @@ fn split_name(name: &str) -> Result<(&'static Spec, Option<usize>, Option<i32>),
     legacy_alias(name).map(|(s, c, sentinel)| (s, Some(c), sentinel)).ok_or(format!("unknown parameter {name}"))
 }
 
+/// borg-reborn-rs (#1648): the parameter a `borg_param_<name>` setting sets,
+/// in any scope (`@<class>`, `__<race>`, a legacy per-class alias), for
+/// layering a run's file over the built-in profile (config_file.rs).
+pub(crate) fn setting_group(name: &str) -> Option<&'static str> {
+    split_name(name).ok().map(|(spec, _, _)| spec.name)
+}
+
+/// borg-reborn-rs (#1648): whether `suffix` names a class or a race.
+pub(crate) fn is_scope_suffix(suffix: &str) -> bool {
+    suffix_scope(suffix).is_some()
+}
+
 /// The environment's name for a setting: `BORG_PARAM_<NAME>` with the class
 /// as `__<CLASS>` (shells cannot export a name with `@`); `@` and the
 /// legacy aliases are accepted too. Upper case only, as before #520: a

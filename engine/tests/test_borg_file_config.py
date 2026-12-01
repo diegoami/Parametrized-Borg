@@ -33,6 +33,8 @@ class BorgFileConfigTest(unittest.TestCase):
             subprocess.run([ROOT / 'harness/prepare-pborg-config.sh', user], check=True)
             if remove_yaml:
                 config.unlink()
+            elif content is not None:
+                config.write_bytes(content)
         elif directory:
             config.mkdir()
         elif content is not None:
@@ -70,6 +72,40 @@ class BorgFileConfigTest(unittest.TestCase):
                 for log in ('params-core.json', 'settings-resolved.json',
                             'keys.log', 'messages.log', 'state.log'):
                     self.assertEqual((missing / log).read_bytes(), (shipped / log).read_bytes(), log)
+
+    def test_a_partial_file_is_laid_over_the_shipped_settings(self):
+        # #1648: a file with only some settings keeps the shipped values of
+        # every other one, so it plays like the shipped file; with
+        # borg_profile_base: none it plays its own settings alone.
+        shipped, result = self.launch('shipped-full', shipped=True, turns=3000)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        partial, result = self.launch('partial', b'borg_reborn_core: "borg-rs"\n', turns=3000)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('is missing', result.stderr)
+        for log in ('params-core.json', 'settings-resolved.json', 'keys.log', 'messages.log', 'state.log'):
+            self.assertEqual((partial / log).read_bytes(), (shipped / log).read_bytes(), log)
+        alone, result = self.launch('alone', b'borg_profile_base: none\nborg_reborn_core: "borg-rs"\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        core = json.loads((alone / 'params-core.json').read_text())
+        haste = next(p for p in core if p['name'] == 'danger_haste_counted_once')
+        self.assertEqual((haste['value'], haste['origin']), (0, 'default'))
+        _, result = self.launch('bad-base', b'borg_profile_base: compiled\n')
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('borg_profile_base', result.stderr)
+
+    def test_compiled_profile_plays_like_the_shipped_settings(self):
+        shipped, result = self.launch('full-profile', shipped=True, turns=3000)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        compiled, result = self.launch(
+            'compiled-profile', b'borg_profile_base: none\nborg_scary_list: scary_monsters.txt\n',
+            shipped=True, turns=3000,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for log in ('settings-resolved.json', 'keys.log', 'messages.log', 'state.log'):
+            self.assertEqual((compiled / log).read_bytes(), (shipped / log).read_bytes(), log)
+        params = json.loads((compiled / 'params-core.json').read_text())
+        self.assertTrue(params)
+        self.assertTrue(all(param['origin'] == 'default' for param in params))
 
     def test_valid_files_keep_their_core_selection(self):
         for core in [0, 1]:

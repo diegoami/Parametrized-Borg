@@ -239,7 +239,9 @@ if [ "${BORG_CORE:-}" = reborn ]; then
     BIRTH_SETTINGS+=(--set borg_reborn_core=reborn)
 fi
 if [ "$PBORG_TEMPLATE" = "$ROOT/borg-core/pborg.yaml" ]; then
-    edit_settings <(cat "$PBORG_TEMPLATE" "$ROOT/harness/pborg-legacy-defaults.yaml")         edit "${BIRTH_SETTINGS[@]}" > "$SETTINGS"
+    BIRTH_SETTINGS+=(--set borg_profile_base=none)
+    edit_settings <(cat "$PBORG_TEMPLATE" "$ROOT/harness/pborg-legacy-defaults.yaml") \
+        edit "${BIRTH_SETTINGS[@]}" > "$SETTINGS"
 else
     edit_settings "$PBORG_TEMPLATE" edit "${BIRTH_SETTINGS[@]}" > "$SETTINGS"
 fi
