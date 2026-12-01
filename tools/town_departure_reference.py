@@ -26,8 +26,15 @@ def solve(supplies, *, slots, gold, slot_cost, gold_value, kit_value):
 
     The caller groups stack-compatible copies and limits each group to one
     legal stack. Other occupied slots are excluded from the supplied capacity.
-    Surplus can be discarded for free. Home and quiver need separate models.
+    Surplus can be discarded for free. Each occupied slot has the same cost.
+    An over-capacity arrival must discard enough to fit. Of equal-score kits
+    choose the fewest commands, then the lexicographically smallest counts
+    in the caller's supply order. Use the same group order for comparisons.
+    Model multiple shops as price tiers within a group in a future extension:
+    splitting one stack across groups would double-count its pack slots.
     """
+    if min(slots, gold, slot_cost, gold_value) < 0:
+        raise ValueError("capacity, purse, and objective weights must be nonnegative")
     best = None
     best_rank = None
     ranges = [range(s.carried + s.offered + 1) for s in supplies]
