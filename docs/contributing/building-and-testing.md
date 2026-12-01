@@ -11,7 +11,7 @@ bash scripts/setup.sh
 This checks the tools ([the play guide](../user/GUIDE.md#from-source) lists
 them) and clones every related repository into `vendor/` at its pin in
 `pins.json`. Among them is borg-cemetery, at `death-tools-pin.txt`, whose
-tools every headless run needs. The script is safe to rerun:
+tools process ordinary headless runs. Synthetic depth starts skip death export. The script is safe to rerun:
 - a checkout at another revision is reported, not moved, except for the
   death tools' borg-cemetery and the zoo adapter: a clean checkout of
   either is moved to its pin;
@@ -43,6 +43,10 @@ cargo test --release -p borg-core
 formatting, so format only our crate (`-p borg-reborn-rs`), never
 `cargo fmt` on the workspace or `rustfmt` on a vendored file. Its unit tests
 link without the engine only in release, hence `--release`.
+
+For documentation changes, `cargo test -p borg-reborn-rs --test repository`
+checks relative links and compares the play guide’s command table with
+PBorg’s commands. Run `python3 -m unittest discover -s scripts/tests -p test_release.py` to check the packaged guide and release workflow.
 
 CI also runs the Python suites. The ones most often touched:
 

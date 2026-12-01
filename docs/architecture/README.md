@@ -10,9 +10,8 @@ going. Read in this order:
 | [reborn-plan.md](reborn-plan.md) | **Borg reborn, the plan**: track P (calibrate the shipped core), track R (re-express its decisions in our own domain behind a shadow check), track Q (the query surface), and how the tracks hand over |
 | [reborn-layers.md](reborn-layers.md) | The layered design (L0 engine boundary … L6 executor) of our own frozen reborn core, kept as the **target of track R** |
 
-The documents they build on are kept in [reference/](../../reference/README.md):
-the C Borg's specification, defect catalogue and fix pages, the shipped
-core's design documents ([docs/design/](../design/)),
-and the strategy manual. The contracts these documents answer to are [SPEC.md](../SPEC.md) (top
-level) and [GOALS.md](../GOALS.md) (the owner's decisions). The engine
-integration under all of it is [ENGINE.md](../ENGINE.md).
+For the underlying documentation, see the [C Borg specification and defect
+catalogue](../c-borg/README.md), the [shipped core’s design documents](../design/)
+and the [Strategy Manual](../strategy/README.md). [SPEC.md](../SPEC.md) and
+[GOALS.md](../GOALS.md) describe the project contract and owner decisions.
+[ENGINE.md](../ENGINE.md) covers the engine integration.
