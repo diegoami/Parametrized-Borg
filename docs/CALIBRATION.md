@@ -3980,6 +3980,21 @@ and at each source location. The prefix `caution_` is part of every name.
 | `caution_combat_heal_min_loss` | 20 | percent | 0–100 | `borg_combat_heal.rs:108` |
 | `caution_heal_when_outmatched` | 0 | flag | 0–1 | `borg_caution.rs:252` |
 | `caution_heal_outmatched_min_loss` | 50 | percent | 0–100 | `borg_caution.rs:256` |
+| `hopeless_fight` | 0 | flag | 0–1 | `borg_hopeless.rs:60` |
+| `hopeless_reach_turns` | 10 | turns | 1–100 | `borg_hopeless.rs:213` |
+| `hopeless_archer_share_percent` | 10 | percent | 0–100 | `borg_hopeless.rs:214` |
+| `hopeless_min_attackers` | 3 | count | 1–100 | `borg_hopeless.rs:228` |
+| `hopeless_ccw_reserve` | 2 | count | 0–20 | `borg_hopeless.rs:243` |
+| `hopeless_race_trigger` | 1 | flag | 0–1 | `borg_hopeless.rs:475` |
+| `hopeless_channel_radius` | 6 | grids | 0–20 | `borg_hopeless.rs:375` |
+| `hopeless_channel_max_sides` | 2 | count | 1–8 | `borg_hopeless.rs:376` |
+| `hopeless_teleport_fail` | 40 | percent | 0–100 | `borg_hopeless.rs:441` |
+| `hopeless_cure_loss_percent` | 30 | percent | 0–100 | `borg_hopeless.rs:518` |
+| `hopeless_phase_surrounded` | 1 | flag | 0–1 | `borg_hopeless.rs:501` |
+| `hopeless_surrounded_adjacent` | 3 | count | 1–8 | `borg_hopeless.rs:502` |
+| `hopeless_mana_reserve` | 1 | flag | 0–1 | `borg_hopeless.rs:583` |
+| `hopeless_recall_overrides_forecast` | 1 | flag | 0–1 | `borg_hopeless.rs:549` |
+| `hopeless_unlatch_distance` | 10 | grids | 1–30 | `borg_hopeless.rs:493` |
 
 
 ## P1.2: danger and escape (#220)
@@ -11274,6 +11289,36 @@ of a loop, shipped on (RULES 28), not measured. Unit test:
 
 [Handover #1655](handover/2026-11-30-1655-one-digger.md)
 
+## Carry speed retune: the slack in speed points, a steeper town price (owner, 2026-12-01)
+
+The Gnome Mage of #1677 died at Slow (-3), carrying 129 lb under a 150 lb
+limit. Two settings let it get there:
+
+- **Dungeon (#1667):** `junk_slow_shed_slack` 40 let the load grow 40% past
+  the departure load before any shed. From a departure at about 86 lb, that
+  alone reaches -3.
+- **Town (#1577):** `town_carry_speed_percent` 10 with growth 200 priced the
+  first lost point at 20% of the trip weight, the second at 40% and the third
+  at 80%. A stack of 21 Identify Rune scrolls or a second Staff of Detect
+  Evil outbid that.
+
+The owner's choices:
+
+- **The dungeon's slack in speed points:** `junk_slow_shed_slack_points` 1.
+  The load may cost at most one speed point more than the load the Borg left
+  town with (`borg_town_carry::tolerated_points`). -1 keeps the percent rule.
+- **A steeper town curve:** `town_carry_speed_percent` 30 and
+  `town_carry_speed_growth` 300. The points cost 90%, 270% and 810% of the
+  trip weight.
+
+All three are hypotheses until borg-zoo measures them.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_slow_shed_slack_points` | -1 | 1 | speed points | -1–10 | `borg_junk.rs:1069` |
+| `town_carry_speed_percent` | 10 | 30 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
+| `town_carry_speed_growth` | 200 | 300 | percent | 100–10000 | `borg_town_carry.rs:102` |
+
 ## Unvalued copies are shed first (#1681)
 
 With `town_shop_overloaded = 2` and the carry cost, the town planner leaves the
@@ -11312,10 +11357,10 @@ think:
 
 | Replay | Off | On |
 |---|---|---|
-| Mage, shipped price | -3 80%, -2 20%; departures -3, -3, -3 | -3 1%, -2 69%, -1 30%; departures -2, -2, -2 |
-| Mage, #1680's price (30 / 300) | -3 15%, -2 47%, -1 38% | -3 1%, -2 4%, -1 95% |
-| Priest, #1680's price (30 / 300) | -1 3% | at `31b703a6`: identical keys (no unvalued copies carried, and the early arrival shed did not exist yet). From `44afb883` the arrival sheds before the planner: 2 of 3 Neutralize Poison and 4 dried fruits, and 1 Cure Light Wounds sale instead of 3 |
-| Priest, shipped price | -1 26% | at `31b703a6`: -1 24%; in town drops 2 of 3 Neutralize Poison (a one-copy requirement at weight 0), 2 rations and 2 apples (food still over its floor). From `44afb883` the same kinds go on arrival, earlier |
+| Mage, 10 / 200 (shipped before #1682) | -3 80%, -2 20%; departures -3, -3, -3 | -3 1%, -2 69%, -1 30%; departures -2, -2, -2 |
+| Mage, #1680's price (30 / 300, shipped since #1682) | -3 15%, -2 47%, -1 38% | -3 1%, -2 4%, -1 95% |
+| Priest, 30 / 300 (shipped since #1682) | -1 3% | at `31b703a6`: identical keys (no unvalued copies carried, and the early arrival shed did not exist yet). From `44afb883` the arrival sheds before the planner: 2 of 3 Neutralize Poison and 4 dried fruits, and 1 Cure Light Wounds sale instead of 3 |
+| Priest, 10 / 200 | -1 26% | at `31b703a6`: -1 24%; in town drops 2 of 3 Neutralize Poison (a one-copy requirement at weight 0), 2 rations and 2 apples (food still over its floor). From `44afb883` the same kinds go on arrival, earlier |
 
 Unit tests `copies_past_a_requirement_cost_nothing` and
 `only_requirements_make_a_kind_unvalued` (`borg_town_capability`). Shipped at 1
