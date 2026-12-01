@@ -46,6 +46,16 @@ After #1669 (#1664) and #1670 (#1663).
     (`Supply::Cuts`); before, a first stack whose batch did not pay ended
     the search though a heavier one later in the order would have.
 - Unit test `a_shed_kind_lasts_the_visit`.
+- Replay after the review fixes (same save and stretch): the dungeon now
+  tries the next stack (10 slowed drops against 5), the Borg reaches town
+  lighter, and the arrival unload sheds nothing, so the two switches change
+  nothing there (14 visits either way). 3 same-visit buy-backs remain (2
+  Cure Light Wounds, 1 oil), made by the ordinary planner during the visit
+  (its own sale, then a re-solve that buys the kind again), not by the
+  arrival. An experiment (not committed) applying the same guard to every
+  sale, drop and Home deposit of the visit: 0 buy-backs, 20 visits, gold at
+  the end 0 against 185. For the owner: extend the guard to every disposal
+  of the visit, or leave that family (#1654, #1655) to its own issue.
 - Replay of the #1663 save (turn 532,580 to 622,580, shipped settings, the
   two switches both 0, then both 1): at 0 it reproduces the round trip (15
   town visits, 9 same-visit buy-backs: 4 Novice's Handbook, 3 oil, 1
