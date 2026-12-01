@@ -24,7 +24,7 @@
 //! pays less for the same load; a Strength gain raises `C` and moves the
 //! penalty's bands out.
 
-use crate::borg_headers::borg_trait_h::{BI_CARRY, BI_ISGORGED, BI_SPEED, BI_WEIGHT};
+use crate::borg_headers::borg_trait_h::{BI_CARRY, BI_CDEPTH, BI_ISGORGED, BI_SPEED, BI_WEIGHT};
 use crate::params::Param;
 use crate::state::BorgState;
 
@@ -241,9 +241,31 @@ pub(crate) fn live(st: &BorgState) -> Option<Kit> {
         * crate::borg_town_utility::Journey::of(st).exposure().max(UNIT);
     Carry::of(st, trip_weight).map(|carry| Kit {
         carry,
-        weight: i64::from(st.borg.tr(BI_WEIGHT)),
+        weight: priced_weight(st),
         limit: i64::from(st.borg.tr(BI_CARRY)),
     })
+}
+
+/// borg-reborn-rs (#1667): the weight the carry cost prices, in tenths of a
+/// pound: in town the load plus `town_carry_loot_room` percent of a speed
+/// band (a tenth of the weight limit), so the town buys, takes from the Home
+/// and keeps with room left below the next band for what the trip picks up;
+/// in the dungeon, with the priced shed (`junk_slow_shed_percent` above 0),
+/// the load less `junk_slow_shed_slack` percent of a band, so the slowed drop
+/// (and the priced pickups) start only once the load is that far past a band
+/// edge, not at the first tenth of a pound over it. The town Priest of #1663
+/// left with 107.9 lb against a band edge at 108.0: any pickup crossed it,
+/// and two flasks of oil went for a fifth torch. Both 0: the load as it is.
+pub(crate) fn priced_weight(st: &BorgState) -> i64 {
+    let weight = i64::from(st.borg.tr(BI_WEIGHT));
+    let band = i64::from(st.borg.tr(BI_CARRY)).max(0) / 10;
+    if st.borg.tr(BI_CDEPTH) == 0 {
+        weight + band * i64::from(param(Param::town_carry_loot_room).max(0)) / 100
+    } else if param(Param::junk_slow_shed_percent) > 0 {
+        (weight - band * i64::from(param(Param::junk_slow_shed_slack).max(0)) / 100).max(0)
+    } else {
+        weight
+    }
 }
 
 /// borg-reborn-rs (#1664): the live weight and weight limit, priced at the
@@ -267,14 +289,15 @@ fn priced(kit: Kit, carry: Option<Carry>) -> Kit {
 }
 
 /// The speed points the load costs now (the engine's penalty).
+/// borg-reborn-rs (#1667): at the priced weight (`priced_weight`).
 pub(crate) fn slowed(st: &BorgState) -> i32 {
-    slowness(i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)))
+    slowness(priced_weight(st), i64::from(st.borg.tr(BI_CARRY)))
 }
 
 /// The weight a town trim sheds with the carry cost on: what regains the next
 /// speed point while the load costs one, else nothing.
 pub(crate) fn trim_shortfall(st: &BorgState) -> i64 {
-    let (weight, carry) = (i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)));
+    let (weight, carry) = (priced_weight(st), i64::from(st.borg.tr(BI_CARRY)));
     let lost = slowness(weight, carry);
     if lost <= 0 { 0 } else { weight_to_band(weight, carry, lost - 1) }
 }
