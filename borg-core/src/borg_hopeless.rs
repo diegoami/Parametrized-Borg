@@ -262,11 +262,15 @@ fn optimistic_race_lost(st: &mut BorgState) -> Option<bool> {
 }
 
 /// The damage the optimistic race takes: (turns to kill one attacker,
-/// its damage per turn), killed fastest first, one after another; each
-/// attacker's full kill duration is charged against everything still alive
-/// (review of #1679 at 076338e, P1: the durations are not cumulative).
+/// its damage per turn), one after another; each attacker's full kill
+/// duration is charged against everything still alive (review of #1679 at
+/// 076338e, P1: the durations are not cumulative). The order minimises that
+/// damage (review of #1679 at 80acb80, P1): the least kill time per point of
+/// incoming damage first (Smith's rule for a single target at a time), so
+/// a hard hitter dies before a quick kill that barely hurts.
 fn race_damage(rows: &mut [(f64, f64)]) -> f64 {
-    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let ratio = |r: &(f64, f64)| if r.1 > 0.0 { r.0 / r.1 } else { f64::INFINITY };
+    rows.sort_by(|a, b| ratio(a).total_cmp(&ratio(b)));
     let mut remaining: f64 = rows.iter().map(|r| r.1).sum();
     let mut taken = 0.0;
     for &(turns, incoming) in rows.iter() {
@@ -274,6 +278,34 @@ fn race_damage(rows: &mut [(f64, f64)]) -> f64 {
         remaining -= incoming;
     }
     taken
+}
+
+/// The Borg's walks: for each grid it can walk to within `radius`, around
+/// walls and never through a known monster, the walking distance and the
+/// first step of a shortest walk (review of #1679 at 80acb80, P2: the step
+/// taken is the one the reachability was established with).
+fn borg_walks(st: &BorgState, from: loc, radius: i32) -> std::collections::HashMap<(i32, i32), (i32, (i32, i32))> {
+    let mut walk = std::collections::HashMap::new();
+    let mut queue = std::collections::VecDeque::new();
+    walk.insert((from.x, from.y), (0, (0, 0)));
+    queue.push_back(from);
+    while let Some(c) = queue.pop_front() {
+        let (d, first) = walk[&(c.x, c.y)];
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let n = loc { x: c.x + dx, y: c.y + dy };
+                if (dx, dy) == (0, 0) || engine::distance(from, n) > radius || walk.contains_key(&(n.x, n.y)) {
+                    continue;
+                }
+                if !borg_cave_floor_bold(st, n.y, n.x) || st.cave.grid(n.x, n.y).kill != 0 {
+                    continue;
+                }
+                walk.insert((n.x, n.y), (d + 1, if d == 0 { (dx, dy) } else { first }));
+                queue.push_back(n);
+            }
+        }
+    }
+    walk
 }
 
 /// Walking distances from `from` over known floor (`borg_cave_floor_bold`)
@@ -309,19 +341,19 @@ fn walk_distances(st: &BorgState, from: loc, radius: i32, blocked: bool) -> std:
 /// reaches before any awake moving monster can stand next to it (walking
 /// distance around walls, at the monster's speed against the Borg's) and
 /// where the horde verdict is explicitly won.
-fn find_channel(st: &mut BorgState) -> Option<loc> {
+fn find_channel(st: &mut BorgState) -> Option<(loc, (i32, i32))> {
     let radius = p(Param::hopeless_channel_radius);
     let max_sides = p(Param::hopeless_channel_max_sides);
     let c = st.borg.c;
-    let mine = walk_distances(st, c, radius, true);
-    let mut candidates: Vec<(i32, loc)> = mine
+    let mine = borg_walks(st, c, radius);
+    let mut candidates: Vec<(i32, loc, (i32, i32))> = mine
         .iter()
-        .map(|(&(x, y), &d)| (d, loc { x, y }))
-        .filter(|&(d, g)| d > 0 && open_sides(st, g) <= max_sides)
+        .map(|(&(x, y), &(d, first))| (d, loc { x, y }, first))
+        .filter(|&(d, g, _)| d > 0 && open_sides(st, g) <= max_sides)
         .collect();
-    candidates.sort_by_key(|&(d, g)| (d, g.y, g.x));
+    candidates.sort_by_key(|&(d, g, _)| (d, g.y, g.x));
     let player = f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0);
-    for (steps, g) in candidates {
+    for (steps, g, first_step) in candidates {
         let theirs = walk_distances(st, g, radius + p(Param::hopeless_reach_turns).max(1) * 2, false);
         let first = (1..st.kills.nxt.max(0) as usize)
             .filter_map(|i| {
@@ -340,32 +372,25 @@ fn find_channel(st: &mut BorgState) -> Option<loc> {
             continue;
         }
         if horde_verdict(st, g).is_some_and(|v| !v.lost()) {
-            return Some(g);
+            return Some((g, first_step));
         }
     }
     None
 }
 
-/// One step along the walking path to `g`.
-fn step_toward(st: &mut BorgState, g: loc) -> bool {
-    let c = st.borg.c;
-    let back = walk_distances(st, g, p(Param::hopeless_channel_radius) * 2 + 2, false);
-    let Some(&here) = back.get(&(c.x, c.y)) else { return false };
-    let mut best: Option<(i32, u8)> = None;
-    for (dx, dy, key) in [(-1, 1, b'1'), (0, 1, b'2'), (1, 1, b'3'), (-1, 0, b'4'), (1, 0, b'6'), (-1, -1, b'7'), (0, -1, b'8'), (1, -1, b'9')] {
-        let n = loc { x: c.x + dx, y: c.y + dy };
-        if st.cave.grid(n.x, n.y).kill != 0 {
-            continue;
-        }
-        if let Some(&d) = back.get(&(n.x, n.y)) {
-            if d < here && best.is_none_or(|(bd, _)| d < bd) {
-                best = Some((d, key));
-            }
-        }
-    }
-    let Some((_, key)) = best else { return false };
-    borg_keypress(st, keycode_t::from(key));
-    true
+/// The key for a step (`dx`, `dy`).
+fn step_key(step: (i32, i32)) -> Option<u8> {
+    Some(match step {
+        (-1, 1) => b'1',
+        (0, 1) => b'2',
+        (1, 1) => b'3',
+        (-1, 0) => b'4',
+        (1, 0) => b'6',
+        (-1, -1) => b'7',
+        (0, -1) => b'8',
+        (1, -1) => b'9',
+        _ => return None,
+    })
 }
 
 fn teleport(st: &mut BorgState) -> bool {
@@ -426,12 +451,10 @@ pub(crate) fn think(st: &mut BorgState, pos_danger: i32) -> bool {
             return false;
         }
         if horde_lost && p(Param::hopeless_channel_radius) > 0 {
-            if let Some(g) = find_channel(st) {
-                if g == c {
-                    return false;
-                }
-                borg_note(st, &format!("# Hopeless fight: a channel at ({},{}) is reached first and won there: moving (#1678)", g.x, g.y));
-                if step_toward(st, g) {
+            if let Some((g, step)) = find_channel(st) {
+                if let Some(key) = step_key(step) {
+                    borg_note(st, &format!("# Hopeless fight: a channel at ({},{}) is reached first and won there: moving (#1678)", g.x, g.y));
+                    borg_keypress(st, keycode_t::from(key));
                     return true;
                 }
             }
@@ -527,13 +550,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_race_charges_each_full_kill_duration() {
-        // Review of #1679 at 076338e (P1): one and two turns to kill, one and
-        // ten HP a turn. Fastest first: 1 x 11 + 2 x 10 = 31 (the old loop
-        // charged 1 x 11 + (2 - 1) x 10 = 21).
-        assert_eq!(race_damage(&mut [(2.0, 10.0), (1.0, 1.0)]), 31.0);
+    fn the_race_charges_each_full_kill_duration_in_the_cheapest_order() {
+        // Reviews of #1679: one and two turns to kill, one and ten HP a turn.
+        // Each full kill duration is charged against everything still alive
+        // (076338e), and the hard hitter dies first (80acb80): 2 x 11 + 1 x 1
+        // = 23. Fastest first would take 1 x 11 + 2 x 10 = 31.
+        assert_eq!(race_damage(&mut [(1.0, 1.0), (2.0, 10.0)]), 23.0);
+        // At 27 HP, between the two orders, the race is won.
+        assert!(race_damage(&mut [(1.0, 1.0), (2.0, 10.0)]) < 27.0);
         assert_eq!(race_damage(&mut [(3.0, 4.0)]), 12.0);
+        assert_eq!(race_damage(&mut [(1.0, 0.0), (2.0, 5.0)]), 10.0, "a harmless attacker last");
         assert_eq!(race_damage(&mut []), 0.0);
+    }
+
+    #[test]
+    fn a_step_has_a_key_and_standing_still_has_none() {
+        assert_eq!(step_key((1, -1)), Some(b'9'));
+        assert_eq!(step_key((-1, 1)), Some(b'1'));
+        assert_eq!(step_key((0, 0)), None);
     }
 
     #[test]

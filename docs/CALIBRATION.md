@@ -3985,14 +3985,14 @@ and at each source location. The prefix `caution_` is part of every name.
 | `hopeless_archer_share_percent` | 10 | percent | 0–100 | `borg_hopeless.rs:194` |
 | `hopeless_min_attackers` | 3 | count | 1–100 | `borg_hopeless.rs:228` |
 | `hopeless_ccw_reserve` | 2 | count | 0–20 | `borg_hopeless.rs:243` |
-| `hopeless_race_trigger` | 1 | flag | 0–1 | `borg_hopeless.rs:424` |
-| `hopeless_channel_radius` | 6 | grids | 0–20 | `borg_hopeless.rs:313` |
-| `hopeless_channel_max_sides` | 2 | count | 1–8 | `borg_hopeless.rs:314` |
-| `hopeless_teleport_fail` | 40 | percent | 0–100 | `borg_hopeless.rs:372` |
+| `hopeless_race_trigger` | 1 | flag | 0–1 | `borg_hopeless.rs:449` |
+| `hopeless_channel_radius` | 6 | grids | 0–20 | `borg_hopeless.rs:345` |
+| `hopeless_channel_max_sides` | 2 | count | 1–8 | `borg_hopeless.rs:346` |
+| `hopeless_teleport_fail` | 40 | percent | 0–100 | `borg_hopeless.rs:397` |
 | `hopeless_cure_loss_percent` | 30 | percent | 0–100 | `borg_hopeless.rs:428` |
-| `hopeless_phase_surrounded` | 1 | flag | 0–1 | `borg_hopeless.rs:421` |
-| `hopeless_surrounded_adjacent` | 3 | count | 1–8 | `borg_hopeless.rs:422` |
-| `hopeless_mana_reserve` | 1 | flag | 0–1 | `borg_hopeless.rs:516` |
+| `hopeless_phase_surrounded` | 1 | flag | 0–1 | `borg_hopeless.rs:501` |
+| `hopeless_surrounded_adjacent` | 3 | count | 1–8 | `borg_hopeless.rs:502` |
+| `hopeless_mana_reserve` | 1 | flag | 0–1 | `borg_hopeless.rs:539` |
 | `hopeless_recall_overrides_forecast` | 1 | flag | 0–1 | `borg_hopeless.rs:443` |
 | `hopeless_unlatch_distance` | 10 | grids | 1–30 | `borg_hopeless.rs:444` |
 
