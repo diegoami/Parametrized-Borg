@@ -3764,6 +3764,17 @@ impl FloorObject<'_> {
         unsafe { (*self.0).pval }
     }
 
+    /// borg-reborn-rs (#1667, review of efb36e1): `obj->known->number`, the
+    /// copies the player last saw in the pile (obj-knowledge.c:object_see
+    /// copies `obj->number` on sight; a sensed object has none known yet).
+    pub fn known_number(self) -> Option<u8> {
+        // SAFETY: a live floor object; `known` is NULL or a live object.
+        unsafe {
+            let k = (*self.0).known;
+            (!k.is_null()).then(|| (*k).number)
+        }
+    }
+
     /// `obj->known != NULL`.
     pub fn has_known(self) -> bool {
         // SAFETY: a live floor object (plain field read).

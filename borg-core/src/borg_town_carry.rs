@@ -24,7 +24,7 @@
 //! pays less for the same load; a Strength gain raises `C` and moves the
 //! penalty's bands out.
 
-use crate::borg_headers::borg_trait_h::{BI_CARRY, BI_ISGORGED, BI_SPEED, BI_WEIGHT};
+use crate::borg_headers::borg_trait_h::{BI_CARRY, BI_CDEPTH, BI_ISGORGED, BI_SPEED, BI_WEIGHT};
 use crate::params::Param;
 use crate::state::BorgState;
 
@@ -185,6 +185,16 @@ impl Kit {
         self.carry.delta(self.limit, self.now(freed), self.now(freed) + weight.max(0))
     }
 
+    /// borg-reborn-rs (#1667, review of d399c88a): what a dungeon pickup of
+    /// `weight` makes the slowed drop free to shed: the load's speed cost
+    /// after it, less the cost the drop could already shed before it, which
+    /// is none while the load is within the slack (`slack_now`): leaving the
+    /// slack frees every point the load costs, not only a band it crosses.
+    pub(crate) fn pickup_cost(&self, weight: i64, slack_now: bool) -> i64 {
+        let after = self.carry.load(self.now(0) + weight.max(0), self.limit);
+        after - if slack_now { 0 } else { self.carry.load(self.now(0), self.limit) }
+    }
+
     /// Review of #1583 (P2): what taking on a piece of `weight` and wearing
     /// it costs, its unloaded speed and Strength change `wear` included
     /// ([`worn_effect`]); negative when wearing it regains speed.
@@ -207,6 +217,67 @@ impl Kit {
         }).collect()
     }
 
+    /// borg-reborn-rs (#1663): `best_cut` from the kit as it is, with the
+    /// reward counted at `percent` (`junk_slow_shed_percent` in the dungeon,
+    /// 100 in town): below 100 a cut must regain more than it loses by that
+    /// margin, so stock already paid for is kept through a modest slowdown.
+    /// `judge(copies)` is the cut's loss, or None when a reserve or guard
+    /// forbids it; a forbidden cut does not hide a smaller one that is
+    /// allowed (review of #1670, P2-3).
+    pub(crate) fn shed_cut(&self, each: i64, most: i32, percent: i64, mut judge: impl FnMut(i32) -> Option<i64>) -> Option<(i32, i64, i64)> {
+        let percent = percent.max(1);
+        self.cuts(0, each, most).into_iter()
+            .filter_map(|(copies, reward)| judge(copies).map(|loss| (copies, reward, loss.saturating_mul(100) / percent)))
+            .filter(|&(_, reward, loss)| reward > loss)
+            .max_by_key(|&(copies, reward, loss)| (reward - loss, -copies))
+    }
+
+    /// borg-reborn-rs (#1681, `junk_shed_group`): when no stack's cut reaches a
+    /// lower band alone, the copies of several stacks together. For each lower
+    /// band, the copies with the least loss per pound are taken one at a time
+    /// (a stack's copies in order, `losses[n]` the loss of its first `n`) until
+    /// their weight reaches the band; the group is worth it when the speed it
+    /// regains, counted at `percent`, exceeds its loss as `judge` prices it
+    /// (the copies together, or None when a reserve forbids the group). Of the
+    /// groups that pay, the one that earns most; its stacks in the order they
+    /// were first picked, so the first is the cheapest per pound. The town
+    /// planner's speed group (`borg_town_utility::speed_group`) does the same
+    /// over its kit.
+    pub(crate) fn group_cut(&self, stacks: &[GroupStack], percent: i64,
+        judge: impl Fn(&[(usize, i32)]) -> Option<i64>) -> Option<Vec<(usize, i32)>>
+    {
+        let now = self.now(0);
+        let lost = slowness(now, self.limit);
+        let percent = percent.max(1);
+        let mut best: Option<(i64, Vec<(usize, i32)>)> = None;
+        for band in (0..lost).rev() {
+            let need = weight_to_band(now, self.limit, band);
+            let mut taken = vec![0usize; stacks.len()];
+            let mut order: Vec<usize> = Vec::new();
+            let mut freed = 0i64;
+            while freed < need {
+                let step = |i: usize| stacks[i].losses[taken[i] + 1] - stacks[i].losses[taken[i]];
+                let next = (0..stacks.len()).filter(|&i| taken[i] + 1 < stacks[i].losses.len())
+                    .min_by(|&a, &b| (i128::from(step(a)) * i128::from(stacks[b].each.max(1)))
+                        .cmp(&(i128::from(step(b)) * i128::from(stacks[a].each.max(1)))).then(a.cmp(&b)));
+                let Some(i) = next else { break };
+                if taken[i] == 0 { order.push(i); }
+                taken[i] += 1;
+                freed += stacks[i].each.max(1);
+            }
+            // No band lower than this one can be reached either.
+            if freed < need { break; }
+            let group: Vec<(usize, i32)> = order.iter()
+                .map(|&i| (stacks[i].id, i32::try_from(taken[i]).unwrap_or(i32::MAX))).collect();
+            let Some(loss) = judge(&group) else { continue };
+            let (reward, loss) = (self.reward(0, freed), loss.saturating_mul(100) / percent);
+            if reward > loss && best.as_ref().is_none_or(|(net, _)| reward - loss > *net) {
+                best = Some((reward - loss, group));
+            }
+        }
+        best.map(|(_, group)| group)
+    }
+
     /// Of the cuts, the one that earns most over what it loses
     /// (`loss(copies)`), if any earns more: (copies, reward, loss).
     pub(crate) fn best_cut(&self, freed: i64, each: i64, most: i32, loss: impl Fn(i32) -> i64) -> Option<(i32, i64, i64)> {
@@ -215,6 +286,17 @@ impl Kit {
             .filter(|&(_, reward, loss)| reward > loss)
             .max_by_key(|&(copies, reward, loss)| (reward - loss, -copies))
     }
+}
+
+/// borg-reborn-rs (#1681): one stack a group cut may take copies of: its
+/// `id` (a pack slot), the weight of one copy, and `losses[n]`, the loss of its
+/// first `n` copies on the supply curves (`losses[0]` is 0; the length is the
+/// most copies plus one).
+#[derive(Clone, Debug)]
+pub(crate) struct GroupStack {
+    pub(crate) id: usize,
+    pub(crate) each: i64,
+    pub(crate) losses: Vec<i64>,
 }
 
 /// The live kit: the carry cost at the trip weight the planner uses
@@ -226,20 +308,99 @@ pub(crate) fn live(st: &BorgState) -> Option<Kit> {
         * crate::borg_town_utility::Journey::of(st).exposure().max(UNIT);
     Carry::of(st, trip_weight).map(|carry| Kit {
         carry,
-        weight: i64::from(st.borg.tr(BI_WEIGHT)),
+        weight: priced_weight(st),
         limit: i64::from(st.borg.tr(BI_CARRY)),
     })
 }
 
+/// borg-reborn-rs (#1667): the weight the carry cost prices, in tenths of a
+/// pound: in town the load plus `town_carry_loot_room` percent of a speed
+/// band (a tenth of the weight limit), so the town buys, takes from the Home
+/// and keeps with room left below the next band for what the trip picks up;
+/// elsewhere the load as it is. The Priest of #1663 left town with 107.9 lb
+/// against a band edge at 108.0: any pickup crossed it, and two flasks of
+/// oil went for a fifth torch.
+pub(crate) fn priced_weight(st: &BorgState) -> i64 {
+    room_weight(i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)),
+        st.borg.tr(BI_CDEPTH) == 0, param(Param::town_carry_loot_room))
+}
+
+/// `priced_weight` for a `weight` and weight limit `carry`: in town plus
+/// `room` percent of a band.
+pub(crate) fn room_weight(weight: i64, carry: i64, town: bool, room: i32) -> i64 {
+    if town { weight + carry.max(0) / 10 * i64::from(room.max(0)) / 100 } else { weight }
+}
+
+/// borg-reborn-rs (#1667, owner: "if I leave the town carrying 100 lb I would
+/// be allowed to shed weight in the dungeon when I reach 140 lb"): the
+/// dungeon's priced shed and pickups let the load grow `junk_slow_shed_slack`
+/// percent past the load it left town with (`borg_town_live::trip_weight`)
+/// before a speed point it costs is priced: true while the load plus `extra`
+/// stays within that. Always false in town, with no departure saved, the
+/// slack at 0, or the priced shed off.
+pub(crate) fn within_slack(st: &BorgState, extra: i64) -> bool {
+    if st.borg.tr(BI_CDEPTH) == 0 || param(Param::junk_slow_shed_percent) <= 0 { return false; }
+    let weight = i64::from(st.borg.tr(BI_WEIGHT)) + extra.max(0);
+    let left = crate::borg_town_live::trip_weight(st);
+    // Owner, 2026-12-01 (the Gnome Mage of #1677 at Slow (-3) with 129 lb
+    // under a 150 lb limit): the slack in speed points, not in a percent of
+    // the load, when junk_slow_shed_slack_points is 0 or more.
+    let points = crate::borg_junk::shed_slack_points();
+    if points >= 0 {
+        return tolerated_points(weight, i64::from(st.borg.tr(BI_CARRY)), crate::borg_town_live::trip_penalty(st), points);
+    }
+    tolerated(weight, left, crate::borg_junk::shed_slack())
+}
+
+/// `within_slack` in speed points: the live load `weight` under the live
+/// weight limit `carry` costs at most `points` more speed points
+/// (`slowness`) than the load cost at departure (`departed`, saved with the
+/// limit of that moment: review of #1682 at `f4d171b`, a later Strength
+/// change does not rewrite it).
+pub(crate) fn tolerated_points(weight: i64, carry: i64, departed: Option<i32>, points: i32) -> bool {
+    let Some(departed) = departed else { return false };
+    slowness(weight, carry) <= departed.saturating_add(points.max(0))
+}
+
+/// `within_slack` for a load `weight`, the departure's load `left` and the
+/// slack in percent of it.
+pub(crate) fn tolerated(weight: i64, left: Option<i64>, slack: i32) -> bool {
+    let Some(left) = left else { return false };
+    slack > 0 && weight <= left + left.max(0) * i64::from(slack) / 100
+}
+
+/// borg-reborn-rs (#1664): the live weight and weight limit, priced at the
+/// carry cost of the last departure from town (`borg_town_live::trip_carry`:
+/// its unit, growth and pivot, and the unloaded speed and Strength it was
+/// priced with). So the dungeon, and the next town's arrival cleanup, shed
+/// weight at the price the purchases paid: not at one recomputed from the
+/// journey as it looks after it (depth, forecast, character level), nor
+/// with a speed item found since moving where the points are lost, and
+/// `town_carry_speed_percent` cannot move the dungeon's price apart from the
+/// town's. A Strength drain still counts, through the live weight limit.
+/// With no departure saved (a game loaded in the dungeon), `live`. #1663
+/// reads it in the dungeon (`borg_junk::supply_surplus`).
+pub(crate) fn trip_kit(st: &BorgState) -> Option<Kit> {
+    live(st).map(|kit| priced(kit, crate::borg_town_live::trip_carry(st)))
+}
+
+/// `kit` priced at the departure's `carry`, when one was saved.
+fn priced(kit: Kit, carry: Option<Carry>) -> Kit {
+    Kit { carry: carry.unwrap_or(kit.carry), ..kit }
+}
+
 /// The speed points the load costs now (the engine's penalty).
+/// borg-reborn-rs (#1667): at the priced weight (`priced_weight`), and 0
+/// in the dungeon while the load is within the slack (`within_slack`).
 pub(crate) fn slowed(st: &BorgState) -> i32 {
-    slowness(i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)))
+    if within_slack(st, 0) { return 0; }
+    slowness(priced_weight(st), i64::from(st.borg.tr(BI_CARRY)))
 }
 
 /// The weight a town trim sheds with the carry cost on: what regains the next
 /// speed point while the load costs one, else nothing.
 pub(crate) fn trim_shortfall(st: &BorgState) -> i64 {
-    let (weight, carry) = (i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)));
+    let (weight, carry) = (priced_weight(st), i64::from(st.borg.tr(BI_CARRY)));
     let lost = slowness(weight, carry);
     if lost <= 0 { 0 } else { weight_to_band(weight, carry, lost - 1) }
 }
@@ -337,6 +498,57 @@ mod tests {
 
     fn carry() -> Carry { Carry { unit: 100, growth: 200, pivot: 110, top: 112, strength: 0, strength_add: 0 } }
 
+    /// #1667: the Priest of #1663 left town at 107.9 lb against a band edge
+    /// at 108.0 (C = 180.0 lb): at 50 the town prices it 9 lb heavier, past
+    /// the edge. At a slack of 40 the dungeon tolerates up to 151.0 lb
+    /// (107.9 x 1.4) before it sheds: two bands past the departure's.
+    #[test]
+    fn the_town_keeps_room_and_the_dungeon_slack() {
+        let (w, c) = (1079, 1800);
+        assert_eq!(slowness(w, c), 0);
+        assert_eq!(slowness(room_weight(w, c, true, 50), c), 1);
+        assert_eq!(room_weight(w, c, false, 50), w, "no room in the dungeon");
+        assert!(tolerated(1510, Some(w), 40));
+        assert!(!tolerated(1511, Some(w), 40));
+        assert!(!tolerated(w, Some(w), 0), "0: off");
+        assert!(!tolerated(w, None, 40), "no departure saved");
+    }
+
+    /// Review of d399c88a (P2): 100 lb at departure, 40 percent slack, a
+    /// 180 lb limit: 139.9 to 140.1 lb crosses no band (126 to 144) but
+    /// leaves the slack, and the next cleanup may shed both points the load
+    /// costs; within the slack and past it, the band crossed as before.
+    #[test]
+    fn a_pickup_that_leaves_the_slack_pays_for_the_whole_load() {
+        let kit = Kit { carry: carry(), weight: 1399, limit: 1800 };
+        assert!(tolerated(1399, Some(1000), 40) && !tolerated(1401, Some(1000), 40));
+        // Owner, 2026-12-01: in speed points. A 150 lb limit (1500): bands
+        // from 750, each 150 wide. Leaving at 860 (0 points), one point is
+        // tolerated up to 1049, the second band (1050) is not.
+        let left = |w| Some(slowness(w, 1500));
+        assert!(tolerated_points(1049, 1500, left(860), 1));
+        assert!(!tolerated_points(1050, 1500, left(860), 1));
+        assert!(tolerated_points(899, 1500, left(860), 0) && !tolerated_points(900, 1500, left(860), 0));
+        assert!(!tolerated_points(860, 1500, None, 1), "no departure saved");
+        // The #1677 Mage's 1290 is three points: tolerated only from a
+        // departure at two points or more with one point of slack.
+        assert!(!tolerated_points(1290, 1500, left(1040), 1) && tolerated_points(1290, 1500, left(1050), 1));
+        // Review of #1682 at f4d171b: Strength drain mid-trip. Leaving at
+        // 1050 under 1500 costs two points. The limit falls to 1200: the same
+        // 1050 is now three points (one past the departure: tolerated), and
+        // 1200 is five, not the four a departure re-read at 1200 would allow.
+        assert_eq!(left(1050), Some(2));
+        assert_eq!(slowness(1050, 1200), 3);
+        assert!(tolerated_points(1050, 1200, left(1050), 1));
+        assert_eq!(slowness(1140, 1200), 4);
+        assert!(!tolerated_points(1140, 1200, left(1050), 1), "four points: past the departure's two plus one");
+        assert_eq!(kit.added(0, 2), 0, "the same band");
+        assert_eq!(kit.pickup_cost(2, true), kit.carry.load(1401, 1800));
+        assert!(kit.pickup_cost(2, true) > 0);
+        assert_eq!(kit.pickup_cost(2, false), 0, "past the slack: only a band crossed costs");
+        assert_eq!(kit.pickup_cost(50, false), kit.added(0, 50));
+    }
+
     /// player-calcs.c:2222-2229: nothing up to C/2 + C/10 - 1, one point from
     /// C/2 + C/10, one more each further tenth.
     #[test]
@@ -431,6 +643,118 @@ mod tests {
         // With the Strength unknown the kit's own limit stands.
         let unknown = Load { carry: Carry { top: 110, ..carry() }, ..load };
         assert_eq!(unknown.cost(240, [(0, 1), (1, 1)].into_iter()), unknown.carry.load(1850, 2800));
+    }
+
+    /// #1664: the departure's carry cost replaces the live one whole: a
+    /// changed journey or unloaded speed below ground leaves the reward for
+    /// the same shed as it was; the weight and the limit stay live.
+    #[test]
+    fn the_trip_price_is_the_departures() {
+        let kit = |carry| Kit { carry, weight: 840, limit: 1200 };
+        let town = kit(Carry { top: 110, ..carry() });
+        // Deeper the unit doubles; a speed item found lifts the unloaded
+        // speed to 111, which alone would halve the first point's price
+        // (pivot 110, growth 200).
+        let below = Kit { weight: 850, ..kit(Carry { unit: 200, top: 111, ..carry() }) };
+        let faster = Kit { carry: Carry { top: 111, ..town.carry }, ..town };
+        assert_eq!(faster.reward(0, 1), town.reward(0, 1) / 2, "the live speed would halve it");
+        let trip = priced(below, Some(town.carry));
+        assert_eq!(trip.carry, town.carry);
+        assert_eq!((trip.weight, trip.limit), (below.weight, below.limit), "weight and limit stay live");
+        assert_eq!(priced(faster, Some(town.carry)).reward(0, 1), town.reward(0, 1));
+        // Nothing saved: the live kit as it is.
+        assert_eq!(priced(below, None).carry, below.carry);
+    }
+
+    /// #1663: an oil curve like the Priest's (150 x the trip, half its value
+    /// at 10 flasks; each flask 1 lb) at a speed point worth 500.
+    fn oil(n: i32) -> i64 { 15_000 * i64::from(n.max(0)) / i64::from(n.max(0) + 10) }
+
+    /// #1663: the guarantee the dungeon's shedding rests on. A count the
+    /// town would choose (the most value less carry cost, any band) is not
+    /// shed at 100: removing any copies loses at least what they regain.
+    #[test]
+    fn what_the_town_buys_the_dungeon_keeps() {
+        let carry = Carry { unit: 500, top: 111, ..carry() };
+        let (base, limit) = (650, 1200);
+        for top in [109, 110, 111, 115] {
+            let carry = Carry { top, ..carry };
+            let objective = |n: i32| oil(n) - carry.load(base + 10 * i64::from(n), limit);
+            let chosen = (0..=80).max_by_key(|&n| (objective(n), n)).unwrap();
+            let kit = Kit { carry, weight: base + 10 * i64::from(chosen), limit };
+            assert!(slowness(kit.weight, limit) > 0, "top {top}: the town bought into a slow band ({chosen} flasks)");
+            assert_eq!(kit.shed_cut(10, chosen, 100, |r| Some(oil(chosen) - oil(chosen - r))), None,
+                "top {top}: {chosen} flasks bought, none shed");
+        }
+    }
+
+    /// #1663: at a fixed carry curve, the percent alone moves the shedding,
+    /// and in one direction: a cut taken at a percent is taken at any higher.
+    #[test]
+    fn the_shed_percent_moves_shedding_one_way() {
+        // 16 flasks, 11 tenths into the first band: two flasks regain it.
+        let kit = Kit { carry: Carry { unit: 500, top: 111, ..carry() }, weight: 730, limit: 1200 };
+        let loss = |r: i32| oil(16) - oil(16 - r);
+        assert_eq!(kit.cuts(0, 10, 8), vec![(2, 500)]);
+        assert!(loss(2) < 500, "two flasks are worth {} against the point's 500", loss(2));
+        let shed = |percent| kit.shed_cut(10, 8, percent, |r| Some(loss(r))).map(|(copies, _, _)| copies);
+        assert_eq!(shed(100), Some(2), "at 100 the point is worth more than the flasks");
+        assert_eq!(shed(50), None, "at 50 they stay");
+        let taken: Vec<bool> = [1, 25, 50, 75, 90, 95, 100, 150, 400].iter().map(|&p| shed(p).is_some()).collect();
+        assert!(taken.windows(2).all(|w| w[0] <= w[1]), "{taken:?}");
+        // A heavy overload is still relieved at 50: two points below the
+        // pivot regain more than the copies past them lose.
+        let heavy = Kit { carry: Carry { unit: 500, top: 110, ..carry() }, weight: 900, limit: 1200 };
+        let heavy_loss = |r: i32| oil(30) - oil(30 - r);
+        assert!(heavy.shed_cut(10, 30, 50, |r| Some(heavy_loss(r))).is_some());
+    }
+
+    /// Review of #1670 (P2-3): a cut a reserve forbids does not hide a
+    /// smaller one it allows.
+    #[test]
+    fn a_forbidden_cut_leaves_the_smaller_one() {
+        // 970 tenths at 1200: three points lost; 2, 14 and 26 flasks regain
+        // one, two and three of them.
+        let kit = Kit { carry: Carry { unit: 500, top: 110, ..carry() }, weight: 970, limit: 1200 };
+        assert_eq!(kit.cuts(0, 10, 40).into_iter().map(|c| c.0).collect::<Vec<_>>(), vec![2, 14, 26]);
+        let loss = |r: i32| oil(40) - oil(40 - r);
+        let free = kit.shed_cut(10, 40, 100, |r| Some(loss(r)));
+        assert_eq!(free.map(|(copies, _, _)| copies), Some(14), "{free:?}");
+        // A reserve that lets at most ten go: the two-flask cut, not nothing.
+        let capped = kit.shed_cut(10, 40, 100, |r| (r <= 10).then(|| loss(r)));
+        assert_eq!(capped.map(|(copies, _, _)| copies), Some(2), "{capped:?}");
+    }
+
+    /// #1681: three light stacks, none of which reaches the band alone (40,
+    /// 50 and 90 tenths against 101), together regain the point. The cheapest
+    /// per pound are taken first, and the first picked stack goes first.
+    #[test]
+    fn light_stacks_reach_a_band_together() {
+        // 1000 tenths at 1500: one point lost; 101 tenths regain it.
+        let kit = Kit { carry: Carry { unit: 100, top: 110, ..carry() }, weight: 1000, limit: 1500 };
+        assert_eq!(weight_to_band(1000, 1500, 0), 101);
+        let stack = |id, each, n: i64, per: i64| GroupStack { id, each, losses: (0..=n).map(|k| k * per).collect() };
+        let stacks = [stack(3, 30, 3, 10), stack(1, 5, 8, 1), stack(2, 10, 5, 2)];
+        for s in &stacks {
+            let most = i32::try_from(s.losses.len() - 1).unwrap();
+            assert!(kit.cuts(0, s.each, most).is_empty(), "stack {} alone reaches no band", s.id);
+        }
+        let joint = |g: &[(usize, i32)]| Some(g.iter().map(|&(id, n)| {
+            let s = stacks.iter().find(|s| s.id == id).unwrap();
+            s.losses[usize::try_from(n).unwrap()]
+        }).sum::<i64>());
+        // 8 x 5 and 5 x 10 (0.2 a tenth) first, then one of the heavy stack:
+        // 120 tenths for a loss of 28, against a point worth 100.
+        assert_eq!(kit.group_cut(&stacks, 100, joint), Some(vec![(1, 8), (2, 5), (3, 1)]));
+        // At 10 percent the loss counts ten times: 280 > 100, nothing.
+        assert_eq!(kit.group_cut(&stacks, 10, joint), None);
+        // A reserve that forbids the group: nothing.
+        assert_eq!(kit.group_cut(&stacks, 100, |_| None), None);
+        // Not enough weight in all of them: nothing.
+        assert_eq!(kit.group_cut(&stacks[1..], 100, joint), None);
+        // Unloaded: nothing to regain.
+        let light = Kit { weight: 800, ..kit };
+        assert_eq!(light.group_cut(&stacks, 100, joint), None);
     }
 
     #[test]

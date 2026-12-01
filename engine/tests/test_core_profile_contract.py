@@ -162,7 +162,10 @@ class CoreProfileContractTest(unittest.TestCase):
         receipt = json.loads((out / 'settings-resolved.json').read_text())
         self.assertEqual(receipt['schema'], 'borg-settings-resolved@1')
         self.assertEqual((receipt['class_index'], receipt['class_name']), (0, 'warrior'))
+        # The legacy per-class name set above reaches the Warrior's effective settings.
         self.assertEqual(receipt['effective_settings']['town_phase_reserve'], 3)
+        # #1606: a shipped class value (the Warrior's Phase Door knee).
+        self.assertEqual(receipt['effective_settings']['town_staple_phase'], 10)
         self.assertNotIn('attack_preference_spell_permille', receipt['effective_settings'])
         self.assertTrue((out / 'trace-core.jsonl').stat().st_size)
         self.assertEqual(record['binary_sha256'], self.binary_sha)

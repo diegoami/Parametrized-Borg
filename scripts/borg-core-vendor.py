@@ -41,6 +41,7 @@ OURS = {'PIN', 'src/config_file.rs', 'src/params.rs', 'src/core_trace.rs', 'src/
 OURS.add('src/borg_spare_gear.rs')
 OURS.update({'src/borg_town_home_budget.rs', 'src/borg_town_gate_reserve.rs'})  # #1435, #1417
 OURS.add('src/borg_town_carry.rs')  # #1577
+OURS.add('src/borg_town_quiver.rs')  # #1652
 # borg-rs files that carry our changes (marked `borg-reborn-rs (#2xx)`, or
 # the package rename and lints table in Cargo.toml).
 HOOKED = {
@@ -50,7 +51,7 @@ HOOKED = {
     'src/borg_item_wear.rs', 'src/borg_store_buy.rs',  # #1235: torch wear ties use remaining fuel; #1361: wear_digger_keeps_weapon; #1505: wear_ranked_power_check
     'src/borg_item_decurse.rs', 'src/borg_item_analyze.rs',  # #830: can_decurse and borg_object_value_known are shared with the cursed-equipment module; the swap decurse reads a scroll only for an item worth its price
     'src/borg_think_store.rs', 'src/borg_home_power.rs',  # #433 inventory parameters
-    'src/borg_reincarnate.rs',  # #447: refresh plan cap after reincarnation
+    'src/borg_reincarnate.rs',  # #447: refresh plan cap after reincarnation; #1664: no carry price from the dead character
     'src/borg_trip.rs',  # #795: trace the live trip preparedness check
     'src/borg_prepared.rs',  # #447: independent plan cap
     'src/borg_headers/borg_h.rs', 'src/borg_town_solve.rs',  # #810: Black Market reserve
@@ -71,8 +72,9 @@ HOOKED = {
     'src/borg_flow_kill.rs',  # #503: no breeder scary level without an easy escape; melee classes hunt breeders; named scary monsters behind a flag
     'src/borg_flow_stairs.rs',  # #557: no flight down a staircase while rising
     'src/borg_flow_misc.rs',  # #597: the twitch refuses lava
-    'src/borg_update.rs',  # #503: door-opened scare behind caution_scary_named_monsters; #929: a miss in view is not a wall
+    'src/borg_update.rs',  # #503: door-opened scare behind caution_scary_named_monsters; #929: a miss in view is not a wall; #1664: the depth for the carry price on leaving town
     'src/borg_store_sell.rs',  # #470: historical chooser sells one of each unaware kind
+    'src/borg_town_packing.rs',  # #1652: extra quiver allocations at the class's percent (Packing::extra, slots_for_units)
     'src/borg_town_live.rs',  # #507: a planned purchase asks for its copies
     'src/borg.rs',  # #530: scary goals and stand flags. #1213: removed potion-testing state. #1235: remember planned torch radius.
     'src/borg_store_buy.rs',  # #507: types the purchase quantity, logs the copies bought

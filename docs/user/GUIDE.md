@@ -1,12 +1,9 @@
 # Play guide
 
-*Layer 1 of the documentation (#817): for people who want to watch the
-Borg or play with it, without reading code. It describes `track-p`, the
-branch where the work happens, which reaches `main` at each reviewed
-milestone. The online copy is
-<https://github.com/diegoami/borg-reborn-rs/blob/main/docs/user/GUIDE.md>.
-To help with the project, read the
-[contributor guide](../contributing/README.md) instead.*
+This guide covers playing PBorg from the `track-p` branch. A release
+package identifies its build in `RELEASE.txt` and includes its own
+`PLAYING.txt`. For building tests or investigating a run, see the
+[contributor guide](../contributing/README.md).
 
 - [1. Install](#1-install)
 - [2. Watch the Borg play](#2-watch-the-borg-play)
@@ -19,10 +16,18 @@ To help with the project, read the
 
 ## 1. Install
 
-The [README](../../README.md) gives the two ways: a **release package**, or
-a **build from source**. This section adds the details.
+The [README](../../README.md) has the Linux and Windows source build commands.
+Use the package instructions below for a package built from this branch.
 
 ### From a package
+
+Download the archive for your system and its accompanying `SHA256SUMS.txt`.
+On Linux, run `sha256sum -c --ignore-missing SHA256SUMS.txt` in the
+download folder and check that your archive is marked OK. On Windows,
+use `Get-FileHash .\PACKAGE.zip -Algorithm SHA256` in PowerShell, replacing
+`PACKAGE.zip` with the downloaded filename, and compare the hash with its
+entry in `SHA256SUMS.txt`. On macOS, if the release includes an arm64 build,
+use `shasum -a 256 PACKAGE.tar.gz` and compare the hash.
 
 Unpack it anywhere you can write. Start the game from its own folder,
 because the game looks for `lib/` there:
@@ -31,6 +36,9 @@ because the game looks for `lib/` there:
 | --- | --- | --- |
 | Linux x86_64 | `./angband` opens a window when there is a display. `./angband -mgcu` plays in the terminal. | glibc 2.39 or newer (Ubuntu 24.04, Debian 13), `libssl3t64`, `libncursesw6`, `libx11-6`, and `xfonts-base` for the window |
 | Windows 10/11 | double-click `angband.exe`. It plays in a console window of at least 80x24. | nothing else. Windows may warn that the program is not signed: *More info*, then *Run anyway*. |
+
+The optional macOS package runs in a terminal on Apple silicon with macOS
+14 or newer. Start it with `./angband` from the unpacked folder.
 
 In the package folder:
 
@@ -49,7 +57,7 @@ The commands below were checked on Ubuntu.
 
 | You need | Why | Debian/Ubuntu package |
 | --- | --- | --- |
-| git, Python 3, CMake, a C compiler | the build | `git python3 cmake build-essential` |
+| Git, Python 3, CMake, patch and GCC | the build | `git python3 cmake patch build-essential` |
 | Rust (stable, with cargo) | the Borg | from [rustup](https://rustup.rs/) |
 | OpenSSL's crypto library | the game links it | `libssl-dev` |
 | X11 headers and fonts, a display | the game's window | `libx11-dev xfonts-base` |
@@ -195,7 +203,7 @@ setting at its compiled value, add `borg_profile_base: none`.
 | how deep it goes | `borg_no_deeper: N`: it does not choose to go down to level N or deeper, and heads up when it is there. Lower it for a more careful Borg. |
 | whether it takes risks | `borg_plays_risky` (shipped `false`). With `true` it dives regardless of its level and stays in fights instead of teleporting: faster, and more deaths. |
 | how fast it plays on screen | `borg_delay_factor` (0 is the fastest) |
-| a new character when it dies | `borg_respawn_race`, `borg_respawn_class`, `borg_respawn_winners` (-1 is random) |
+| birth choices on respawn | `borg_respawn_race` and `borg_respawn_class` (-1 selects randomly). `borg_respawn_winners` is a separate true/false setting for winners |
 | a named threshold: when to heal, flee, buy, rest, ... | its `borg_param_<name>` key. [docs/CALIBRATION.md](../CALIBRATION.md) lists every one, with its unit, range and what it reaches. |
 | one class only | a key with the class after a double underscore: `borg_param_<name>__mage: value` |
 | the monsters that make a level "scary" | [`harness/scary_monsters.txt`](../../harness/scary_monsters.txt) (format in its header), chosen by `borg_scary_list` |
@@ -302,11 +310,11 @@ recorded game that went wrong.
 
 ## 7. When it dies, and how it is measured
 
-- **Deaths.** When a headless game dies, its death is filed as a dossier
+- **Deaths.** When an ordinary headless game ends in a natural death, the harness files a dossier
   in [borg-cemetery](https://github.com/diegoami/borg-cemetery). A dossier
   holds the settings, the keys and the last decisions, so the death can be
   replayed exactly. The Cemetery also keeps the investigations of deaths,
-  and saved scenarios to try a Borg on. Watched games are not filed.
+  and saved scenarios to try a Borg on. Watched games and synthetic depth starts skip automatic filing.
 - **Measurement.** A few games say little, because the same Borg lives in
   one game and dies in the next. Whether the Borg plays better is decided by
   [borg-zoo](https://diegoami.github.io/borg-zoo/). It plays the same frozen

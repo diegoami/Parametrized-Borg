@@ -1343,6 +1343,45 @@ fn oil_supply(quantity: i64, fuel_bottles: i64, damage: i64, fuel: i64) -> Vec<(
     out
 }
 
+/// borg-reborn-rs (reviews of #1670): one carried oil stack, as
+/// `oil_removed` reads it: its pack slot, its copies, the fuel a bottle
+/// holds, and its per-copy supply rows (`oil_supply`'s average).
+struct OilStack {
+    slot: usize,
+    quantity: i64,
+    fuel: i64,
+    rows: Vec<(usize, i64)>,
+}
+
+/// borg-reborn-rs (reviews of #1670): the units `copies` bottles of
+/// `stacks[at]` take when they leave. Whole bottles go to the lantern's fuel
+/// before throwing, over all the oil carried (`oil_supply`'s allocation),
+/// and the fuel is allocated again after the drop: with `F` fuel bottles of
+/// `Q` carried, `F` stays while `Q - copies >= F`, so the bottles cost
+/// throwing first, from any stack, and fuel only past every throwing bottle.
+/// A stack's fuel bottles are its light units over one bottle's fuel; a fuel
+/// bottle carries only light, a throwing bottle only the other rows.
+fn oil_removed(stacks: &[OilStack], at: usize, copies: i64) -> Vec<(usize, i64)> {
+    let fuel_bottles = |o: &OilStack| {
+        let light = o.rows.iter().find(|&&(cap, _)| cap == LIGHT).map_or(0, |&(_, per)| per);
+        let per_bottle = o.fuel.max(0) * UNIT;
+        if per_bottle > 0 { ((light * o.quantity.max(1) + per_bottle / 2) / per_bottle).clamp(0, o.quantity.max(0)) } else { 0 }
+    };
+    let held: i64 = stacks.iter().map(|o| o.quantity.max(0)).sum();
+    let fuel: i64 = stacks.iter().map(fuel_bottles).sum();
+    let n = copies.clamp(0, stacks[at].quantity.max(0));
+    let burnt = fuel - fuel.min(held - n);
+    let thrown = n - burnt;
+    // One throwing bottle's rows, from a stack that has throwing bottles.
+    let throwing = stacks.iter().find_map(|o| {
+        let t = o.quantity - fuel_bottles(o);
+        (t > 0).then(|| o.rows.iter().filter(|r| r.0 != LIGHT).map(|&(cap, per)| (cap, per * o.quantity / t)).collect::<Vec<_>>())
+    }).unwrap_or_default();
+    let mut out: Vec<(usize, i64)> = throwing.into_iter().map(|(cap, per)| (cap, per * thrown)).collect();
+    if burnt > 0 { out.push((LIGHT, burnt * stacks[at].fuel.max(0) * UNIT)); }
+    out
+}
+
 // Called only after native launcher compatibility and curse checks. Each
 // arrow contributes both damage and one reliable shot, separate objectives.
 fn missile_supply(class: i32, damage: i64) -> Vec<(usize, i64)> {
@@ -1447,8 +1486,9 @@ const LIFTED: &[(u32, &str, Param)] = &[
     (TV_SCROLL, "Dispel Undead", Param::attack_dispel_undead_scroll),
 ];
 
-/// `LIFTED`'s kind (`tval`, `sval`) has its switch on.
-fn lifted(tval: u32, sval: i32) -> bool {
+/// `LIFTED`'s kind (`tval`, `sval`) has its switch on. The junk policy does
+/// not discard such a kind as harmful (#1656).
+pub(crate) fn lifted(tval: u32, sval: i32) -> bool {
     use std::sync::OnceLock;
     static KINDS: OnceLock<Vec<(u32, i32, Param)>> = OnceLock::new();
     KINDS.get_or_init(|| LIFTED.iter()
@@ -1827,6 +1867,13 @@ fn restore_life_supply(item: &borg_item, sval: i32, reserve: i64, scope: i64, go
         .then_some((RESTORE_LIFE_RESERVE, UNIT))
 }
 
+/// borg-reborn-rs (#1655): the weight of the one-digger DIG row: what the
+/// first digger was worth on the earlier curve (`coverage` of one unit with a
+/// positive demand), so only the copies past the first lose their value.
+fn digger_row_weight(ordinary: i64, support_demand: i64) -> i64 {
+    coverage(&[DIG as i64, ordinary, support_demand.max(1), 0, 0], UNIT)
+}
+
 fn initial_curves(
     previous_count: usize, ordinary: i64, demand: i64, drained: bool, reserve: i64, restore_weight: i64,
 ) -> Vec<[i64; 5]> {
@@ -1895,6 +1942,69 @@ impl Model {
             units > 0 && self.exploration_target(cap)
                 .is_some_and(|target| self.curves[cap][3] - units < target)
         })
+    }
+
+    /// borg-reborn-rs (reviews of #1670): the units `copies` copies of a
+    /// pack slot take with them when they leave. A held oil stack's rows are
+    /// an average over the stack (`oil_supply`), and the lantern's fuel is
+    /// allocated over all the oil carried, in pack order; after a drop the
+    /// next inventory pass allocates it again. So the copies that leave cost
+    /// throwing bottles, from any carried oil stack, before they cost fuel
+    /// (`oil_removed`). Any other slot: `units`.
+    pub(crate) fn removed_units(&self, st: &BorgState, slot: usize, copies: i64) -> Vec<(usize, i64)> {
+        let is_oil = |item: &crate::borg_headers::borg_item_h::borg_item| item.iqty > 0
+            && u32::from(item.tval) == TV_FLASK && i32::from(item.sval) == st.item_val.sv_flask_oil;
+        if is_oil(&st.items.items[slot]) {
+            // The pack and the quiver, in item order, as the allocation counts.
+            let (pack, quiver) = (crate::borg_item::inven_wield() as usize, crate::borg_item::quiver_start() as usize..crate::borg_item::quiver_end() as usize);
+            let stacks: Vec<OilStack> = (0..pack).chain(quiver).filter(|&i| i < st.items.items.len()).filter_map(|i| {
+                let item = &st.items.items[i];
+                let rows = self.units(PACK, i as i64, 1);
+                (is_oil(item) && !rows.is_empty())
+                    .then(|| OilStack { slot: i, quantity: i64::from(item.iqty), fuel: i64::from(item.pval), rows })
+            }).collect();
+            if let Some(index) = stacks.iter().position(|o| o.slot == slot) {
+                return oil_removed(&stacks, index, copies);
+            }
+        }
+        self.units(PACK, slot as i64, copies)
+    }
+
+    /// borg-reborn-rs (review of #1670): `removal_loss_of` for one slot, the
+    /// copies leaving as `removed_units` takes them.
+    pub(crate) fn removed_loss(&self, st: &BorgState, slot: usize, copies: i64) -> i64 {
+        let units: Vec<_> = self.removed_units(st, slot, copies).into_iter().map(|(cap, n)| (cap, -n)).collect();
+        if units.is_empty() { return 0; }
+        (-self.gain(&units)).max(0)
+    }
+
+    /// borg-reborn-rs (review of #1670): `keeps_exploration_supply`, the
+    /// copies leaving as `removed_units` takes them.
+    pub(crate) fn removed_breaks_exploration(&self, st: &BorgState, slot: usize, copies: i64) -> bool {
+        copies > 0 && self.removed_units(st, slot, copies).into_iter().any(|(cap, units)| {
+            units > 0 && self.exploration_target(cap)
+                .is_some_and(|target| self.curves[cap][3] - units < target)
+        })
+    }
+
+    /// borg-reborn-rs (#1652): `keeps_exploration_supply` for several stacks
+    /// removed together: `(slot, copies)`, their units summed per supply.
+    pub(crate) fn keeps_exploration_supplies(&self, removed: &[(usize, i64)]) -> bool {
+        let mut sum = BTreeMap::<usize, i64>::new();
+        for &(slot, copies) in removed {
+            for (cap, units) in self.units(PACK, slot as i64, copies.max(0)) { *sum.entry(cap).or_default() += units; }
+        }
+        sum.into_iter().any(|(cap, units)| units > 0 && self.exploration_target(cap)
+            .is_some_and(|target| self.curves[cap][3] - units < target))
+    }
+
+    /// borg-reborn-rs (#1652): what removing these `(slot, copies)` together
+    /// costs on the supply curves, never below zero.
+    pub(crate) fn removal_loss_of(&self, removed: &[(usize, i64)]) -> i64 {
+        let units: Vec<_> = removed.iter().flat_map(|&(slot, copies)| self.units(PACK, slot as i64, copies.max(0)))
+            .map(|(cap, n)| (cap, -n)).collect();
+        if units.is_empty() { return 0; }
+        (-self.gain(&units)).max(0)
     }
 
     /// This ware can cover one of the missing supplies. The caller moves
@@ -1977,6 +2087,26 @@ impl Model {
                 (count_kind(), i64::from(param(Param::caution_reserve_escape_count)).max(1), 1)
             }
             TV_FOOD | TV_MUSHROOM | TV_SCROLL if supply(FOOD) > 0 => coverage(FOOD),
+            // borg-reborn-rs (#1681, `junk_spare_books`): the copies of a
+            // spellbook past its requirement row's target (one per book: the
+            // class book the Borg reads). A spare is worth a requirement tail,
+            // not nothing, so the cuts price it; alone it seldom reaches a
+            // band (3 lb), together with others it can (`junk_shed_group`).
+            TV_MAGIC_BOOK | TV_PRAYER_BOOK | TV_NATURE_BOOK | TV_SHADOW_BOOK | TV_OTHER_BOOK
+                if crate::borg_junk::spare_books() && supplies.iter().any(|&(cap, n)| n > 0 && (BOOKS..BOOKS + 9).contains(&cap)) => {
+                let cap = supplies.iter().find(|&&(cap, n)| n > 0 && (BOOKS..BOOKS + 9).contains(&cap)).map_or(BOOKS, |&(cap, _)| cap);
+                coverage(cap)
+            }
+            // borg-reborn-rs (#1681, `junk_shed_unvalued`): a potion, scroll
+            // or food of no staple that serves only requirements (a negative
+            // demand: a target, nothing past it) and whose leaving copies the
+            // curves value at nothing: an Identify Rune backlog, while no
+            // item needs its runes learnt or past the one copy that would.
+            // The stack keeps one copy, the rest is surplus. A kind no row
+            // knows, or one on a curve (a Potion of Speed, even where its
+            // weight is 0), is not judged here.
+            TV_POTION | TV_SCROLL | TV_FOOD | TV_MUSHROOM if crate::borg_junk::shed_unvalued() && self.requirements_only(&supplies)
+                && self.removed_loss(st, slot, copies) == 0 => (i64::from(item.iqty), 1, 1),
             _ => return None,
         };
         if target <= 0 || per_copy <= 0 || copies < 1 || held - per_copy * copies < target {
@@ -1991,6 +2121,29 @@ impl Model {
             return None;
         }
         Some((held - target, target))
+    }
+
+    /// borg-reborn-rs (#1681): `units` serve at least one capability, and
+    /// every one they serve is a requirement (negative demand) or a gate row,
+    /// whose worth stops at its target; the markers and policy rows (no
+    /// capability) are left out.
+    fn requirements_only(&self, units: &[(usize, i64)]) -> bool {
+        let rows: Vec<usize> = units.iter().map(|&(cap, _)| cap)
+            .filter(|&cap| ![ACTION, OFFER, TAIL_POLICY, WEALTH_POLICY].contains(&cap)).collect();
+        !rows.is_empty() && rows.iter().all(|&cap| gate_row(cap) || self.curves.get(cap).is_some_and(|row| row[2] < 0))
+    }
+
+    /// borg-reborn-rs (#1681, `junk_shed_unvalued`): of the copies of a pack
+    /// slot the targets let go (`removable_copies`), the most, up to `most`,
+    /// whose leaving costs nothing on the supply curves (`removed_loss` 0); 0
+    /// when none, or with the switch off. The loss only grows with the
+    /// copies, so every smaller count costs nothing too. Such copies are shed
+    /// first while the load costs speed, together, even when they reach no
+    /// lower band alone.
+    pub(crate) fn unvalued_copies(&self, st: &BorgState, slot: usize, most: i64) -> i64 {
+        if !crate::borg_junk::shed_unvalued() { return 0; }
+        let most = self.removable_copies(st, slot, most);
+        (1..=most).rev().find(|&n| self.removed_loss(st, slot, n) == 0).unwrap_or(0)
     }
 
     /// borg-reborn-rs (#1473): what removing one copy of this pack or
@@ -2016,6 +2169,15 @@ impl Model {
     }
 
     /// The supply rows that make a copy protected.
+    /// borg-reborn-rs (#1681, owner: group cuts may drop Phase Door, not
+    /// escapes, Recall or cures): a pack slot a group cut leaves alone: Word of
+    /// Recall, a teleport or level escape, or a healing potion (any healing or
+    /// healing-reserve row, Cure Critical Wounds included).
+    pub(crate) fn group_keeps(&self, slot: usize) -> bool {
+        self.units(PACK, slot as i64, 1).iter().any(|&(cap, n)| n > 0
+            && (matches!(cap, RECALL | RECALL_RESERVE | TELEPORT | LEVEL | HEAL | HEAL_RESERVE) || HEAL_KINDS.contains(&cap)))
+    }
+
     fn protected_units(&self, slot: usize) -> bool {
         self.units(PACK, slot as i64, 1).iter()
             .any(|&(cap, n)| n > 0 && matches!(cap, RECALL | RECALL_RESERVE | TELEPORT | LEVEL | STAPLE_CCW))
@@ -2393,6 +2555,13 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // do not spend a third to half of the purse on a Shovel (0 = off).
     if i64::from(st.borg.tr(BI_GOLD)) < i64::from(param(Param::town_digger_min_gold)) {
         curve(DIG, 0, support_demand);
+    } else if param(Param::town_digger_one) != 0 {
+        // borg-reborn-rs (#1655, `town_digger_one`): one digging tool is
+        // enough (#1464's `digger_keep_best` releases every other one). The
+        // row's demand scaled with the trip's turns, so a CL37 Mage's plan
+        // bought seven Shovels that the spare policy dropped at once, in a
+        // loop. A requirement of one digger, worth what the first one was.
+        curve(DIG, digger_row_weight(ordinary, support_demand), -UNIT);
     }
     curve(CURSE, if t(BI_FIRST_CURSED) > 0 { cfg(BORG_TOWN_W_RESTORE) * UNIT } else { 0 }, -UNIT);
     // borg-reborn-rs (#1572, review of #1575): the weapon part follows the enchanter's targets.
@@ -2482,6 +2651,21 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         for (cap, n) in supply {
             model.supplies.push([Model::scope(it), i64::from(it.slot), cap as i64, n]);
             model.curves[cap][if it.place == Place::Pack { 3 } else { 4 }] += n * i64::from(it.qty);
+        }
+    }
+    // borg-reborn-rs (#1655, `town_digger_one`): the kit leaves the active
+    // swaps out (`borg_town_shadow::kit_of`, #1315), so a digger carried as
+    // the weapon swap (`swap_digger_tunnel`) was no DIG supply and the plan
+    // bought a Shovel that `digger_keep_best` dropped at once. The swap's
+    // digging counts as carried; it is no supply row, so no disposition
+    // sells or stores it.
+    if let Some(kit) = kit.filter(|_| param(Param::town_digger_one) != 0) {
+        let pack_end = crate::borg_item::inven_wield() as usize;
+        for slot in (0..pack_end).filter(|&slot| crate::borg_junk::is_swap(st, slot as i32)) {
+            let item = &st.items.items[slot];
+            if item.iqty == 0 || kit.iter().any(|it| it.place == Place::Pack && usize::from(it.slot) == slot) { continue; }
+            let dig: i64 = supplies(item, &ctx, (PACK, slot)).into_iter().filter(|&(cap, _)| cap == DIG).map(|(_, n)| n).sum();
+            model.curves[DIG][3] += dig * i64::from(item.iqty);
         }
     }
     let pack_end = crate::borg_item::inven_wield() as usize;
@@ -3335,7 +3519,17 @@ pub(crate) fn shared_groups_with(groups: Vec<crate::borg_town_solve::Group>, inp
         }
         choice.slots = slots.len() as i32;
         if let Some(p) = &model.packing { p.reprice(&mut choice, candidates); }
-        choice.value = model.gain(&units) + choice.picks.iter().map(|&(i,_)| gear.get(&i).copied().unwrap_or(0)).sum::<i64>()
+        // #1652: the copies of ammunition past the first quiver allocation and
+        // the class reserve are worth the class's percent.
+        let gain = match model.packing.as_ref().and_then(|p| p.extra_copies(&choice.picks, candidates)) {
+            Some((extra, percent)) => {
+                let full = crate::borg_town_packing::Packing::full_value_picks(&choice.picks, candidates, extra);
+                let base: Vec<_> = full.iter().flat_map(|&(i, n)| { let c = &candidates[i]; model.units(i64::from(c.shop), i64::from(c.slot), i64::from(n)) }).collect();
+                crate::borg_town_quiver::scaled_value(model.gain(&base), model.gain(&units), percent)
+            }
+            None => model.gain(&units),
+        };
+        choice.value = gain + choice.picks.iter().map(|&(i,_)| gear.get(&i).copied().unwrap_or(0)).sum::<i64>()
             + learned.len() as i64 * knowledge * UNIT
             - crate::borg_town_utility::burden(space, choice.slots, if load.is_some() { 0 } else { choice.weight }, limits.pack_slots, carry);
         choice
@@ -3385,6 +3579,24 @@ mod tests {
         assert_eq!(super::ranged_reserves(0, 3, true), (3, 2));
     }
     use super::*;
+
+    /// #1655: with `town_digger_one` the DIG row is a requirement of one
+    /// digger. The first digger keeps the value it had on the trip-scaled
+    /// curve (a CL37 trip: seven support periods); a second to seventh add
+    /// nothing, so the plan never buys the copies `digger_keep_best` drops.
+    #[test]
+    fn one_digger_keeps_its_first_value_and_values_no_more() {
+        let ordinary = 120_000 * UNIT;
+        let demand = 7 * UNIT;
+        let earlier = [DIG as i64, ordinary, demand, 0, 0];
+        let one = [DIG as i64, digger_row_weight(ordinary, demand), -UNIT, 0, 0];
+        assert_eq!(coverage(&one, UNIT), coverage(&earlier, UNIT));
+        assert!(coverage(&earlier, 7 * UNIT) > coverage(&earlier, UNIT), "the earlier row valued seven");
+        for n in 2..=7 {
+            assert_eq!(coverage(&one, n * UNIT), coverage(&one, UNIT), "{n} diggers");
+        }
+        assert!(!requirement_tail_row(DIG as i64), "no tail past the one digger");
+    }
 
     /// #1557: the object.txt effects (effect, subtype) of the kinds the rule
     /// weighs: Second Sight, Boldness, Neutralize Poison, Clear Mind, Cure
@@ -3478,6 +3690,90 @@ mod tests {
     }
     /// #1473: a copy's removal loss follows its curves, and Recall, Cure
     /// Critical Wounds and a teleport escape are protected; Phase Door is not.
+    /// Reviews of #1670: four of 20 flasks are lantern fuel; the first 16
+    /// to leave are throwing bottles, so dropping five takes no fuel. And the
+    /// fuel is reallocated over every oil stack carried: four of a stack of
+    /// six, all fuel bottles, cost no fuel while another stack has 20.
+    #[test]
+    fn oil_leaves_throwing_bottles_first() {
+        let (fuel, damage) = (7500, 300 * UNIT);
+        let stack = |slot, q, fuel_bottles| OilStack { slot, quantity: q, fuel, rows: oil_supply(q, fuel_bottles, damage, fuel) };
+        let light = |v: &[(usize, i64)]| v.iter().find(|r| r.0 == LIGHT).map_or(0, |r| r.1);
+        let attack = |v: &[(usize, i64)]| v.iter().find(|r| r.0 == ATTACK).map_or(0, |r| r.1);
+        let one = [stack(0, 20, 4)];
+        let five = oil_removed(&one, 0, 5);
+        assert_eq!((light(&five), attack(&five)), (0, damage * 5), "five throwing bottles, no fuel");
+        // The average would have charged one fuel bottle.
+        assert_eq!(light(&one[0].rows) * 5, fuel * UNIT);
+        let eighteen = oil_removed(&one, 0, 18);
+        assert_eq!((light(&eighteen), attack(&eighteen)), (2 * fuel * UNIT, 16 * damage));
+        let all = oil_removed(&one, 0, 20);
+        for (cap, per) in &one[0].rows { assert_eq!(all.iter().find(|r| r.0 == *cap).map_or(0, |r| r.1), per * 20); }
+        // Two stacks: six flasks, four of them fuel, then 20 throwing.
+        let two = [stack(0, 6, 4), stack(1, 20, 0)];
+        let four = oil_removed(&two, 0, 4);
+        assert_eq!((light(&four), attack(&four)), (0, 4 * damage), "the fuel moves to the second stack");
+        // Every bottle of the second stack: 20 throwing bottles, still no fuel.
+        let twenty = oil_removed(&two, 1, 20);
+        assert_eq!((light(&twenty), attack(&twenty)), (0, 20 * damage));
+        // A single all-fuel stack: its bottles are fuel.
+        let lamp = [stack(0, 3, 3)];
+        assert_eq!(light(&oil_removed(&lamp, 0, 2)), 2 * fuel * UNIT);
+    }
+
+    /// #1681: the Gnome Mage of #1677 carried 18 Remove Hunger scrolls (35
+    /// nutrition each read Hungry) against a food floor of 150 and 21 Identify
+    /// Rune with no item to learn. The copies past a requirement's target cost
+    /// nothing on the curves, so `junk_shed_unvalued` sheds them first; one
+    /// more eats into the target and costs.
+    #[test]
+    fn copies_past_a_requirement_cost_nothing() {
+        let mut m = model();
+        m.curves[FOOD] = [FOOD as i64, 500 * UNIT, -150 * UNIT, 18 * 35 * UNIT, 0];
+        m.supplies = vec![[PACK, 0, FOOD as i64, 35 * UNIT], [PACK, 0, ACTION as i64, ACTS_NOW]];
+        // 630 held, 150 needed: 13 scrolls leave 175, 14 leave 140.
+        assert_eq!(m.removal_loss_of(&[(0, 13)]), 0);
+        assert!(m.removal_loss_of(&[(0, 14)]) > 0, "the fourteenth eats into the floor");
+        // Identify Rune: a requirement of one copy, weighted 0 while no item
+        // needs its runes learnt, and a weight once one does: either way the
+        // copies past the first are worth nothing (no tail percent recorded).
+        for weight in [0, 300 * UNIT] {
+            m.curves[IDENTIFY] = [IDENTIFY as i64, weight, -UNIT, 21 * UNIT, 0];
+            m.supplies = vec![[PACK, 1, IDENTIFY as i64, UNIT], [PACK, 1, ACTION as i64, ACTS_NOW]];
+            assert_eq!(m.removal_loss_of(&[(1, 20)]), 0, "weight {weight}");
+            assert_eq!(m.removal_loss_of(&[(1, 21)]) > 0, weight > 0, "the last copy, weight {weight}");
+        }
+    }
+
+    /// #1681: only a kind that serves requirements is judged by its zero loss.
+    /// A Potion of Speed is on a curve: even where the curve weighs nothing it
+    /// is not "unvalued", so it is never shed as surplus by this rule.
+    #[test]
+    fn only_requirements_make_a_kind_unvalued() {
+        let mut m = model();
+        m.curves[IDENTIFY] = [IDENTIFY as i64, 0, -UNIT, 21 * UNIT, 0];
+        m.curves[SPEED] = [SPEED as i64, 0, 1661, 0, 0];
+        let marker = (ACTION, ACTS_NOW);
+        assert!(m.requirements_only(&[(IDENTIFY, UNIT), marker]));
+        assert!(!m.requirements_only(&[(SPEED, UNIT), marker]), "a curve, at weight 0");
+        assert!(!m.requirements_only(&[(IDENTIFY, UNIT), (SPEED, UNIT), marker]), "a curve beside a requirement");
+        assert!(!m.requirements_only(&[marker]), "a marker alone serves nothing");
+        assert!(!m.requirements_only(&[]));
+        assert!(m.requirements_only(&[(GATE, UNIT)]), "a gate row stops at its target");
+    }
+
+    /// #1681 (owner): a group cut may take Phase Door, not Recall, escapes or cures.
+    #[test]
+    fn group_cuts_keep_escapes_recall_and_cures() {
+        let mut m = model();
+        m.supplies = vec![
+            [PACK, 0, RECALL as i64, UNIT], [PACK, 1, PHASE as i64, UNIT], [PACK, 1, PHASE_RESERVE as i64, UNIT],
+            [PACK, 2, HEAL as i64, 20 * UNIT], [PACK, 3, STAPLE_CCW as i64, UNIT], [PACK, 4, TELEPORT as i64, UNIT],
+            [PACK, 5, LEVEL as i64, UNIT], [PACK, 6, BOOKS as i64, UNIT], [PACK, 7, FOOD as i64, 30 * UNIT],
+        ];
+        assert_eq!([0, 1, 2, 3, 4, 5, 6, 7].map(|slot| m.group_keeps(slot)), [true, false, true, true, true, true, false, false]);
+    }
+
     #[test]
     fn removal_loss_and_protected_supplies() {
         let mut m = model();

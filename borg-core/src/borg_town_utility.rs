@@ -361,6 +361,9 @@ pub(crate) struct Storing {
     /// #1556: `town_overlap_make_way`. Recorded in bit 2 of the
     /// `only_overweight` slot of a plan record's `storing` row.
     pub(crate) make_way: bool,
+    /// #1673: `town_partial_no_slot_cost`. Recorded in bit 3 of the
+    /// `only_overweight` slot of a plan record's `storing` row.
+    pub(crate) partial_no_slot: bool,
 }
 
 impl Storing {
@@ -375,6 +378,7 @@ impl Storing {
             home_stack_limit: param(Param::town_home_stack_limit),
             slot_groups: crate::borg_town_home_budget::enabled(),
             make_way: make_way_enabled(),
+            partial_no_slot: param(Param::town_partial_no_slot_cost) != 0,
         }
     }
 
@@ -382,7 +386,8 @@ impl Storing {
     /// only_overweight, recall_reserve, recall_floor, home_stack_limit]`.
     pub(crate) fn to_array(self) -> [i64; 7] {
         [self.room.weight, i64::from(self.room.slots), i64::from(self.keep_min),
-            i64::from(self.only_overweight) | i64::from(self.slot_groups) << 1 | i64::from(self.make_way) << 2,
+            i64::from(self.only_overweight) | i64::from(self.slot_groups) << 1 | i64::from(self.make_way) << 2
+                | i64::from(self.partial_no_slot) << 3,
             i64::from(self.recall_reserve), i64::from(self.recall_floor), i64::from(self.home_stack_limit)]
     }
 
@@ -391,6 +396,7 @@ impl Storing {
             only_overweight: a[3] & 1 != 0,
             slot_groups: a[3] & 2 != 0,
             make_way: a[3] & 4 != 0,
+            partial_no_slot: a[3] & 8 != 0,
             room: Room { weight: a[0], slots: a[1] as i32 },
             keep_min: a[2] as i32,
             recall_reserve: a[4] as i32,
@@ -760,7 +766,7 @@ fn dispositions_with(input: &StepInput, u: &mut Utility, st: &BorgState, only_ov
 /// The third value records explicit quantities for split and short-kit
 /// moves. A zero or absent quantity denotes the whole stack.
 fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: Storing) -> (Vec<Disposition>, Freed, Vec<i32>) {
-    let Storing { only_overweight, room, keep_min, home_stack_limit, .. } = storing;
+    let Storing { only_overweight, room, keep_min, home_stack_limit, partial_no_slot, .. } = storing;
     let mut out = vec![Disposition::Keep; input.kit.len()];
     let mut freed = Freed::default();
     let mut copies: Vec<i32> = Vec::new();
@@ -870,7 +876,14 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
         let weight = i64::from(it.weight) * i64::from(it.qty);
         // #1577: with the carry cost, its slot alone; the speed its weight
         // costs is priced once, by the copies that regain it (`pays`).
-        let cost = burden(u.space_weight, 1, if kit_load.is_some() { 0 } else { weight }, input.limits.pack_slots + freed.pack_slots, carry);
+        // borg-reborn-rs (#1673, `town_partial_no_slot_cost`): copies past a
+        // floor share their slot with the copies kept, so removing them frees
+        // none (`freed.pack_slots` below): no slot is charged for them, as a
+        // Home take that joins a carried stack opens none. Charged a slot, the
+        // fourth Cure Light Wounds potion of four (worth 316 against 2500) was
+        // given away and bought back in the same visit.
+        let slots = i32::from(!(partial && partial_no_slot));
+        let cost = burden(u.space_weight, slots, if kit_load.is_some() { 0 } else { weight }, input.limits.pack_slots + freed.pack_slots, carry);
         // #1577: "over the allowance" becomes "its removal regains speed".
         let over = kit_load.map_or(input.limits.weight + freed.weight < 0, |k| k.reward(freed.weight, weight) > 0);
         let need = usize::try_from(it.need).ok().and_then(|n| Need::ALL.get(n)).copied();
@@ -1202,7 +1215,8 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
 pub(crate) fn carry_kit(input: &StepInput, st: &BorgState) -> Option<crate::borg_town_carry::Kit> {
     input.carry.map(|carry| crate::borg_town_carry::Kit {
         carry,
-        weight: i64::from(st.borg.tr(BI_WEIGHT)) + urgent_weight(input),
+        // #1667: with the loot room (`borg_town_carry::priced_weight`).
+        weight: crate::borg_town_carry::priced_weight(st) + urgent_weight(input),
         limit: i64::from(st.borg.tr(BI_CARRY)),
     })
 }
@@ -2853,6 +2867,40 @@ mod tests {
         let (code, at, freed) = select(&[carried], 15, 0);
         assert_eq!((code, at), (action::DROP, [-1, 1, 4, 0]));
         assert_eq!(freed.pack_slots, 1);
+    }
+
+    /// #1673: copies past a floor share the slot of the copies kept, so
+    /// removing them frees none; with `town_partial_no_slot_cost` they are
+    /// not charged one. The fourth Phase Door of four, worth something, is
+    /// then kept; charged a slot it was sold for nothing.
+    #[test]
+    fn copies_past_a_floor_are_not_charged_a_slot() {
+        let mut st = state(5, 10, 80);
+        st.borg.trait_[BI_APHASE as usize] = 4;
+        let phase = KitItem { home_role: Role::Renewable, kind: 51, qty: 4, need: index(Need::Escape) as i8,
+            reduction: UNIT, sell_shop: 4, ..recall(Place::Pack) };
+        let kit = [phase];
+        let mut inp = input(&kit);
+        inp.limits.pack_slots = 1;
+        let decide = |partial_no_slot| {
+            let storing = Storing { keep_min: 3, partial_no_slot, ..Storing::default() };
+            let mut u = Utility::of(&st, &kit, false);
+            let loss = u.keep(&KitItem { qty: 1, ..phase });
+            let (actions, freed, copies) = dispositions_by(&inp, &mut u, &st, storing);
+            (actions[0], copies.first().copied().unwrap_or(0), freed.pack_slots, loss)
+        };
+        let (action, copies, slots, loss) = decide(false);
+        assert!(loss > 0, "the fourth copy is worth something: {loss}");
+        assert_eq!((action, copies, slots), (Disposition::Sell, 1, 0), "charged a slot it never frees");
+        assert_eq!(decide(true).0, Disposition::Keep);
+        // A copy worth nothing (it serves no need) still goes.
+        let surplus = [KitItem { kind: 52, need: -1, reduction: 0, ..phase }];
+        let inp = StepInput { kit: &surplus, ..input(&surplus) };
+        let mut u = Utility::of(&st, &surplus, false);
+        let storing = Storing { keep_min: 3, partial_no_slot: true, ..Storing::default() };
+        let (actions, _, copies) = dispositions_by(&inp, &mut u, &st, storing);
+        assert_eq!(actions[0], Disposition::Sell);
+        assert!(copies[0] > 0);
     }
 
     #[test]

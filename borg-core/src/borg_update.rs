@@ -1468,6 +1468,10 @@ pub fn borg_update(st: &mut BorgState) {
     // *** Handle messages ***
     let hit_dist = handle_messages(st);
 
+    // borg-reborn-rs (#1664): the depth, for the carry price on leaving
+    // town (read apart from old_depth, which a map reset overwrites).
+    crate::borg_town_live::observe_depth(st);
+
     // *** Handle new levels ***
     if i32::from(st.borg.status.old_depth) != st.borg.tr(BI_CDEPTH) {
         new_level(st);

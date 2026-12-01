@@ -55,6 +55,8 @@ pub fn borg_reincarnate_end(st: &mut BorgState) {
 
     crate::borg_trait::borg_notice_player(st);
     st.think_dungeon.healing_restock = Default::default();
+    // borg-reborn-rs (#1664): no carry price from the dead character.
+    crate::borg_town_live::forget_carry(st);
 
     // clear out the old reactions again in case more messages came after
     // the borg died
