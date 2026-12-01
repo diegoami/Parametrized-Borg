@@ -232,6 +232,52 @@ impl Kit {
             .max_by_key(|&(copies, reward, loss)| (reward - loss, -copies))
     }
 
+    /// borg-reborn-rs (#1681, `junk_shed_group`): when no stack's cut reaches a
+    /// lower band alone, the copies of several stacks together. For each lower
+    /// band, the copies with the least loss per pound are taken one at a time
+    /// (a stack's copies in order, `losses[n]` the loss of its first `n`) until
+    /// their weight reaches the band; the group is worth it when the speed it
+    /// regains, counted at `percent`, exceeds its loss as `judge` prices it
+    /// (the copies together, or None when a reserve forbids the group). Of the
+    /// groups that pay, the one that earns most; its stacks in the order they
+    /// were first picked, so the first is the cheapest per pound. The town
+    /// planner's speed group (`borg_town_utility::speed_group`) does the same
+    /// over its kit.
+    pub(crate) fn group_cut(&self, stacks: &[GroupStack], percent: i64,
+        judge: impl Fn(&[(usize, i32)]) -> Option<i64>) -> Option<Vec<(usize, i32)>>
+    {
+        let now = self.now(0);
+        let lost = slowness(now, self.limit);
+        let percent = percent.max(1);
+        let mut best: Option<(i64, Vec<(usize, i32)>)> = None;
+        for band in (0..lost).rev() {
+            let need = weight_to_band(now, self.limit, band);
+            let mut taken = vec![0usize; stacks.len()];
+            let mut order: Vec<usize> = Vec::new();
+            let mut freed = 0i64;
+            while freed < need {
+                let step = |i: usize| stacks[i].losses[taken[i] + 1] - stacks[i].losses[taken[i]];
+                let next = (0..stacks.len()).filter(|&i| taken[i] + 1 < stacks[i].losses.len())
+                    .min_by(|&a, &b| (i128::from(step(a)) * i128::from(stacks[b].each.max(1)))
+                        .cmp(&(i128::from(step(b)) * i128::from(stacks[a].each.max(1)))).then(a.cmp(&b)));
+                let Some(i) = next else { break };
+                if taken[i] == 0 { order.push(i); }
+                taken[i] += 1;
+                freed += stacks[i].each.max(1);
+            }
+            // No band lower than this one can be reached either.
+            if freed < need { break; }
+            let group: Vec<(usize, i32)> = order.iter()
+                .map(|&i| (stacks[i].id, i32::try_from(taken[i]).unwrap_or(i32::MAX))).collect();
+            let Some(loss) = judge(&group) else { continue };
+            let (reward, loss) = (self.reward(0, freed), loss.saturating_mul(100) / percent);
+            if reward > loss && best.as_ref().is_none_or(|(net, _)| reward - loss > *net) {
+                best = Some((reward - loss, group));
+            }
+        }
+        best.map(|(_, group)| group)
+    }
+
     /// Of the cuts, the one that earns most over what it loses
     /// (`loss(copies)`), if any earns more: (copies, reward, loss).
     pub(crate) fn best_cut(&self, freed: i64, each: i64, most: i32, loss: impl Fn(i32) -> i64) -> Option<(i32, i64, i64)> {
@@ -240,6 +286,17 @@ impl Kit {
             .filter(|&(_, reward, loss)| reward > loss)
             .max_by_key(|&(copies, reward, loss)| (reward - loss, -copies))
     }
+}
+
+/// borg-reborn-rs (#1681): one stack a group cut may take copies of: its
+/// `id` (a pack slot), the weight of one copy, and `losses[n]`, the loss of its
+/// first `n` copies on the supply curves (`losses[0]` is 0; the length is the
+/// most copies plus one).
+#[derive(Clone, Debug)]
+pub(crate) struct GroupStack {
+    pub(crate) id: usize,
+    pub(crate) each: i64,
+    pub(crate) losses: Vec<i64>,
 }
 
 /// The live kit: the carry cost at the trip weight the planner uses
@@ -628,6 +685,38 @@ mod tests {
         // A reserve that lets at most ten go: the two-flask cut, not nothing.
         let capped = kit.shed_cut(10, 40, 100, |r| (r <= 10).then(|| loss(r)));
         assert_eq!(capped.map(|(copies, _, _)| copies), Some(2), "{capped:?}");
+    }
+
+    /// #1681: three light stacks, none of which reaches the band alone (40,
+    /// 50 and 90 tenths against 101), together regain the point. The cheapest
+    /// per pound are taken first, and the first picked stack goes first.
+    #[test]
+    fn light_stacks_reach_a_band_together() {
+        // 1000 tenths at 1500: one point lost; 101 tenths regain it.
+        let kit = Kit { carry: Carry { unit: 100, top: 110, ..carry() }, weight: 1000, limit: 1500 };
+        assert_eq!(weight_to_band(1000, 1500, 0), 101);
+        let stack = |id, each, n: i64, per: i64| GroupStack { id, each, losses: (0..=n).map(|k| k * per).collect() };
+        let stacks = [stack(3, 30, 3, 10), stack(1, 5, 8, 1), stack(2, 10, 5, 2)];
+        for s in &stacks {
+            let most = i32::try_from(s.losses.len() - 1).unwrap();
+            assert!(kit.cuts(0, s.each, most).is_empty(), "stack {} alone reaches no band", s.id);
+        }
+        let joint = |g: &[(usize, i32)]| Some(g.iter().map(|&(id, n)| {
+            let s = stacks.iter().find(|s| s.id == id).unwrap();
+            s.losses[usize::try_from(n).unwrap()]
+        }).sum::<i64>());
+        // 8 x 5 and 5 x 10 (0.2 a tenth) first, then one of the heavy stack:
+        // 120 tenths for a loss of 28, against a point worth 100.
+        assert_eq!(kit.group_cut(&stacks, 100, joint), Some(vec![(1, 8), (2, 5), (3, 1)]));
+        // At 10 percent the loss counts ten times: 280 > 100, nothing.
+        assert_eq!(kit.group_cut(&stacks, 10, joint), None);
+        // A reserve that forbids the group: nothing.
+        assert_eq!(kit.group_cut(&stacks, 100, |_| None), None);
+        // Not enough weight in all of them: nothing.
+        assert_eq!(kit.group_cut(&stacks[1..], 100, joint), None);
+        // Unloaded: nothing to regain.
+        let light = Kit { weight: 800, ..kit };
+        assert_eq!(light.group_cut(&stacks, 100, joint), None);
     }
 
     #[test]

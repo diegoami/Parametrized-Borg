@@ -11324,3 +11324,47 @@ as a fix (RULES 28), not measured.
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `junk_shed_unvalued` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1035` |
+
+## Several stacks reach a band together, and spare books are candidates (#1681)
+
+After `junk_shed_unvalued` (#1684), the arrival unload and the slowed dungeon
+drop still took a stack's cut only when it reached a lower speed band by itself
+(`Kit::shed_cut`), and no spellbook was a candidate. A spare [First Spells] is
+worth a requirement tail (4,166 against 100,000 for the copy the Borg reads on
+the #1677 Mage) and weighs 3 lb against a 15 lb band, so below ground it was
+never shed, however slow the load. The town planner prices such copies in its
+speed group (`borg_town_utility::speed_group`); the other passes did not.
+
+- `junk_shed_group`: when no stack's cut pays alone, `Kit::group_cut` takes,
+  for each lower band, the copies with the least loss per pound until their
+  weight reaches it, and sheds the group when the speed it regains (at the
+  departure's price in the dungeon, times `junk_slow_shed_percent`) exceeds
+  its loss together (`Model::removal_loss_of`). The exploration reserve is kept
+  by the group as a whole. Owner: Word of Recall, the teleport and level
+  escapes and the healing potions are never in a group (`Model::group_keeps`);
+  Phase Door may be. Oil is left out, because its single cut takes the throwing
+  bottles first. The cheapest stack goes first; the next think prices what is
+  left of the band, in the dungeon with the restock, return and danger checks.
+- `junk_spare_books`: a spellbook's copies past its requirement row's target
+  are candidates (`Model::discard_copies`), priced like any other copy.
+
+A first try without the owner's restriction dropped Phase Door, Word of Recall
+and six Cure Critical Wounds on the Mage. With it, and without the books, no
+group paid on either save. Replays of 90,000 game turns, `keep-load-rng`, on
+top of #1684, both switches on against off, as shares of dungeon time at each
+load penalty:
+
+| Replay | Off | On |
+|---|---|---|
+| #1677 Mage, shipped price | -3 4%, -2 68%, -1 28% | -3 1%, -2 65%, -1 34%; drops 6 of 15 Phase Door and 2 of 3 [First Spells] together on DL12 |
+| Mage, #1680's 30 / 300 | -2 4%, -1 95% | -2 5%, -1 35%, unslowed 60% |
+| borg-cemetery#196 Priest, either price | | identical keys |
+
+No replay died. Unit tests: `light_stacks_reach_a_band_together`
+(`borg_town_carry`) and `group_cuts_keep_escapes_recall_and_cures`
+(`borg_town_capability`). Shipped at 1 as fixes (RULES 28), not measured.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_shed_group` | 0 | 1 | flag | 0–1 | `borg_junk.rs:992` |
+| `junk_spare_books` | 0 | 1 | flag | 0–1 | `borg_junk.rs:986` |

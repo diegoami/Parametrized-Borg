@@ -2587,6 +2587,17 @@ borg_param_town_partial_no_slot_cost: 1
 # 20 lb, at Slow (-3). Shipped as a fix (RULES 28), not measured; 0 = the
 # earlier play.
 borg_param_junk_shed_unvalued: 1
+# junk_shed_group and junk_spare_books (#1681): below ground and on arrival a
+# stack's cut had to reach a speed band by itself, so light stacks (a spare
+# spellbook, a few scrolls) were never shed however slow the load. With
+# junk_shed_group the cheapest copies of several stacks are priced together
+# against the band they reach (as the town planner's speed group does); Word of
+# Recall, the teleport and level escapes and the healing potions are never in a
+# group (owner; Phase Door may be). With junk_spare_books a spellbook's copies
+# past its requirement are candidates. Shipped as fixes (RULES 28), not
+# measured; 0 = the earlier play.
+borg_param_junk_shed_group: 1
+borg_param_junk_spare_books: 1
 borg_param_kit_restock: 0
 borg_param_kit_start_reserve: 0
 borg_param_kit_money_first: 0
