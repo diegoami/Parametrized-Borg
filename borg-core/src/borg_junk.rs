@@ -1046,7 +1046,12 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
     // Review of #1670 (P2-2): the dungeon's priced cut takes oil's throwing
     // bottles first, for the reserve checks too.
     let priced_dungeon = dungeon && speed.is_some();
-    let breaks_exploration = |slot: usize| if priced_dungeon { supplies.removed_breaks_exploration(st, slot, 1) }
+    // #1668: in town too with `junk_town_exact_loss`, so the arrival does not
+    // drop oil for fuel the stack keeps, nor price a batch as one copy's
+    // loss times its copies, against the purchase solve's exact curves.
+    let exact = priced_dungeon || !dungeon && speed.is_some()
+        && crate::params::value(crate::params::Param::junk_town_exact_loss) != 0;
+    let breaks_exploration = |slot: usize| if exact { supplies.removed_breaks_exploration(st, slot, 1) }
         else { supplies.keeps_exploration_supply(slot, 1) };
     // Review of #1476 (P1): the next depth band's Cure Critical Wounds are a
     // hard floor, whether or not the prepared valuation row is active.
@@ -1077,7 +1082,7 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
                 slot, excess, target,
                 // Re-review of #1670 (P2-1): the dungeon's priced cut ranks the
                 // stacks by the loss it charges (oil's throwing bottles first).
-                loss: if !by_value { 0 } else if priced_dungeon { supplies.removed_loss(st, slot, 1) }
+                loss: if !by_value { 0 } else if exact { supplies.removed_loss(st, slot, 1) }
                     else { supplies.removal_loss(slot) },
                 weight: i64::from(st.items.items[slot].weight),
                 protected: by_value && supplies.protected_supply(st, slot),
@@ -1114,6 +1119,16 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
             return Some(Supply::Cut { slot: drop.slot, weight: drop.weight, most, kit, percent: shed_percent, supplies });
         }
         let each_loss = if by_value { drop.loss } else { 0 };
+        if exact {
+            // #1668: the dungeon's rule in town: the exact loss whatever
+            // `junk_drop_by_value`, and the exploration reserve per cut.
+            let (copies, _, _) = kit.shed_cut(drop.weight, most, shed_percent, |n| {
+                let copies = i64::from(n);
+                (!(exploration_first() && supplies.removed_breaks_exploration(st, drop.slot, copies)))
+                    .then(|| supplies.removed_loss(st, drop.slot, copies))
+            })?;
+            return Some(Supply::Drop(SurplusDrop { slot: drop.slot, quantity: copies.clamp(1, 255) as u8, sell_first: false }));
+        }
         let (copies, _, _) = kit.shed_cut(drop.weight, most, shed_percent, |n| Some(each_loss.saturating_mul(i64::from(n))))?;
         if exploration_first() && supplies.keeps_exploration_supply(drop.slot, copies.clamp(1, 255) as u8) { return None; }
         quantity = copies.clamp(1, 255) as u8;

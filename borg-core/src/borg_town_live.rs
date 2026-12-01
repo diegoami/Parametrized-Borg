@@ -318,6 +318,10 @@ pub struct LiveState {
     // borg-reborn-rs (#1239): remember confirmed trims for this visit.
     pending_quiver_trim: Option<(u32, u32, bool)>, // Item kind, previous carried count, and whether to log the measured result.
     trimmed_quiver_kinds: Vec<u32>,
+    /// borg-reborn-rs (#1668): the kinds this visit's arrival unload sold,
+    /// dropped or stored to shed weight; with `town_arrival_no_buyback` the
+    /// visit does not buy or take them back.
+    shed_kinds: Vec<u32>,
     /// borg-reborn-rs (#1652): the stacks of the allocation trim's set still
     /// to drop this visit, in order (`allocation_trim`).
     allocation_trim: Vec<QuiverStack>,
@@ -517,6 +521,8 @@ pub fn buy_rejected(st: &BorgState, shop: i16, slot: usize) -> bool {
     // borg-reborn-rs (#1239): suppress trimmed ammo until the next visit
     // so the ranged reserve cannot immediately buy it back.
     if st.think.town_live.trimmed_quiver_kinds.contains(&item.kind) { return true; }
+    // borg-reborn-rs (#1668): nor what the arrival unload shed this visit.
+    if no_buyback() && st.think.town_live.shed_kinds.contains(&item.kind) { return true; }
     let context = CarryContext::of(st);
     st.think.town_live.rejected_buys.iter().any(|a|
         a.offer.shop == shop && a.offer.slot == slot && a.offer.matches(item) && a.context == context)
@@ -1000,6 +1006,32 @@ fn carry_trim_pays(st: &BorgState, slot: usize, for_slot: bool) -> bool {
 }
 
 /// #1473: `town_arrival_planned_disposals`.
+/// `town_arrival_no_buyback`.
+fn no_buyback() -> bool {
+    crate::params::value(crate::params::Param::town_arrival_no_buyback) != 0
+}
+
+/// borg-reborn-rs (#1668): queue an arrival unload's sale, drop or Home
+/// deposit, and remember its kind (`shed_kinds`). The arrival priced the
+/// copy against the load it arrived with; the purchase solve after it prices
+/// the lighter pack, where the same copy can cost no speed at all (a speed
+/// band is a step), so it bought back what the arrival had just given away
+/// (a Priest handed a Novice's Handbook over for nothing and bought one for
+/// 25 gold 11 game turns later).
+fn shed_action(st: &mut BorgState, a: TownAction) -> bool {
+    if no_buyback() && matches!(a.code, action::SELL | action::STORE | action::DROP | DROP_SURPLUS) {
+        let item = usize::try_from(a.at[1]).ok().and_then(|slot| st.items.items.get(slot)).copied();
+        if let Some(item) = item.filter(|item| item.iqty > 0) {
+            remember_shed(&mut st.think.town_live.shed_kinds, item.kind);
+        }
+    }
+    set_action(st, a)
+}
+
+fn remember_shed(kinds: &mut Vec<u32>, kind: u32) {
+    if !kinds.contains(&kind) { kinds.push(kind); }
+}
+
 fn planned_disposals_first() -> bool {
     crate::params::value(crate::params::Param::town_arrival_planned_disposals) != 0
 }
@@ -1126,7 +1158,7 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
     if planned_first && drop.is_none() {
         if let Some(disposal) = planned_disposal(st) {
             st.think.town_live.arrival_sale_planned = true;
-            return Some(set_action(st, disposal));
+            return Some(shed_action(st, disposal));
         }
         drop = crate::borg_junk::surplus_drop(st, true);
         // #1473: an encumbered pack tries a quiver trim (review of #1476) and
@@ -1153,7 +1185,7 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
     if lighten || drop.is_some() || trim.is_some() {
         if let Some(sale) = sale {
             st.think.town_live.arrival_sale_planned = true;
-            return Some(set_action(st, sale));
+            return Some(shed_action(st, sale));
         }
         if st.borg.in_shop {
             why(st, "arrival unload: a drop or trim waits outside");
@@ -1161,7 +1193,7 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
             return Some(false);
         }
         if let Some(drop) = drop {
-            return Some(set_action(st, TownAction {
+            return Some(shed_action(st, TownAction {
                 code: DROP_SURPLUS,
                 at: [-1, drop.slot as i64, i64::from(drop.quantity), 0],
             }));
@@ -2881,6 +2913,17 @@ mod tests {
         // A new visit rebuilds LiveState (settle_sale), dropping the moves.
         st.think.town_live = LiveState::default();
         assert!(!home_moved(&st, &item, true));
+    }
+    /// #1668: a kind shed is remembered once, for the visit only: the
+    /// rebuild on a new level clock forgets it.
+    #[test]
+    fn a_shed_kind_lasts_the_visit() {
+        let mut live = LiveState::default();
+        remember_shed(&mut live.shed_kinds, 42);
+        remember_shed(&mut live.shed_kinds, 42);
+        assert_eq!(live.shed_kinds, vec![42]);
+        let next = new_level(&mut live, 2, Vec::new());
+        assert!(next.shed_kinds.is_empty());
     }
     /// #1664: the departure's carry cost survives the dungeon and the next
     /// town's arrival cleanup; the next visit's own price replaces it only

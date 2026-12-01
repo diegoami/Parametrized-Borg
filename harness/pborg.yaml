@@ -2539,6 +2539,17 @@ borg_param_junk_keep_return_supplies: 1
 # ships the pair with town_carry_speed_percent). Shipped as a fix (RULES 28),
 # not measured; 0 = one copy a turn down to the staple targets.
 borg_param_junk_slow_shed_percent: 100
+# #1668: the arrival unload prices a copy against the load it arrives with,
+# the purchase solve after it against the lighter pack, where the same copy can
+# cost no speed (a speed band is a step). A Priest handed a Novice's Handbook
+# over for nothing and bought one back for 25 gold 11 game turns later. With
+# town_arrival_no_buyback a kind the arrival sells, drops or stores is not
+# bought or taken back on the same visit; with junk_town_exact_loss the arrival's
+# supply drop prices a batch as the slowed dungeon drop does (the exact loss,
+# oil's throwing bottles before its fuel). Shipped as fixes (RULES 28), not
+# measured; 0 = the earlier play.
+borg_param_town_arrival_no_buyback: 1
+borg_param_junk_town_exact_loss: 1
 borg_param_kit_restock: 0
 borg_param_kit_start_reserve: 0
 borg_param_kit_money_first: 0

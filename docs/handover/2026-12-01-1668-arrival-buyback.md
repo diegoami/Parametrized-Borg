@@ -1,0 +1,49 @@
+## 2026-12-01: The arrival unload does not shed what the visit buys back (#1668)
+
+Step 2b of the plan on #1663
+([comment](https://github.com/diegoami/borg-reborn-rs/issues/1663#issuecomment-7295645575)).
+After #1669 (#1664) and #1670 (#1663).
+
+## Found
+
+- The arrival unload (`unload_arrival_kit`, `town_shop_overloaded = 2`) sheds
+  before the visit shops: first the planner's own first disposal
+  (`planned_disposal`, the live solve's first sale, drop or Home deposit),
+  then supply surplus (`borg_junk::surplus_drop`). Both price the load the
+  Borg arrives with. The purchase solve after it prices the lighter pack. The
+  speed cost is a step per band, and gold is worth nothing to the planner
+  (`borg_town_w_gold` 0), so a copy shed to regain a point can come straight
+  back at no cost. That is the Priest's handbook (borg-cemetery#196), from
+  reading the code: no save from before turn 180,287 exists, so the exact
+  state was not replayed, and whether the sale was `planned_disposal` or
+  `home_followup` stays open, as the issue says.
+- The saved departure price (#1664) is not the right price here: in town the
+  arrival and the purchases are priced at this visit's live price, so they
+  agree on it already. What differs is the load, not the price.
+- The town's supply drop still priced a batch as one copy's loss times the
+  copies, and oil at its average fuel share; #1670 fixed both in the dungeon
+  only.
+
+## Done
+
+- `town_arrival_no_buyback` (compiled 0, shipped 1, RULES 28): `shed_action`
+  remembers the kind of each sale, drop or Home deposit the arrival unload
+  queues (`LiveState::shed_kinds`, one visit); `buy_rejected` then refuses it
+  for the visit, shops and Home alike, as the quiver trim's kinds.
+- `junk_town_exact_loss` (compiled 0, shipped 1): the town's carry-priced
+  supply drop uses the dungeon's rule: `Model::removed_loss` for the loss and
+  the stack order, whatever `junk_drop_by_value`, and the exploration reserve
+  per cut (`removed_breaks_exploration`), oil's throwing bottles first over
+  every carried oil stack.
+- `scripts/borg-core-vendor.py` declares `borg_town_packing.rs` hooked
+  (#1652's change; the check reported it), a commit of its own.
+- Unit test `a_shed_kind_lasts_the_visit`.
+
+## Left, and for the owner
+
+- Not measured (RULES 14); #1665 ships the carry pair, #1666 measures.
+- The guard is a rule, not a price: a kind the visit really needs again
+  (consumed between the drop and the purchase) waits for the next visit. The
+  cleaner fix, pricing the arrival's shedding against the load the visit will
+  leave with, needs the purchase solve to run first; not done.
+- `borg_town_w_gold` 0 makes any positive value a purchase; left as is.
