@@ -19,3 +19,8 @@ Review follow-up: the archived town Phase Door and wild-cat fixtures stage
 the recorded settings with explicit historical defaults for missing keys.
 Their saves, run inputs and outcome assertions stay pinned to the original
 evidence. The branch includes the Recall fixture already merged in #1698.
+
+The re-review caught a second use of the old defaults in preparedness
+diagnostics. Fixed C messages now compare the active requirement with the
+legacy common threshold they describe. Other thresholds use the formatted
+reason, so a one-teleport gate reports `teleports: 0 < 1`.

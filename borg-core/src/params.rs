@@ -12,6 +12,8 @@ use std::sync::OnceLock;
 macro_rules! parameters {
     (@class_defaults) => { None };
     (@class_defaults $values:expr) => { Some(&$values) };
+    (@legacy_common $default:expr) => { $default };
+    (@legacy_common $default:expr; $old:expr) => { $old };
     (@legacy $default:expr, $classes:expr) => { ($default, $classes) };
     (@legacy $default:expr, $classes:expr; $old:expr $(, $old_classes:expr)?) => {
         ($old, parameters!(@class_defaults $($old_classes)?))
@@ -30,6 +32,7 @@ macro_rules! parameters {
         pub(crate) const SPECS: &[Spec] = &[
             $(Spec { name: stringify!($name), default: $default, unit: $unit,
                 min: $min, max: $max, source: $source, description: $description,
+                legacy_default: parameters!(@legacy_common $default $(; $old)?),
                 class_defaults: parameters!(@class_defaults $($class_defaults)?) }),*
         ];
     };
@@ -44,6 +47,9 @@ pub(crate) struct Spec {
     pub max: i32,
     pub source: &'static str,
     pub description: &'static str,
+    // The threshold assumed by diagnostics inherited from C.
+    #[serde(skip)]
+    pub legacy_default: i32,
     #[serde(skip)]
     class_defaults: Option<&'static [Option<i32>; CLASSES.len()]>,
 }
