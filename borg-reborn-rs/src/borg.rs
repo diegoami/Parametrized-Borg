@@ -287,7 +287,7 @@ pub const GAME_OPTIONS: &[(&core::ffi::CStr, bool)] = &[(c"auto_more", true)];
 
 /// Whether the decision core is borg-rs's (#207), read once at the first
 /// `^Z`: `BORG_CORE` in the environment, else `borg_reborn_core` in the
-/// run's pborg.yaml (or the built-in shipped settings if the file is missing).
+/// run's pborg.yaml (or the built-in shipped settings if the file uses the shipped profile and omits the selector).
 /// The zoo's integer profiles use 1 for borg-rs, 0 for reborn.
 pub fn core_is_borg_rs() -> bool {
     static CORE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

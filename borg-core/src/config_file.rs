@@ -127,12 +127,12 @@ pub(crate) fn borg_txt_contents() -> Result<String, String> {
 /// The run's settings as the line readers see them, and the groups
 /// (`group_of`) that came from the built-in profile.
 #[derive(Debug, PartialEq)]
-struct Settings {
-    text: String,
-    shipped: std::collections::BTreeSet<String>,
+pub(crate) struct Settings {
+    pub(crate) text: String,
+    pub(crate) shipped: std::collections::BTreeSet<String>,
 }
 
-fn load_settings() -> Result<Settings, String> {
+pub(crate) fn load_settings() -> Result<Settings, String> {
     let path = borg_txt_path(engine::path_build_user(1024, PBORG_CONFIG))?;
     read_settings(&path)
 }
@@ -371,6 +371,17 @@ mod tests {
         assert_eq!(group_of("borg_param_town_departure_free_weight__warrior"), "borg_param_town_departure_free_weight");
         assert_eq!(group_of("borg_param_town_heal_reserve_hp_percent_mage"), "borg_param_town_heal_reserve_hp_percent");
         assert_eq!(group_of("BORG_Trip_Policy@mage"), "borg_trip_policy");
+    }
+
+    #[test]
+    fn a_race_override_replaces_the_shipped_parameter_group() {
+        let shipped = "borg_param_stair_scum_max_hp = 25\nborg_param_stair_scum_max_hp__mage = 20\n";
+        for suffix in ["__hobbit", "@hobbit"] {
+            let file = format!("borg_param_stair_scum_max_hp{suffix} = 30\n");
+            let layered = layer(&file, shipped).unwrap();
+            assert_eq!(layered.text, file);
+            assert!(layered.shipped.is_empty());
+        }
     }
 
     /// #1648: the whole shipped file layered on itself is itself, and
