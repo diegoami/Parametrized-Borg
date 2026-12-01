@@ -614,7 +614,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6901` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:6911` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -643,7 +643,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6918` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:6928` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -3981,18 +3981,18 @@ and at each source location. The prefix `caution_` is part of every name.
 | `caution_heal_when_outmatched` | 0 | flag | 0–1 | `borg_caution.rs:252` |
 | `caution_heal_outmatched_min_loss` | 50 | percent | 0–100 | `borg_caution.rs:256` |
 | `hopeless_fight` | 0 | flag | 0–1 | `borg_hopeless.rs:60` |
-| `hopeless_reach_turns` | 10 | turns | 1–100 | `borg_hopeless.rs:193` |
-| `hopeless_archer_share_percent` | 10 | percent | 0–100 | `borg_hopeless.rs:194` |
+| `hopeless_reach_turns` | 10 | turns | 1–100 | `borg_hopeless.rs:198` |
+| `hopeless_archer_share_percent` | 10 | percent | 0–100 | `borg_hopeless.rs:199` |
 | `hopeless_min_attackers` | 3 | count | 1–100 | `borg_hopeless.rs:228` |
 | `hopeless_ccw_reserve` | 2 | count | 0–20 | `borg_hopeless.rs:243` |
 | `hopeless_race_trigger` | 1 | flag | 0–1 | `borg_hopeless.rs:449` |
-| `hopeless_channel_radius` | 6 | grids | 0–20 | `borg_hopeless.rs:345` |
-| `hopeless_channel_max_sides` | 2 | count | 1–8 | `borg_hopeless.rs:346` |
-| `hopeless_teleport_fail` | 40 | percent | 0–100 | `borg_hopeless.rs:397` |
-| `hopeless_cure_loss_percent` | 30 | percent | 0–100 | `borg_hopeless.rs:428` |
+| `hopeless_channel_radius` | 6 | grids | 0–20 | `borg_hopeless.rs:355` |
+| `hopeless_channel_max_sides` | 2 | count | 1–8 | `borg_hopeless.rs:356` |
+| `hopeless_teleport_fail` | 40 | percent | 0–100 | `borg_hopeless.rs:407` |
+| `hopeless_cure_loss_percent` | 30 | percent | 0–100 | `borg_hopeless.rs:518` |
 | `hopeless_phase_surrounded` | 1 | flag | 0–1 | `borg_hopeless.rs:501` |
 | `hopeless_surrounded_adjacent` | 3 | count | 1–8 | `borg_hopeless.rs:502` |
-| `hopeless_mana_reserve` | 1 | flag | 0–1 | `borg_hopeless.rs:539` |
+| `hopeless_mana_reserve` | 1 | flag | 0–1 | `borg_hopeless.rs:549` |
 | `hopeless_recall_overrides_forecast` | 1 | flag | 0–1 | `borg_hopeless.rs:443` |
 | `hopeless_unlatch_distance` | 10 | grids | 1–30 | `borg_hopeless.rs:444` |
 
@@ -5894,7 +5894,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7191` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7201` |
 
 ## C Borg dive gates (#768)
 

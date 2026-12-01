@@ -188,8 +188,13 @@ impl Verdict {
 }
 
 /// The horde verdict at grid `at` (None: fewer than hopeless_min_attackers
-/// attackers, or no attack this turn).
-fn horde_verdict(st: &mut BorgState, at: loc) -> Option<Verdict> {
+/// attackers, or no attack established). The attacks are the Borg's from
+/// where it stands (`focused_attack` checks range and view from there); at
+/// another grid (`point_blank`, a channel) only attacks that do not depend
+/// on where the Borg stands count, its blows against an adjacent attacker,
+/// and with none the verdict is unknown (review of #1679 at 6f5ad16, P2: a
+/// shot that loses its line of fire after the move must not win a channel).
+fn horde_verdict(st: &mut BorgState, at: loc, point_blank: bool) -> Option<Verdict> {
     let reach_turns = f64::from(p(Param::hopeless_reach_turns));
     let archer_share = f64::from(p(Param::hopeless_archer_share_percent)) / 100.0;
     let player = f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0);
@@ -212,7 +217,12 @@ fn horde_verdict(st: &mut BorgState, at: loc) -> Option<Verdict> {
         if !engine::race_flag_has(r, RF_NEVER_MOVE) && reach <= reach_turns {
             let hp = crate::borg_fight_attack::observed_kill_hp(&kill).unwrap_or(i32::from(kill.power).max(1));
             attackers.push((damage, hp));
-            if let Some(a) = crate::borg_fight_attack::focused_attack(st, i) {
+            let attack = if point_blank {
+                crate::borg_fight_attack::focused_point_blank_attack(st, i)
+            } else {
+                crate::borg_fight_attack::focused_attack(st, i)
+            };
+            if let Some(a) = attack {
                 let rate = f64::from(a.hp_per_turn_milli) / 1000.0 * f64::from(100 - a.cost.map_or(0, |c| c.fail_pct)) / 100.0;
                 let uses = a.cost.and_then(|c| c.uses).map_or(f64::INFINITY, |u| f64::from(u.max(0)));
                 let best = kinds.entry(a.kind).or_insert((uses, rate));
@@ -371,7 +381,7 @@ fn find_channel(st: &mut BorgState) -> Option<(loc, (i32, i32))> {
         if f64::from(steps) >= first {
             continue;
         }
-        if horde_verdict(st, g).is_some_and(|v| !v.lost()) {
+        if horde_verdict(st, g, true).is_some_and(|v| !v.lost()) {
             return Some((g, first_step));
         }
     }
@@ -438,7 +448,7 @@ pub(crate) fn think(st: &mut BorgState, pos_danger: i32) -> bool {
     let threatened = pos_danger >= hp || awake_within(st, st.borg.c, 1) > 0;
     if !latched(st) {
         let c = st.borg.c;
-        let verdict = horde_verdict(st, c);
+        let verdict = horde_verdict(st, c, false);
         if let Some(v) = &verdict {
             borg_note(st, &format!(
                 "# Horde verdict: {} attackers, {} open sides, incoming {:.1}/turn, kill rate {:.1}/turn, damage to clear {:.0} vs budget {:.0}: {} (#1678)",

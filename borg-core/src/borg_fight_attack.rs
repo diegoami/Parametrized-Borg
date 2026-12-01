@@ -6761,6 +6761,16 @@ pub(crate) fn focused_ranged_attack(st: &mut BorgState, target: usize) -> Option
     })
 }
 
+/// borg-reborn-rs (#1678, review of #1679 at 6f5ad16): the best attack at
+/// `target` that does not depend on where the Borg stands, its blows (no
+/// launcher, throw, spell or device), for the hopeless fight's channel.
+pub(crate) fn focused_point_blank_attack(st: &mut BorgState, target: usize) -> Option<FocusedAttack> {
+    let kinds = listed_attack_kinds(st, usize::from(st.kills.kills[target].r_idx));
+    focused_attack_ranked(st, target, |attack| {
+        (kind_allowed(kinds, attack.kind) && !focused_attack_is_ranged(attack)).then(|| focused_score(attack))
+    })
+}
+
 /// #869: the attack kinds race `r` may be attacked with, from the scary
 /// list's attack entry for the character (`scary_list::attack_kinds_for`);
 /// every kind without one.
