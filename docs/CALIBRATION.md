@@ -1219,8 +1219,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:2140` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2149` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2675` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2675` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2681` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2681` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1587` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2188` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2169` |
@@ -1543,9 +1543,9 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2682` |
-| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2683` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2684` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2688` |
+| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2689` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2690` |
 | `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2685` |
 | `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2686` |
 | `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2687` |
@@ -8603,9 +8603,9 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2711` |
-| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2712` |
-| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2713` |
+| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2717` |
+| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2718` |
+| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2719` |
 | `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2714` |
 | `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2715` |
 | `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2716` |
@@ -9511,7 +9511,7 @@ control use this setting. Replays use the schema recorded in each visit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:832` |
+| `town_shop_overloaded` | 1 | mode | 0–2 | `borg_town_live.rs:846` |
 
 ### Drops from clear floor (#1397)
 
@@ -9525,7 +9525,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1873` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:1886` |
 
 ### Spare lanterns (#1413)
 
@@ -9890,7 +9890,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3076` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3141` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10523,8 +10523,8 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1008` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1057` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1075` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1070` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10821,7 +10821,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2382` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2395` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 
@@ -10869,7 +10869,7 @@ yet.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:283` |
+| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:334` |
 | `town_carry_speed_percent` | 10 | 10 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
 | `town_carry_speed_growth` | 200 | 200 | percent | 100–10000 | `borg_town_carry.rs:102` |
 | `town_carry_speed_pivot` | 110 | 110 | speed | 0–199 | `borg_town_carry.rs:103` |
@@ -10904,7 +10904,7 @@ modest slowdown is kept and a heavy overload is still relieved
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:1042` |
+| `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:1032` |
 
 ## The arrival unload does not shed what the visit buys back (#1668)
 
@@ -10931,8 +10931,8 @@ round trip exists, so it was not replayed.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1018` |
-| `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1053` |
+| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1032` |
+| `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1120` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
 
@@ -10967,6 +10967,45 @@ Shipped on as the owner's rule (RULES 28), not measured (RULES 14).
 | `junk_release_covered_reserves` | 0 | 1 | flag | 0–1 | `borg_junk.rs:90` |
 
 [Handover](handover/2026-11-30-1593-restock-cleanup-loop.md)
+
+## Pickups no longer push paid supplies out (#1667)
+
+With the carry cost and the priced dungeon shed (#1663), the town fills the
+pack up to a speed band edge: a step costs nothing until it is crossed, so the
+best basket stops just short of it. The Priest of #1663 left town at 107.9 lb
+with the edge at 108.0. Every pickup then crossed the band, and the slowed drop,
+which offers supplies and not loot, shed paid oil for a fifth torch or a fourth
+Novice's Handbook. In the replay of the borg-cemetery#196 save, 7 of 10 slowed
+drops came within 60 game turns of a pickup.
+
+- `town_carry_loot_room`: the town prices the load (`borg_town_carry::priced_weight`:
+  the purchase solve's kit, the arrival unload, the trims and the Home) this
+  percent of a speed band (a tenth of the weight limit) heavier, leaving that
+  room below the next band. The dungeon prices without it.
+- `junk_slow_shed_slack` (owner: leave town with 100 lb, shed from 140 lb):
+  the load on leaving town is recorded (`borg_town_live::trip_weight`); while
+  the dungeon load stays within this percent past it, no supply copy is shed
+  (`surplus_drop`) and pickups are not priced; past it the slowed drop prices
+  its cuts on the real load as before.
+- `flow_take_carry_cost`: past the slack, the object flows (`take_select`
+  and the stair-scum selector) do not go to more copies of a held potion,
+  scroll or food when the speed point they cost, at the departure's price times
+  `junk_slow_shed_percent`, is worth more than they add on the supply curves.
+  Equipment, lights, flasks, ammunition, books and kinds no curve values are
+  taken as before (review of `0995aba4`); the floor count is the one last
+  seen in view.
+
+Replay of the borg-cemetery#196 save (turns 532,580 to 622,580): slowed drops
+10 (all off) → 0 (shipped), oil bought 70 → 57, Cure Light Wounds never
+below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:268` |
+| `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1012` |
+| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2671` |
+
+[Handover #1667](handover/2026-12-01-1667-loot-room.md)
 
 ## A cleanup never starts a trip to town (#1603)
 
