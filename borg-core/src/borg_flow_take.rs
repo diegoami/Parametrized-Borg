@@ -67,6 +67,8 @@ pub struct BorgTake {
     pub value: i32,
     /// Its tval
     pub tval: i32,
+    /// borg-reborn-rs (#1667): the copies the pile showed when last in view.
+    pub number: u8,
 }
 
 /// borg-flow-take.c globals.
@@ -284,6 +286,9 @@ fn borg_new_take(st: &mut BorgState, kind: &engine::ObjectKind, y: i32, x: i32) 
     if o.note().is_some_and(|s| s.starts_with(b"borg ignore")) {
         take.value = -10;
     }
+
+    // borg-reborn-rs (#1667): the copies seen, for the carry cost of taking them.
+    take.number = o.number();
     let take = *take;
 
     /* Save the index */
@@ -622,7 +627,7 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
         }
 
         // borg-reborn-rs (#1667): more copies of a held kind than their speed is worth.
-        if take_slows(st, &take) {
+        if take_slows(st, i as usize - 1) {
             continue;
         }
 
@@ -698,16 +703,25 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
     st.flow.temp_n != 0
 }
 
-/// borg-reborn-rs (#1667): `borg_junk::take_slows` for the pile the take
-/// stands for, with the copies and weight the player sees on the floor.
-fn take_slows(st: &BorgState, take: &BorgTake) -> bool {
-    let Some(o) = engine::top_floor_object(&st.access, i32::from(take.x), i32::from(take.y)) else { return false };
-    let kind = o.kind();
-    if kind.kidx != take.kidx {
-        return false;
+/// borg-reborn-rs (#1667): `borg_junk::take_slows` for the take at `index`,
+/// with the copies its pile showed: read again only while the grid is in
+/// view, else the count last seen (review of 0995aba4: a remembered pile out
+/// of sight is not read live).
+fn take_slows(st: &mut BorgState, index: usize) -> bool {
+    let take = st.takes.takes[index];
+    let (x, y) = (i32::from(take.x), i32::from(take.y));
+    if st.cave.grid(x, y).info & BORG_VIEW != 0 {
+        let seen = engine::top_floor_object(&st.access, x, y)
+            .filter(|o| o.kind().kidx == take.kidx)
+            .map(|o| o.number());
+        if let Some(number) = seen {
+            st.takes.takes[index].number = number;
+        }
     }
-    let copies = i64::from(o.number());
-    crate::borg_junk::take_slows(st, take.kidx as usize, copies, copies * i64::from(kind.weight))
+    let take = st.takes.takes[index];
+    let copies = i64::from(take.number);
+    let weight = i64::from(engine::kind(take.kidx as usize).weight);
+    crate::borg_junk::take_slows(st, take.kidx as usize, copies, copies * weight)
 }
 
 fn take_priority(phase_first: bool, ranged: impl FnOnce() -> bool) -> u8 {
@@ -828,6 +842,11 @@ fn scum_select(
             // borg-reborn-rs (#1413): a lantern when the carried fuel meets the light goal.
             || crate::borg_light::skip_floor_lantern(st, take.kidx as usize)
         {
+            continue;
+        }
+
+        // borg-reborn-rs (#1667, review of 0995aba4): as take_select.
+        if take_slows(st, i as usize - 1) {
             continue;
         }
 

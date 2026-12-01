@@ -1002,16 +1002,22 @@ fn dungeon_cut(st: &mut BorgState, slot: usize, weight: i64, most: i32, kit: cra
 }
 
 /// borg-reborn-rs (#1667): with `flow_take_carry_cost` and the dungeon's
-/// priced shed (`junk_slow_shed_percent` above 0), `take_select` does not walk
-/// to more copies of a kind the pack already holds when taking them would
-/// cost a speed point the slowed drop would then win back: their weight
-/// (`weight` tenths of a pound) slows the load at the departure's price
-/// (`trip_kit`) times that percent by more than they add on the supply
-/// curves (`Model::gain`, nothing for a kind no curve counts). The rule of
-/// `dungeon_cut`, turned round, so the Borg no longer picks up a copy only to
-/// shed paid supplies for it (the Priest of #1663 took a fifth torch and a
-/// fourth Novice's Handbook, then dropped two flasks of oil). A kind not in
-/// the pack, ammunition and equipment are taken as before.
+/// priced shed (`junk_slow_shed_percent` above 0), the object flows do not
+/// go to more copies of a consumable the pack already holds when taking them
+/// would cost a speed point the slowed drop would then win back: their weight
+/// (`weight` tenths of a pound) slows the load, priced at the departure's
+/// price (`trip_kit`, at `borg_town_carry::priced_weight`) times that
+/// percent, by more than they add on the supply curves (`Model::gain`). The
+/// rule of `dungeon_cut`, turned round, so the Borg no longer walks to a copy
+/// only to shed paid supplies for it.
+///
+/// Only potions, scrolls and food (review of #1667 at 0995aba4): their
+/// copies are alike and each adds the held stack's per-copy units. Equipment
+/// and lights (a floor copy of a held base kind can be an ego or artifact
+/// upgrade, P1), flasks (a floor flask's worth depends on the fuel and
+/// throwing allocation over all the oil, P2), ammunition and books, and any
+/// kind no curve values, are taken as before. A copy `pickup_always` takes on
+/// the way joins a supply stack the slowed drop prices like any other (P2).
 pub(crate) fn take_slows(st: &BorgState, kidx: usize, copies: i64, weight: i64) -> bool {
     use crate::params::{value, Param};
     if value(Param::flow_take_carry_cost) == 0 || st.borg.tr(BI_CDEPTH) == 0 || copies <= 0 {
@@ -1021,20 +1027,22 @@ pub(crate) fn take_slows(st: &BorgState, kidx: usize, copies: i64, weight: i64) 
     if percent <= 0 {
         return false;
     }
-    let Some(kit) = crate::borg_town_carry::trip_kit(st) else { return false };
-    let cost = kit.added(0, weight);
-    if cost <= 0 {
-        return false;
-    }
     let Some(slot) = (0..pack_size() as usize)
         .find(|&i| st.items.items[i].iqty > 0 && st.items.items[i].kind as usize == kidx)
     else {
         return false;
     };
+    if !matches!(u32::from(st.items.items[slot].tval), TV_POTION | TV_SCROLL | TV_FOOD | TV_MUSHROOM) {
+        return false;
+    }
     let supplies = crate::borg_town_capability::carried_supplies(st);
     let units = supplies.units(crate::borg_town_capability::PACK, slot as i64, copies);
-    let gain = if units.is_empty() { 0 } else { supplies.gain(&units).max(0) };
-    cost.saturating_mul(percent) / 100 > gain
+    if units.is_empty() {
+        return false;
+    }
+    let Some(kit) = crate::borg_town_carry::trip_kit(st) else { return false };
+    let cost = kit.added(0, weight);
+    cost > 0 && cost.saturating_mul(percent) / 100 > supplies.gain(&units).max(0)
 }
 
 /// borg-reborn-rs (review of #1476): a protected copy (`Model::protected_supply`)
