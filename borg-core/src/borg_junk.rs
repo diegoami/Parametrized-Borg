@@ -1035,6 +1035,33 @@ pub(crate) fn shed_unvalued() -> bool {
     crate::params::value(crate::params::Param::junk_shed_unvalued) != 0
 }
 
+/// borg-reborn-rs (review of #1684, P2): in town, the arrival unload's first
+/// shed: copies the supply curves value at nothing (`Model::unvalued_copies`),
+/// while the load costs speed. `borg_town_live::unload_arrival_kit` asks it
+/// before the planner's own disposals (`town_arrival_planned_disposals`), which
+/// price their sales and could sell Cure Light Wounds while a backlog the
+/// planner may not touch (an `Overflow` Identify Rune stack) stays. The
+/// exploration reserve still holds. None with the switch off, below ground,
+/// while recalling, without the carry cost or `junk_town_exact_loss`.
+pub(crate) fn unvalued_drop(st: &BorgState) -> Option<SurplusDrop> {
+    use crate::params::{value, Param};
+    if !shed_unvalued() || value(Param::junk_town_exact_loss) == 0 || st.borg.goal.recalling != 0
+        || st.borg.tr(BI_CDEPTH) != 0 || crate::borg_town_carry::live(st).is_none()
+        || crate::borg_town_carry::slowed(st) <= 0
+    {
+        return None;
+    }
+    let supplies = crate::borg_town_capability::carried_supplies(st);
+    (0..pack_size() as usize).chain(quiver_start() as usize..quiver_end() as usize).find_map(|slot| {
+        supplies.discard_surplus(st, slot)?;
+        let most = i64::from(st.items.items[slot].iqty);
+        let free = supplies.unvalued_copies(st, slot, most).clamp(0, 255);
+        let copies = (1..=free).rev()
+            .find(|&n| !(exploration_first() && supplies.removed_breaks_exploration(st, slot, n)))?;
+        Some(SurplusDrop { slot, quantity: copies as u8, sell_first: false })
+    })
+}
+
 /// borg-reborn-rs (#1667): `junk_slow_shed_slack`, the percent past the
 /// departure's load the dungeon tolerates (`borg_town_carry::within_slack`).
 pub(crate) fn shed_slack() -> i32 {

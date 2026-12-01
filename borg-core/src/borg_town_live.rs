@@ -1358,6 +1358,11 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
     // #1473: the planner's own disposals come before any supply drop.
     let planned_first = lighten && planned_disposals_first();
     let mut drop = crate::borg_junk::surplus_drop(st, lighten && !planned_first);
+    // Review of #1684 (P2): the copies the curves value at nothing go before
+    // the planner's priced disposals (`junk_shed_unvalued`).
+    if planned_first && drop.is_none() {
+        drop = crate::borg_junk::unvalued_drop(st);
+    }
     if planned_first && drop.is_none() {
         if let Some(disposal) = planned_disposal(st) {
             st.think.town_live.arrival_sale_planned = true;
