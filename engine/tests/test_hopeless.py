@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,7 +10,7 @@ from pborg_fixture import write_pborg_config
 
 ROOT = Path(__file__).resolve().parents[2]
 GAME = ROOT / "build/rust-test/game/angband"
-CASES = ("channel", "channel-late")
+CASES = ("channel", "channel-late", "channel-forbidden")
 
 
 @unittest.skipUnless(GAME.is_file(), "test-hopeless build required")
@@ -21,8 +20,14 @@ class HopelessChannelTest(unittest.TestCase):
             paths = {name: Path(directory) / name for name in ("user", "save", "archive", "panic", "scores")}
             for path in paths.values():
                 path.mkdir()
-            write_pborg_config(paths["user"])
-            shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
+            config = (ROOT / "harness/pborg.yaml").read_text(encoding="utf-8")
+            scary = (ROOT / "harness/scary_monsters.txt").read_text()
+            if case == "channel-forbidden":
+                # Review of #1679 at 1211f13, P2: a monster the Borg may not
+                # melee (throws only).
+                scary += "cave orc | 50 | | attack | hopeless fixture | throws\n"
+            write_pborg_config(paths["user"], config)
+            (paths["user"] / "scary_monsters.txt").write_text(scary)
             env = {key: value for key, value in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}
             env.update(BORG_CORE="borg-rs", BORG_TEST_HOPELESS=case, BORG_PARAM_HOPELESS_FIGHT="1")
             run = subprocess.run(

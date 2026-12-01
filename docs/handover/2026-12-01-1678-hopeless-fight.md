@@ -25,6 +25,10 @@ review findings.
   poisoned, cut, confused, blind or hallucinating.
 - **Actions:**
   1. If a won channel is reachable first (`hopeless_channel_*`), move to it.
+     A channel is won only if every attacker in reach has an attack the
+     Borg is allowed to use (review of #1679 at 1211f13): the pooled melee
+     rate cannot win a corridor against a monster the scary list forbids it
+     to melee.
   2. Otherwise teleport when threatened.
   3. Otherwise read Word of Recall at once, overriding #758's forecast
      (`hopeless_recall_overrides_forecast`).
@@ -59,6 +63,14 @@ review findings.
 
   Evidence: borg-cemetery `incidents/2026-12-01-watch-gnome-mage-snaga-2710105`,
   ANALYSIS.md sections 5–11.
+
+- **Native fixture** (`test-hopeless`, `engine/tests/test_hopeless.py`),
+  three cases:
+  - `channel`: the Borg steps toward a won corridor;
+  - `channel-late`: it does not when attackers reach the corridor first;
+  - `channel-forbidden`: it does not when one attacker in reach is a cave
+    orc the test's scary list allows only throws against. With the old
+    `!lost()` check this case stepped (key `1`).
 
 ## What was not checked
 

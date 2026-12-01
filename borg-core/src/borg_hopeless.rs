@@ -172,6 +172,7 @@ fn cure_budget(hp: i32, clw: i32, csw: i32, ccw: i32, reserve: i32, incoming: f6
     f64::from(hp) + f64::from(clw) * net(20.0) + f64::from(csw) * net(40.0) + f64::from((ccw - reserve).max(0)) * net(60.0)
 }
 
+#[derive(Clone, Copy)]
 struct Verdict {
     attackers: usize,
     sides: i32,
@@ -179,11 +180,23 @@ struct Verdict {
     rate: f64,
     taken: f64,
     budget: f64,
+    /// Attackers in reach the Borg has no permitted attack on (#869's scary
+    /// list forbids its blows, say): the pooled rate kills them only by
+    /// borrowing another monster's attack.
+    unanswered: usize,
 }
 
 impl Verdict {
     fn lost(&self) -> bool {
         self.taken >= self.budget
+    }
+
+    /// Won outright: not lost, and every attacker it models has an attack of
+    /// the Borg's own (review of #1679 at 1211f13, P2: a channel must not be
+    /// won on one monster's melee rate applied to a monster the Borg may not
+    /// melee).
+    fn won(&self) -> bool {
+        !self.lost() && self.unanswered == 0
     }
 }
 
@@ -204,6 +217,7 @@ fn horde_verdict(st: &mut BorgState, at: loc, point_blank: bool) -> Option<Verdi
     let mut archers = 0.0;
     let mut kinds: std::collections::BTreeMap<i32, (f64, f64)> = std::collections::BTreeMap::new();
     let mut fallbacks: Vec<f64> = Vec::new();
+    let mut unanswered = 0;
     for i in 1..st.kills.nxt.max(0) as usize {
         let kill = st.kills.kills[i];
         let r = usize::from(kill.r_idx);
@@ -225,6 +239,9 @@ fn horde_verdict(st: &mut BorgState, at: loc, point_blank: bool) -> Option<Verdi
             // view from the Borg's grid, so not at another grid).
             let here = if point_blank { None } else { crate::borg_fight_attack::focused_attack(st, i) };
             let blows = crate::borg_fight_attack::focused_point_blank_attack(st, i);
+            if here.is_none() && blows.is_none() {
+                unanswered += 1;
+            }
             for a in [here, blows].into_iter().flatten() {
                 let rate = f64::from(a.hp_per_turn_milli) / 1000.0 * f64::from(100 - a.cost.map_or(0, |c| c.fail_pct)) / 100.0;
                 let uses = a.cost.and_then(|c| c.uses).map_or(f64::INFINITY, |u| f64::from(u.max(0)));
@@ -258,7 +275,7 @@ fn horde_verdict(st: &mut BorgState, at: loc, point_blank: bool) -> Option<Verdi
     );
     let turns = time_for(plan, total);
     let rate = if turns.is_finite() && turns > 0.0 { total / turns } else { 0.0 };
-    Some(Verdict { attackers: attackers.len(), sides, incoming, rate, taken, budget })
+    Some(Verdict { attackers: attackers.len(), sides, incoming, rate, taken, budget, unanswered })
 }
 
 /// The optimistic #759 race (review of #1678, P1): each attacker stops
@@ -353,7 +370,7 @@ fn walk_distances(st: &BorgState, from: loc, radius: i32, blocked: bool) -> std:
 /// hopeless_channel_radius steps, in walking order; the first one the Borg
 /// reaches before any awake moving monster can stand next to it (walking
 /// distance around walls, at the monster's speed against the Borg's) and
-/// where the horde verdict is explicitly won.
+/// where the horde verdict is explicitly won with an attack on every attacker.
 fn find_channel(st: &mut BorgState) -> Option<(loc, (i32, i32))> {
     let radius = p(Param::hopeless_channel_radius);
     let max_sides = p(Param::hopeless_channel_max_sides);
@@ -390,11 +407,12 @@ fn find_channel(st: &mut BorgState) -> Option<(loc, (i32, i32))> {
         let verdict = horde_verdict(st, g, true);
         borg_note(st, &match &verdict {
             Some(v) => format!(
-                "# Hopeless fight: channel ({},{}) {steps} steps, first attacker {first:.1}: {} attackers, {} open sides, kill rate {:.1}/turn, damage {:.0} vs budget {:.0}: {} (#1678)",
-                g.x, g.y, v.attackers, v.sides, v.rate, v.taken, v.budget, if v.lost() { "lost" } else { "won" }),
+                "# Hopeless fight: channel ({},{}) {steps} steps, first attacker {first:.1}: {} attackers ({} with no permitted attack), {} open sides, kill rate {:.1}/turn, damage {:.0} vs budget {:.0}: {} (#1678)",
+                g.x, g.y, v.attackers, v.unanswered, v.sides, v.rate, v.taken, v.budget,
+                if v.won() { "won" } else if v.lost() { "lost" } else { "not won: an attacker has no permitted attack" }),
             None => format!("# Hopeless fight: channel ({},{}) {steps} steps, first attacker {first:.1}: no verdict (no blow established) (#1678)", g.x, g.y),
         });
-        if verdict.is_some_and(|v| !v.lost()) {
+        if verdict.is_some_and(|v| v.won()) {
             return Some((g, first_step));
         }
     }
@@ -577,7 +595,7 @@ pub(crate) fn mana_reserved(st: &BorgState, spell: borg_spells) -> bool {
 /// The horde is lost where the Borg stands and won in the corridor (the HP is
 /// set between the two verdicts), so the branch must step towards it; with
 /// two snagas inside the corridor, nearer its channel grid than the Borg, it
-/// must not.
+/// must not; nor when one attacker is a monster the Borg may not melee.
 #[cfg(feature = "test-hopeless")]
 pub(crate) mod fixture {
     use super::*;
@@ -660,7 +678,12 @@ pub(crate) mod fixture {
         // Five snagas five to six grids north, ten from the corridor's
         // channel grid (within hopeless_reach_turns of both).
         for x in [36, 38, 40, 42, 44] {
-            add_monster(st, b"snaga", loc { x, y: 15 });
+            // In "channel-forbidden" the middle one, in reach of the corridor,
+            // is a cave orc the test's scary list forbids the Borg to melee
+            // (throws only): the snagas' melee rate must not win the corridor
+            // for it (review of #1679 at 1211f13, P2).
+            let name: &[u8] = if case == "channel-forbidden" && x == 40 { b"cave orc" } else { b"snaga" };
+            add_monster(st, name, loc { x, y: 15 });
         }
         if case == "channel-late" {
             // Two snagas inside the corridor reach its channel grid first.
@@ -673,7 +696,12 @@ pub(crate) mod fixture {
 
         let here = horde_verdict(st, start, false).expect("a verdict where the Borg stands");
         let there = horde_verdict(st, channel, true).expect("a melee verdict in the corridor");
-        println!("#1678 fixture {case}: here {:.0} at {} sides, corridor {:.0} at {} sides", here.taken, here.sides, there.taken, there.sides);
+        println!(
+            "#1678 fixture {case}: here {:.0} at {} sides, corridor {:.0} at {} sides, {} unanswered there",
+            here.taken, here.sides, there.taken, there.sides, there.unanswered
+        );
+        let forbidden = usize::from(case == "channel-forbidden");
+        assert_eq!(there.unanswered, forbidden, "attackers with no permitted attack in the corridor");
         assert!(there.taken < here.taken, "the corridor takes less: {} vs {}", there.taken, here.taken);
         // HP between the two: lost in the room, won in the corridor.
         let hp = ((there.taken + here.taken.min(there.taken * 4.0)) / 2.0).ceil() as i32;
@@ -686,6 +714,7 @@ pub(crate) mod fixture {
         match case {
             "channel" => assert!(stepped, "a step south towards the corridor: {keys:?}"),
             "channel-late" => assert!(!stepped, "no step: the corridor's attackers are nearer: {keys:?}"),
+            "channel-forbidden" => assert!(!stepped, "no step: the corridor is not won on a borrowed melee rate: {keys:?}"),
             _ => panic!("unknown #1678 fixture: {case}"),
         }
         println!("#1678 channel passed: {case}");
@@ -716,6 +745,16 @@ mod tests {
         assert_eq!(step_key((1, -1)), Some(b'9'));
         assert_eq!(step_key((-1, 1)), Some(b'1'));
         assert_eq!(step_key((0, 0)), None);
+    }
+
+    #[test]
+    fn a_verdict_with_an_unanswered_attacker_is_not_won() {
+        // Review of #1679 at 1211f13, P2.
+        let v = Verdict { attackers: 5, sides: 2, incoming: 6.0, rate: 10.0, taken: 20.0, budget: 40.0, unanswered: 0 };
+        assert!(v.won() && !v.lost());
+        let borrowed = Verdict { unanswered: 1, ..v };
+        assert!(!borrowed.won() && !borrowed.lost());
+        assert!(!Verdict { taken: 40.0, ..v }.won());
     }
 
     #[test]
