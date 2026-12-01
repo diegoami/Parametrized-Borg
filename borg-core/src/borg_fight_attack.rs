@@ -6761,14 +6761,22 @@ pub(crate) fn focused_ranged_attack(st: &mut BorgState, target: usize) -> Option
     })
 }
 
-/// borg-reborn-rs (#1678, review of #1679 at 6f5ad16): the best attack at
-/// `target` that does not depend on where the Borg stands, its blows (no
-/// launcher, throw, spell or device), for the hopeless fight's channel.
+/// borg-reborn-rs (#1678, reviews of #1679 at 6f5ad16 and 7243f9f): the
+/// Borg's blows at `target` once it stands next to the Borg, for the
+/// hopeless fight's channel: the focused melee estimate (real hit chance,
+/// millihitpoints a turn) with no gate on where the monster stands now, so an
+/// approaching horde is counted. None while afraid, or when no blow lands
+/// (a monster kept at range, one only believed in).
 pub(crate) fn focused_point_blank_attack(st: &mut BorgState, target: usize) -> Option<FocusedAttack> {
+    if tr(st, BI_ISAFRAID) != 0 || tr(st, BI_CRSFEAR) != 0 {
+        return None;
+    }
     let kinds = listed_attack_kinds(st, usize::from(st.kills.kills[target].r_idx));
-    focused_attack_ranked(st, target, |attack| {
-        (kind_allowed(kinds, attack.kind) && !focused_attack_is_ranged(attack)).then(|| focused_score(attack))
-    })
+    if !kind_allowed(kinds, BF_THRUST as i32) {
+        return None;
+    }
+    let milli = thrust_damage_with(st, target as i32, tr(st, BI_BLOWS), 1, Some(BF_THRUST as i32));
+    (milli > 0).then_some(FocusedAttack { kind: BF_THRUST as i32, hp_per_turn_milli: milli, cost: None, fallback: 0, duration: 1.0 })
 }
 
 /// #869: the attack kinds race `r` may be attacked with, from the scary

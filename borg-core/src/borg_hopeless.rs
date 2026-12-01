@@ -188,12 +188,14 @@ impl Verdict {
 }
 
 /// The horde verdict at grid `at` (None: fewer than hopeless_min_attackers
-/// attackers, or no attack established). The attacks are the Borg's from
-/// where it stands (`focused_attack` checks range and view from there); at
-/// another grid (`point_blank`, a channel) only attacks that do not depend
-/// on where the Borg stands count, its blows against an adjacent attacker,
-/// and with none the verdict is unknown (review of #1679 at 6f5ad16, P2: a
-/// shot that loses its line of fire after the move must not win a channel).
+/// attackers, or no attack established). The Borg's blows against each
+/// attacker once it is adjacent count wherever it stands now (review of #1679
+/// at 7243f9f: an approaching horde is fought in melee once it arrives); its
+/// attacks from where it stands (`focused_attack`, which checks range and
+/// view from there) count only at its own grid, not at another one
+/// (`point_blank`, a channel; review of #1679 at 6f5ad16: a shot that loses
+/// its line of fire after the move must not win a channel). With no attack
+/// established the verdict is unknown.
 fn horde_verdict(st: &mut BorgState, at: loc, point_blank: bool) -> Option<Verdict> {
     let reach_turns = f64::from(p(Param::hopeless_reach_turns));
     let archer_share = f64::from(p(Param::hopeless_archer_share_percent)) / 100.0;
@@ -217,12 +219,13 @@ fn horde_verdict(st: &mut BorgState, at: loc, point_blank: bool) -> Option<Verdi
         if !engine::race_flag_has(r, RF_NEVER_MOVE) && reach <= reach_turns {
             let hp = crate::borg_fight_attack::observed_kill_hp(&kill).unwrap_or(i32::from(kill.power).max(1));
             attackers.push((damage, hp));
-            let attack = if point_blank {
-                crate::borg_fight_attack::focused_point_blank_attack(st, i)
-            } else {
-                crate::borg_fight_attack::focused_attack(st, i)
-            };
-            if let Some(a) = attack {
+            // The blows once the attacker stands next to the Borg, wherever
+            // it stands now (review of #1679 at 7243f9f), and, where the Borg
+            // stands, its attacks from here (`focused_attack` checks range and
+            // view from the Borg's grid, so not at another grid).
+            let here = if point_blank { None } else { crate::borg_fight_attack::focused_attack(st, i) };
+            let blows = crate::borg_fight_attack::focused_point_blank_attack(st, i);
+            for a in [here, blows].into_iter().flatten() {
                 let rate = f64::from(a.hp_per_turn_milli) / 1000.0 * f64::from(100 - a.cost.map_or(0, |c| c.fail_pct)) / 100.0;
                 let uses = a.cost.and_then(|c| c.uses).map_or(f64::INFINITY, |u| f64::from(u.max(0)));
                 let best = kinds.entry(a.kind).or_insert((uses, rate));
@@ -363,6 +366,8 @@ fn find_channel(st: &mut BorgState) -> Option<(loc, (i32, i32))> {
         .collect();
     candidates.sort_by_key(|&(d, g, _)| (d, g.y, g.x));
     let player = f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0);
+    let count = candidates.len();
+    let mut too_late = 0;
     for (steps, g, first_step) in candidates {
         let theirs = walk_distances(st, g, radius + p(Param::hopeless_reach_turns).max(1) * 2, false);
         let first = (1..st.kills.nxt.max(0) as usize)
@@ -379,11 +384,22 @@ fn find_channel(st: &mut BorgState) -> Option<(loc, (i32, i32))> {
             })
             .fold(f64::INFINITY, f64::min);
         if f64::from(steps) >= first {
+            too_late += 1;
             continue;
         }
-        if horde_verdict(st, g, true).is_some_and(|v| !v.lost()) {
+        let verdict = horde_verdict(st, g, true);
+        borg_note(st, &match &verdict {
+            Some(v) => format!(
+                "# Hopeless fight: channel ({},{}) {steps} steps, first attacker {first:.1}: {} attackers, {} open sides, kill rate {:.1}/turn, damage {:.0} vs budget {:.0}: {} (#1678)",
+                g.x, g.y, v.attackers, v.sides, v.rate, v.taken, v.budget, if v.lost() { "lost" } else { "won" }),
+            None => format!("# Hopeless fight: channel ({},{}) {steps} steps, first attacker {first:.1}: no verdict (no blow established) (#1678)", g.x, g.y),
+        });
+        if verdict.is_some_and(|v| !v.lost()) {
             return Some((g, first_step));
         }
+    }
+    if count > 0 {
+        borg_note(st, &format!("# Hopeless fight: no channel: {count} grids with at most {max_sides} open sides within {radius} steps, {too_late} reached first by an attacker (#1678)"));
     }
     None
 }
@@ -553,6 +569,128 @@ pub(crate) fn mana_reserved(st: &BorgState, spell: borg_spells) -> bool {
         return false;
     };
     st.borg.tr(BI_CURSP) - borg_get_spell_power(st, spell) < cost
+}
+
+/// Native fixture (feature `test-hopeless`, engine/tests/test_hopeless.py;
+/// review of #1679 at 7243f9f): a room with a one-grid corridor south of it,
+/// real snagas in the room, the Borg four grids from the corridor's mouth.
+/// The horde is lost where the Borg stands and won in the corridor (the HP is
+/// set between the two verdicts), so the branch must step towards it; with
+/// two snagas inside the corridor, nearer its channel grid than the Borg, it
+/// must not.
+#[cfg(feature = "test-hopeless")]
+pub(crate) mod fixture {
+    use super::*;
+    use crate::borg_flow_kill::BorgKill;
+    use crate::headers::list_mon_spells_h::RSF_MAX;
+    use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
+    use crate::headers::list_tvals_h::TV_FLASK;
+
+    fn add_monster(st: &mut BorgState, name: &[u8], at: loc) {
+        let index = (1..engine::r_max())
+            .find(|&i| engine::race_name(i) == name)
+            .expect("fixture race is in the engine");
+        let race = engine::race(index);
+        let hp = 36;
+        let mut kill = BorgKill {
+            r_idx: index as u16,
+            known: true,
+            awake: true,
+            seen: true,
+            pos: at,
+            speed: race.speed as u8,
+            power: hp,
+            observed_health: Some((hp, hp)),
+            when: st.borg.time.now,
+            ..BorgKill::BLANK
+        };
+        for flag in 1..RSF_MAX {
+            if engine::flag_has(&race.spell_flags, flag as i32) {
+                kill.spell[usize::from(kill.ranged_attack)] = flag as u8;
+                kill.ranged_attack += 1;
+            }
+        }
+        let i = st.kills.nxt;
+        st.kills.kills[i as usize] = kill;
+        st.kills.nxt += 1;
+        st.kills.cnt += 1;
+        st.cave.grid_mut(at.x, at.y).kill = i as u8;
+    }
+
+    pub(crate) fn run(st: &mut BorgState, case: &str) -> ! {
+        assert!(enabled(), "run with BORG_PARAM_HOPELESS_FIGHT=1");
+        crate::borg_cave::borg_init_cave(st);
+        let start = loc { x: 40, y: 20 };
+        st.borg.c = start;
+        // Floor for y 7..=23; below it granite but the corridor x = 40.
+        for y in 7..=33 {
+            for x in 27..=53 {
+                let grid = st.cave.grid_mut(x, y);
+                grid.feat = if y >= 24 && x != 40 { FEAT_GRANITE } else { FEAT_FLOOR } as u8;
+                grid.info = crate::borg_cave_view::BORG_VIEW | 0x08 /* BORG_OKAY */;
+            }
+        }
+        st.kills.nxt = 1;
+        st.kills.cnt = 0;
+        st.danger = Default::default();
+        st.stairs.less.num = 0;
+        st.stairs.more.num = 0;
+        st.borg.goal = Default::default();
+        st.borg.time.now += 10;
+        st.borg.time.level = st.borg.time.now;
+        st.hopeless = HopelessState::default();
+        let n = usize::from(engine::z_info().pack_size);
+        st.items.items[..n].fill(crate::borg_item::blank_item());
+        st.borg.has.fill(0);
+        // Two flasks of oil: an attack from where the Borg stands that runs
+        // out, so the room's verdict cannot clear the horde.
+        let kind = (1..engine::k_max()).find(|&i| engine::kind(i).tval as u32 == TV_FLASK).expect("a flask kind");
+        let item = &mut st.items.items[0];
+        item.aware = true;
+        item.ident = true;
+        item.kind = kind as u32;
+        item.tval = TV_FLASK as u8;
+        item.sval = engine::kind(kind).sval as u8;
+        item.iqty = 2;
+        item.value = engine::kind_cost_of(kind);
+        st.borg.has[kind] = 2;
+        for (t, v) in [(BI_CDEPTH, 5), (BI_ACLW, 0), (BI_ACSW, 0), (BI_ACCW, 0), (BI_CURSP, 0)] {
+            st.borg.trait_[t as usize] = v;
+        }
+        // Five snagas five to six grids north, ten from the corridor's
+        // channel grid (within hopeless_reach_turns of both).
+        for x in [36, 38, 40, 42, 44] {
+            add_monster(st, b"snaga", loc { x, y: 15 });
+        }
+        if case == "channel-late" {
+            // Two snagas inside the corridor reach its channel grid first.
+            for y in [28, 29] {
+                add_monster(st, b"snaga", loc { x: 40, y });
+            }
+        }
+        let channel = loc { x: 40, y: 25 };
+        assert_eq!(open_sides(st, channel), 2);
+
+        let here = horde_verdict(st, start, false).expect("a verdict where the Borg stands");
+        let there = horde_verdict(st, channel, true).expect("a melee verdict in the corridor");
+        println!("#1678 fixture {case}: here {:.0} at {} sides, corridor {:.0} at {} sides", here.taken, here.sides, there.taken, there.sides);
+        assert!(there.taken < here.taken, "the corridor takes less: {} vs {}", there.taken, here.taken);
+        // HP between the two: lost in the room, won in the corridor.
+        let hp = ((there.taken + here.taken.min(there.taken * 4.0)) / 2.0).ceil() as i32;
+        st.borg.trait_[BI_CURHP as usize] = hp;
+        st.borg.trait_[BI_MAXHP as usize] = hp;
+        st.borg.avoidance = hp.min(i32::from(i16::MAX)) as i16;
+        let acted = think(st, 2000);
+        let keys = st.io.queued_keys();
+        let stepped = acted && keys.len() == 1 && [b'1', b'2', b'3'].iter().any(|&k| keys[0] == u32::from(k));
+        match case {
+            "channel" => assert!(stepped, "a step south towards the corridor: {keys:?}"),
+            "channel-late" => assert!(!stepped, "no step: the corridor's attackers are nearer: {keys:?}"),
+            _ => panic!("unknown #1678 fixture: {case}"),
+        }
+        println!("#1678 channel passed: {case}");
+        std::process::exit(0);
+    }
 }
 
 #[cfg(test)]
