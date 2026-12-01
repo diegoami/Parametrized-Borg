@@ -38,10 +38,23 @@ After #1669 (#1664) and #1670 (#1663).
 - `scripts/borg-core-vendor.py` declares `borg_town_packing.rs` hooked
   (#1652's change; the check reported it), a commit of its own.
 - Unit test `a_shed_kind_lasts_the_visit`.
+- Replay of the #1663 save (turn 532,580 to 622,580, shipped settings, the
+  two switches both 0, then both 1): at 0 it reproduces the round trip (15
+  town visits, 9 same-visit buy-backs: 4 Novice's Handbook, 3 oil, 1
+  Cleansing Power, 1 Cure Serious Wounds); at 1, 19 visits and none. Spare
+  books are still given away (8 copies against 9); Novice's Handbook copies
+  bought fall from 10 to 4; gold at the end 653 against 296. Smoke 4/4
+  identical on both references (no smoke game arrives overweight). The trial
+  is Cemetery evidence: borg-cemetery#196.
 
 ## Left, and for the owner
 
 - Not measured (RULES 14); #1665 ships the carry pair, #1666 measures.
+- **A cycle across visits remains**: the book is still given away on an
+  overloaded arrival and bought on a later, lighter visit (4 copies bought in
+  the replay). The guard stops the same-visit round trip only. The fix for
+  that is to price the arrival's disposals against the load the visit will
+  leave with, which needs the purchase solve first: a follow-up issue.
 - The guard is a rule, not a price: a kind the visit really needs again
   (consumed between the drop and the purchase) waits for the next visit. The
   cleaner fix, pricing the arrival's shedding against the load the visit will
