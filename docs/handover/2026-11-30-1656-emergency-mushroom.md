@@ -48,3 +48,16 @@ harmful effect, so nothing else changes.
   (RULES 4).
 - The branch name `claude/nifty-newton-0ooe76` instead of
   `task/T1656-…` (RULES 5) is set by the session; the owner decides.
+
+### Owner decision: ship the switch off (2026-11-30)
+
+The owner turned `item_use_emergency_mushroom` off in `harness/pborg.yaml`:
+the mushroom's hallucination (`TIMED_INC:IMAGE`, 25+5d5 turns) costs the
+Borg its item attacks and its reading of the monster list, and the Borg
+cannot play through it. So the planner no longer buys the mushroom, and the
+junk policy discards it as harmful, as before #1509. The code fix stays, on
+the owner's word: it is dormant with the switch off and keeps the buy and
+discard policies in agreement if the switch is turned on again. The smoke
+suite plays the same (4/4 identical to `smoke-borg-rs`), so the reference is
+not re-recorded. `track-p` @ `b8c75870` (#1659) merged in, citations
+refreshed.
