@@ -21,7 +21,8 @@ for tracks without their own exception; it does not apply to new P work.
 
 We work in spurts. A **milestone** is a named set of tasks. Inside a
 milestone a session works normally: one task per branch and PR, and it
-**merges its own PR into `main` once CI is green** (RULES 1).
+merges its task PR after CI passes and the owner confirms the review is done
+([RULES 1a](RULES.md)). The track-specific base branches apply.
 
 **When the last task of a milestone is merged, the session stops.** It does
 not start the next milestone. It opens the **review PR** instead:
@@ -123,8 +124,8 @@ promoted to `main`.
 | **R1. The frame** | `R1` | `borg-next` and the typed view (#223); the shadow-check harness (#224); the carry procedure tried on one borg-rs change (#225) | `BORG_SHADOW=off` 45/45; a trivial port with zero mismatches in CI; the carry cost written down | **done**: accepted and merged in #266; tag `r1` |
 | **R2. Fight or flee** | `R2` | danger, caution, escape, recovery ported (#209, 6,500 lines) | `check`: zero mismatches on the full suite; `switch`: 45/45; the measured report (lines, time, mismatches, carry cost); R3–R5 re-estimated from it | **done**: accepted #302/#329; tags `r2`, `r2.1` |
 | **R3. Attack and defence** | `R3` | `borg_fight_attack.rs`, `borg_fight_defend.rs` (8,200 lines) | as R2 | **done**: owner accepted #427 (2026-11-16) |
-| **R4. Items** | `R4` | power, wearing, item use, activations, shopping (9,000 lines) | as R2 | **in progress**: final review #438 |
-| **R4.5. Catch up with the core that plays** (owner, 2026-11-21) | `R4.5` | borg-core's changes since R's pin `2f74e1c5` (P5–P7 and work merged on main: +20,119/−2,582 lines in `borg-core/src` at main `ab775d48`, the largest share, 8,565, in the six files R2/R3 own) carried into `borg-next/` up to one owner-named main pin (#856) | as R2, at that pin with the shipped `harness/borg.txt`; the carry report gives the residual backlog and re-estimates R5 | not started; needs R4 (#438) |
+| **R4. Items** | `R4` | power, wearing, item use, activations, shopping (9,000 lines) | as R2 | accepted at `40cbaf27` ([carry decision](https://github.com/diegoami/borg-reborn-rs/issues/856)) |
+| **R4.5. Catch up with the core that plays** (owner, 2026-11-21) | `R4.5` | borg-core's changes since R's pin `2f74e1c5` (P5–P7 and work merged on main: +20,119/−2,582 lines in `borg-core/src` at main `ab775d48`, the largest share, 8,565, in the six files R2/R3 own) carried into `borg-next/` up to one owner-named main pin (#856) | as R2, at that pin with the shipped `harness/borg.txt`; the carry report gives the residual backlog and re-estimates R5 | owner selected `24be9873` as the carry target (#856) |
 | **R5. Paths and the think** | `R5` | flows, and `borg_think_dungeon`'s priority list into modes and goals (7,000 lines) | as R2 (the errands it also named were retired, #1339) | not started |
 | **R6. Our perception** (optional) | `R6` | engine reads in place of borg-rs's screen reading | breaks parity on purpose; judged by the zoo | not started |
 
@@ -140,7 +141,7 @@ Releases ship the Borg as it plays on `main`, bundled with Angband, for people w
 
 | Milestone | What it delivers | Exit (all must hold) | State |
 | --- | --- | --- | --- |
-| **S0. A preview prerelease** (`v0.1.0-alpha.1`, marked pre-release on GitHub) | The shipped borg-rs core on `main` at the release commit, with its shipped `harness/borg.txt`, class files, scary list and plans. Upstream Angband `574b618c` unchanged, with our harness hooks and frontend. A Linux package and a source archive, with licences. A short `PLAYING.md` (install, watch, stop, the main settings; the README's setup part of #816) and release notes that say plainly it is experimental | The release workflow (#819) makes a draft **pre-release**; the package, unpacked on a clean Linux machine, runs `watch-borg.sh` and a headless game as `PLAYING.md` says; smoke on the release commit matches `smoke-borg-rs`; the notes list the known problems (the Borg rarely gets past DL2-3, which is P7's work; the open bug issues) and, if a zoo run of that commit exists, its numbers as a description (RULES 14), not as a claim; the owner publishes it | not started; issues #816 (README part), #819 |
+| **S0. A preview prerelease** (`v0.1.0-alpha.1`, marked pre-release on GitHub) | The shipped borg-rs core on `main` at the release commit, with its shipped `harness/borg.txt`, class files, scary list and plans. Upstream Angband `574b618c` unchanged, with our harness hooks and frontend. A Linux package and a source archive, with licences. A short `PLAYING.txt` (install, watch, stop, the main settings; the README's setup part of #816) and release notes that say plainly it is experimental | The release workflow (#819) makes a draft **pre-release**; the package, unpacked on a clean Linux machine, starts `./angband` directly and passes the workflow’s headless check; smoke on the release commit matches `smoke-borg-rs`; the notes list the known problems (the Borg rarely gets past DL2-3, which is P7's work; the open bug issues) and, if a zoo run of that commit exists, its numbers as a description (RULES 14), not as a claim; the owner publishes it | draft prepared at `47b9bbb6` with Linux, Windows and source archives; publication awaits the owner |
 | **S1. The first playable release** (`v0.1.0`) | As S0, at a later commit, with the full user guide (#817) | As S0, not marked pre-release; and borg-zoo's measurement of that exact commit in the notes (deaths, CL, depth, alive at DL5); the owner judges the known problems small enough for a release | not started; after S0, typically once P7 is accepted |
 
 Later releases follow the same exit at later commits.
@@ -318,7 +319,9 @@ paragraph records the original milestone process.
 
 ## P6: neutral enchant/decurse calibration contract (2026-11-19)
 
-**In track-p; milestone review/promotion #822 awaits fixes and re-review.**
+**Promoted to main in [#822](https://github.com/diegoami/borg-reborn-rs/pull/822) at `f57499d0`.**
+
+Pre-promotion review record (November 2026):
 #680/#773, #774/#783 and #814/#818 are integrated. Review of exact
 `562979d3` found the neutral implementation sound and requested a main sync,
 clearer validation wording and this status update. Follow-up #860 reconciles
@@ -330,8 +333,7 @@ passed its pilot at exact `07aa4b1e` versus `a3635ad8`: 36/36 cells complete,
 18/18 paired play hashes equal, ten compiled defaults verified. Those results
 and the older Zoo #520 full45 remain scoped to their exact builds; neither
 proves compatibility of the #860 combination with newer main. A fresh pinned
-Zoo request covers that combination. P6 owner acceptance and main promotion
-remain pending. R4 ownership/carry remains separate.
+Zoo request covers that combination. Owner acceptance and promotion were pending at that checkpoint. R4 ownership/carry remains separate.
 
 1. **Source startup (#706/#708):** synchronize accepted main `324697ed`
    into the next P branch, report all six moving sources and perform the
