@@ -11428,16 +11428,23 @@ The attack, escape and control device rows (`town_device_attack`, `_escape`,
 charges, no `discard_copies` arm) and are unchanged. The owner decided only the
 detection row.
 
-Replays of 90,000 game turns, `keep-load-rng`, switch off against on:
+Review of #1692 (P2): a device row takes what the engine's split gives a part
+of a stack (obj-util.c:distribute_charges), not `n` times one copy. One of two
+staves sharing one charge is empty and fills no requirement; a rod counts only
+when ready now, a moved part taking the charging rods first. A `DEVICE_STACK`
+marker (weight 0, recorded with the model) carries the stack's copies, usable
+charges or ready rods, and the rows that count devices; `Model::units`, the held
+totals and `discard_copies`' target check apply it. The forecast stays on the
+shared curves.
 
-| Replay | Off | On |
-|---|---|---|
-| #1677 Mage, shipped settings | | identical keys. The staff stack is a priced candidate in the planner's speed group at the first visit (loss 15,518 for 5 lb, at Slow (-1)) and is kept; a Recharging backfire destroys one staff at turn 2,721,231 in both |
-| #1677 Mage, the three #1681 switches off (heavier load) | both staves kept until the dungeon drops the whole stack (4 charges) at turn 2,721,193 | the town sells one staff at turn 2,716,650 and keeps the other; it is later lost to a Recharging backfire, and a Staff of Mapping is bought |
-| borg-cemetery#196 Priest, shipped settings | | identical keys (no detection device carried) |
+Replays (canonical case: borg-cemetery
+[`studies/device-count-1688-1694`](https://github.com/diegoami/borg-cemetery/tree/8b421c104fc2d12c94c6e2eaa0796283e64fe812/studies/device-count-1688-1694), build `3e39f045`): at the shipped
+settings the #1677 Mage and the borg-cemetery#196 Priest play identical keys;
+with the three #1681 switches off, the Mage's town sells one Staff of Detect
+Evil at turn 2,716,650 and keeps the other.
 
-No replay died. Unit test `a_second_detection_device_is_a_spare`
-(`borg_town_capability`). Shipped at 1 as a fix (RULES 28), not measured.
+No replay died. Unit tests `a_second_detection_device_is_a_spare` and
+`a_device_requirement_takes_the_engine_split` (`borg_town_capability`). Shipped at 1 as a fix (RULES 28), not measured.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
