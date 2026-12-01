@@ -9890,7 +9890,7 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3135` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3141` |
 | `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
@@ -10523,7 +10523,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1069` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1075` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1070` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
@@ -10869,7 +10869,7 @@ yet.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:324` |
+| `town_carry_speed_cost` | 0 | 1 | flag | 0–1 | `borg_town_carry.rs:334` |
 | `town_carry_speed_percent` | 10 | 10 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
 | `town_carry_speed_growth` | 200 | 200 | percent | 100–10000 | `borg_town_carry.rs:102` |
 | `town_carry_speed_pivot` | 110 | 110 | speed | 0–199 | `borg_town_carry.rs:103` |
@@ -10932,7 +10932,7 @@ round trip exists, so it was not replayed.
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1032` |
-| `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1091` |
+| `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1120` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
 
@@ -11001,7 +11001,7 @@ below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:258` |
+| `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:268` |
 | `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1012` |
 | `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2671` |
 

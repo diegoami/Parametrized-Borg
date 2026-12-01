@@ -185,6 +185,16 @@ impl Kit {
         self.carry.delta(self.limit, self.now(freed), self.now(freed) + weight.max(0))
     }
 
+    /// borg-reborn-rs (#1667, review of d399c88a): what a dungeon pickup of
+    /// `weight` makes the slowed drop free to shed: the load's speed cost
+    /// after it, less the cost the drop could already shed before it, which
+    /// is none while the load is within the slack (`slack_now`): leaving the
+    /// slack frees every point the load costs, not only a band it crosses.
+    pub(crate) fn pickup_cost(&self, weight: i64, slack_now: bool) -> i64 {
+        let after = self.carry.load(self.now(0) + weight.max(0), self.limit);
+        after - if slack_now { 0 } else { self.carry.load(self.now(0), self.limit) }
+    }
+
     /// Review of #1583 (P2): what taking on a piece of `weight` and wearing
     /// it costs, its unloaded speed and Strength change `wear` included
     /// ([`worn_effect`]); negative when wearing it regains speed.
@@ -427,6 +437,21 @@ mod tests {
         assert!(!tolerated(1511, Some(w), 40));
         assert!(!tolerated(w, Some(w), 0), "0: off");
         assert!(!tolerated(w, None, 40), "no departure saved");
+    }
+
+    /// Review of d399c88a (P2): 100 lb at departure, 40 percent slack, a
+    /// 180 lb limit: 139.9 to 140.1 lb crosses no band (126 to 144) but
+    /// leaves the slack, and the next cleanup may shed both points the load
+    /// costs; within the slack and past it, the band crossed as before.
+    #[test]
+    fn a_pickup_that_leaves_the_slack_pays_for_the_whole_load() {
+        let kit = Kit { carry: carry(), weight: 1399, limit: 1800 };
+        assert!(tolerated(1399, Some(1000), 40) && !tolerated(1401, Some(1000), 40));
+        assert_eq!(kit.added(0, 2), 0, "the same band");
+        assert_eq!(kit.pickup_cost(2, true), kit.carry.load(1401, 1800));
+        assert!(kit.pickup_cost(2, true) > 0);
+        assert_eq!(kit.pickup_cost(2, false), 0, "past the slack: only a band crossed costs");
+        assert_eq!(kit.pickup_cost(50, false), kit.added(0, 50));
     }
 
     /// player-calcs.c:2222-2229: nothing up to C/2 + C/10 - 1, one point from

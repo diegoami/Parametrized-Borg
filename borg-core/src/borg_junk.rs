@@ -1056,7 +1056,11 @@ pub(crate) fn take_slows(st: &BorgState, kidx: usize, copies: i64, weight: i64) 
         return false;
     }
     let Some(kit) = crate::borg_town_carry::trip_kit(st) else { return false };
-    let cost = kit.added(0, weight);
+    // Review of d399c88a (P2): the slowed drop sheds nothing within the slack,
+    // so a pickup that leaves it makes the whole load's speed cost sheddable,
+    // not only a band it crosses (100 lb at departure, 40 percent: 139.9 to
+    // 140.1 lb crosses no band but lets the next cleanup shed).
+    let cost = kit.pickup_cost(weight, crate::borg_town_carry::within_slack(st, 0));
     cost > 0 && cost.saturating_mul(percent) / 100 > supplies.gain(&units).max(0)
 }
 

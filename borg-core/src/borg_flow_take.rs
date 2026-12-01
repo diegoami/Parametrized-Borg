@@ -704,13 +704,14 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
 }
 
 /// borg-reborn-rs (#1667): `borg_junk::take_slows` for the take at `index`,
-/// with the copies its pile showed: read again only while the grid is in
-/// view, else the count last seen (review of 0995aba4: a remembered pile out
-/// of sight is not read live).
+/// with the copies its pile showed: read again only while the player sees
+/// the grid (the engine's `map_info` `in_view`, `square_isseen`: in view and
+/// lit, not only in line of sight), else the count last seen (reviews of
+/// 0995aba4 and d399c88a: a remembered pile out of sight is not read live).
 fn take_slows(st: &mut BorgState, index: usize) -> bool {
     let take = st.takes.takes[index];
     let (x, y) = (i32::from(take.x), i32::from(take.y));
-    if st.cave.grid(x, y).info & BORG_VIEW != 0 {
+    if engine::map_info(x, y).in_view {
         let seen = engine::top_floor_object(&st.access, x, y)
             .filter(|o| o.kind().kidx == take.kidx)
             .map(|o| o.number());
