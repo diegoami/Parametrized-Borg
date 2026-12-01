@@ -145,7 +145,9 @@ fn eviction(st: &BorgState) -> Option<borg_item> {
         .filter(|(slot, (item, native))| {
             native.merge_capacity() == 0
                 && native.carry_capacity() >= i32::from(item.iqty)
-                && !crate::borg_town_live::buy_rejected(st, BORG_HOME as i16, *slot)
+                // Re-review of #1674 (P2): an eviction discards the piece
+                // (`DROP_HOME`), so #1673's buy-back guard does not hold it.
+                && !crate::borg_town_live::withdrawal_rejected(st, BORG_HOME as i16, *slot)
                 && pack_slot(st, item).is_none()
                 && !crate::borg_town_live::retained_home_gear(st, *slot)
         })
