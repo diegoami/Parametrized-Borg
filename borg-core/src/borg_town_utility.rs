@@ -1215,7 +1215,8 @@ fn dispositions_by(input: &StepInput, u: &mut Utility, st: &BorgState, storing: 
 pub(crate) fn carry_kit(input: &StepInput, st: &BorgState) -> Option<crate::borg_town_carry::Kit> {
     input.carry.map(|carry| crate::borg_town_carry::Kit {
         carry,
-        weight: i64::from(st.borg.tr(BI_WEIGHT)) + urgent_weight(input),
+        // #1667: with the loot room (`borg_town_carry::priced_weight`).
+        weight: crate::borg_town_carry::priced_weight(st) + urgent_weight(input),
         limit: i64::from(st.borg.tr(BI_CARRY)),
     })
 }

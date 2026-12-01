@@ -24,7 +24,7 @@
 //! pays less for the same load; a Strength gain raises `C` and moves the
 //! penalty's bands out.
 
-use crate::borg_headers::borg_trait_h::{BI_CARRY, BI_ISGORGED, BI_SPEED, BI_WEIGHT};
+use crate::borg_headers::borg_trait_h::{BI_CARRY, BI_CDEPTH, BI_ISGORGED, BI_SPEED, BI_WEIGHT};
 use crate::params::Param;
 use crate::state::BorgState;
 
@@ -185,6 +185,16 @@ impl Kit {
         self.carry.delta(self.limit, self.now(freed), self.now(freed) + weight.max(0))
     }
 
+    /// borg-reborn-rs (#1667, review of d399c88a): what a dungeon pickup of
+    /// `weight` makes the slowed drop free to shed: the load's speed cost
+    /// after it, less the cost the drop could already shed before it, which
+    /// is none while the load is within the slack (`slack_now`): leaving the
+    /// slack frees every point the load costs, not only a band it crosses.
+    pub(crate) fn pickup_cost(&self, weight: i64, slack_now: bool) -> i64 {
+        let after = self.carry.load(self.now(0) + weight.max(0), self.limit);
+        after - if slack_now { 0 } else { self.carry.load(self.now(0), self.limit) }
+    }
+
     /// Review of #1583 (P2): what taking on a piece of `weight` and wearing
     /// it costs, its unloaded speed and Strength change `wear` included
     /// ([`worn_effect`]); negative when wearing it regains speed.
@@ -241,9 +251,47 @@ pub(crate) fn live(st: &BorgState) -> Option<Kit> {
         * crate::borg_town_utility::Journey::of(st).exposure().max(UNIT);
     Carry::of(st, trip_weight).map(|carry| Kit {
         carry,
-        weight: i64::from(st.borg.tr(BI_WEIGHT)),
+        weight: priced_weight(st),
         limit: i64::from(st.borg.tr(BI_CARRY)),
     })
+}
+
+/// borg-reborn-rs (#1667): the weight the carry cost prices, in tenths of a
+/// pound: in town the load plus `town_carry_loot_room` percent of a speed
+/// band (a tenth of the weight limit), so the town buys, takes from the Home
+/// and keeps with room left below the next band for what the trip picks up;
+/// elsewhere the load as it is. The Priest of #1663 left town with 107.9 lb
+/// against a band edge at 108.0: any pickup crossed it, and two flasks of
+/// oil went for a fifth torch.
+pub(crate) fn priced_weight(st: &BorgState) -> i64 {
+    room_weight(i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)),
+        st.borg.tr(BI_CDEPTH) == 0, param(Param::town_carry_loot_room))
+}
+
+/// `priced_weight` for a `weight` and weight limit `carry`: in town plus
+/// `room` percent of a band.
+pub(crate) fn room_weight(weight: i64, carry: i64, town: bool, room: i32) -> i64 {
+    if town { weight + carry.max(0) / 10 * i64::from(room.max(0)) / 100 } else { weight }
+}
+
+/// borg-reborn-rs (#1667, owner: "if I leave the town carrying 100 lb I would
+/// be allowed to shed weight in the dungeon when I reach 140 lb"): the
+/// dungeon's priced shed and pickups let the load grow `junk_slow_shed_slack`
+/// percent past the load it left town with (`borg_town_live::trip_weight`)
+/// before a speed point it costs is priced: true while the load plus `extra`
+/// stays within that. Always false in town, with no departure saved, the
+/// slack at 0, or the priced shed off.
+pub(crate) fn within_slack(st: &BorgState, extra: i64) -> bool {
+    if st.borg.tr(BI_CDEPTH) == 0 || param(Param::junk_slow_shed_percent) <= 0 { return false; }
+    tolerated(i64::from(st.borg.tr(BI_WEIGHT)) + extra.max(0),
+        crate::borg_town_live::trip_weight(st), crate::borg_junk::shed_slack())
+}
+
+/// `within_slack` for a load `weight`, the departure's load `left` and the
+/// slack in percent of it.
+pub(crate) fn tolerated(weight: i64, left: Option<i64>, slack: i32) -> bool {
+    let Some(left) = left else { return false };
+    slack > 0 && weight <= left + left.max(0) * i64::from(slack) / 100
 }
 
 /// borg-reborn-rs (#1664): the live weight and weight limit, priced at the
@@ -267,14 +315,17 @@ fn priced(kit: Kit, carry: Option<Carry>) -> Kit {
 }
 
 /// The speed points the load costs now (the engine's penalty).
+/// borg-reborn-rs (#1667): at the priced weight (`priced_weight`), and 0
+/// in the dungeon while the load is within the slack (`within_slack`).
 pub(crate) fn slowed(st: &BorgState) -> i32 {
-    slowness(i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)))
+    if within_slack(st, 0) { return 0; }
+    slowness(priced_weight(st), i64::from(st.borg.tr(BI_CARRY)))
 }
 
 /// The weight a town trim sheds with the carry cost on: what regains the next
 /// speed point while the load costs one, else nothing.
 pub(crate) fn trim_shortfall(st: &BorgState) -> i64 {
-    let (weight, carry) = (i64::from(st.borg.tr(BI_WEIGHT)), i64::from(st.borg.tr(BI_CARRY)));
+    let (weight, carry) = (priced_weight(st), i64::from(st.borg.tr(BI_CARRY)));
     let lost = slowness(weight, carry);
     if lost <= 0 { 0 } else { weight_to_band(weight, carry, lost - 1) }
 }
@@ -371,6 +422,37 @@ mod tests {
     use super::*;
 
     fn carry() -> Carry { Carry { unit: 100, growth: 200, pivot: 110, top: 112, strength: 0, strength_add: 0 } }
+
+    /// #1667: the Priest of #1663 left town at 107.9 lb against a band edge
+    /// at 108.0 (C = 180.0 lb): at 50 the town prices it 9 lb heavier, past
+    /// the edge. At a slack of 40 the dungeon tolerates up to 151.0 lb
+    /// (107.9 x 1.4) before it sheds: two bands past the departure's.
+    #[test]
+    fn the_town_keeps_room_and_the_dungeon_slack() {
+        let (w, c) = (1079, 1800);
+        assert_eq!(slowness(w, c), 0);
+        assert_eq!(slowness(room_weight(w, c, true, 50), c), 1);
+        assert_eq!(room_weight(w, c, false, 50), w, "no room in the dungeon");
+        assert!(tolerated(1510, Some(w), 40));
+        assert!(!tolerated(1511, Some(w), 40));
+        assert!(!tolerated(w, Some(w), 0), "0: off");
+        assert!(!tolerated(w, None, 40), "no departure saved");
+    }
+
+    /// Review of d399c88a (P2): 100 lb at departure, 40 percent slack, a
+    /// 180 lb limit: 139.9 to 140.1 lb crosses no band (126 to 144) but
+    /// leaves the slack, and the next cleanup may shed both points the load
+    /// costs; within the slack and past it, the band crossed as before.
+    #[test]
+    fn a_pickup_that_leaves_the_slack_pays_for_the_whole_load() {
+        let kit = Kit { carry: carry(), weight: 1399, limit: 1800 };
+        assert!(tolerated(1399, Some(1000), 40) && !tolerated(1401, Some(1000), 40));
+        assert_eq!(kit.added(0, 2), 0, "the same band");
+        assert_eq!(kit.pickup_cost(2, true), kit.carry.load(1401, 1800));
+        assert!(kit.pickup_cost(2, true) > 0);
+        assert_eq!(kit.pickup_cost(2, false), 0, "past the slack: only a band crossed costs");
+        assert_eq!(kit.pickup_cost(50, false), kit.added(0, 50));
+    }
 
     /// player-calcs.c:2222-2229: nothing up to C/2 + C/10 - 1, one point from
     /// C/2 + C/10, one more each further tenth.

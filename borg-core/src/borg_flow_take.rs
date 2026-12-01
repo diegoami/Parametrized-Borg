@@ -67,6 +67,8 @@ pub struct BorgTake {
     pub value: i32,
     /// Its tval
     pub tval: i32,
+    /// borg-reborn-rs (#1667): the copies the pile showed when last in view.
+    pub number: u8,
 }
 
 /// borg-flow-take.c globals.
@@ -284,6 +286,10 @@ fn borg_new_take(st: &mut BorgState, kind: &engine::ObjectKind, y: i32, x: i32) 
     if o.note().is_some_and(|s| s.starts_with(b"borg ignore")) {
         take.value = -10;
     }
+
+    // borg-reborn-rs (#1667): the copies the player saw, for the carry cost of
+    // taking them (review of efb36e1: player memory, not the live pile).
+    take.number = o.known_number().unwrap_or(1);
     let take = *take;
 
     /* Save the index */
@@ -416,8 +422,17 @@ pub fn observe_take_move(st: &mut BorgState, y: i32, x: i32, d: i32, a: u8, c: w
             }
         }
 
+        // borg-reborn-rs (#1667, review of efb36e1): each observation takes the
+        // count the player now remembers (updated by the engine on sight).
+        let seen = engine::top_floor_object(&st.access, x, y)
+            .filter(|o| o.kind().kidx == take.kidx)
+            .and_then(|o| o.known_number());
+
         let now = st.borg.time.now;
         let t = &mut st.takes.takes[iu];
+        if let Some(number) = seen {
+            t.number = number;
+        }
 
         /* Timestamp */
         t.when = now;
@@ -621,6 +636,11 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
             continue;
         }
 
+        // borg-reborn-rs (#1667): more copies of a held kind than their speed is worth.
+        if take_slows(st, i as usize - 1) {
+            continue;
+        }
+
         // borg-reborn-rs (#1061): outside stair_scum's radius.
         if scum.as_ref().is_some_and(|m| !crate::borg_stair_scum::admit(st, m, y, x)) {
             continue;
@@ -691,6 +711,18 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
 
     /* Nothing to take */
     st.flow.temp_n != 0
+}
+
+/// borg-reborn-rs (#1667): `borg_junk::take_slows` for the take at `index`,
+/// with the copies the player remembers in its pile: the count the take
+/// records on creation and on each observation (`observe_take_move`), from
+/// the player's memory of the object, which the engine updates only on sight
+/// (reviews of 0995aba4, d399c88a and efb36e1: never the live pile).
+fn take_slows(st: &mut BorgState, index: usize) -> bool {
+    let take = st.takes.takes[index];
+    let copies = i64::from(take.number);
+    let weight = i64::from(engine::kind(take.kidx as usize).weight);
+    crate::borg_junk::take_slows(st, take.kidx as usize, copies, copies * weight)
 }
 
 fn take_priority(phase_first: bool, ranged: impl FnOnce() -> bool) -> u8 {
@@ -811,6 +843,11 @@ fn scum_select(
             // borg-reborn-rs (#1413): a lantern when the carried fuel meets the light goal.
             || crate::borg_light::skip_floor_lantern(st, take.kidx as usize)
         {
+            continue;
+        }
+
+        // borg-reborn-rs (#1667, review of 0995aba4): as take_select.
+        if take_slows(st, i as usize - 1) {
             continue;
         }
 

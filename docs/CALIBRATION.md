@@ -11007,6 +11007,45 @@ Shipped on as the owner's rule (RULES 28), not measured (RULES 14).
 
 [Handover](handover/2026-11-30-1593-restock-cleanup-loop.md)
 
+## Pickups no longer push paid supplies out (#1667)
+
+With the carry cost and the priced dungeon shed (#1663), the town fills the
+pack up to a speed band edge: a step costs nothing until it is crossed, so the
+best basket stops just short of it. The Priest of #1663 left town at 107.9 lb
+with the edge at 108.0. Every pickup then crossed the band, and the slowed drop,
+which offers supplies and not loot, shed paid oil for a fifth torch or a fourth
+Novice's Handbook. In the replay of the borg-cemetery#196 save, 7 of 10 slowed
+drops came within 60 game turns of a pickup.
+
+- `town_carry_loot_room`: the town prices the load (`borg_town_carry::priced_weight`:
+  the purchase solve's kit, the arrival unload, the trims and the Home) this
+  percent of a speed band (a tenth of the weight limit) heavier, leaving that
+  room below the next band. The dungeon prices without it.
+- `junk_slow_shed_slack` (owner: leave town with 100 lb, shed from 140 lb):
+  the load on leaving town is recorded (`borg_town_live::trip_weight`); while
+  the dungeon load stays within this percent past it, no supply copy is shed
+  (`surplus_drop`) and pickups are not priced; past it the slowed drop prices
+  its cuts on the real load as before.
+- `flow_take_carry_cost`: past the slack, the object flows (`take_select`
+  and the stair-scum selector) do not go to more copies of a held potion,
+  scroll or food when the speed point they cost, at the departure's price times
+  `junk_slow_shed_percent`, is worth more than they add on the supply curves.
+  Equipment, lights, flasks, ammunition, books and kinds no curve values are
+  taken as before (review of `0995aba4`); the floor count is the one last
+  seen in view.
+
+Replay of the borg-cemetery#196 save (turns 532,580 to 622,580): slowed drops
+10 (all off) → 0 (shipped), oil bought 70 → 57, Cure Light Wounds never
+below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:268` |
+| `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1012` |
+| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2671` |
+
+[Handover #1667](handover/2026-12-01-1667-loot-room.md)
+
 ## A cleanup never starts a trip to town (#1603)
 
 #1593's loop had a general shape. A dungeon cleanup removed something that a

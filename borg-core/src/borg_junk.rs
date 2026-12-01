@@ -963,6 +963,11 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
     if !lighten {
         return None;
     }
+    // #1667: no supply copy goes while the dungeon load is within the
+    // owner's slack past the departure's (`within_slack`).
+    if crate::borg_town_carry::within_slack(st, 0) {
+        return None;
+    }
     match supply_choice(st, false, |_| false)? {
         Supply::Drop(drop) => Some(drop),
         Supply::Cuts { stacks, kit, percent, supplies } => stacks.into_iter()
@@ -999,6 +1004,64 @@ fn dungeon_cut(st: &mut BorgState, slot: usize, weight: i64, most: i32, kit: cra
         (!forbidden).then(|| supplies.removed_loss(st, slot, copies))
     })?;
     Some(SurplusDrop { slot, quantity: copies.clamp(1, 255) as u8, sell_first: false })
+}
+
+/// borg-reborn-rs (#1667): `junk_slow_shed_slack`, the percent past the
+/// departure's load the dungeon tolerates (`borg_town_carry::within_slack`).
+pub(crate) fn shed_slack() -> i32 {
+    crate::params::value(crate::params::Param::junk_slow_shed_slack)
+}
+
+/// borg-reborn-rs (#1667): with `flow_take_carry_cost` and the dungeon's
+/// priced shed (`junk_slow_shed_percent` above 0), the object flows do not
+/// go to more copies of a consumable the pack already holds when taking them
+/// would cost a speed point the slowed drop would then win back: their weight
+/// (`weight` tenths of a pound) slows the load, priced at the departure's
+/// price (`trip_kit`, at `borg_town_carry::priced_weight`) times that
+/// percent, by more than they add on the supply curves (`Model::gain`). The
+/// rule of `dungeon_cut`, turned round, so the Borg no longer walks to a copy
+/// only to shed paid supplies for it.
+///
+/// Only potions, scrolls and food (review of #1667 at 0995aba4): their
+/// copies are alike and each adds the held stack's per-copy units. Equipment
+/// and lights (a floor copy of a held base kind can be an ego or artifact
+/// upgrade, P1), flasks (a floor flask's worth depends on the fuel and
+/// throwing allocation over all the oil, P2), ammunition and books, and any
+/// kind no curve values, are taken as before. A copy `pickup_always` takes on
+/// the way joins a supply stack the slowed drop prices like any other (P2).
+pub(crate) fn take_slows(st: &BorgState, kidx: usize, copies: i64, weight: i64) -> bool {
+    use crate::params::{value, Param};
+    if !crate::borg_flow::take_carry_cost() || st.borg.tr(BI_CDEPTH) == 0 || copies <= 0 {
+        return false;
+    }
+    let percent = i64::from(value(Param::junk_slow_shed_percent));
+    if percent <= 0 {
+        return false;
+    }
+    let Some(slot) = (0..pack_size() as usize)
+        .find(|&i| st.items.items[i].iqty > 0 && st.items.items[i].kind as usize == kidx)
+    else {
+        return false;
+    };
+    if !matches!(u32::from(st.items.items[slot].tval), TV_POTION | TV_SCROLL | TV_FOOD | TV_MUSHROOM) {
+        return false;
+    }
+    let supplies = crate::borg_town_capability::carried_supplies(st);
+    let units = supplies.units(crate::borg_town_capability::PACK, slot as i64, copies);
+    if units.is_empty() {
+        return false;
+    }
+    // The owner's slack: a load still within it after the pickup costs nothing.
+    if crate::borg_town_carry::within_slack(st, weight) {
+        return false;
+    }
+    let Some(kit) = crate::borg_town_carry::trip_kit(st) else { return false };
+    // Review of d399c88a (P2): the slowed drop sheds nothing within the slack,
+    // so a pickup that leaves it makes the whole load's speed cost sheddable,
+    // not only a band it crosses (100 lb at departure, 40 percent: 139.9 to
+    // 140.1 lb crosses no band but lets the next cleanup shed).
+    let cost = kit.pickup_cost(weight, crate::borg_town_carry::within_slack(st, 0));
+    cost > 0 && cost.saturating_mul(percent) / 100 > supplies.gain(&units).max(0)
 }
 
 /// borg-reborn-rs (review of #1476): a protected copy (`Model::protected_supply`)
