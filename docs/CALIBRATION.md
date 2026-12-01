@@ -11318,3 +11318,98 @@ All three are hypotheses until borg-zoo measures them.
 | `junk_slow_shed_slack_points` | -1 | 1 | speed points | -1–10 | `borg_junk.rs:1019` |
 | `town_carry_speed_percent` | 10 | 30 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
 | `town_carry_speed_growth` | 200 | 300 | percent | 100–10000 | `borg_town_carry.rs:102` |
+
+## Unvalued copies are shed first (#1681)
+
+With `town_shop_overloaded = 2` and the carry cost, the town planner leaves the
+carried potions, scrolls and food to the arrival unload
+(`borg_town_shadow::protects_arrival_supply`), and the arrival unload and the
+slowed dungeon drop shed a stack only when its own cut reaches a lower speed
+band for more than it loses (`Kit::shed_cut`). A stack the curves value at
+nothing but that weighs less than a band never went, and a kind with no staple
+row (`Model::discard_copies`' last arm) was never a candidate. The Gnome Mage of
+#1677 carried 21 Identify Rune and 18 Remove Hunger scrolls, about 20 lb, at
+Slow (-3) against a food floor of about four scrolls, and the dungeon's slowed
+drop dropped Cure Light Wounds instead. (The Potions of Speed #1680's replays
+saw go were not carry sheds: the planner had stored them at the Home and gave
+them away from there at normal speed, #1683.)
+
+- `junk_shed_unvalued`: while the load costs speed, the arrival unload (with
+  `junk_town_exact_loss`) and the slowed dungeon drop (with
+  `junk_slow_shed_percent`) first shed, together, the copies of a stack whose
+  leaving costs nothing on the supply curves (`Model::unvalued_copies`), before
+  any priced cut and whether or not they reach a band alone. A potion, scroll or
+  food that serves only requirements (a negative demand, or a gate row) is also
+  a candidate, keeping one copy; a kind on a curve, such as a Potion of Speed
+  even where its curve weighs nothing, is not. The targets, the exploration
+  reserve and, in the dungeon, the restock potions, the return check and the
+  danger check still hold. On arrival in town this shed comes before the
+  planner's own priced disposals (`town_arrival_planned_disposals`,
+  `borg_junk::unvalued_drop`; review of #1684), which may not touch an
+  `Overflow` stack and could otherwise sell cures first.
+
+Replays at `31b703a6` (the Mage rows are unchanged at `44afb883` at #1680's
+price; at the shipped price the arrival order changes the later visits: the
+Home's Speed potion is no longer given away). Replays of 90,000 game turns from the #1677 living save (turn 2,706,814) and of
+the borg-cemetery#196 Priest save (turn 532,580), `keep-load-rng`; the share of
+dungeon time at each load penalty, read from the Borg's weight and limit each
+think:
+
+| Replay | Off | On |
+|---|---|---|
+| Mage, 10 / 200 (shipped before #1682) | -3 80%, -2 20%; departures -3, -3, -3 | -3 1%, -2 69%, -1 30%; departures -2, -2, -2 |
+| Mage, #1680's price (30 / 300, shipped since #1682) | -3 15%, -2 47%, -1 38% | -3 1%, -2 4%, -1 95% |
+| Priest, 30 / 300 (shipped since #1682) | -1 3% | at `31b703a6`: identical keys (no unvalued copies carried, and the early arrival shed did not exist yet). From `44afb883` the arrival sheds before the planner: 2 of 3 Neutralize Poison and 4 dried fruits, and 1 Cure Light Wounds sale instead of 3 |
+| Priest, 10 / 200 | -1 26% | at `31b703a6`: -1 24%; in town drops 2 of 3 Neutralize Poison (a one-copy requirement at weight 0), 2 rations and 2 apples (food still over its floor). From `44afb883` the same kinds go on arrival, earlier |
+
+Unit tests `copies_past_a_requirement_cost_nothing` and
+`only_requirements_make_a_kind_unvalued` (`borg_town_capability`). Shipped at 1
+as a fix (RULES 28), not measured.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_shed_unvalued` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1090` |
+
+## Several stacks reach a band together, and spare books are candidates (#1681)
+
+After `junk_shed_unvalued` (#1684), the arrival unload and the slowed dungeon
+drop still took a stack's cut only when it reached a lower speed band by itself
+(`Kit::shed_cut`), and no spellbook was a candidate. A spare [First Spells] is
+worth a requirement tail (4,166 against 100,000 for the copy the Borg reads on
+the #1677 Mage) and weighs 3 lb against a 15 lb band, so below ground it was
+never shed, however slow the load. The town planner prices such copies in its
+speed group (`borg_town_utility::speed_group`); the other passes did not.
+
+- `junk_shed_group`: when no stack's cut pays alone, `Kit::group_cut` takes,
+  for each lower band, the copies with the least loss per pound until their
+  weight reaches it, and sheds the group when the speed it regains (at the
+  departure's price in the dungeon, times `junk_slow_shed_percent`) exceeds
+  its loss together (`Model::removal_loss_of`). The exploration reserve is kept
+  by the group as a whole. Owner: Word of Recall, the teleport and level
+  escapes and the healing potions are never in a group (`Model::group_keeps`);
+  Phase Door may be. Oil is left out, because its single cut takes the throwing
+  bottles first. The cheapest stack goes first; the next think prices what is
+  left of the band, in the dungeon with the restock, return and danger checks.
+- `junk_spare_books`: a spellbook's copies past its requirement row's target
+  are candidates (`Model::discard_copies`), priced like any other copy.
+
+A first try without the owner's restriction dropped Phase Door, Word of Recall
+and six Cure Critical Wounds on the Mage. With it, and without the books, no
+group paid on either save. Replays of 90,000 game turns, `keep-load-rng`, on
+top of #1684, both switches on against off, as shares of dungeon time at each
+load penalty:
+
+| Replay | Off | On |
+|---|---|---|
+| #1677 Mage, 10 / 200 (shipped before #1682) | -3 4%, -2 68%, -1 28% | -3 1%, -2 65%, -1 34%; drops 6 of 15 Phase Door and 2 of 3 [First Spells] together on DL12 |
+| Mage, 30 / 300 (shipped since #1682) | -2 4%, -1 95% | -2 5%, -1 35%, unslowed 60% |
+| borg-cemetery#196 Priest, either price | | identical keys |
+
+No replay died. Unit tests: `light_stacks_reach_a_band_together`
+(`borg_town_carry`) and `group_cuts_keep_escapes_recall_and_cures`
+(`borg_town_capability`). Shipped at 1 as fixes (RULES 28), not measured.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_shed_group` | 0 | 1 | flag | 0–1 | `borg_junk.rs:992` |
+| `junk_spare_books` | 0 | 1 | flag | 0–1 | `borg_junk.rs:986` |

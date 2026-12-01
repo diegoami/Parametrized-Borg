@@ -1375,11 +1375,18 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
     let planned_first = lighten && planned_disposals_first();
     let mut drop = crate::borg_junk::surplus_drop(st, lighten && !planned_first);
     if planned_first && drop.is_none() {
-        if let Some(disposal) = planned_disposal(st) {
-            st.think.town_live.arrival_sale_planned = true;
-            return Some(shed_action(st, disposal));
+        // Review of #1684 (P2): the copies the curves value at nothing go
+        // before the planner's priced disposals (`junk_shed_unvalued`); the
+        // re-review at 44afb883: through the same guarded pick and the same
+        // protected supply checks below as any supply drop.
+        let early = crate::borg_junk::unvalued_drop(st);
+        if early.is_none() {
+            if let Some(disposal) = planned_disposal(st) {
+                st.think.town_live.arrival_sale_planned = true;
+                return Some(shed_action(st, disposal));
+            }
         }
-        drop = crate::borg_junk::surplus_drop(st, true);
+        drop = early.or_else(|| crate::borg_junk::surplus_drop(st, true));
         // #1473: an encumbered pack tries a quiver trim (review of #1476) and
         // the lighter Home loadout before it spends a copy the trip relies on.
         if drop.is_some_and(|drop| crate::borg_junk::protected_supply_drop(st, &drop)) {
