@@ -3119,6 +3119,18 @@ fn split_name(name: &str) -> Result<(&'static Spec, Option<usize>, Option<i32>),
     legacy_alias(name).map(|(s, c, sentinel)| (s, Some(c), sentinel)).ok_or(format!("unknown parameter {name}"))
 }
 
+/// borg-reborn-rs (#1648): the parameter a `borg_param_<name>` setting sets,
+/// in any scope (`@<class>`, `__<race>`, a legacy per-class alias), for
+/// layering a run's file over the built-in profile (config_file.rs).
+pub(crate) fn setting_group(name: &str) -> Option<&'static str> {
+    split_name(name).ok().map(|(spec, _, _)| spec.name)
+}
+
+/// borg-reborn-rs (#1648): whether `suffix` names a class or a race.
+pub(crate) fn is_scope_suffix(suffix: &str) -> bool {
+    suffix_scope(suffix).is_some()
+}
+
 /// The environment's name for a setting: `BORG_PARAM_<NAME>` with the class
 /// as `__<CLASS>` (shells cannot export a name with `@`); `@` and the
 /// legacy aliases are accepted too. Upper case only, as before #520: a
@@ -3299,7 +3311,7 @@ pub(crate) fn test_class_values(text: &str, class: usize) -> impl Fn(Param) -> i
 pub(crate) fn initialize() {
     VALUES.get_or_init(|| {
         let result = (|| -> Result<Vec<Resolved>, String> {
-            let text = crate::config_file::borg_txt_contents()?;
+            let config = crate::config_file::load_settings()?;
             let mut env = BTreeMap::new();
             for (name, value) in std::env::vars_os() {
                 if let Some(name) = name.to_str().and_then(|n| n.strip_prefix("BORG_PARAM_")) {
@@ -3309,7 +3321,19 @@ pub(crate) fn initialize() {
                     env.insert(name.to_string(), value);
                 }
             }
-            let settings = parse(&text, &env, SPECS)?;
+            let mut settings = parse(&config.text, &env, SPECS)?;
+            for setting in &mut settings {
+                if config.shipped.contains(&format!("borg_param_{}", setting.spec.name)) {
+                    for origin in std::iter::once(&mut setting.origin)
+                        .chain(setting.class_values.values_mut().map(|value| &mut value.origin))
+                        .chain(setting.race_values.values_mut().map(|value| &mut value.origin))
+                    {
+                        if *origin == "borg.txt" {
+                            *origin = "embedded";
+                        }
+                    }
+                }
+            }
             check_relations(&settings)?;
             if let Some(dir) = std::env::var_os("BORG_RUN_DIR") {
                 let path = std::path::PathBuf::from(dir).join("params-core.json");

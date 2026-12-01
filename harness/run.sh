@@ -240,6 +240,11 @@ BIRTH_SETTINGS=(--set "borg_respawn_race=$RACE" --set "borg_respawn_class=$CLASS
 if [ "${BORG_CORE:-}" = reborn ]; then
     BIRTH_SETTINGS+=(--set borg_reborn_core=reborn)
 fi
+# #1648: the game lays a run's pborg.yaml over the built-in shipped profile;
+# the compiled-defaults run (BORG_CORE_OVERRIDES=off) plays its file alone.
+if [ "$PBORG_TEMPLATE" = "$ROOT/borg-core/pborg.yaml" ]; then
+    BIRTH_SETTINGS+=(--set borg_profile_base=none)
+fi
 edit_settings "$PBORG_TEMPLATE" edit "${BIRTH_SETTINGS[@]}" > "$SETTINGS"
 
 # BORG_TXT_SET is the historical name for the same override interface.
