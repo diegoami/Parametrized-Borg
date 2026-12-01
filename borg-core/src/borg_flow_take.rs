@@ -287,8 +287,9 @@ fn borg_new_take(st: &mut BorgState, kind: &engine::ObjectKind, y: i32, x: i32) 
         take.value = -10;
     }
 
-    // borg-reborn-rs (#1667): the copies seen, for the carry cost of taking them.
-    take.number = o.number();
+    // borg-reborn-rs (#1667): the copies the player saw, for the carry cost of
+    // taking them (review of efb36e1: player memory, not the live pile).
+    take.number = o.known_number().unwrap_or(1);
     let take = *take;
 
     /* Save the index */
@@ -421,8 +422,17 @@ pub fn observe_take_move(st: &mut BorgState, y: i32, x: i32, d: i32, a: u8, c: w
             }
         }
 
+        // borg-reborn-rs (#1667, review of efb36e1): each observation takes the
+        // count the player now remembers (updated by the engine on sight).
+        let seen = engine::top_floor_object(&st.access, x, y)
+            .filter(|o| o.kind().kidx == take.kidx)
+            .and_then(|o| o.known_number());
+
         let now = st.borg.time.now;
         let t = &mut st.takes.takes[iu];
+        if let Some(number) = seen {
+            t.number = number;
+        }
 
         /* Timestamp */
         t.when = now;
@@ -704,21 +714,11 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
 }
 
 /// borg-reborn-rs (#1667): `borg_junk::take_slows` for the take at `index`,
-/// with the copies its pile showed: read again only while the player sees
-/// the grid (the engine's `map_info` `in_view`, `square_isseen`: in view and
-/// lit, not only in line of sight), else the count last seen (reviews of
-/// 0995aba4 and d399c88a: a remembered pile out of sight is not read live).
+/// with the copies the player remembers in its pile: the count the take
+/// records on creation and on each observation (`observe_take_move`), from
+/// the player's memory of the object, which the engine updates only on sight
+/// (reviews of 0995aba4, d399c88a and efb36e1: never the live pile).
 fn take_slows(st: &mut BorgState, index: usize) -> bool {
-    let take = st.takes.takes[index];
-    let (x, y) = (i32::from(take.x), i32::from(take.y));
-    if engine::map_info(x, y).in_view {
-        let seen = engine::top_floor_object(&st.access, x, y)
-            .filter(|o| o.kind().kidx == take.kidx)
-            .map(|o| o.number());
-        if let Some(number) = seen {
-            st.takes.takes[index].number = number;
-        }
-    }
     let take = st.takes.takes[index];
     let copies = i64::from(take.number);
     let weight = i64::from(engine::kind(take.kidx as usize).weight);
