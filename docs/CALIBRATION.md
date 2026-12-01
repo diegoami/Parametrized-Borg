@@ -9525,7 +9525,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:2090` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:2092` |
 
 ### Spare lanterns (#1413)
 
@@ -10523,7 +10523,7 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1129` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1123` |
 | `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1239` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
@@ -10821,7 +10821,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2599` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2601` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 
@@ -10932,7 +10932,7 @@ round trip exists, so it was not replayed.
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1097` |
-| `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1048` |
+| `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1170` |
 
 ## The visit does not buy back what it disposed of (#1673)
 
@@ -11041,7 +11041,7 @@ below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:268` |
-| `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1068` |
+| `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1062` |
 | `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2671` |
 
 [Handover #1667](handover/2026-12-01-1667-loot-room.md)
@@ -11303,7 +11303,9 @@ them away from there at normal speed, #1683.)
   `borg_junk::unvalued_drop`; review of #1684), which may not touch an
   `Overflow` stack and could otherwise sell cures first.
 
-Replays of 90,000 game turns from the #1677 living save (turn 2,706,814) and of
+Replays at `31b703a6` (the Mage rows are unchanged at `44afb883` at #1680's
+price; at the shipped price the arrival order changes the later visits: the
+Home's Speed potion is no longer given away). Replays of 90,000 game turns from the #1677 living save (turn 2,706,814) and of
 the borg-cemetery#196 Priest save (turn 532,580), `keep-load-rng`; the share of
 dungeon time at each load penalty, read from the Borg's weight and limit each
 think:
@@ -11312,8 +11314,8 @@ think:
 |---|---|---|
 | Mage, shipped price | -3 80%, -2 20%; departures -3, -3, -3 | -3 1%, -2 69%, -1 30%; departures -2, -2, -2 |
 | Mage, #1680's price (30 / 300) | -3 15%, -2 47%, -1 38% | -3 1%, -2 4%, -1 95% |
-| Priest, #1680's price (30 / 300) | -1 3% | identical keys: no unvalued copies carried |
-| Priest, shipped price | -1 26% | -1 24%; in town drops 2 of 3 Neutralize Poison (a one-copy requirement at weight 0), 2 rations and 2 apples (food still over its floor) |
+| Priest, #1680's price (30 / 300) | -1 3% | at `31b703a6`: identical keys (no unvalued copies carried, and the early arrival shed did not exist yet). From `44afb883` the arrival sheds before the planner: 2 of 3 Neutralize Poison and 4 dried fruits, and 1 Cure Light Wounds sale instead of 3 |
+| Priest, shipped price | -1 26% | at `31b703a6`: -1 24%; in town drops 2 of 3 Neutralize Poison (a one-copy requirement at weight 0), 2 rations and 2 apples (food still over its floor). From `44afb883` the same kinds go on arrival, earlier |
 
 Unit tests `copies_past_a_requirement_cost_nothing` and
 `only_requirements_make_a_kind_unvalued` (`borg_town_capability`). Shipped at 1

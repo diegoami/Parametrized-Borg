@@ -968,7 +968,7 @@ pub(crate) fn surplus_drop(st: &mut BorgState, lighten: bool) -> Option<SurplusD
     if crate::borg_town_carry::within_slack(st, 0) {
         return None;
     }
-    match supply_choice(st, false, |_| false)? {
+    match supply_choice(st, false, false, |_| false)? {
         Supply::Drop(drop) => Some(drop),
         // #1681: the copies the curves value at nothing go first, before any
         // priced cut, so the cures stay while a backlog of scrolls is carried.
@@ -1040,26 +1040,20 @@ pub(crate) fn shed_unvalued() -> bool {
 /// while the load costs speed. `borg_town_live::unload_arrival_kit` asks it
 /// before the planner's own disposals (`town_arrival_planned_disposals`), which
 /// price their sales and could sell Cure Light Wounds while a backlog the
-/// planner may not touch (an `Overflow` Identify Rune stack) stays. The
-/// exploration reserve still holds. None with the switch off, below ground,
-/// while recalling, without the carry cost or `junk_town_exact_loss`.
+/// planner may not touch (an `Overflow` Identify Rune stack) stays. Re-review
+/// at 44afb883 (P2): it is `supply_choice`'s own pick, so every guard of the
+/// town candidates holds (the exploration reserve, the next depth band's Cure
+/// Critical Wounds floor, `refused`), and the caller applies the protected
+/// supply checks as for any supply drop. None with the switch off, below
+/// ground, or when no unvalued copy is found.
 pub(crate) fn unvalued_drop(st: &BorgState) -> Option<SurplusDrop> {
-    use crate::params::{value, Param};
-    if !shed_unvalued() || value(Param::junk_town_exact_loss) == 0 || st.borg.goal.recalling != 0
-        || st.borg.tr(BI_CDEPTH) != 0 || crate::borg_town_carry::live(st).is_none()
-        || crate::borg_town_carry::slowed(st) <= 0
-    {
+    if !shed_unvalued() || st.borg.goal.recalling != 0 || st.borg.tr(BI_CDEPTH) != 0 {
         return None;
     }
-    let supplies = crate::borg_town_capability::carried_supplies(st);
-    (0..pack_size() as usize).chain(quiver_start() as usize..quiver_end() as usize).find_map(|slot| {
-        supplies.discard_surplus(st, slot)?;
-        let most = i64::from(st.items.items[slot].iqty);
-        let free = supplies.unvalued_copies(st, slot, most).clamp(0, 255);
-        let copies = (1..=free).rev()
-            .find(|&n| !(exploration_first() && supplies.removed_breaks_exploration(st, slot, n)))?;
-        Some(SurplusDrop { slot, quantity: copies as u8, sell_first: false })
-    })
+    match supply_choice(st, false, true, |_| false)? {
+        Supply::Drop(drop) => Some(drop),
+        Supply::Cuts { .. } => None,
+    }
 }
 
 /// borg-reborn-rs (#1667): `junk_slow_shed_slack`, the percent past the
@@ -1136,7 +1130,7 @@ pub(crate) fn protected_room_surplus(st: &BorgState, refused: impl Fn(usize) -> 
 /// The supply part of `surplus_drop`. `only_protected`: the protected copies
 /// alone, encumbered or not, for the departure room (`protected_room_surplus`).
 fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -> bool) -> Option<SurplusDrop> {
-    match supply_choice(st, only_protected, refused)? {
+    match supply_choice(st, only_protected, false, refused)? {
         Supply::Drop(drop) => Some(drop),
         // Not reached: the dungeon's priced cut comes only through
         // `surplus_drop`, and `protected_room_surplus` is town only.
@@ -1146,7 +1140,9 @@ fn supply_surplus(st: &BorgState, only_protected: bool, refused: impl Fn(usize) 
 
 /// `supply_surplus`'s pick of the stack, and its sizing except the dungeon's
 /// priced cuts (`Supply::Cuts`).
-fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -> bool) -> Option<Supply> {
+/// `unvalued_only` (#1681, review of #1684): only the town's unvalued shed, no
+/// priced cut (`unvalued_drop`).
+fn supply_choice(st: &BorgState, only_protected: bool, unvalued_only: bool, refused: impl Fn(usize) -> bool) -> Option<Supply> {
     let supplies = crate::borg_town_capability::carried_supplies(st);
     // borg-reborn-rs (#1473): the cheapest copy per pound first, and the
     // copies a trip relies on only while the pack is encumbered.
@@ -1236,6 +1232,7 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
     // Review of #1476: in town, drop together the copies of the chosen stack
     // that the targets let go and the weight still asks for: up to the
     // departure room, a protected copy only up to the carry allowance.
+    if unvalued_only && (dungeon || !exact) { return None; }
     let mut quantity = 1;
     if let Some(kit) = speed {
         // The fewest copies that reach a lower band for more than they lose.
@@ -1261,6 +1258,7 @@ fn supply_choice(st: &BorgState, only_protected: bool, refused: impl Fn(usize) -
                     Some(Supply::Drop(SurplusDrop { slot: c.slot, quantity: copies as u8, sell_first: false }))
                 }) { return Some(drop); }
             }
+            if unvalued_only { return None; }
             // #1668: the dungeon's rule in town: the exact loss whatever
             // `junk_drop_by_value`, and the exploration reserve per cut;
             // review of #1672: each stack in turn until one pays.
