@@ -5417,12 +5417,13 @@ fn horde_wait(st: &mut BorgState) -> bool {
     }
     let radius = p(Param::caution_recall_horde_radius);
     let c = st.borg.c;
-    let near = (1..st.kills.nxt.max(0) as usize)
+    let horde: Vec<usize> = (1..st.kills.nxt.max(0) as usize)
         .filter(|&i| {
             let k = st.kills.kills[i];
             k.r_idx != 0 && k.awake && engine::distance(c, k.pos) <= radius
         })
-        .count();
+        .collect();
+    let near = horde.len();
     if (near as i32) < p(Param::caution_recall_horde_count) {
         return false;
     }
@@ -5431,13 +5432,19 @@ fn horde_wait(st: &mut BorgState) -> bool {
     // #1691 at d761bf5).
     let (quick, value) = engine::rand_state();
     let waiting = st.borg.goal.waiting;
+    st.fight_attack.horde = horde;
     let _ = crate::borg_fight_attack::borg_attack_estimate(st);
+    st.fight_attack.horde.clear();
     engine::set_rand_state(quick, value);
     st.borg.goal.waiting = waiting;
-    if st.fight_attack.est_area {
+    // A group attack: one the Borg can use now that damages at least
+    // caution_recall_horde_area_hits of these monsters (re-review of #1691 at
+    // e54ee5d: a hit on an unrelated monster does not count).
+    let hits = st.fight_attack.est_horde_hits;
+    if hits >= p(Param::caution_recall_horde_area_hits) {
         return false;
     }
-    borg_note(st, &format!("# Horde waiting for Recall: {near} awake monsters within {radius} grids, no area attack (#1678)"));
+    borg_note(st, &format!("# Horde waiting for Recall: {near} awake monsters within {radius} grids, no group attack (best hits {hits}) (#1678)"));
     true
 }
 
@@ -7422,6 +7429,14 @@ pub(crate) fn recall_watch_holds(turns: i32, seen_turn: i32, ago: i32, same_leve
 
 /// Buy time while waiting for recall in danger: mana, phase door, cure
 /// potions (the last block but one of `borg_caution`).
+/// The buy-time heals stronger than the wound cures, in #749's order.
+fn recall_big_heal(st: &mut BorgState) -> bool {
+    borg_zap_rod(st, st.item_val.sv_rod_healing)
+        || borg_quaff_potion(st, st.item_val.sv_potion_healing)
+        || borg_quaff_potion(st, st.item_val.sv_potion_star_healing)
+        || borg_quaff_potion(st, st.item_val.sv_potion_life)
+}
+
 /// `horde`: asked by `horde_wait` (#1678), where a cure is due at any HP
 /// lost past `caution_recall_cure_min_loss_percent` (review of #1691 at
 /// d761bf5: the cure below `caution_recall_cure_loss` and the heal above
@@ -7465,6 +7480,12 @@ fn buy_time_for_recall(st: &mut BorgState, horde: bool) -> bool {
     // a low-level character; with caution_recall_cure_min_loss_percent, a cure
     // needs at least that share of the max HP lost.
     let lost = st.borg.tr(BI_MAXHP) - st.borg.tr(BI_CURHP);
+    // In a horde past caution_recall_heal_loss the big heals first (re-review
+    // of #1691 at e54ee5d: a CCW would otherwise take the turn).
+    if horde && lost > p(Param::caution_recall_heal_loss) && recall_big_heal(st) {
+        borg_note(st, "# Buying time waiting for Recall.(4)");
+        return true;
+    }
     if recall_cure_due(lost, st.borg.tr(BI_MAXHP), p(Param::caution_recall_cure_loss), p(Param::caution_recall_cure_min_loss_percent), horde)
         && (borg_quaff_crit(st, true)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
@@ -7475,10 +7496,7 @@ fn buy_time_for_recall(st: &mut BorgState, horde: bool) -> bool {
     }
 
     if st.borg.tr(BI_MAXHP) - st.borg.tr(BI_CURHP) > p(Param::caution_recall_heal_loss)
-        && (borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_star_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_life)
+        && (recall_big_heal(st)
             || borg_quaff_crit(st, true)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_light))

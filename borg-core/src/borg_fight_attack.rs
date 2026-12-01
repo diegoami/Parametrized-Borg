@@ -133,13 +133,17 @@ pub struct FightAttackState {
     pub kill_acc: f64,
     pub kill_best: f64,
     pub est_kills: f64,
-    /// borg-reborn-rs (#1678): whether the attack kind being rated was scored
-    /// as an area attack (a ball, storm, dispel or blast of radius 1 or more
-    /// through `choose_bolt_with_score`, or a cone through `borg_launch_arc`),
-    /// and whether the estimate found any such kind usable (review of #1691
-    /// at d761bf5: any candidate with a positive score, not only the winner).
-    pub sim_area: bool,
-    pub est_area: bool,
+    /// borg-reborn-rs (#1678, re-review of #1691 at e54ee5d): the horde
+    /// `horde_wait` counts (kill indices; empty otherwise). While an attack
+    /// kind is rated, `horde_hits_aim` counts the horde members one aim
+    /// damages (every multi-target path scores through
+    /// `borg_launch_bolt_aux_hack`, Whirlwind Attack through its own loop) and
+    /// `horde_hits` keeps the best aim; `est_horde_hits` is the most any
+    /// usable kind damages, the winner or not.
+    pub horde: Vec<usize>,
+    pub horde_hits_aim: i32,
+    pub horde_hits: i32,
+    pub est_horde_hits: i32,
     /// borg-reborn-rs (#637): a wand is being rated in town: only a
     /// dangerous town monster is worth its charge.
     pub town_wand: bool,
@@ -203,8 +207,10 @@ impl Default for FightAttackState {
             kill_acc: 0.0,
             kill_best: 0.0,
             est_kills: 0.0,
-            sim_area: false,
-            est_area: false,
+            horde: Vec::new(),
+            horde_hits_aim: 0,
+            horde_hits: 0,
+            est_horde_hits: 0,
             town_wand: false,
             throwing: false,
             confused_aim: false,
@@ -1884,6 +1890,7 @@ fn borg_launch_bolt_aux_hack(
 
     /* Calculate damage */
     let mut d = borg_launch_damage_one(st, i, dam, typ, ammo_location);
+    note_horde_hit(st, i, d);
 
     /* Teleport Other's danger reduction is calculated by the caller.
      * A bolt stops at the first record on the path. */
@@ -2441,6 +2448,20 @@ mod druid_blast_tests {
     }
 }
 
+/// #1678: kill `i` took `d` damage in the attack being rated; counted when
+/// it is a member of `horde_wait`'s horde.
+fn note_horde_hit(st: &mut BorgState, i: i32, d: i32) {
+    if d > 0 && !st.fight_attack.horde.is_empty() && st.fight_attack.horde.contains(&(i.max(0) as usize)) {
+        st.fight_attack.horde_hits_aim += 1;
+    }
+}
+
+/// #1678: one aim is scored; keep the best aim's horde count.
+fn end_horde_aim(st: &mut BorgState) {
+    st.fight_attack.horde_hits = st.fight_attack.horde_hits.max(st.fight_attack.horde_hits_aim);
+    st.fight_attack.horde_hits_aim = 0;
+}
+
 /// Simulate/Apply the optimal result of launching a beam/bolt/ball
 /// (`borg_launch_bolt`).
 ///
@@ -2466,10 +2487,6 @@ fn choose_bolt_with_score(
     st: &mut BorgState, rad: i32, dam: i32, typ: i32, max: i32, offset_radius: i32,
     score: impl Fn(&mut BorgState, i32, i32, &mut Vec<BelievedTarget>) -> i32,
 ) -> ProjectedAttack {
-    // #1678: balls, storms, dispels and the Druid's blasts (radius 1 or more).
-    if rad >= 1 {
-        st.fight_attack.sim_area = true;
-    }
     let mut unseen = Vec::new();
     let mut best_unseen = Vec::new();
     let mut b_i: i32 = -1;
@@ -2557,7 +2574,9 @@ fn choose_bolt_with_score(
 
                 /* Consider it if its a ball spell or right on top of it */
                 if (rad >= 2 && u32::from(grid(st, x, y).feat) != FEAT_NONE) || (y == ty && x == tx) {
+                    st.fight_attack.horde_hits_aim = 0;
                     n = score(st, y, x, &mut unseen);
+                    end_horde_aim(st);
                 }
 
                 /* Teleport Other is now considered */
@@ -2872,8 +2891,6 @@ fn arc_aim_allowed(confused_aim: bool, d: i32) -> bool {
 /// Simulate/Apply the optimal result of launching an arc/cone/spray
 /// (`borg_launch_arc`).
 fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max: i32) -> i32 {
-    // #1678 (review of #1691 at d761bf5): a cone is an area attack.
-    st.fight_attack.sim_area = true;
     let mut b_i: i32 = -1;
     let mut b_n: i32 = -1;
 
@@ -2913,7 +2930,9 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
         st.fight_attack.dmg_acc = 0;
         st.fight_attack.kill_acc = 0.0;
         unseen.clear();
+        st.fight_attack.horde_hits_aim = 0;
         let n = borg_launch_arc_at_location(st, y, x, degrees, dam, typ, max, &mut unseen);
+        end_horde_aim(st);
 
         /* Skip useless attacks */
         if n <= 0 {
@@ -4720,6 +4739,8 @@ fn borg_attack_aux_whirlwind_attack(st: &mut BorgState) -> i32 {
         /* Calculate "average" damage */
         let d = if st.fight_attack.focused_target.is_some() { thrust_damage(st, k, blows) } else { borg_thrust_damage_one(st, k) };
 
+        note_horde_hit(st, k, d);
+
         /* No damage */
         if d <= 0 {
             continue;
@@ -6342,11 +6363,12 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     let mut winning_cost = None;
     let mut no_mana: Vec<(i32, i32)> = Vec::new();
     let mut winning_kills = 0.0;
-    let mut any_area = false;
+    let mut horde_hits = 0;
     /* Analyze the possible attacks */
     for g in attack_ids {
         /* Simulate */
-        st.fight_attack.sim_area = false;
+        st.fight_attack.horde_hits_aim = 0;
+        st.fight_attack.horde_hits = 0;
         st.fight_attack.dmg_best = 0;
         st.fight_attack.cost = None;
         st.fight_attack.kill_best = 0.0;
@@ -6354,9 +6376,14 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
         // borg-reborn-rs (#867): a confused aimed attack at its aim chance.
         // Not a blow's damage (`confused_weight`): fight-or-flee as in C.
         let raw = confused_weight(st, raw, g != BF_THRUST as i32);
-        // #1678 (review of #1691 at d761bf5): any usable area attack, whether
-        // or not it wins the ranking.
-        any_area |= raw > 0 && st.fight_attack.sim_area;
+        // #1678 (reviews of #1691): the horde members any usable kind
+        // damages, whether or not it wins the ranking. An aim-less path (the
+        // line-of-sight dispels, Dispel Life, Whirlwind) leaves its count in
+        // the aim counter.
+        end_horde_aim(st);
+        if raw > 0 {
+            horde_hits = horde_hits.max(st.fight_attack.horde_hits);
+        }
         // borg-reborn-rs (#625): the candidates that need no mana, for the
         // fight test's fallback once the chosen attack's uses run out.
         if raw > 0 && !st.fight_attack.cost.is_some_and(|c| c.spell) {
@@ -6395,7 +6422,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
         // would otherwise outlive its charges).
         st.fight_attack.est_fallback = fallback_without(&no_mana, b_g);
         st.fight_attack.est_kills = winning_kills;
-        st.fight_attack.est_area = any_area;
+        st.fight_attack.est_horde_hits = horde_hits;
         st.traits.simulate = false;
         st.traits.attacking = false;
         return false;
@@ -7181,7 +7208,7 @@ pub(crate) fn attack_on_sight(st: &mut BorgState) -> bool {
 /// the random numbers `borg_attack` would.
 pub(crate) fn borg_attack_estimate(st: &mut BorgState) -> Option<i32> {
     st.traits.estimate = None;
-    st.fight_attack.est_area = false;
+    st.fight_attack.est_horde_hits = 0;
     st.fight_attack.est_cost = None;
     st.fight_attack.est_fallback = 0;
     st.fight_attack.est_kills = 0.0;

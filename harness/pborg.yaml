@@ -924,14 +924,17 @@ borg_param_caution_recall_wait_as_usual: 1
 # while recalling, when a horde is attacking and he has no group attack"):
 # with Recall counting down on DL2 or deeper, at least
 # caution_recall_horde_count awake monsters within caution_recall_horde_radius
-# grids and no area attack as the attack the Borg would choose, the buy-time
-# rules above (Phase Door, cures) run as on DL1. The #1677 death situation,
+# grids and no group attack (no attack it can use now that damages at least
+# caution_recall_horde_area_hits of those monsters), the buy-time rules above
+# (Phase Door, cures, big heals first past caution_recall_heal_loss) run as on
+# DL1. The #1677 death situation,
 # 50 runs each: shipped 50 deaths; this rule 1 death, 49 reached town (as
 # caution_recall_wait_as_usual 0 everywhere: 1 and 49). Smoke unchanged: it
 # never fires there. Not measured in ordinary play (borg-zoo).
 borg_param_caution_recall_horde_wait: 1
 borg_param_caution_recall_horde_count: 7
 borg_param_caution_recall_horde_radius: 3
+borg_param_caution_recall_horde_area_hits: 2
 # caution_recall_pending_escape = 0/1 (#754): a Recall already counting down
 # counts as an escape on a scary level (no "standing and fighting"). An up
 # staircase reached on foot is still taken (on DL1: town, where the Recall
