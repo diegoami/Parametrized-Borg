@@ -342,25 +342,37 @@ pub struct LiveState {
     pub(crate) recall_loadout: recall_loadout::Loadout,
     /// #1435: the Home budget's loop guards, across visits.
     pub(crate) home_budget: crate::borg_town_home_budget::Memory,
-    /// borg-reborn-rs (#1664): the value of a speed point (`Carry::unit`)
-    /// the planner last priced the load at in town, kept across visits and
-    /// levels, so that the dungeon prices weight as the purchases were
-    /// priced (`borg_town_carry::trip_kit`). None until a town visit with
-    /// the carry cost on.
-    trip_carry_unit: Option<i64>,
+    /// borg-reborn-rs (#1664): the carry cost (`Carry`, unloaded speed and
+    /// Strength included) this town visit's planner prices the load at, as of
+    /// its latest think. On the next level change (`new_level`) it becomes
+    /// `trip_carry`.
+    town_carry: Option<crate::borg_town_carry::Carry>,
+    /// borg-reborn-rs (#1664): the carry cost of the last departure from
+    /// town, which the dungeon and the next town's arrival cleanup read
+    /// (`trip_carry`). Neither the dungeon nor the next visit's own pricing
+    /// changes it until the Borg leaves town again.
+    trip_carry: Option<crate::borg_town_carry::Carry>,
 }
 
-/// borg-reborn-rs (#1664): the speed point's value saved at the last town
-/// think (`trip_carry_unit`).
-pub(crate) fn trip_carry_unit(st: &BorgState) -> Option<i64> {
-    st.think.town_live.trip_carry_unit
+/// borg-reborn-rs (#1664): the carry cost of the last departure from town;
+/// None before any town visit with the carry cost on.
+pub(crate) fn trip_carry(st: &BorgState) -> Option<crate::borg_town_carry::Carry> {
+    let live = &st.think.town_live;
+    departure_carry(live.clock != Some(st.borg.time.level), live.town_carry, live.trip_carry)
 }
 
-/// borg-reborn-rs (#1664): save the speed point's value the planner prices
-/// the load at now; the last town think before departure is the trip's.
-fn save_trip_carry(st: &mut BorgState) {
+/// The departure's carry cost. While `LiveState` still belongs to an earlier
+/// level (`stale`: no `settle_sale` has run on this one, so `new_level` has
+/// not moved `town` to `trip`), the town price it holds is the departure's.
+fn departure_carry<T>(stale: bool, town: Option<T>, trip: Option<T>) -> Option<T> {
+    if stale { town.or(trip) } else { trip }
+}
+
+/// borg-reborn-rs (#1664): this visit's carry cost as the planner prices the
+/// load now; the last town think before departure is the trip's.
+fn save_town_carry(st: &mut BorgState) {
     if let Some(kit) = crate::borg_town_carry::live(st) {
-        st.think.town_live.trip_carry_unit = Some(kit.carry.unit);
+        st.think.town_live.town_carry = Some(kit.carry);
     }
 }
 
@@ -389,14 +401,16 @@ pub(crate) fn home_moved(st: &BorgState, item: &borg_item, stored: bool) -> bool
 
 /// The state a new level starts from: the visit's own history dropped, what
 /// lasts across visits kept (the retained gear, already filtered, the Recall
-/// loadout, the Home budget's guards and, #1664, the trip's carry price).
+/// loadout, the Home budget's guards and, #1664, the carry cost: the last
+/// visit's town price becomes the trip's, kept until the next departure).
 fn new_level(old: &mut LiveState, level: i32, retained_gear: Vec<borg_item>) -> LiveState {
     let mut recall_loadout = std::mem::take(&mut old.recall_loadout);
     recall_loadout.new_visit();
     let home_budget = std::mem::take(&mut old.home_budget).new_visit();
     LiveState {
         clock: Some(level), retained_gear, recall_loadout, home_budget,
-        trip_carry_unit: old.trip_carry_unit,
+        town_carry: None,
+        trip_carry: old.town_carry.or(old.trip_carry),
         ..LiveState::default()
     }
 }
@@ -1335,7 +1349,7 @@ fn choose_plan(st: &mut BorgState) -> bool {
     st.think.town_live.exit_reason = None;
     st.think.town_live.now_turn = Some((crate::engine::game_turn(), st.borg.time.now));
     if let Some(result) = visit_gate(st) { return result; }
-    save_trip_carry(st);
+    save_town_carry(st);
     // borg-reborn-rs (#1140, `deal_with_poison`): the poison first, and no
     // sale or excess trip while selling pays nothing during it.
     if let Some(a) = crate::borg_poison::town_triage_action(st) {
@@ -2842,16 +2856,37 @@ mod tests {
         st.think.town_live = LiveState::default();
         assert!(!home_moved(&st, &item, true));
     }
-    /// #1664: the trip's carry price survives the rebuild on a new level,
-    /// which drops the visit's own history.
+    /// #1664: the departure's carry cost survives the dungeon and the next
+    /// town's arrival cleanup; the next visit's own price replaces it only
+    /// on leaving town again.
     #[test]
-    fn the_trip_carry_price_survives_a_new_level() {
-        let mut old = LiveState { clock: Some(100), trip_carry_unit: Some(4_321), ..LiveState::default() };
-        old.cleared_kinds.push(7);
-        let next = new_level(&mut old, 101, Vec::new());
-        assert_eq!(next.clock, Some(101));
-        assert!(next.cleared_kinds.is_empty(), "the visit's history is dropped");
-        assert_eq!(next.trip_carry_unit, Some(4_321));
+    fn the_departure_carry_lasts_until_the_next_departure() {
+        use crate::borg_town_carry::Carry;
+        let (a, b) = (Carry { unit: 100, top: 110, ..Carry::default() }, Carry { unit: 300, top: 112, ..Carry::default() });
+        let reader = |live: &LiveState, level: i32| departure_carry(live.clock != Some(level), live.town_carry, live.trip_carry);
+        // Visit A prices at `a`.
+        let mut live = LiveState { clock: Some(100), town_carry: Some(a), ..LiveState::default() };
+        assert_eq!(reader(&live, 100), None, "no departure yet");
+        // In the dungeon before any settle_sale: the state is stale, `a` stands.
+        assert_eq!(reader(&live, 101), Some(a));
+        // A level change rebuilds the state: `a` becomes the trip's, and the
+        // visit's own history goes.
+        live.cleared_kinds.push(7);
+        let mut live = new_level(&mut live, 101, Vec::new());
+        assert!(live.cleared_kinds.is_empty());
+        assert_eq!((live.town_carry, reader(&live, 101)), (None, Some(a)));
+        // Deeper: still `a`.
+        let mut live = new_level(&mut live, 102, Vec::new());
+        assert_eq!(reader(&live, 102), Some(a));
+        // Back in town: the arrival (stale, then rebuilt) reads `a`, and so
+        // does the cleanup after the visit's first price `b` is saved.
+        assert_eq!(reader(&live, 103), Some(a));
+        let mut live = new_level(&mut live, 103, Vec::new());
+        live.town_carry = Some(b);
+        assert_eq!(reader(&live, 103), Some(a), "the arrival cleanup keeps the departure's price");
+        // Leaving again: `b`.
+        let live = new_level(&mut live, 104, Vec::new());
+        assert_eq!(reader(&live, 104), Some(b));
     }
     #[test]
     fn same_kind_artifacts_have_independent_home_moves() {
