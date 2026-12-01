@@ -11467,17 +11467,20 @@ devices as well. They asked for `town_device_attack` (10), `town_device_escape`
 - The Staff of Teleportation stays out of group cuts (`Model::group_keeps`,
   `TELEPORT`) and keeps its purse floor (`town_device_escape_min_gold`).
 
-Replays of 90,000 game turns, `keep-load-rng`, with #1688 on, switch off
-against on:
+The engine's split of #1692's review (`DEVICE_STACK`) covers these rows: a
+Home stack of two Wands of Magic Missile sharing one charge fills no attack
+requirement with one copy, and a cooling Rod of Fire Bolts none now.
 
-| Replay | Off | On |
-|---|---|---|
-| #1677 Mage, shipped settings | on the last visit (turn 2,796,151) the town sells the Wand of Lightning Bolts (6 charges) and keeps the Wand of Magic Missile (7) | the arrival sells the Wand of Magic Missile (turn 2,796,178) and keeps Lightning Bolts: one attack wand meets the row, and the planner keeps the one worth more on the shared curves. The rest of the visit is the same |
-| #1677 Mage, the three #1681 switches off | | identical keys |
-| borg-cemetery#196 Priest, shipped settings | | identical keys |
+Replays (canonical case: borg-cemetery
+[`studies/device-count-1688-1694`](https://github.com/diegoami/borg-cemetery/tree/8b421c104fc2d12c94c6e2eaa0796283e64fe812/studies/device-count-1688-1694), build `4ecca494`): on the #1677
+Mage at the shipped settings, the last visit sells the Wand of Magic Missile (7
+charges) and keeps Lightning Bolts (6), where off it sold Lightning Bolts: one
+attack wand meets the row, and the planner keeps the one worth more on the shared
+attack curve. The Mage with the #1681 switches off and the borg-cemetery#196
+Priest play identical keys.
 
-No replay died. Unit test `a_device_is_a_spare_only_on_rows_that_count_devices`
-(`borg_town_capability`). Shipped at 1 as a fix (RULES 28), not measured.
+No replay died. Unit tests `a_device_is_a_spare_only_on_rows_that_count_devices`
+and `attack_and_control_devices_take_the_engine_split` (`borg_town_capability`). Shipped at 1 as a fix (RULES 28), not measured.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
