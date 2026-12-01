@@ -7495,11 +7495,16 @@ fn buy_time_for_recall(st: &mut BorgState, horde: bool) -> bool {
         return true;
     }
 
+    // In a horde the wound cures keep the percent floor here too (re-review
+    // of #1691 at 13d46e7: 200 of 800 HP lost is past the 150 HP threshold
+    // and short of 30%).
+    let wound_ok = !horde || recall_cure_hurt_enough(lost, st.borg.tr(BI_MAXHP), p(Param::caution_recall_cure_min_loss_percent));
     if st.borg.tr(BI_MAXHP) - st.borg.tr(BI_CURHP) > p(Param::caution_recall_heal_loss)
         && (recall_big_heal(st)
-            || borg_quaff_crit(st, true)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
+            || (wound_ok
+                && (borg_quaff_crit(st, true)
+                    || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
+                    || borg_quaff_potion(st, st.item_val.sv_potion_cure_light))))
     {
         borg_note(st, "# Buying time waiting for Recall.(4)");
         return true;

@@ -1890,7 +1890,7 @@ fn borg_launch_bolt_aux_hack(
 
     /* Calculate damage */
     let mut d = borg_launch_damage_one(st, i, dam, typ, ammo_location);
-    note_horde_hit(st, i, d);
+    note_horde_hit(st, i, d, typ);
 
     /* Teleport Other's danger reduction is calculated by the caller.
      * A bolt stops at the first record on the path. */
@@ -2448,18 +2448,46 @@ mod druid_blast_tests {
     }
 }
 
-/// #1678: kill `i` took `d` damage in the attack being rated; counted when
-/// it is a member of `horde_wait`'s horde.
-fn note_horde_hit(st: &mut BorgState, i: i32, d: i32) {
-    if d > 0 && !st.fight_attack.horde.is_empty() && st.fight_attack.horde.contains(&(i.max(0) as usize)) {
+/// #1678: kill `i` took `d` from an attack of type `typ` in the attack being
+/// rated; counted when it is a member of `horde_wait`'s horde and `typ` deals
+/// HP damage. The status effects score the danger they remove instead
+/// (re-review of #1691 at 13d46e7: Mass Sleep deals no damage).
+fn note_horde_hit(st: &mut BorgState, i: i32, d: i32, typ: i32) {
+    if d > 0 && deals_hp_damage(typ) && !st.fight_attack.horde.is_empty() && st.fight_attack.horde.contains(&(i.max(0) as usize)) {
         st.fight_attack.horde_hits_aim += 1;
     }
 }
 
-/// #1678: one aim is scored; keep the best aim's horde count.
+/// #1678: the attack types `borg_launch_damage_one` scores by the danger
+/// they take away rather than by HP: teleport away, banish, confuse, scare,
+/// slow, sleep, polymorph.
+fn deals_hp_damage(typ: i32) -> bool {
+    !matches!(
+        typ as u32,
+        BORG_ATTACK_AWAY_ALL
+            | BORG_ATTACK_AWAY_ALL_MORGOTH
+            | BORG_ATTACK_AWAY_EVIL
+            | BORG_ATTACK_DISP_ALL
+            | BORG_ATTACK_OLD_CONF
+            | BORG_ATTACK_TURN_ALL
+            | BORG_ATTACK_TURN_UNDEAD
+            | BORG_ATTACK_OLD_SLOW
+            | BORG_ATTACK_OLD_SLEEP
+            | BORG_ATTACK_SLEEP_EVIL
+            | BORG_ATTACK_OLD_POLY
+    )
+}
+
+/// #1678: an acceptable aim damaged `aim_hits` horde members; keep the best.
+fn commit_horde_aim(st: &mut BorgState, aim_hits: i32) {
+    st.fight_attack.horde_hits = st.fight_attack.horde_hits.max(aim_hits);
+}
+
+/// #1678: a path with no aim loop (line-of-sight dispels, Dispel Life,
+/// Whirlwind Attack) leaves its count in the aim counter.
 fn end_horde_aim(st: &mut BorgState) {
-    st.fight_attack.horde_hits = st.fight_attack.horde_hits.max(st.fight_attack.horde_hits_aim);
-    st.fight_attack.horde_hits_aim = 0;
+    let aim_hits = std::mem::take(&mut st.fight_attack.horde_hits_aim);
+    commit_horde_aim(st, aim_hits);
 }
 
 /// Simulate/Apply the optimal result of launching a beam/bolt/ball
@@ -2573,10 +2601,11 @@ fn choose_bolt_with_score(
                 }
 
                 /* Consider it if its a ball spell or right on top of it */
+                let mut aim_hits = 0;
                 if (rad >= 2 && u32::from(grid(st, x, y).feat) != FEAT_NONE) || (y == ty && x == tx) {
                     st.fight_attack.horde_hits_aim = 0;
                     n = score(st, y, x, &mut unseen);
-                    end_horde_aim(st);
+                    aim_hits = std::mem::take(&mut st.fight_attack.horde_hits_aim);
                 }
 
                 /* Teleport Other is now considered */
@@ -2605,6 +2634,10 @@ fn choose_bolt_with_score(
                 if x == 0 || y == 0 || x == DUNGEON_WID - 1 || y == DUNGEON_HGT - 1 {
                     continue;
                 }
+
+                // #1678 (re-review of #1691 at 13d46e7): an aim's horde count
+                // counts only once the aim itself is acceptable.
+                commit_horde_aim(st, aim_hits);
 
                 /* Collect best attack */
                 if b_i >= 0 && n < b_n {
@@ -2932,12 +2965,13 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
         unseen.clear();
         st.fight_attack.horde_hits_aim = 0;
         let n = borg_launch_arc_at_location(st, y, x, degrees, dam, typ, max, &mut unseen);
-        end_horde_aim(st);
+        let aim_hits = std::mem::take(&mut st.fight_attack.horde_hits_aim);
 
         /* Skip useless attacks */
         if n <= 0 {
             continue;
         }
+        commit_horde_aim(st, aim_hits);
 
         /* Collect best attack */
         if b_i >= 0 && n < b_n {
@@ -4739,7 +4773,7 @@ fn borg_attack_aux_whirlwind_attack(st: &mut BorgState) -> i32 {
         /* Calculate "average" damage */
         let d = if st.fight_attack.focused_target.is_some() { thrust_damage(st, k, blows) } else { borg_thrust_damage_one(st, k) };
 
-        note_horde_hit(st, k, d);
+        note_horde_hit(st, k, d, BORG_ATTACK_MISSILE as i32);
 
         /* No damage */
         if d <= 0 {
@@ -7266,6 +7300,20 @@ fn borg_fight_speed(st: &mut BorgState) -> bool {
 #[cfg(test)]
 mod reserve_faint_tests {
     use super::*;
+
+    /// #1678 (re-review of #1691 at 13d46e7): Mass Sleep, Slow, Confuse,
+    /// Scare, Teleport Away and Banish score danger removed, not HP: they
+    /// never make a group attack; the damage types do.
+    #[test]
+    fn status_effects_are_no_horde_damage() {
+        for t in [BORG_ATTACK_OLD_SLEEP, BORG_ATTACK_SLEEP_EVIL, BORG_ATTACK_OLD_SLOW, BORG_ATTACK_OLD_CONF,
+            BORG_ATTACK_TURN_ALL, BORG_ATTACK_AWAY_ALL, BORG_ATTACK_DISP_ALL, BORG_ATTACK_OLD_POLY] {
+            assert!(!deals_hp_damage(t as i32), "{t}");
+        }
+        for t in [BORG_ATTACK_FIRE, BORG_ATTACK_POIS, BORG_ATTACK_DISP_EVIL, BORG_ATTACK_DRAIN_LIFE, BORG_ATTACK_MISSILE] {
+            assert!(deals_hp_damage(t as i32), "{t}");
+        }
+    }
 
     /// #878: `randint1(5 * oops + 1)`: Magic Missile (1 mana) at 0 SP faints
     /// 1 to 6 world ticks, 3.5 on average.
