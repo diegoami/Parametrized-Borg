@@ -295,7 +295,7 @@ not undo other-track work already authorized before the gate.
     borg-zoo** (owner, 2026-11-20: "add a rule to always use the zoo for such
     tasks"). The session pushes the code (a scratch branch is fine), then
     files a request issue in diegoami/borg-zoo with the exact commit, the
-    arms as `borg_param_*` overrides on the shipped `harness/borg.txt`, the
+    arms as `borg_param_*` overrides on the shipped `harness/pborg.yaml`, the
     runs and what it wants back (borg-zoo#510 is a model); a zoo session
     dispatches it. Local games are for checking named cases (a death
     replayed by seed, before and after a switch), builds and smoke, not for

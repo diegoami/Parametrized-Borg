@@ -107,9 +107,9 @@ layer at a time instead of inside a translated C function.
   ported part such a change shows up as a shadow mismatch to re-port (the
   **carry**).
 
-The owner accepted the R4 item and shopping work at `40cbaf27` and selected
-`24be9873` as the shipped revision for the R4.5 carry. The [carry issue](https://github.com/diegoami/borg-reborn-rs/issues/856)
-records the scope and progress on the R branch.
+The owner accepted R4 at `40cbaf27` (#1093) and R4.5 at `e898abb5`
+(#1286). R5 is in progress. The [Track R plan](https://github.com/diegoami/borg-reborn-rs/blob/d74c8a98a68f6821e92389e0c05bf49e776e23dc/PLAN.md)
+records the acceptance evidence and R5 preflight for this snapshot.
 
 ## Track Q: the query surface
 
