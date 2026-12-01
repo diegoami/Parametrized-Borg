@@ -30,7 +30,25 @@ device, not charges. Based on `track-p` at `9f319641`.
 - In both Mage arms at the shipped settings, a Recharging backfire destroys one
   staff at turn 2,721,231, so the shipped replay plays identical keys.
 - The Priest carries no detection device, so its keys are identical.
-- No replay died. These trials are not in borg-cemetery.
+- No replay died. The trials are in borg-cemetery
+  (`studies/device-count-1688-1694`, borg-cemetery#202).
+
+## Review of #1692 (Codex, at `d0d5e610`)
+
+- P2, charges: a device row counted one device per copy whenever the stack had
+  a charge, so withdrawing one of two staves sharing one charge got the whole
+  requirement while the engine moves `1 * 1 / 2 = 0` charges. Fixed: the
+  `DEVICE_STACK` marker and `stack_units` give the device rows the engine's
+  split (`obj-util.c:distribute_charges`), in `Model::units`, the held totals and
+  `discard_copies`' target check.
+- P2, rods: a fully cooling rod filled the requirement from its forecast. Fixed:
+  the requirement counts the rods ready now (`charging_rods`,
+  `obj-util.c:number_charging`); a moved part takes the charging ones first. The
+  forecast stays on the shared curves.
+- P3: the replays are retained in borg-cemetery (#202) and CALIBRATION.md links
+  them instead of keeping the tables.
+- Test `a_device_requirement_takes_the_engine_split`. The replays at `3e39f045`
+  play as before the fix.
 
 ## Left, and for the owner
 
