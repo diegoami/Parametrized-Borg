@@ -69,6 +69,14 @@ use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
 use crate::state::BorgState;
 
+/// #1693: what an estimate saw, per attack kind (kind, raw utility, horde
+/// members damaged, horde members touched), and its winner.
+#[derive(Clone, Debug, Default)]
+pub struct HordeProbe {
+    pub kinds: Vec<(i32, i32, i32, i32)>,
+    pub winner: Option<i32>,
+}
+
 /// The module's globals (borg-fight-attack.c).
 #[derive(Clone)]
 pub struct FightAttackState {
@@ -144,6 +152,12 @@ pub struct FightAttackState {
     pub horde_hits_aim: i32,
     pub horde_hits: i32,
     pub est_horde_hits: i32,
+    /// #1693: the horde members an aim touches with a positive score of any
+    /// type (damage or status), kept as `horde_hits` is; and, when `Some`, a
+    /// record per attack kind of the last estimate (the test fixtures).
+    pub horde_touched_aim: i32,
+    pub horde_touched: i32,
+    pub horde_probe: Option<HordeProbe>,
     /// borg-reborn-rs (#637): a wand is being rated in town: only a
     /// dangerous town monster is worth its charge.
     pub town_wand: bool,
@@ -211,6 +225,9 @@ impl Default for FightAttackState {
             horde_hits_aim: 0,
             horde_hits: 0,
             est_horde_hits: 0,
+            horde_touched_aim: 0,
+            horde_touched: 0,
+            horde_probe: None,
             town_wand: false,
             throwing: false,
             confused_aim: false,
@@ -2453,8 +2470,11 @@ mod druid_blast_tests {
 /// HP damage. The status effects score the danger they remove instead
 /// (re-review of #1691 at 13d46e7: Mass Sleep deals no damage).
 fn note_horde_hit(st: &mut BorgState, i: i32, d: i32, typ: i32) {
-    if d > 0 && deals_hp_damage(typ) && !st.fight_attack.horde.is_empty() && st.fight_attack.horde.contains(&(i.max(0) as usize)) {
-        st.fight_attack.horde_hits_aim += 1;
+    if d > 0 && !st.fight_attack.horde.is_empty() && st.fight_attack.horde.contains(&(i.max(0) as usize)) {
+        st.fight_attack.horde_touched_aim += 1;
+        if deals_hp_damage(typ) {
+            st.fight_attack.horde_hits_aim += 1;
+        }
     }
 }
 
@@ -2478,16 +2498,23 @@ fn deals_hp_damage(typ: i32) -> bool {
     )
 }
 
-/// #1678: an acceptable aim damaged `aim_hits` horde members; keep the best.
-fn commit_horde_aim(st: &mut BorgState, aim_hits: i32) {
-    st.fight_attack.horde_hits = st.fight_attack.horde_hits.max(aim_hits);
+/// #1678: the counts of the aim just scored (damaged, touched), cleared.
+fn take_horde_aim(st: &mut BorgState) -> (i32, i32) {
+    (std::mem::take(&mut st.fight_attack.horde_hits_aim), std::mem::take(&mut st.fight_attack.horde_touched_aim))
+}
+
+/// #1678: an acceptable aim damaged and touched these horde members; keep
+/// the best of each.
+fn commit_horde_aim(st: &mut BorgState, aim: (i32, i32)) {
+    st.fight_attack.horde_hits = st.fight_attack.horde_hits.max(aim.0);
+    st.fight_attack.horde_touched = st.fight_attack.horde_touched.max(aim.1);
 }
 
 /// #1678: a path with no aim loop (line-of-sight dispels, Dispel Life,
 /// Whirlwind Attack) leaves its count in the aim counter.
 fn end_horde_aim(st: &mut BorgState) {
-    let aim_hits = std::mem::take(&mut st.fight_attack.horde_hits_aim);
-    commit_horde_aim(st, aim_hits);
+    let aim = take_horde_aim(st);
+    commit_horde_aim(st, aim);
 }
 
 /// Simulate/Apply the optimal result of launching a beam/bolt/ball
@@ -2601,11 +2628,11 @@ fn choose_bolt_with_score(
                 }
 
                 /* Consider it if its a ball spell or right on top of it */
-                let mut aim_hits = 0;
+                let mut aim_hits = (0, 0);
                 if (rad >= 2 && u32::from(grid(st, x, y).feat) != FEAT_NONE) || (y == ty && x == tx) {
-                    st.fight_attack.horde_hits_aim = 0;
+                    let _ = take_horde_aim(st);
                     n = score(st, y, x, &mut unseen);
-                    aim_hits = std::mem::take(&mut st.fight_attack.horde_hits_aim);
+                    aim_hits = take_horde_aim(st);
                 }
 
                 /* Teleport Other is now considered */
@@ -2963,9 +2990,9 @@ fn borg_launch_arc(st: &mut BorgState, degrees: i32, dam: i32, typ: i32, mut max
         st.fight_attack.dmg_acc = 0;
         st.fight_attack.kill_acc = 0.0;
         unseen.clear();
-        st.fight_attack.horde_hits_aim = 0;
+        let _ = take_horde_aim(st);
         let n = borg_launch_arc_at_location(st, y, x, degrees, dam, typ, max, &mut unseen);
-        let aim_hits = std::mem::take(&mut st.fight_attack.horde_hits_aim);
+        let aim_hits = take_horde_aim(st);
 
         /* Skip useless attacks */
         if n <= 0 {
@@ -6401,8 +6428,9 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
     /* Analyze the possible attacks */
     for g in attack_ids {
         /* Simulate */
-        st.fight_attack.horde_hits_aim = 0;
+        let _ = take_horde_aim(st);
         st.fight_attack.horde_hits = 0;
+        st.fight_attack.horde_touched = 0;
         st.fight_attack.dmg_best = 0;
         st.fight_attack.cost = None;
         st.fight_attack.kill_best = 0.0;
@@ -6417,6 +6445,9 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
         end_horde_aim(st);
         if raw > 0 {
             horde_hits = horde_hits.max(st.fight_attack.horde_hits);
+        }
+        if let Some(probe) = st.fight_attack.horde_probe.as_mut() {
+            probe.kinds.push((g, raw, st.fight_attack.horde_hits, st.fight_attack.horde_touched));
         }
         // borg-reborn-rs (#625): the candidates that need no mana, for the
         // fight test's fallback once the chosen attack's uses run out.
@@ -6457,6 +6488,9 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
         st.fight_attack.est_fallback = fallback_without(&no_mana, b_g);
         st.fight_attack.est_kills = winning_kills;
         st.fight_attack.est_horde_hits = horde_hits;
+        if let Some(probe) = st.fight_attack.horde_probe.as_mut() {
+            probe.winner = Some(b_g);
+        }
         st.traits.simulate = false;
         st.traits.attacking = false;
         return false;
@@ -8222,4 +8256,29 @@ mod dispel_scroll_gate_tests {
         assert!(!rated(false, false, false, true, false), "confused");
         assert!(!rated(true, false, false, false, false), "hallucinating");
     }
+}
+
+/// #1693: the aim pairing of `choose_bolt_with_score`, with a fixed score per
+/// aim. Aim A (`a`) scores negative and damages two horde members; aim B
+/// (`b`) scores positive and damages one. Returns the committed horde count
+/// and the aims that were scored, in order.
+#[cfg(feature = "test-horde-wait")]
+pub(crate) fn probe_aim_pairing(st: &mut BorgState, a: loc, b: loc) -> (i32, Vec<(i32, i32)>) {
+    let scored = std::cell::RefCell::new(Vec::new());
+    st.flow.temp_n = 0;
+    st.flow.temp_push(a.y, a.x);
+    st.flow.temp_push(b.y, b.x);
+    st.fight_attack.horde_hits = 0;
+    st.fight_attack.horde_touched = 0;
+    let _ = choose_bolt_with_score(st, 2, 10, BORG_ATTACK_FIRE as i32, max_range(), 0, |st, y, x, _| {
+        scored.borrow_mut().push((x, y));
+        if (x, y) == (a.x, a.y) {
+            st.fight_attack.horde_hits_aim = 2;
+            -5
+        } else {
+            st.fight_attack.horde_hits_aim = 1;
+            7
+        }
+    });
+    (st.fight_attack.horde_hits, scored.into_inner())
 }

@@ -9896,3 +9896,217 @@ mod confusion_staff_tests {
         assert!(at(dev, false) && !at(dev, true), "skill {dev}: usable at rest, declined confused");
     }
 }
+
+/// #1693: native regression cases for `horde_wait`'s group-attack check.
+/// Each case builds a horde round a constructed character with one named
+/// attack, asserts `horde_wait`'s entry conditions, calls it once and reads,
+/// from that call's estimate, the named attack kind's own score, horde
+/// members damaged and touched, the ranking's winner and the predicate.
+#[cfg(feature = "test-horde-wait")]
+pub(crate) mod horde_fixture {
+    use super::*;
+    use crate::borg_flow_kill::BorgKill;
+    use crate::borg_headers::borg_fight_attack_h::*;
+    use crate::borg_headers::borg_magic_h::{ACID_SPRAY, LIGHTNING_STRIKE, MASS_SLEEP, VOLCANIC_ERUPTION, WHIRLWIND_ATTACK};
+    use crate::borg_headers::borg_trait_h::{BI_CLEVEL, BI_CURSP, BI_FAIL1, BI_MAXCLEVEL, BI_MAXSP};
+    use crate::borg_magic::BORG_MAGIC_KNOW;
+    use crate::headers::list_mon_spells_h::RSF_MAX;
+    use crate::headers::list_terrain_h::FEAT_FLOOR;
+    use crate::headers::list_tvals_h::{TV_SCROLL, TV_WAND};
+
+    fn add_monster(st: &mut BorgState, name: &[u8], at: loc, awake: bool, hp: i16) {
+        let index = (1..engine::r_max() - 1)
+            .find(|&i| engine::race_name(i) == name)
+            .expect("fixture race is in the engine");
+        let race = engine::race(index);
+        let mut kill = BorgKill {
+            r_idx: index as u16,
+            known: true,
+            awake,
+            seen: true,
+            pos: at,
+            speed: race.speed as u8,
+            power: hp,
+            observed_health: Some((hp, hp)),
+            when: st.borg.time.now,
+            ..BorgKill::BLANK
+        };
+        for flag in 1..RSF_MAX {
+            if engine::flag_has(&race.spell_flags, flag as i32) {
+                kill.spell[usize::from(kill.ranged_attack)] = flag as u8;
+                kill.ranged_attack += 1;
+            }
+        }
+        let i = st.kills.nxt;
+        st.kills.kills[i as usize] = kill;
+        st.kills.nxt += 1;
+        st.kills.cnt += 1;
+        st.cave.grid_mut(at.x, at.y).kill = i as u8;
+    }
+
+    fn add_item(st: &mut BorgState, slot: usize, tval: u32, sval: i32, pval: i16) {
+        let kind = (1..engine::k_max())
+            .find(|&i| {
+                let kind = engine::kind(i);
+                kind.tval as u32 == tval && i32::from(kind.sval) == sval
+            })
+            .expect("fixture kind is in the engine");
+        let item = &mut st.items.items[slot];
+        item.aware = true;
+        item.ident = true;
+        item.kind = kind as u32;
+        item.tval = tval as u8;
+        item.sval = sval as u8;
+        item.iqty = 1;
+        item.pval = pval;
+        item.value = engine::kind_cost_of(kind);
+        st.borg.has[kind] = 1;
+    }
+
+    /// The class's own spell, known, its book held, the mana to cast it.
+    fn learn(st: &mut BorgState, spell: crate::borg_headers::borg_magic_h::borg_spells) {
+        let n = crate::borg_magic::borg_get_spell_number(st, spell);
+        assert!(n >= 0, "the fixture class has spell {spell}");
+        let book = st.magic.magics[n as usize].book as usize;
+        st.magic.magics[n as usize].status = BORG_MAGIC_KNOW;
+        st.borg.book_idx[book] = 0;
+    }
+
+    /// Seven monsters within three grids of (40,20), none adjacent.
+    const RING: [(i32, i32); 7] = [(38, 18), (39, 18), (40, 18), (41, 18), (42, 18), (39, 17), (41, 17)];
+    /// Seven of the eight grids next to (40,20).
+    const ADJACENT: [(i32, i32); 7] = [(39, 19), (40, 19), (41, 19), (39, 20), (41, 20), (39, 21), (41, 21)];
+
+    pub(crate) fn run(st: &mut BorgState, case: &str) -> ! {
+        assert!(p(Param::caution_recall_horde_wait) != 0, "run with caution_recall_horde_wait 1");
+        crate::borg_cave::borg_init_cave(st);
+        let c = loc { x: 40, y: 20 };
+        st.borg.c = c;
+        for y in 5..=35 {
+            for x in 25..=55 {
+                let grid = st.cave.grid_mut(x, y);
+                grid.feat = FEAT_FLOOR as u8;
+                grid.info = crate::borg_cave_view::BORG_VIEW | 0x08 /* BORG_OKAY */;
+            }
+        }
+        st.kills.nxt = 1;
+        st.kills.cnt = 0;
+        st.danger = Default::default();
+        st.stairs.less.num = 0;
+        st.stairs.more.num = 0;
+        st.borg.goal = Default::default();
+        st.borg.goal.recalling = 50;
+        st.borg.time.now += 10;
+        st.borg.time.level = st.borg.time.now;
+        st.borg.avoidance = 500;
+        for (t, v) in [(BI_CDEPTH, 5), (BI_CLEVEL, 50), (BI_MAXCLEVEL, 50), (BI_CURHP, 500), (BI_MAXHP, 500), (BI_MAXSP, 300), (BI_CURSP, 300), (BI_FAIL1, 30)] {
+            // A caster's stat bonus to spell failure (BI_FAIL1): the deeper spells under the attack fail limit.
+            st.borg.trait_[t as usize] = v;
+        }
+        let n = usize::from(engine::z_info().pack_size);
+        st.items.items[..n].fill(crate::borg_item::blank_item());
+        st.borg.has.fill(0);
+        st.borg.book_idx = [-1; 9];
+
+        // Case 6: the aim pairing, with a fixed score per aim.
+        if case == "aim-pairing" {
+            let (hits, scored) = crate::borg_fight_attack::probe_aim_pairing(st, loc { x: 35, y: 20 }, loc { x: 45, y: 20 });
+            assert_eq!(scored, [(35, 20), (45, 20)], "both aims were scored");
+            assert_eq!(hits, 1, "the rejected two-hit aim lends no count");
+            println!("#1693 horde fixture passed: {case} (scored {scored:?}, hits {hits})");
+            std::process::exit(0);
+        }
+
+        let v = st.item_val.clone();
+        // (attack kind under test, monster, positions, expect a horde wait)
+        let (kind, monster, at, wait): (u32, &[u8], &[(i32, i32)], bool) = match case {
+            "ball" => {
+                add_item(st, 0, TV_WAND, v.sv_wand_stinking_cloud, 20);
+                (BF_WAND_STINKING_CLOUD, b"snaga", &RING, false)
+            }
+            "ball-second" => {
+                add_item(st, 0, TV_WAND, v.sv_wand_stinking_cloud, 20);
+                add_item(st, 1, TV_WAND, v.sv_wand_drain_life, 20);
+                (BF_WAND_STINKING_CLOUD, b"snaga", &RING, false)
+            }
+            "acid-spray" => {
+                learn(st, ACID_SPRAY);
+                (BF_SPELL_ACID_SPRAY, b"snaga", &RING, false)
+            }
+            "dragons-breath" => {
+                add_item(st, 0, TV_WAND, v.sv_wand_dragons_breath, 20);
+                (BF_WAND_DRAGONS_BREATH_FIRE, b"snaga", &RING, false)
+            }
+            "lightning-strike" => {
+                learn(st, LIGHTNING_STRIKE);
+                (BF_SPELL_LIGHTNING_STRIKE, b"snaga", &RING, false)
+            }
+            "volcanic-eruption" => {
+                learn(st, VOLCANIC_ERUPTION);
+                (BF_SPELL_VOLCANIC_ERUPTION, b"snaga", &RING, false)
+            }
+            "dispel-undead" => {
+                add_item(st, 0, TV_SCROLL, v.sv_scroll_dispel_undead, 0);
+                st.items.items[0].iqty = 5;
+                (BF_SCROLL_DISPEL_UNDEAD, b"zombified kobold", &RING, false)
+            }
+            "whirlwind" => {
+                learn(st, WHIRLWIND_ATTACK);
+                (BF_SPELL_WHIRLWIND_ATTACK, b"snaga", &ADJACENT, false)
+            }
+            "mass-sleep" => {
+                learn(st, MASS_SLEEP);
+                (BF_SPELL_SLEEP_III, b"snaga", &RING, true)
+            }
+            "dispel-evil-off-horde" => {
+                add_item(st, 0, crate::headers::list_tvals_h::TV_STAFF, v.sv_staff_dispel_evil, 20);
+                // A distant evil monster; the horde is not evil.
+                add_monster(st, b"snaga", loc { x: 40, y: 12 }, true, 36);
+                (BF_STAFF_DISPEL_EVIL, b"wild dog", &RING, true)
+            }
+            _ => panic!("unknown #1693 fixture: {case}"),
+        };
+        for &(x, y) in at {
+            add_monster(st, monster, loc { x, y }, true, 30);
+        }
+
+        // The entry conditions of horde_wait (review of #1693, finding 2).
+        let radius = p(Param::caution_recall_horde_radius);
+        let near = (1..st.kills.nxt as usize)
+            .filter(|&i| st.kills.kills[i].awake && engine::distance(c, st.kills.kills[i].pos) <= radius)
+            .count() as i32;
+        assert!(st.borg.goal.recalling != 0 && st.borg.tr(BI_CDEPTH) >= 2, "{case}: Recall pending below DL1");
+        assert!(near >= p(Param::caution_recall_horde_count), "{case}: {near} monsters within {radius}");
+        assert!(!recall_restricts(&*st), "{case}: #603 keeps the ordinary rules");
+
+        st.fight_attack.horde_probe = Some(Default::default());
+        let fired = horde_wait(st);
+        let probe = st.fight_attack.horde_probe.take().expect("the probe");
+        let hits = st.fight_attack.est_horde_hits;
+        let row = probe.kinds.iter().find(|r| r.0 == kind as i32).copied();
+        println!("#1693 horde fixture {case}: fired {fired}, est hits {hits}, winner {:?}, kind {kind}: {row:?}", probe.winner);
+        let (_, raw, own_hits, touched) = row.unwrap_or_else(|| panic!("{case}: kind {kind} was not rated"));
+        assert!(raw > 0, "{case}: the named attack scores ({raw})");
+        let area = p(Param::caution_recall_horde_area_hits);
+        if wait {
+            assert!(fired, "{case}: horde wait expected");
+            assert!(own_hits < area, "{case}: the named attack damages {own_hits} horde members");
+            if case == "mass-sleep" {
+                assert!(touched >= 2, "{case}: Mass Sleep reaches {touched} horde members");
+                assert_eq!(own_hits, 0, "{case}: Mass Sleep deals no damage");
+            } else {
+                assert_eq!(touched, 0, "{case}: Dispel Evil touches no horde member");
+            }
+        } else {
+            assert!(!fired, "{case}: no horde wait with a group attack");
+            assert!(own_hits >= area, "{case}: the named attack itself damages {own_hits} horde members");
+            match case {
+                "ball" => assert_eq!(probe.winner, Some(kind as i32), "{case}: the ball wins"),
+                "ball-second" => assert_ne!(probe.winner, Some(kind as i32), "{case}: a single-target attack wins"),
+                _ => {}
+            }
+        }
+        println!("#1693 horde fixture passed: {case}");
+        std::process::exit(0);
+    }
+}
