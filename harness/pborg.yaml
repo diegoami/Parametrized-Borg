@@ -1957,6 +1957,15 @@ borg_param_caution_paralyser_no_reach: 0
 # 60 patches-x8 replays 55 games changed, 1 death against 0, 6 reached DL3
 # against 10. 0 = the play before #1147.
 borg_param_caution_walk_away_immobile: 1
+# #1703 (owner, 2026-12-02: "also any never moving monster we might not
+# know"): 1 = a monster that never moves and has a blow worse than plain
+# damage the Borg is not protected from is a walk-away monster even when the
+# list below does not name it (a brown mold killed Druid 1954553879). Shipped
+# on under RULES 28; not measured. With it on, a monster, listed or not,
+# stops being a walk-away monster once the Borg is protected from all its
+# blows beyond damage; with it off a list entry is enough, as before. The play before #1703 is 0 with the scary list before #1703
+# (sha256 f35bfc49...), which has no mold.
+borg_param_caution_walk_away_unlisted: 1
 # #1147 (review of #1148): cornered next to a walk-away monster and not
 # confused, Phase Door by spell up to this failure rate before a blow.
 borg_param_caution_walk_away_phase_fail: 30
@@ -2011,6 +2020,14 @@ borg_param_caution_note_standing_on_stairs: 1
 # hunger, sale hold, light) apply even when no up staircase has been seen.
 # Enabled by owner (#1247).
 borg_param_stairs_descent_gates_without_upstair: 1
+# #1705 (owner, 2026-12-02: "when he cannot find an up stair but he knows a
+# down stair, he should go down the stairs and up"): 1 = bored, wanting to
+# rise, with no up staircase known and a down staircase known (connected
+# stairs), the Borg goes down and straight back up for a new level; the
+# preparation gate above does not refuse that descent (food, a held sale,
+# light and Recall still do). Shipped on under
+# RULES 28; not measured. 0 = the play before #1705.
+borg_param_stairs_bounce_without_upstair: 1
 
 # #751 (owner on 247597266): with a ranged attack and nothing adjacent, the
 # desperate walk does not start toward a dangerous monster within this many

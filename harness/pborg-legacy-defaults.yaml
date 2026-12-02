@@ -70,6 +70,7 @@ borg_param_caution_unseen_bump_phase_turns: 0
 borg_param_caution_unseen_bump_response: 0
 borg_param_caution_unseen_bump_turns: 0
 borg_param_caution_walk_away_immobile: 0
+borg_param_caution_walk_away_unlisted: 0
 borg_param_caution_winning_fight: 0
 borg_param_cave_light_engine_radius: 0
 borg_param_danger_haste_counted_once: 0
@@ -292,6 +293,7 @@ borg_param_restock_return_route_fallback: 0
 borg_param_stair_scum: 0
 borg_param_stair_scum_max_hp: 25
 borg_param_stair_scum_slack_steps: 0
+borg_param_stairs_bounce_without_upstair: 0
 borg_param_stairs_descent_gates_without_upstair: 0
 borg_param_swap_digger_tunnel: 0
 borg_param_town_arrival_no_buyback: 0

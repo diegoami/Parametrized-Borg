@@ -1074,6 +1074,8 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
     // borg-reborn-rs (#1173): did this call already try the up stairs? The
     // exhausted-dive fallback below must not repeat a failed one.
     let mut up_tried = false;
+    // borg-reborn-rs (#1705): the descent below is a stair bounce.
+    let mut bounce = false;
     if g < 0 {
         if !engine::player_opt(OPT_birth_force_descend) {
             /* Take next stairs */
@@ -1129,6 +1131,10 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
         } else if st.stairs.less.num == 0 {
             borg_note(st, "# no up stairs found, going down");
             g = 1;
+            bounce = crate::borg_flow_stairs::stair_bounce_allowed(st);
+            if bounce {
+                borg_note(st, "# No up stairs known: down and straight back up for a new level (#1705)");
+            }
         } else if either_way.is_some() {
             // borg-reborn-rs (#1098, re-review of #1117): the up stairs known
             // cannot be reached; after the walk, down is allowed too.
@@ -1149,7 +1155,14 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
         st.borg.stair_more = true;
 
         /* Attempt to use those stairs */
-        if borg_flow_stair_more(st, GOAL_BORE, false, false) {
+        // borg-reborn-rs (#1705): a bounce passes more_refused's preparation
+        // gate only; food, a held sale, light and Recall still refuse it.
+        let flowed = if bounce {
+            crate::borg_flow_stairs::as_stair_bounce(st, |st| borg_flow_stair_more(st, GOAL_BORE, false, false))
+        } else {
+            borg_flow_stair_more(st, GOAL_BORE, false, false)
+        };
+        if flowed {
             return true;
         }
 
@@ -1175,6 +1188,25 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
             if borg_prep_leave_level_spells(st) {
                 return true;
             }
+            // borg-reborn-rs (#1705): a bounce's descent comes straight back.
+            if bounce {
+                st.borg.mon.stair_bounce_from = Some(st.borg.tr(BI_CDEPTH));
+            }
+            borg_keypress(st, key(b'>'));
+            return true;
+        }
+
+        // borg-reborn-rs (#1705): a bounce the #1174 take did not complete
+        // (not exhausted, or refused as not prepared) takes the down
+        // staircase underfoot at once (the flow queues no step there) and
+        // records the depth it left, so the next level's first think goes
+        // back up.
+        if bounce
+            && feat_at(st, st.borg.c.x, st.borg.c.y) == FEAT_MORE
+            && !crate::borg_flow_stairs::as_stair_bounce(st, |st| crate::borg_flow_stairs::more_refused(st, false))
+        {
+            borg_note(st, "# Stair bounce: down, to come straight back up (#1705)");
+            st.borg.mon.stair_bounce_from = Some(st.borg.tr(BI_CDEPTH));
             borg_keypress(st, key(b'>'));
             return true;
         }
