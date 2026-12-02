@@ -11404,3 +11404,37 @@ No replay died. Unit tests: `light_stacks_reach_a_band_together`
 |---|---|---|---|---|---|
 | `junk_shed_group` | 0 | 1 | flag | 0–1 | `borg_junk.rs:992` |
 | `junk_spare_books` | 0 | 1 | flag | 0–1 | `borg_junk.rs:986` |
+
+## Flee a level announced as dangerous (#1701)
+
+borg-core parsed the danger feeling the engine announces on arrival
+(`display_feeling`, cmd-cave.c:1737-1764, on every new level below the town,
+game-world.c:978-979) into `think_dungeon.feeling_danger` and never read it;
+the 4.2 C Borg is the same (borg-update.c:1682). The Human Warrior 212818316
+(zoo run 46690175195, `9f319641`; borg-cemetery D-0b646648) powerdived to DL5,
+read "Omens of death haunt this place", explored, opened a Minor-demons pit
+drawn at depth + 10 and died paralysed.
+
+- `level_feeling_leave_max`: a danger feeling of 1 to this value makes the
+  Borg flee the level from its first think there (`borg_level_feeling::think`,
+  before the caution: `goal.fleeing`, the core's "next staircase, up or down",
+  with the flight's own rules for Recall and the stair choice). 1 = "Omens of
+  death", 2 = "murderous", 3 = "terribly dangerous" (owner, 2026-12-02: ship
+  3). 0 ("still uncertain") is never a reason. Never on DL100 or when ready
+  for Morgoth, as the excessive-danger flight.
+- `level_feeling_leave_max_clevel`: at or above this character level the
+  feeling is not a reason to flee. Shipped 51 (always flee), for the zoo to
+  try lower caps.
+- The feeling is believed only on the level that announced it
+  (`feeling_danger_time`, stamped where `borg_update` parses it, before
+  `new_level` stamps `time.level`), so a stale feeling cannot carry over.
+
+Unit tests: `leaves_only_the_announced_dangerous_levels` and
+`a_feeling_belongs_to_the_level_it_was_announced_on` (`borg_level_feeling`).
+Shipped on as a fix (RULES 28), not measured (RULES 14). The earlier play is
+`level_feeling_leave_max = 0` (harness/pborg-legacy-defaults.yaml).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `level_feeling_leave_max` | 3 | 3 | feeling index | 0–9 | `borg_level_feeling.rs:71` |
+| `level_feeling_leave_max_clevel` | 51 | 51 | character level | 1–51 | `borg_level_feeling.rs:73` |

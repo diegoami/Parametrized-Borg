@@ -140,6 +140,7 @@ borg_param_junk_spare_books: 0
 borg_param_junk_town_exact_loss: 0
 borg_param_kill_grouped_names: 0
 borg_param_kill_live_min_power: 0
+borg_param_level_feeling_leave_max: 0
 borg_param_light_burn_partial_torches: 0
 borg_param_light_class_vision: 0
 borg_param_light_detect_evil_spell_min_level: 0
