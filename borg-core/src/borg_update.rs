@@ -1839,6 +1839,8 @@ fn handle_messages(st: &mut BorgState) -> i32 {
             } else if msg.starts_with(b"FEELING_DANGER:") {
                 // Handle "You feel..."
                 st.think_dungeon.feeling_danger = atoi(args(what));
+                // borg-reborn-rs (#1701): the feeling's own level.
+                st.think_dungeon.feeling_danger_time = Some(st.borg.time.now);
                 set_msg_use(st, i, 1);
             } else if msg.starts_with(b"FEELING_STUFF:") {
                 // Handle "You feel..."

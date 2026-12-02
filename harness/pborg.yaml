@@ -2182,6 +2182,20 @@ borg_param_caution_stair_parked_fallback: 1
 borg_param_caution_stair_scum_threat: 1
 borg_param_caution_stair_scum_danger: 0
 
+# Flee a level announced as dangerous (#1701). On arrival the game names the
+# level's danger feeling; with level_feeling_leave_max = N, a feeling of 1 to
+# N makes the Borg flee the level from its first turn there (the next
+# staircase, up or down), while its character level is below
+# level_feeling_leave_max_clevel. 1 = "Omens of death haunt this place",
+# 2 = "This place seems murderous", 3 = "This place seems terribly
+# dangerous" (owner, 2026-12-02). Raising it leaves more levels and gains
+# less from them; 0 = the feeling is not read (C, and the earlier play).
+# Lowering the character-level cap lets strong characters stay on such
+# levels; 51 = always flee. Not measured: no zoo run chose these values.
+
+borg_param_level_feeling_leave_max: 3
+borg_param_level_feeling_leave_max_clevel: 51
+
 
 ### Cornered ###
 

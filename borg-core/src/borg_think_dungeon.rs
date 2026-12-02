@@ -90,6 +90,9 @@ use crate::state::BorgState;
 pub struct ThinkDungeonState {
     /// `borg_feeling_danger`
     pub feeling_danger: i32,
+    /// borg-reborn-rs (#1701): when `feeling_danger` was announced
+    /// (`time.now`), so a feeling is believed only on its own level.
+    pub(crate) feeling_danger_time: Option<crate::borg::BorgTime>,
     /// `borg_feeling_stuff`
     pub feeling_stuff: i32,
     pub(crate) lightless: crate::borg_lightless::Recovery,
@@ -749,6 +752,10 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     if borg_timer(st, st.borg.time.level) >= 10000 {
         start_leaving_fleeing(st, "boredom");
     }
+
+    // borg-reborn-rs (#1701): flee a level announced as dangerous
+    // (level_feeling_leave_max), before the caution picks the stairs.
+    crate::borg_level_feeling::think(st);
 
     /* am I fighting a unique or a summoner, or scaryguy? */
     let dist = if st.borg.tr(BI_MAXCLEVEL) < 15 {
