@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | Ubuntu | 26.10, the latest release | the base image's digest |
 | Ubuntu packages (cmake, X11, OpenSSL, libclang and clang 22, MinGW-w64 headers, python3, git, ...) | as in the archive on 2026-12-01 | `APT_SNAPSHOT` (snapshot.ubuntu.com) |
-| GCC (`cc`, `gcc`, `g++`, `cpp`) | 16.2.0, the latest release | `GCC_VERSION` and the snapshot; the distribution's default `gcc` package is not installed, so there is one C compiler |
+| GCC (`cc`, `gcc`, `g++`, `cpp`) | 16.2.0, the latest release | `GCC_VERSION` and the snapshot; the distribution's default `gcc` package is not installed; `clang` is there only for bindgen, and `harness/build.sh` refuses it (#855) |
 | Rust (`rustc`, `cargo`, `rustfmt`, `clippy`) | 1.100.1, the latest stable | `RUST_VERSION`, through rustup `RUSTUP_VERSION` (checksum checked) |
 | bindgen | 0.73.2 | `BINDGEN_VERSION` (the version the bindings are generated with) |
 

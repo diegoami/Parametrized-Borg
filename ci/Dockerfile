@@ -31,7 +31,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # gcc-N and g++-N only, never the distribution's default `gcc` package,
-# so that there is one C compiler. The rest: the engine build (cmake,
+# so that cc, gcc and g++ are one GCC. The rest: the engine build (cmake,
 # X11, OpenSSL), the bindings check (libclang; clang, from which bindgen
 # learns clang's own headers, without which the Windows layouts lack
 # stdbool.h; the MinGW-w64 headers), the harness and its checks (python3,
