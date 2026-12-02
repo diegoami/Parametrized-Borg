@@ -5,7 +5,9 @@ device, not charges. Based on `track-p` at `9f319641`.
 
 ## Done
 
-- `town_device_detect_devices` (compiled 0, shipped 1 in `harness/pborg.yaml`,
+- `town_device_detect_devices` (shipped 1 in `harness/pborg.yaml` and, since
+  `track-p`'s #1700, compiled 1; the earlier play, 0, is in
+  `harness/pborg-legacy-defaults.yaml`;
   RULES 28). The detection device row (`DEV_DETECT`) asks for one charged
   device. Each copy with a charge supplies one device to it, whatever its
   charges.
