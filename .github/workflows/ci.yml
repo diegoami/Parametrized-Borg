@@ -168,7 +168,7 @@ jobs:
       # the game's RNG, nor change what is observed; each think asserts it
       # (feature test-hallucinate). Perception against the engine (T2.5): each
       # think writes its comparison to truth.jsonl (feature test-perception).
-      - run: BORG_IMPL=rust BORG_TEST_FEATURES=test-hallucinate,test-perception,test-stair-handoff,test-combat-heal,test-town-loadout,test-cursed-spares,test-town-review,test-junk-consumables harness/build.sh
+      - run: BORG_IMPL=rust BORG_TEST_FEATURES=test-hallucinate,test-perception,test-stair-handoff,test-combat-heal,test-horde-wait,test-town-loadout,test-cursed-spares,test-town-review,test-junk-consumables harness/build.sh
       - run: bash .github/scripts/test-engine.sh --fixtures
       # A test build's deaths are not natural deaths of an arm: own registry.
       - run: BORG_CORE=reborn BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/test-deaths ANGBAND_BIN=$PWD/build/rust-test/game/angband BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-hallucinate
@@ -259,7 +259,16 @@ jobs:
           run = pathlib.Path('harness/out/core-params')
           data = (run / 'params-core.json').read_bytes()
           settings = json.loads(data)
-          assert settings and all(p['value'] == p['default'] and p['origin'] == 'default' for p in settings)
+          legacy = {}
+          for line in pathlib.Path('harness/pborg-legacy-defaults.yaml').read_text().splitlines():
+              if line.startswith('borg_param_'):
+                  name, value = line.split(': ')
+                  if '__' not in name:
+                      legacy[name.removeprefix('borg_param_')] = int(value)
+          assert settings and legacy.keys() <= {p['name'] for p in settings}
+          for p in settings:
+              assert p['value'] == legacy.get(p['name'], p['default']), p
+              assert p['origin'] == ('borg.txt' if p['name'] in legacy else 'default'), p
           assert 'params_core_sha256=' + hashlib.sha256(data).hexdigest() in (run / 'config.txt').read_text()
           rows = [json.loads(l) for l in (run / 'trace-core.jsonl').read_text().splitlines()]
           assert rows and [r['think'] for r in rows] == list(range(1, len(rows) + 1))
@@ -302,10 +311,8 @@ jobs:
       - run: BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-borg-rs-2
       - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-borg-rs-1 harness/out/smoke-borg-rs-2
       - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-borg-rs-1 harness/reference/smoke-borg-rs
-      # #1357: the same core at its compiled defaults (BORG_CORE_OVERRIDES=off:
-      # borg-core/pborg.yaml, every borg_param_ at its default), the contract
-      # that a default plays like borg-rs at the pin. A change to how the
-      # defaults play re-records smoke-borg-rs-defaults in its PR and says why.
+      # #1357: keep the original borg-rs smoke baselines with explicit
+      # historical overrides. The compiled defaults now match shipped play.
       - run: BORG_CORE_OVERRIDES=off BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-borg-rs-defaults
       - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-borg-rs-defaults harness/reference/smoke-borg-rs-defaults
       - id: ranger-phase

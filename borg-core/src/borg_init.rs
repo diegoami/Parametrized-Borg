@@ -109,7 +109,7 @@ pub const BORG_SETTINGS: [BorgSetting; BORG_MAX_SETTINGS as usize] = [
     i(c"borg_chest_fail_tolerance", 7),
     i(c"borg_delay_factor", 0),
     i(c"borg_money_scum_amount", 0),
-    b(c"borg_self_scum", true),
+    b(c"borg_self_scum", false),
     i(c"borg_enchant_limit", 12),
     i(c"borg_dump_level", 1),
     i(c"borg_save_death", 1),
@@ -122,7 +122,7 @@ pub const BORG_SETTINGS: [BorgSetting; BORG_MAX_SETTINGS as usize] = [
     i(c"borg_buy_strategy_reserve410_classes", 0),
     i(c"borg_buy_identify", 0),
     b(c"borg_town_no_stores", false),
-    i(c"borg_town_plan", 0),
+    i(c"borg_town_plan", 1),
     i(c"borg_town_w_light", 100),
     i(c"borg_town_w_food", 100),
     i(c"borg_town_w_bleeding", 100),
@@ -148,10 +148,10 @@ pub const BORG_SETTINGS: [BorgSetting; BORG_MAX_SETTINGS as usize] = [
     i(c"borg_town_home_discount", 500),
     i(c"borg_town_w_space", 25),
     i(c"borg_town_power_scale", 40000),
-    i(c"borg_trip_policy", 0),
+    i(c"borg_trip_policy", 1),
     i(c"borg_trip_depth_margin", 0),
-    i(c"borg_trip_pack_slack", 2),
-    i(c"borg_trip_unknown_stacks", 4),
+    i(c"borg_trip_pack_slack", -1),
+    i(c"borg_trip_unknown_stacks", 2),
     i(c"borg_trip_return_gold", 0),
     i(c"borg_town_w_attack", 100),
     i(c"borg_town_w_magic", 100),
@@ -161,9 +161,9 @@ pub const BORG_SETTINGS: [BorgSetting; BORG_MAX_SETTINGS as usize] = [
     i(c"borg_town_support_turns", 1000),
     i(c"borg_town_w_ranger_missiles", 250),
     i(c"borg_town_ranger_missile_turns", 50),
-    i(c"borg_sum_excluded_from_black_market", 0),
-    i(c"borg_black_market_max_percentage", -1),
-    i(c"borg_town_max_non_missile_copies", 0),
+    i(c"borg_sum_excluded_from_black_market", 500),
+    i(c"borg_black_market_max_percentage", 60),
+    i(c"borg_town_max_non_missile_copies", 35),
 ];
 
 /// What a retired setting may still say in an old borg.txt (borg-rs#60).
@@ -1433,7 +1433,7 @@ mod tests {
     }
 
     #[test]
-    fn default_file_matches_c() {
+    fn default_file_writes_the_compiled_settings() {
         let text: Vec<u8> = default_txt_file().concat();
         let text = String::from_utf8(text).unwrap();
         assert!(text.starts_with("# BORG.txt default settings \n"));
@@ -1443,16 +1443,16 @@ mod tests {
             "borg_buy_strategy_default = 0\n\
              borg_buy_strategy_current_classes = 0\nborg_buy_strategy_reserve410_classes = 0\n\
              borg_buy_identify = 0\nborg_town_no_stores = FALSE\n\
-             borg_town_plan = 0\nborg_town_w_light = 100\nborg_town_w_food = 100\n\
+             borg_town_plan = 1\nborg_town_w_light = 100\nborg_town_w_food = 100\n\
              borg_town_w_bleeding = 100\nborg_town_w_poison = 100\nborg_town_w_escape = 50\n\
              borg_town_w_knowledge = 25\nborg_town_w_power = 50\nborg_town_w_trip = 50\n\
              borg_town_share = 10\nborg_town_light_depth = 15\nborg_town_food_trip = 10\n\
              borg_town_target_depth = 0\nborg_town_trip_turns = 0\nborg_town_w_gold = 0\n\
              borg_town_depth_gain = 1\nborg_town_explore_turns = 1000\nborg_town_stair_turns = 50\nborg_town_food_turns = 3000\nborg_town_light_turns = 5000\nborg_town_risk = 1000\nborg_town_home_discount = 500\nborg_town_w_space = 25\nborg_town_power_scale = 40000\n\
-             borg_trip_policy = 0\nborg_trip_depth_margin = 0\nborg_trip_pack_slack = 2\n\
-             borg_trip_unknown_stacks = 4\nborg_trip_return_gold = 0\n\
+             borg_trip_policy = 1\nborg_trip_depth_margin = 0\nborg_trip_pack_slack = -1\n\
+             borg_trip_unknown_stacks = 2\nborg_trip_return_gold = 0\n\
              borg_town_w_attack = 100\nborg_town_w_magic = 100\nborg_town_w_support = 50\n\
-             borg_town_w_restore = 100\nborg_town_attack_turns = 100\nborg_town_support_turns = 1000\nborg_town_w_ranger_missiles = 250\nborg_town_ranger_missile_turns = 50\nborg_sum_excluded_from_black_market = 0\nborg_black_market_max_percentage = -1\nborg_town_max_non_missile_copies = 0\n"
+             borg_town_w_restore = 100\nborg_town_attack_turns = 100\nborg_town_support_turns = 1000\nborg_town_w_ranger_missiles = 250\nborg_town_ranger_missile_turns = 50\nborg_sum_excluded_from_black_market = 500\nborg_black_market_max_percentage = 60\nborg_town_max_non_missile_copies = 35\n"
         ));
         assert!(!text.contains("munchkin") && !text.contains("lunal"));
     }
@@ -1562,7 +1562,7 @@ mod tests {
         ("borg_buy_strategy_reserve410_classes", b'i', 0, "0"),
         ("borg_buy_identify", b'i', 0, "0"),
         ("borg_town_no_stores", b'b', 0, "FALSE"),
-        ("borg_town_plan", b'i', 0, "0"),
+        ("borg_town_plan", b'i', 1, "0"),
         ("borg_town_w_light", b'i', 100, "100"),
         ("borg_town_w_food", b'i', 100, "100"),
         ("borg_town_w_bleeding", b'i', 100, "100"),
@@ -1586,10 +1586,10 @@ mod tests {
         ("borg_town_home_discount", b'i', 500, "500"),
         ("borg_town_w_space", b'i', 25, "25"),
         ("borg_town_power_scale", b'i', 40000, "40000"),
-        ("borg_trip_policy", b'i', 0, "0"),
+        ("borg_trip_policy", b'i', 1, "0"),
         ("borg_trip_depth_margin", b'i', 0, "0"),
-        ("borg_trip_pack_slack", b'i', 2, "2"),
-        ("borg_trip_unknown_stacks", b'i', 4, "4"),
+        ("borg_trip_pack_slack", b'i', -1, "2"),
+        ("borg_trip_unknown_stacks", b'i', 2, "4"),
         ("borg_trip_return_gold", b'i', 0, "0"),
         ("borg_town_w_attack", b'i', 100, "100"),
         ("borg_town_w_magic", b'i', 100, "100"),
@@ -1599,9 +1599,9 @@ mod tests {
         ("borg_town_support_turns", b'i', 1000, "1000"),
         ("borg_town_w_ranger_missiles", b'i', 250, "250"),
         ("borg_town_ranger_missile_turns", b'i', 50, "50"),
-        ("borg_sum_excluded_from_black_market", b'i', 0, "0"),
-        ("borg_black_market_max_percentage", b'i', -1, "-1"),
-        ("borg_town_max_non_missile_copies", b'i', 0, "0"),
+        ("borg_sum_excluded_from_black_market", b'i', 500, "0"),
+        ("borg_black_market_max_percentage", b'i', 60, "-1"),
+        ("borg_town_max_non_missile_copies", b'i', 35, "0"),
 
     ];
 
@@ -1654,18 +1654,27 @@ mod tests {
         }
     }
 
-    /// The upstream C Borg's defaults are the ones borg-rs keeps (RULES 1 of
-    /// the zoo: a parameter enters it with a default that reproduces the
-    /// original behaviour).
     #[test]
-    fn upstream_defaults_are_unchanged() {
+    fn upstream_settings_keep_their_types_and_documented_defaults() {
         for (name, kind, default) in UPSTREAM_SETTINGS {
             if retired_setting(name).is_some() {
                 continue;
             }
             let s = setting(name).unwrap_or_else(|| panic!("{name} is missing from the table"));
             assert_eq!(s.kind, *kind, "{name}");
-            assert_eq!(s.default_value, *default, "{name}");
+            let expected = OUR_DEFAULTS.iter().find(|(n, _)| n == name).map_or(*default, |(_, v)| *v);
+            assert_eq!(s.default_value, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn compiled_settings_match_the_shipped_profile() {
+        let text = crate::config_file::yaml_settings(include_str!("../../harness/pborg.yaml")).unwrap();
+        let mut shipped = FakeTxt::new(text.as_bytes());
+        read_txt_settings(&mut shipped);
+        assert!(shipped.st.core.cfg_class.is_empty(), "compile any new class-scoped Borg setting");
+        for (setting, value) in BORG_SETTINGS.iter().zip(shipped.st.core.cfg) {
+            assert_eq!(setting.default_value, value, "{:?}", setting.name);
         }
     }
 
@@ -1692,7 +1701,7 @@ mod tests {
     }
 
     /// The C parser table carries the Rust table's settings, in the same
-    /// order, with the same kinds and defaults, plus the retired mode
+    /// order, with the same kinds and recorded default differences, plus the retired mode
     /// settings (borg-rs#60) that the C oracle keeps: the C Borg reads the
     /// Rust-only ones (and ignores them), so a drift between the two would
     /// make the two backends read different configurations. The retired
@@ -1700,7 +1709,14 @@ mod tests {
     /// `harness/diff` accepts.
     /// borg-reborn-rs (#493): settings whose compiled default is ours, not
     /// borg-rs's C table's (the C reference keeps its own value).
-    const OUR_DEFAULTS: &[(&str, i32)] = &[("borg_town_w_gold", 0)];
+    const OUR_DEFAULTS: &[(&str, i32)] = &[
+        ("borg_town_w_gold", 0),
+        ("borg_self_scum", 0),
+        ("borg_town_plan", 1),
+        ("borg_trip_policy", 1),
+        ("borg_trip_pack_slack", -1),
+        ("borg_trip_unknown_stacks", 2),
+    ];
 
     #[test]
     fn the_c_table_matches_the_rust_table() {

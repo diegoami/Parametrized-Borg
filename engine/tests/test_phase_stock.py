@@ -10,6 +10,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+
+from pborg_fixture import write_recorded_pborg_config
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,7 +38,7 @@ class PhaseStockTest(unittest.TestCase):
             (out / 'input.save').write_bytes(save)
             config = subprocess.check_output(['python3', str(ROOT / 'harness/pborg-config.py'), '-'],
                                              input=source.read('borg.txt'))
-            (out / 'user/pborg.yaml').write_bytes(config)
+            write_recorded_pborg_config(out / 'user', config.decode("utf-8"))
             env = {k: v for k, v in os.environ.items()
                    if not k.startswith(('BORG_', 'BORGH_', 'ANGBAND_'))}
             env.update(BORG_CORE='borg-rs',

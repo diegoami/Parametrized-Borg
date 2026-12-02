@@ -415,7 +415,7 @@ No strategy, default frontend flags or measured baseline changes are implied.
     until a zoo comparison, and does not open a follow-up to turn it on
     later. This overrides the "shipped off" gate for such fixes in PLAN.md
     (P8, P9). Rule 14 still governs what the PR *claims*: it says the
-    effect is not measured, and claims no improvement. The switch keeps
-    its 0 as the earlier play, so a comparison can run when the owner
-    asks for one (rule 20). A new behaviour that fixes no observed defect
+    effect is not measured, and claims no improvement. Compile the switch
+    at its shipped value and document the setting for the earlier play
+    so the Zoo can compare both values (rule 20). A new behaviour that fixes no observed defect
     still waits for the owner's word.

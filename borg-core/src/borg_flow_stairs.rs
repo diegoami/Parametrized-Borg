@@ -984,6 +984,40 @@ fn stair_less(
     commit_and_step(st, c"up-stairs", why)
 }
 
+/// borg-reborn-rs (#1705, owner 2026-12-02: "when he cannot find an up
+/// stair but he knows a down stair, he should go down the stairs and up"):
+/// `stairs_bounce_without_upstair` is on, stairs are connected (going down
+/// puts an up staircase under the player, `gen-util.c:429-436`), descent is
+/// not forced, the Borg is in the dungeon, and it knows a down staircase.
+/// C's "No up stairs found. do down then back up" ran because C skips
+/// `more_refused`'s gates when no up staircase is known; #1177's
+/// `stairs_descent_gates_without_upstair` applies them, so a Borg not
+/// prepared for the next depth never bounced (Druid 1954553879: 15,290 game
+/// turns on one DL1 level, 10 times on a down staircase).
+pub(crate) fn stair_bounce_allowed(st: &BorgState) -> bool {
+    stair_bounce_rule(
+        crate::params::value(crate::params::Param::stairs_bounce_without_upstair) != 0,
+        engine::player_opt(crate::headers::list_options_h::OPT_birth_connect_stairs),
+        engine::player_opt(crate::headers::list_options_h::OPT_birth_force_descend),
+        st.borg.tr(crate::borg_headers::borg_trait_h::BI_CDEPTH),
+        i32::from(st.stairs.more.num),
+    )
+}
+
+/// #1705: run `f` (a descent flow or check) as a stair bounce: `more_refused`
+/// skips its preparation gate and keeps the others.
+pub(crate) fn as_stair_bounce<T>(st: &mut BorgState, f: impl FnOnce(&mut BorgState) -> T) -> T {
+    let was = std::mem::replace(&mut st.borg.mon.stair_bounce_gate, true);
+    let out = f(st);
+    st.borg.mon.stair_bounce_gate = was;
+    out
+}
+
+/// `stair_bounce_allowed` with its inputs given.
+fn stair_bounce_rule(on: bool, connected: bool, forced: bool, depth: i32, down_known: i32) -> bool {
+    on && connected && !forced && depth > 0 && down_known > 0
+}
+
 /// borg-reborn-rs (#548, review of #566): the refusals of
 /// `borg_flow_stair_more` before its flow (with an up staircase known: not
 /// prepared for the next depth unless `brave`, hungry, a sale held, no
@@ -1000,7 +1034,9 @@ pub(crate) fn more_refused(st: &mut BorgState, brave: bool) -> bool {
     // stairs_descent_gates_without_upstair applies them always; 0 keeps C.
     if st.stairs.less.num != 0 || p(Param::stairs_descent_gates_without_upstair) != 0 {
         /* not unless safe or brave */
-        if !brave {
+        // borg-reborn-rs (#1705): nor on a stair bounce, which comes straight
+        // back up; the food, sale and light gates below still refuse it.
+        if !brave && !st.borg.mon.stair_bounce_gate {
             let depth = st.borg.tr(BI_CDEPTH) + 1;
             if crate::borg_prepared::prepared_c_for_decision(st, depth).is_some() {
                 return true;
@@ -2059,4 +2095,26 @@ pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
     // This test-only process owns a fabricated Borg observation. End before
     // its queued keys can be applied to the live engine's unrelated cave.
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod stair_bounce_tests {
+    use super::stair_bounce_rule;
+
+    /// #1705: the bounce needs the switch, connected stairs, no forced
+    /// descent, the dungeon and a known down staircase.
+    #[test]
+    fn the_bounce_rule() {
+        assert!(stair_bounce_rule(true, true, false, 1, 1), "Druid 1954553879 on DL1");
+        assert!(!stair_bounce_rule(false, true, false, 1, 1), "switch off: the play before #1705");
+        assert!(!stair_bounce_rule(true, false, false, 1, 1), "no connected stairs: no up staircase below");
+        assert!(!stair_bounce_rule(true, true, true, 1, 1), "forced descent: no up staircase below");
+        assert!(!stair_bounce_rule(true, true, false, 0, 1), "town");
+        assert!(!stair_bounce_rule(true, true, false, 1, 0), "no down staircase known");
+    }
+
+    #[test]
+    fn shipped_off_in_the_test_defaults() {
+        assert_eq!(crate::params::value(crate::params::Param::stairs_bounce_without_upstair), 0);
+    }
 }

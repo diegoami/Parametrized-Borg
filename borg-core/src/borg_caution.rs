@@ -2774,13 +2774,61 @@ pub(crate) fn walk_away_on(st: &BorgState) -> bool {
 /// Borg never melees it (`kept_at_range`, but see `walk_away_cornered`),
 /// never walks to it, no flow enters its reach (`in_walk_away_reach`), and
 /// next to it the first action is a step away (`walk_away_step`).
+///
+/// borg-reborn-rs (#1703, owner: "also any never moving monster we might
+/// not know"): with `caution_walk_away_unlisted`, also a monster that never
+/// moves, is not on the list, and has a blow worse than plain damage that the
+/// Borg is not protected from (`unlisted_walk_away`). A brown mold
+/// (`SPORE:CONFUSE:1d4`, 68 HP, `monster.txt:1962`) killed Druid 1954553879:
+/// it was on no list, so the Borg stood beside it confused for 500 game turns.
 pub(crate) fn walk_away_listed(st: &BorgState, r_idx: usize) -> bool {
     walk_away_on(st)
         && r_idx != 0
         && engine::r_max() != 0
         && r_idx < usize::from(engine::r_max()) - 1
         && engine::race_flag_has(r_idx, RF_NEVER_MOVE)
-        && (scary_ranged_entry(st, r_idx) || (race_paralyses(r_idx) && paralysis_locks(st)))
+        && walk_away_class(
+            scary_ranged_entry(st, r_idx),
+            race_paralyses(r_idx) && paralysis_locks(st),
+            p(Param::caution_walk_away_unlisted) != 0,
+            immobile_attacker(r_idx),
+            &race_blow_effects(r_idx),
+            |bi| protected(st, bi),
+        )
+}
+
+/// `walk_away_listed` for a monster that never moves, with its tests given:
+/// `listed` (a `ranged` entry of the scary list), `paralyser_locks` (#1125: a
+/// paralyser and no Free Action), `on` (#1703's `caution_walk_away_unlisted`),
+/// `attacker` (a monster with blows), its blow `effects` and the Borg's
+/// protections `has`.
+/// borg-reborn-rs (#1703, reviews of #1704): with the switch on, a listed
+/// monster is a walk-away monster only while the Borg is not protected from
+/// all its blows that do more than damage (#852's `not_protected_from_all`,
+/// as `listed_ranged`): a brown mold, listed, is fought again with confusion
+/// resistance. With it off, a list entry is enough, as before #1703.
+fn walk_away_class(
+    listed: bool,
+    paralyser_locks: bool,
+    on: bool,
+    attacker: bool,
+    effects: &[&[u8]],
+    has: impl Fn(u32) -> bool,
+) -> bool {
+    (listed && (!on || not_protected_from_all(effects, &has)))
+        || paralyser_locks
+        || (on && attacker && unlisted_walk_away(effects, &has))
+}
+
+/// #1703: a never-moving monster's blows `effects` make it a walk-away
+/// monster without a list entry: one of them is worse than plain damage
+/// (`annoying_effect`, #713: confusion, fear, poison, paralysis, blindness,
+/// hallucination, drains, theft, disenchantment, the elements) and the Borg
+/// is not protected from it (`effect_protection`, #852). A grey or yellow
+/// mold (`SPORE:HURT` only) stays a target. A brown mold stops being a
+/// walk-away monster once the Borg resists confusion.
+fn unlisted_walk_away(effects: &[&[u8]], has: impl Fn(u32) -> bool) -> bool {
+    unprotected_annoying(effects, has)
 }
 
 /// #1147: the first known walk-away monster on grid (`y`, `x`) or next to
@@ -7763,12 +7811,12 @@ mod outmatched_tests {
     }
 
     #[test]
-    fn true_seeing_blind_cure_is_off_by_default() {
+    fn true_seeing_blind_cure_ships_on() {
         let spec = |name| crate::params::SPECS.iter().find(|s| s.name == name).unwrap();
         let flag = spec("caution_blind_true_seeing");
-        assert_eq!((flag.default, flag.min, flag.max), (0, 0, 1));
-        assert!(!true_seeing_cures_blind(flag.default));
-        assert!(true_seeing_cures_blind(1));
+        assert_eq!((flag.default, flag.min, flag.max), (1, 0, 1));
+        assert!(!true_seeing_cures_blind(0));
+        assert!(true_seeing_cures_blind(flag.default));
     }
 
     #[test]
@@ -7793,10 +7841,10 @@ mod outmatched_tests {
     }
 
     #[test]
-    fn outmatched_heal_is_off_by_default() {
+    fn outmatched_heal_ships_on() {
         let spec = |name| crate::params::SPECS.iter().find(|s| s.name == name).unwrap();
         let flag = spec("caution_heal_when_outmatched");
-        assert_eq!((flag.default, flag.min, flag.max), (0, 0, 1));
+        assert_eq!((flag.default, flag.min, flag.max), (1, 0, 1));
         assert_eq!(spec("caution_heal_outmatched_min_loss").default, 50);
     }
 }
@@ -9803,6 +9851,83 @@ mod walk_away_tests {
     #[test]
     fn shipped_off() {
         assert_eq!(crate::params::value(crate::params::Param::caution_walk_away_immobile), 0);
+        assert_eq!(crate::params::value(crate::params::Param::caution_walk_away_unlisted), 0);
+    }
+
+    /// #1703 (review of #1704): the whole classification with the shipped
+    /// list, as `walk_away_listed` reads it: the four molds are `ranged`
+    /// entries of harness/scary_monsters.txt, and each is a walk-away monster
+    /// only while the Borg is not protected from its blow.
+    #[test]
+    fn shipped_list_molds_and_protection() {
+        use super::walk_away_class;
+        use crate::borg_headers::borg_trait_h::{BI_RCONF, BI_RFEAR, BI_RPOIS};
+        let names = ["brown mold", "green mold", "disenchanter mold", "hairy mold", "grey mold", "grey mushroom patch"];
+        let race = |n: &str| names.iter().position(|m| m.eq_ignore_ascii_case(n)).map(|i| i + 1);
+        // Every other name of the list resolves to one index outside these.
+        let any = |n: &str| race(n).or(Some(1000));
+        let list = crate::scary_list::parse(include_str!("../../harness/scary_monsters.txt"), &any).unwrap();
+        let who = crate::scary_list::Situation { clevel: 6, class: 2, breeder_count: 0, breeder_stand: false, levels_less: 0 };
+        let listed = |name: &str| crate::scary_list::ranged_reason(&list, race(name).unwrap(), || b"mold".as_slice(), who).is_some();
+        for name in ["brown mold", "green mold", "disenchanter mold", "hairy mold"] {
+            assert!(listed(name), "{name}: a ranged entry of the shipped list");
+        }
+        assert!(!listed("grey mold"), "grey mold: plain damage, not listed");
+        let none = |_: u32| false;
+        let with = |t: u32| move |bi: u32| bi == t;
+        // (name, blows, the protection that covers them)
+        let cases: [(&str, &[&[u8]], Option<u32>); 4] = [
+            ("brown mold", &[b"CONFUSE"], Some(BI_RCONF)),
+            ("green mold", &[b"TERRIFY"], Some(BI_RFEAR)),
+            ("hairy mold", &[b"POISON"], Some(BI_RPOIS)),
+            ("disenchanter mold", &[b"DISENCHANT"], None),
+        ];
+        for (name, blows, prot) in cases {
+            let l = listed(name);
+            assert!(walk_away_class(l, false, true, true, blows, none), "{name}: walk away unprotected");
+            assert!(walk_away_class(l, false, false, true, blows, none), "{name}: listed, switch off");
+            match prot {
+                Some(t) => {
+                    assert!(!walk_away_class(l, false, true, true, blows, with(t)), "{name}: protected, fought");
+                    assert!(walk_away_class(l, false, false, true, blows, with(t)), "{name}: switch off, the list alone decides");
+                }
+                None => assert!(walk_away_class(l, false, true, true, blows, |_| true), "{name}: no protection exists"),
+            }
+        }
+        // The list before #1703 (no mold) and the switch off: the brown mold
+        // is no walk-away monster.
+        assert!(!walk_away_class(false, false, false, true, &[b"CONFUSE"], none));
+        // A listed patch with confusion resistance: fought with the switch
+        // on (#852), still walked away from with it off (the play before #1703).
+        assert!(listed("grey mushroom patch"));
+        assert!(!walk_away_class(true, false, true, true, &[b"CONFUSE"], with(BI_RCONF)));
+        assert!(walk_away_class(true, false, false, true, &[b"CONFUSE"], with(BI_RCONF)));
+        // Unlisted, the switch on, but no blows: not a walk-away monster.
+        assert!(!walk_away_class(false, false, true, false, &[b"CONFUSE"], none));
+        // A paralyser without Free Action stays a walk-away monster whatever the list says.
+        assert!(walk_away_class(false, true, false, false, &[b"PARALYZE"], none));
+    }
+
+    /// #1703: the never-moving monsters the list does not name, by their
+    /// blows (monster.txt at c14fa18b).
+    #[test]
+    fn unlisted_never_movers_by_their_blows() {
+        use super::unlisted_walk_away;
+        use crate::borg_headers::borg_trait_h::{BI_RCONF, BI_RPOIS};
+        let none = |_: u32| false;
+        // brown mold, SPORE:CONFUSE:1d4: Druid 1954553879's killer.
+        assert!(unlisted_walk_away(&[b"CONFUSE"], none), "brown mold");
+        assert!(!unlisted_walk_away(&[b"CONFUSE"], |bi| bi == BI_RCONF), "brown mold, confusion resisted");
+        assert!(unlisted_walk_away(&[b"TERRIFY"], none), "green mold");
+        assert!(unlisted_walk_away(&[b"DISENCHANT"], |_| true), "disenchanter mold: no protection exists");
+        assert!(unlisted_walk_away(&[b"POISON"], none), "hairy mold");
+        assert!(!unlisted_walk_away(&[b"POISON"], |bi| bi == BI_RPOIS), "hairy mold, poison resisted");
+        assert!(unlisted_walk_away(&[b"FIRE"], none), "red mold");
+        assert!(unlisted_walk_away(&[b"CONFUSE", b"CONFUSE", b"HALLU", b"HALLU"], |bi| bi == BI_RCONF), "magic mushroom patch: hallucination stays");
+        // Plain damage only: still a target.
+        assert!(!unlisted_walk_away(&[b"HURT", b"HURT"], none), "grey mold");
+        assert!(!unlisted_walk_away(&[b"HURT"], none), "yellow mold");
+        assert!(!unlisted_walk_away(&[], none), "no blows");
     }
 
     #[test]
@@ -9894,5 +10019,219 @@ mod confusion_staff_tests {
         assert!(!at(1, false), "a hopeless skill never does");
         let dev = dev.unwrap();
         assert!(at(dev, false) && !at(dev, true), "skill {dev}: usable at rest, declined confused");
+    }
+}
+
+/// #1693: native regression cases for `horde_wait`'s group-attack check.
+/// Each case builds a horde round a constructed character with one named
+/// attack, asserts `horde_wait`'s entry conditions, calls it once and reads,
+/// from that call's estimate, the named attack kind's own score, horde
+/// members damaged and touched, the ranking's winner and the predicate.
+#[cfg(feature = "test-horde-wait")]
+pub(crate) mod horde_fixture {
+    use super::*;
+    use crate::borg_flow_kill::BorgKill;
+    use crate::borg_headers::borg_fight_attack_h::*;
+    use crate::borg_headers::borg_magic_h::{ACID_SPRAY, LIGHTNING_STRIKE, MASS_SLEEP, VOLCANIC_ERUPTION, WHIRLWIND_ATTACK};
+    use crate::borg_headers::borg_trait_h::{BI_CLEVEL, BI_CURSP, BI_FAIL1, BI_MAXCLEVEL, BI_MAXSP};
+    use crate::borg_magic::BORG_MAGIC_KNOW;
+    use crate::headers::list_mon_spells_h::RSF_MAX;
+    use crate::headers::list_terrain_h::FEAT_FLOOR;
+    use crate::headers::list_tvals_h::{TV_SCROLL, TV_WAND};
+
+    fn add_monster(st: &mut BorgState, name: &[u8], at: loc, awake: bool, hp: i16) {
+        let index = (1..engine::r_max() - 1)
+            .find(|&i| engine::race_name(i) == name)
+            .expect("fixture race is in the engine");
+        let race = engine::race(index);
+        let mut kill = BorgKill {
+            r_idx: index as u16,
+            known: true,
+            awake,
+            seen: true,
+            pos: at,
+            speed: race.speed as u8,
+            power: hp,
+            observed_health: Some((hp, hp)),
+            when: st.borg.time.now,
+            ..BorgKill::BLANK
+        };
+        for flag in 1..RSF_MAX {
+            if engine::flag_has(&race.spell_flags, flag as i32) {
+                kill.spell[usize::from(kill.ranged_attack)] = flag as u8;
+                kill.ranged_attack += 1;
+            }
+        }
+        let i = st.kills.nxt;
+        st.kills.kills[i as usize] = kill;
+        st.kills.nxt += 1;
+        st.kills.cnt += 1;
+        st.cave.grid_mut(at.x, at.y).kill = i as u8;
+    }
+
+    fn add_item(st: &mut BorgState, slot: usize, tval: u32, sval: i32, pval: i16) {
+        let kind = (1..engine::k_max())
+            .find(|&i| {
+                let kind = engine::kind(i);
+                kind.tval as u32 == tval && i32::from(kind.sval) == sval
+            })
+            .expect("fixture kind is in the engine");
+        let item = &mut st.items.items[slot];
+        item.aware = true;
+        item.ident = true;
+        item.kind = kind as u32;
+        item.tval = tval as u8;
+        item.sval = sval as u8;
+        item.iqty = 1;
+        item.pval = pval;
+        item.value = engine::kind_cost_of(kind);
+        st.borg.has[kind] = 1;
+    }
+
+    /// The class's own spell, known, its book held, the mana to cast it.
+    fn learn(st: &mut BorgState, spell: crate::borg_headers::borg_magic_h::borg_spells) {
+        let n = crate::borg_magic::borg_get_spell_number(st, spell);
+        assert!(n >= 0, "the fixture class has spell {spell}");
+        let book = st.magic.magics[n as usize].book as usize;
+        st.magic.magics[n as usize].status = BORG_MAGIC_KNOW;
+        st.borg.book_idx[book] = 0;
+    }
+
+    /// Seven monsters within three grids of (40,20), none adjacent.
+    const RING: [(i32, i32); 7] = [(38, 18), (39, 18), (40, 18), (41, 18), (42, 18), (39, 17), (41, 17)];
+    /// Seven of the eight grids next to (40,20).
+    const ADJACENT: [(i32, i32); 7] = [(39, 19), (40, 19), (41, 19), (39, 20), (41, 20), (39, 21), (41, 21)];
+
+    pub(crate) fn run(st: &mut BorgState, case: &str) -> ! {
+        assert!(p(Param::caution_recall_horde_wait) != 0, "run with caution_recall_horde_wait 1");
+        crate::borg_cave::borg_init_cave(st);
+        let c = loc { x: 40, y: 20 };
+        st.borg.c = c;
+        for y in 5..=35 {
+            for x in 25..=55 {
+                let grid = st.cave.grid_mut(x, y);
+                grid.feat = FEAT_FLOOR as u8;
+                grid.info = crate::borg_cave_view::BORG_VIEW | 0x08 /* BORG_OKAY */;
+            }
+        }
+        st.kills.nxt = 1;
+        st.kills.cnt = 0;
+        st.danger = Default::default();
+        st.stairs.less.num = 0;
+        st.stairs.more.num = 0;
+        st.borg.goal = Default::default();
+        st.borg.goal.recalling = 50;
+        st.borg.time.now += 10;
+        st.borg.time.level = st.borg.time.now;
+        st.borg.avoidance = 500;
+        for (t, v) in [(BI_CDEPTH, 5), (BI_CLEVEL, 50), (BI_MAXCLEVEL, 50), (BI_CURHP, 500), (BI_MAXHP, 500), (BI_MAXSP, 300), (BI_CURSP, 300), (BI_FAIL1, 30)] {
+            // A caster's stat bonus to spell failure (BI_FAIL1): the deeper spells under the attack fail limit.
+            st.borg.trait_[t as usize] = v;
+        }
+        let n = usize::from(engine::z_info().pack_size);
+        st.items.items[..n].fill(crate::borg_item::blank_item());
+        st.borg.has.fill(0);
+        st.borg.book_idx = [-1; 9];
+
+        // Case 6: the aim pairing, with a fixed score per aim.
+        if case == "aim-pairing" {
+            let (hits, scored) = crate::borg_fight_attack::probe_aim_pairing(st, loc { x: 35, y: 20 }, loc { x: 45, y: 20 });
+            assert_eq!(scored, [(35, 20), (45, 20)], "both aims were scored");
+            assert_eq!(hits, 1, "the rejected two-hit aim lends no count");
+            println!("#1693 horde fixture passed: {case} (scored {scored:?}, hits {hits})");
+            std::process::exit(0);
+        }
+
+        let v = st.item_val.clone();
+        // (attack kind under test, monster, positions, expect a horde wait)
+        let (kind, monster, at, wait): (u32, &[u8], &[(i32, i32)], bool) = match case {
+            "ball" => {
+                add_item(st, 0, TV_WAND, v.sv_wand_stinking_cloud, 20);
+                (BF_WAND_STINKING_CLOUD, b"snaga", &RING, false)
+            }
+            "ball-second" => {
+                add_item(st, 0, TV_WAND, v.sv_wand_stinking_cloud, 20);
+                add_item(st, 1, TV_WAND, v.sv_wand_drain_life, 20);
+                (BF_WAND_STINKING_CLOUD, b"snaga", &RING, false)
+            }
+            "acid-spray" => {
+                learn(st, ACID_SPRAY);
+                (BF_SPELL_ACID_SPRAY, b"snaga", &RING, false)
+            }
+            "dragons-breath" => {
+                add_item(st, 0, TV_WAND, v.sv_wand_dragons_breath, 20);
+                (BF_WAND_DRAGONS_BREATH_FIRE, b"snaga", &RING, false)
+            }
+            "lightning-strike" => {
+                learn(st, LIGHTNING_STRIKE);
+                (BF_SPELL_LIGHTNING_STRIKE, b"snaga", &RING, false)
+            }
+            "volcanic-eruption" => {
+                learn(st, VOLCANIC_ERUPTION);
+                (BF_SPELL_VOLCANIC_ERUPTION, b"snaga", &RING, false)
+            }
+            "dispel-undead" => {
+                add_item(st, 0, TV_SCROLL, v.sv_scroll_dispel_undead, 0);
+                st.items.items[0].iqty = 5;
+                (BF_SCROLL_DISPEL_UNDEAD, b"zombified kobold", &RING, false)
+            }
+            "whirlwind" => {
+                learn(st, WHIRLWIND_ATTACK);
+                (BF_SPELL_WHIRLWIND_ATTACK, b"snaga", &ADJACENT, false)
+            }
+            "mass-sleep" => {
+                learn(st, MASS_SLEEP);
+                (BF_SPELL_SLEEP_III, b"snaga", &RING, true)
+            }
+            "dispel-evil-off-horde" => {
+                add_item(st, 0, crate::headers::list_tvals_h::TV_STAFF, v.sv_staff_dispel_evil, 20);
+                // A distant evil monster; the horde is not evil.
+                add_monster(st, b"snaga", loc { x: 40, y: 12 }, true, 36);
+                (BF_STAFF_DISPEL_EVIL, b"wild dog", &RING, true)
+            }
+            _ => panic!("unknown #1693 fixture: {case}"),
+        };
+        for &(x, y) in at {
+            add_monster(st, monster, loc { x, y }, true, 30);
+        }
+
+        // The entry conditions of horde_wait (review of #1693, finding 2).
+        let radius = p(Param::caution_recall_horde_radius);
+        let near = (1..st.kills.nxt as usize)
+            .filter(|&i| st.kills.kills[i].awake && engine::distance(c, st.kills.kills[i].pos) <= radius)
+            .count() as i32;
+        assert!(st.borg.goal.recalling != 0 && st.borg.tr(BI_CDEPTH) >= 2, "{case}: Recall pending below DL1");
+        assert!(near >= p(Param::caution_recall_horde_count), "{case}: {near} monsters within {radius}");
+        assert!(!recall_restricts(&*st), "{case}: #603 keeps the ordinary rules");
+
+        st.fight_attack.horde_probe = Some(Default::default());
+        let fired = horde_wait(st);
+        let probe = st.fight_attack.horde_probe.take().expect("the probe");
+        let hits = st.fight_attack.est_horde_hits;
+        let row = probe.kinds.iter().find(|r| r.0 == kind as i32).copied();
+        println!("#1693 horde fixture {case}: fired {fired}, est hits {hits}, winner {:?}, kind {kind}: {row:?}", probe.winner);
+        let (_, raw, own_hits, touched) = row.unwrap_or_else(|| panic!("{case}: kind {kind} was not rated"));
+        assert!(raw > 0, "{case}: the named attack scores ({raw})");
+        let area = p(Param::caution_recall_horde_area_hits);
+        if wait {
+            assert!(fired, "{case}: horde wait expected");
+            assert!(own_hits < area, "{case}: the named attack damages {own_hits} horde members");
+            if case == "mass-sleep" {
+                assert!(touched >= 2, "{case}: Mass Sleep reaches {touched} horde members");
+                assert_eq!(own_hits, 0, "{case}: Mass Sleep deals no damage");
+            } else {
+                assert_eq!(touched, 0, "{case}: Dispel Evil touches no horde member");
+            }
+        } else {
+            assert!(!fired, "{case}: no horde wait with a group attack");
+            assert!(own_hits >= area, "{case}: the named attack itself damages {own_hits} horde members");
+            match case {
+                "ball" => assert_eq!(probe.winner, Some(kind as i32), "{case}: the ball wins"),
+                "ball-second" => assert_ne!(probe.winner, Some(kind as i32), "{case}: a single-target attack wins"),
+                _ => {}
+            }
+        }
+        println!("#1693 horde fixture passed: {case}");
+        std::process::exit(0);
     }
 }
