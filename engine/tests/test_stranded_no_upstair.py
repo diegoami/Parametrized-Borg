@@ -14,7 +14,12 @@ known. The test checks, in the game's own notes:
    (review of #1715, finding 1);
 4. the next exploration flow is the stair-anchored mixed one.
 
-The game is long, so a different rustc can play another game from the same
+Two more cases (re-review of #1715): seed 321's Rogue, stranded by a Phase
+Door with an up staircase known but no route to it, is leashed again when
+the route comes back with no new staircase; and a synthetic start with no
+staircase known is stranded at the shipped setting and never at 0.
+
+The games are long, so a different rustc can play another game from the same
 seed (borg-zoo#942), as for the smoke references; the failure message then
 says so.
 """
@@ -35,23 +40,57 @@ LEASHED = "# Leashed again (up staircases known "
 DROPPED = "# Leashed again: the exploration planned while stranded is dropped."
 
 
+HINT = " (a different game from this seed? borg-zoo#942: rustc decides the game)"
+
+
 @unittest.skipUnless(GAME.is_file(), "native build required")
 class StrandedNoUpstairTest(unittest.TestCase):
-    def test_stranded_until_an_up_staircase_is_known_then_leashed_again(self):
+    def play(self, seed, race, cls, turns, flags="menu", overrides=""):
+        """The game's messages.log lines, at shipped settings plus OVERRIDES
+        (`borg_param_NAME=VALUE;...`)."""
         with tempfile.TemporaryDirectory(prefix="stranded-no-upstair-") as directory:
             out = Path(directory) / "run"
             env = {key: value for key, value in os.environ.items()
                    if key == "BORG_CEMETERY_DIR"
                    or not key.startswith(("BORG_", "BORGH_", "ANGBAND_BIN", "PBORG_"))}
             env.update(BORG_CORE="borg-rs")
+            if overrides:
+                env.update(BORG_TXT_SET=overrides)
             result = subprocess.run(
-                [str(ROOT / "harness/run.sh"), str(out), "325", "0", "1", "93000", "menu"],
+                [str(ROOT / "harness/run.sh"), str(out), str(seed), str(race), str(cls), str(turns), flags],
                 cwd=ROOT, env=env, capture_output=True, text=True, timeout=600,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            lines = (out / "messages.log").read_text().splitlines()
+            return (out / "messages.log").read_text().splitlines()
 
-        hint = " (a different game from seed 325? borg-zoo#942: rustc decides the game)"
+    def test_switch_on_and_off_at_a_start_with_no_staircase_known(self):
+        """A synthetic DL2 start knows no staircase: stranded at once at the
+        shipped setting; never with explore_stair_exit_stranded 0."""
+        flags = "menu,start-depth=2"
+        on = self.play(592754909, 10, 1, 300, flags)
+        self.assertTrue(any(STRANDED + "0)" in line for line in on), on[:40])
+        off = self.play(592754909, 10, 1, 300, flags, "borg_param_explore_stair_exit_stranded=0")
+        self.assertFalse([line for line in off if "# Stranded (" in line or "# Leashed again" in line], off[:40])
+
+    def test_a_route_restored_to_a_known_up_staircase_leashes_again(self):
+        """Seed 321's Human Rogue: a Phase Door at game turn 48,183 leaves it
+        with an up staircase known and no route to it (stranded); its walk
+        joins the route again at 48,438 with no new staircase, and the
+        transition is seen: leashed again (review of #1715)."""
+        lines = self.play(321, 0, 6, 49000)
+        lost = [i for i, line in enumerate(lines)
+                if "# Stranded (no route to a known up staircase; up staircases known 1," in line]
+        self.assertTrue(lost, "no stranding by an unreachable up staircase" + HINT)
+        s = lost[0]
+        back = next((i for i in range(s + 1, len(lines)) if LEASHED in lines[i]), None)
+        self.assertIsNotNone(back, "never leashed again" + HINT)
+        self.assertIn(LEASHED + "1,", lines[back], "the same up staircase, now reachable")
+        self.assertFalse([line for line in lines[s:back] if "# New staircase" in line],
+                         "no new staircase between: the route came back")
+
+    def test_stranded_until_an_up_staircase_is_known_then_leashed_again(self):
+        lines = self.play(325, 0, 1, 93000)
+        hint = HINT
         dropped = [i for i, line in enumerate(lines) if line.endswith(DROPPED)]
         self.assertTrue(dropped, "no stranded flow was dropped on being leashed again" + hint)
         d = dropped[0]

@@ -83,6 +83,17 @@ P8, as a fix of the two Track P DL1 deaths of borg-zoo run 46960055294
      a long seeded game, so a new rustc can change it (borg-zoo#942).
   3. The trap weights are integer: 100 / rarity, so x8 makes the teleport
      rune about 8.3 times as likely (100 -> 12, 50 -> 6); the docs say so.
+- Re-review of #1715 (ChatGPT, at `ddaf57ce`, before the fixes above):
+  finding 1 narrowed to a route coming back to a known up staircase with
+  no new staircase; `Stranding::Ended` covers it (any change of the
+  predicate, and only `GOAL_DARK` is dropped). Finding 2 also asked for that
+  case and a legacy-off check: the test file adds seed 321's Human Rogue
+  (a Phase Door at game turn 48,183 strands it with an up staircase known
+  and no route; leashed again at 48,438 with no new staircase) and a
+  synthetic DL2 start stranded at the shipped setting and never at 0.
+- Merged `track-p` `ed809f47`; smoke re-recorded: only
+  `smoke-mage-overexert-4`'s notes change (the new stranding note), keys
+  and outcome unchanged. All 38 plain engine modules pass locally.
 
 ## Left, and for the owner
 
