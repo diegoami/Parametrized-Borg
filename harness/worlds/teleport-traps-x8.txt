@@ -1,0 +1,7 @@
+# A teleport-trap world (#1711, owner 2026-12-02: "also in a world where
+# teleport traps are more frequent"): every other trap the level generator
+# places is 8 times rarer against the teleport rune (trap.txt rarity x 8),
+# so far more of a level's traps throw the Borg across it. Trap counts and
+# depths are the game's own; the monsters are untouched.
+trap_favour = teleport rune
+trap_favour_weight = 8
