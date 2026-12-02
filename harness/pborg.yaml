@@ -1957,6 +1957,12 @@ borg_param_caution_paralyser_no_reach: 0
 # 60 patches-x8 replays 55 games changed, 1 death against 0, 6 reached DL3
 # against 10. 0 = the play before #1147.
 borg_param_caution_walk_away_immobile: 1
+# #1703 (owner, 2026-12-02: "also any never moving monster we might not
+# know"): 1 = a monster that never moves and has a blow worse than plain
+# damage the Borg is not protected from is a walk-away monster even when the
+# list below does not name it (a brown mold killed Druid 1954553879). Shipped
+# on under RULES 28; not measured. 0 = the play before #1703.
+borg_param_caution_walk_away_unlisted: 1
 # #1147 (review of #1148): cornered next to a walk-away monster and not
 # confused, Phase Door by spell up to this failure rate before a blow.
 borg_param_caution_walk_away_phase_fail: 30

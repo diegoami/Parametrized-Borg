@@ -2774,13 +2774,35 @@ pub(crate) fn walk_away_on(st: &BorgState) -> bool {
 /// Borg never melees it (`kept_at_range`, but see `walk_away_cornered`),
 /// never walks to it, no flow enters its reach (`in_walk_away_reach`), and
 /// next to it the first action is a step away (`walk_away_step`).
+///
+/// borg-reborn-rs (#1703, owner: "also any never moving monster we might
+/// not know"): with `caution_walk_away_unlisted`, also a monster that never
+/// moves, is not on the list, and has a blow worse than plain damage that the
+/// Borg is not protected from (`unlisted_walk_away`). A brown mold
+/// (`SPORE:CONFUSE:1d4`, 68 HP, `monster.txt:1962`) killed Druid 1954553879:
+/// it was on no list, so the Borg stood beside it confused for 500 game turns.
 pub(crate) fn walk_away_listed(st: &BorgState, r_idx: usize) -> bool {
     walk_away_on(st)
         && r_idx != 0
         && engine::r_max() != 0
         && r_idx < usize::from(engine::r_max()) - 1
         && engine::race_flag_has(r_idx, RF_NEVER_MOVE)
-        && (scary_ranged_entry(st, r_idx) || (race_paralyses(r_idx) && paralysis_locks(st)))
+        && (scary_ranged_entry(st, r_idx)
+            || (race_paralyses(r_idx) && paralysis_locks(st))
+            || (p(Param::caution_walk_away_unlisted) != 0
+                && immobile_attacker(r_idx)
+                && unlisted_walk_away(&race_blow_effects(r_idx), |bi| protected(st, bi))))
+}
+
+/// #1703: a never-moving monster's blows `effects` make it a walk-away
+/// monster without a list entry: one of them is worse than plain damage
+/// (`annoying_effect`, #713: confusion, fear, poison, paralysis, blindness,
+/// hallucination, drains, theft, disenchantment, the elements) and the Borg
+/// is not protected from it (`effect_protection`, #852). A grey or yellow
+/// mold (`SPORE:HURT` only) stays a target. A brown mold stops being a
+/// walk-away monster once the Borg resists confusion.
+fn unlisted_walk_away(effects: &[&[u8]], has: impl Fn(u32) -> bool) -> bool {
+    unprotected_annoying(effects, has)
 }
 
 /// #1147: the first known walk-away monster on grid (`y`, `x`) or next to
@@ -9803,6 +9825,29 @@ mod walk_away_tests {
     #[test]
     fn shipped_off() {
         assert_eq!(crate::params::value(crate::params::Param::caution_walk_away_immobile), 0);
+        assert_eq!(crate::params::value(crate::params::Param::caution_walk_away_unlisted), 0);
+    }
+
+    /// #1703: the never-moving monsters the list does not name, by their
+    /// blows (monster.txt at c14fa18b).
+    #[test]
+    fn unlisted_never_movers_by_their_blows() {
+        use super::unlisted_walk_away;
+        use crate::borg_headers::borg_trait_h::{BI_RCONF, BI_RPOIS};
+        let none = |_: u32| false;
+        // brown mold, SPORE:CONFUSE:1d4: Druid 1954553879's killer.
+        assert!(unlisted_walk_away(&[b"CONFUSE"], none), "brown mold");
+        assert!(!unlisted_walk_away(&[b"CONFUSE"], |bi| bi == BI_RCONF), "brown mold, confusion resisted");
+        assert!(unlisted_walk_away(&[b"TERRIFY"], none), "green mold");
+        assert!(unlisted_walk_away(&[b"DISENCHANT"], |_| true), "disenchanter mold: no protection exists");
+        assert!(unlisted_walk_away(&[b"POISON"], none), "hairy mold");
+        assert!(!unlisted_walk_away(&[b"POISON"], |bi| bi == BI_RPOIS), "hairy mold, poison resisted");
+        assert!(unlisted_walk_away(&[b"FIRE"], none), "red mold");
+        assert!(unlisted_walk_away(&[b"CONFUSE", b"CONFUSE", b"HALLU", b"HALLU"], |bi| bi == BI_RCONF), "magic mushroom patch: hallucination stays");
+        // Plain damage only: still a target.
+        assert!(!unlisted_walk_away(&[b"HURT", b"HURT"], none), "grey mold");
+        assert!(!unlisted_walk_away(&[b"HURT"], none), "yellow mold");
+        assert!(!unlisted_walk_away(&[], none), "no blows");
     }
 
     #[test]
