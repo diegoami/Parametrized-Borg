@@ -36,11 +36,11 @@ class DepartureTests(unittest.TestCase):
                      slot_cost=0, gold_value=0, kit_value=lambda n: n[0] + 99 * n[1])
         self.assertEqual(plan.changes, (0, 0))
 
-    def test_invalid_budget_is_rejected(self):
-        for slots, gold in ((-1, 0), (0, -1)):
-            with self.subTest(slots=slots, gold=gold), self.assertRaises(ValueError):
-                solve([], slots=slots, gold=gold, slot_cost=0, gold_value=0,
-                      kit_value=lambda counts: 0)
+    def test_negative_budget_or_weight_is_rejected(self):
+        valid = dict(slots=1, gold=1, slot_cost=1, gold_value=1)
+        for field in valid:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                solve([], **{**valid, field: -1}, kit_value=sum)
 
     def test_overfull_pack_breaks_equal_discard_tie_in_supply_order(self):
         plan = solve([Supply(1, 0, 0), Supply(1, 0, 0)], slots=1, gold=0,
