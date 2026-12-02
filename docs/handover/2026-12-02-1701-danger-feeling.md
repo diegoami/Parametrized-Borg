@@ -34,5 +34,9 @@ P8, as a fix of the death D-0b646648 (owner, 2026-12-02; RULES 28).
   gain less there.
 - The flight takes either staircase, so a fled level can lead one deeper.
   When no staircase is known, the flight's own rules may read Recall.
-- Not replayed on the D-0b646648 start in this task (see the PR for what
-  was run).
+- One counterfactual rerun of the D-0b646648 game (`9f319641` plus this
+  change, the dossier's settings, `rerun-death.py --any-build`). It plays the
+  same until the Omens-of-death arrival at turn 426371, then goes back up the
+  stairs on its first turn there. The game then lives to the 3,000,000-turn
+  limit (CL28, max DL22) and flees 43 levels for their feeling. One game, not
+  a measurement; the case evidence belongs in borg-cemetery.
