@@ -36,6 +36,15 @@ borg-zoo run 46866994157; owner, 2026-12-02; RULES 28).
   unlisted confuser the Borg resists nothing against and cannot step away
   from (cornered).
 
+- One counterfactual rerun of the D-2fc301a6 game (this commit, the
+  dossier's settings and its retained scary list `f35bfc49...`, which has no
+  mold; `rerun-death.py --any-build`). So only `caution_walk_away_unlisted`
+  differs. It plays the same until turn 72,830, where the Borg no longer
+  flows toward the mold's reach, never stands next to it, and lives to the
+  100,000-turn cap at CL7. A named case, not a measurement.
+- The smoke suite plays the same 4 games as `smoke-borg-rs` (no mold met),
+  so the reference is unchanged.
+
 ## Left, and for the owner
 
 - Not measured (RULES 14). The zoo request (allmolds-x8 with higher-level
