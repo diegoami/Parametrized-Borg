@@ -309,8 +309,10 @@ borg_param_town_ccw_only_gold: 0
 borg_param_town_covered_cures: 0
 borg_param_town_csw_reserve_percent: 0
 borg_param_town_departure_free_weight: 0
+borg_param_town_device_detect_devices: 0
 borg_param_town_device_escape_min_gold: 0
 borg_param_town_device_percent: 0
+borg_param_town_device_rows_devices: 0
 borg_param_town_devices_percent: 100
 borg_param_town_digger_min_gold: 0
 borg_param_town_digger_one: 0
