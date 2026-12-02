@@ -32,19 +32,20 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 # gcc-N and g++-N only, never the distribution's default `gcc` package,
 # so that there is one C compiler. The rest: the engine build (cmake,
-# X11, OpenSSL), the bindings check (libclang, the MinGW-w64 headers for
-# the Windows layouts), the harness and its checks (python3, git, curl,
-# xz, ...).
+# X11, OpenSSL), the bindings check (libclang; clang, from which bindgen
+# learns clang's own headers, without which the Windows layouts lack
+# stdbool.h; the MinGW-w64 headers), the harness and its checks (python3,
+# git, curl, xz, ...).
 RUN apt-get update -qq --snapshot "${APT_SNAPSHOT}" \
  && apt-get install -y -qq --no-install-recommends --snapshot "${APT_SNAPSHOT}" \
       gcc-${GCC_VERSION} g++-${GCC_VERSION} cpp-${GCC_VERSION} libc6-dev binutils make cmake pkg-config \
       libx11-dev libssl-dev libncurses-dev \
-      libclang-dev mingw-w64-x86-64-dev \
+      libclang-dev clang mingw-w64-x86-64-dev \
       python3 git curl ca-certificates xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux \
  && for t in gcc g++ cpp; do ln -sf "/usr/bin/$t-${GCC_VERSION}" "/usr/local/bin/$t"; done \
  && ln -sf /usr/local/bin/gcc /usr/local/bin/cc \
  && ln -sf /usr/local/bin/g++ /usr/local/bin/c++ \
- && ! dpkg-query -W gcc 2>/dev/null \
+ && ! dpkg-query -W -f='${Status}' gcc 2>/dev/null | grep -q 'ok installed' \
  && rm -rf /var/lib/apt/lists/*
 
 # Rust, by exact version, with the components CI checks with.
