@@ -52,6 +52,8 @@ P8, as a fix of the two Track P DL1 deaths of borg-zoo run 46960055294
 
 ## Left, and for the owner
 
-- Not measured (RULES 14). Zoo requests: ZOO_LINKS.
+- Not measured (RULES 14). Zoo requests at the PR head `9348b112`:
+  borg-zoo#944 (normal world pilot, and the two #1711 deaths from birth)
+  and borg-zoo#945 (pilot in `teleport-traps-x8`), `off` against `ship`.
 - The stair bounce (#1705) is unchanged: it still needs a known down
   staircase, and the Borg may now wander farther from it.
