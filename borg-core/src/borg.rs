@@ -94,6 +94,13 @@ pub struct Borg {
     pub unseen_turn: i32,
     pub unseen_x: i32,
     pub unseen_y: i32,
+    /// borg-reborn-rs (#1713): the last unseen monster's blow (not a
+    /// projection's hit): its game turn (0: none on this level) and the
+    /// Borg's grid (x, y) then (`borg_blind::unseen_adjacent`).
+    pub unseen_blow_turn: i32,
+    pub unseen_blow_at: (i32, i32),
+    /// borg-reborn-rs (#1714): the HP lost between thinks (`borg_blind`).
+    pub damage_watch: crate::borg_blind::DamageWatch,
     pub unseen_followed: bool,
     /// #697: the think that last noted a rest held for an unseen attacker.
     pub unseen_rest_noted: Option<BorgTime>,

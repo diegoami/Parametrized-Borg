@@ -312,7 +312,25 @@ fn borg_true_seeing_cure(st: &mut BorgState) -> bool {
 /// using an ez_heal.
 ///
 /// Divides by `BI_MAXHP` like C (0 panics where C would trap).
+/// borg-reborn-rs (#1712, `caution_blind_rod_curing`): zap the Rod of Curing
+/// (CURE:BLIND, CUT, POISONED, STUN, CONFUSED; time 100, object.txt) when the
+/// setting puts it at `place` (1: before the potions of the blindness and
+/// confusion cures, outside `try_in_order` so `item_use_consumables_first`
+/// cannot move the potions ahead of it; 2: after every option) and it would
+/// fire. 0: never (today's play).
+fn rod_of_curing(st: &mut BorgState, place: i32) -> bool {
+    p(Param::caution_blind_rod_curing) == place
+        && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)
+        && borg_zap_rod(st, st.item_val.sv_rod_curing)
+}
+
 fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
+    // borg-reborn-rs (#1714, `blind_heal_rounds`): blind, with at most that
+    // many rounds of the observed damage left, heal (a cure that also cures
+    // the blindness) or escape first.
+    if crate::borg_blind::blind_heal(st) {
+        return true;
+    }
     let allow_fail = p(Param::caution_heal_spell_fail);
     let avoidance = |st: &BorgState| i32::from(st.borg.avoidance);
 
@@ -379,6 +397,10 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             borg_note(st, "# Fixing Confusion. Level 1.a");
             return true;
         }
+        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 1) {
+            borg_note(st, "# Fixing Confusion. Level 2 (Rod of Curing, #1712)");
+            return true;
+        }
         if danger < st.borg.tr(BI_CURHP) + csw_heal
             // borg-reborn-rs (#1558): the Potion of Healing before the staffs.
             && try_in_order(st, &[
@@ -396,6 +418,10 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             ])
         {
             borg_note(st, "# Fixing Confusion. Level 2");
+            return true;
+        }
+        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 2) {
+            borg_note(st, "# Fixing Confusion. Level 2 (Rod of Curing, #1712)");
             return true;
         }
 
@@ -455,6 +481,12 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             && st.borg.tr(BI_CURHP)
                 > st.borg.tr(BI_MAXHP) / p(Param::caution_blind_warrior_hp_divisor)
             && st.borg.tr(BI_ESP) != 0;
+        // borg-reborn-rs (#1712, `caution_blind_rod_curing` 1): the Rod of
+        // Curing (CURE:BLIND, time 100, object.txt) before the potions.
+        if !esp_warrior && rod_of_curing(st, 1) {
+            borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
+            return true;
+        }
         // borg-reborn-rs (#1558, review of #1569): the Potion of Healing heals
         // and cures blindness as the Staff of Healing does, so it is a
         // consumable like the others and comes before the staffs.
@@ -476,6 +508,12 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             borg_note(st, "# Fixing Blindness.");
             return true;
         }
+        // borg-reborn-rs (#1712, `caution_blind_rod_curing` 2): the rod as
+        // the fallback, after every potion and staff.
+        if !esp_warrior && rod_of_curing(st, 2) {
+            borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
+            return true;
+        }
         // borg-reborn-rs (#1498): the chain ran and had no cure; `borg_caution`
         // asks True Seeing next, after the stair logic.
         if !esp_warrior {
@@ -493,6 +531,11 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         borg_note(st, "# Fixing Confusion/Blind.");
         return true;
     }
+
+    // borg-reborn-rs (#1714, `blind_heal_rounds`): blind, the Healing Levels
+    // below read the observed damage, not the fear sum the unseen monsters
+    // pin at `danger_maximum`.
+    let danger = crate::borg_blind::heal_level_danger(st, danger);
 
     // Healing and fighting Morgoth.
     if st.borg.near.unique >= 10

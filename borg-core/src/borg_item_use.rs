@@ -187,6 +187,7 @@ pub fn borg_quaff_potion(st: &mut BorgState, sval: i32) -> bool {
 
     /* The session object log: what the Borg uses. */
     crate::borg_object_log::log_use(st, "quaff", &st.items.items[i as usize]);
+    crate::borg_blind::expect_heal(st, TV_POTION, sval); // borg-reborn-rs (#1714)
 
     /* Perform the action */
     borg_keypress(st, key(b'q'));
@@ -543,6 +544,7 @@ pub fn borg_zap_rod(st: &mut BorgState, sval: i32) -> bool {
 
     /* The session object log: what the Borg uses. */
     crate::borg_object_log::log_use(st, "zap", &st.items.items[i as usize]);
+    crate::borg_blind::expect_heal(st, TV_ROD, sval); // borg-reborn-rs (#1714)
 
     /* Perform the action */
     borg_keypress(st, key(b'z'));
@@ -744,6 +746,7 @@ pub fn borg_use_staff(st: &mut BorgState, sval: i32) -> bool {
 
     /* The session object log: what the Borg uses. */
     crate::borg_object_log::log_use(st, "use", &st.items.items[i as usize]);
+    crate::borg_blind::expect_heal(st, TV_STAFF, sval); // borg-reborn-rs (#1714)
 
     /* Perform the action */
     borg_keypress(st, key(b'u'));
@@ -806,6 +809,7 @@ pub fn borg_use_staff_fail(st: &mut BorgState, sval: i32) -> bool {
 
     /* The session object log: what the Borg uses. */
     crate::borg_object_log::log_use(st, "use", &st.items.items[i as usize]);
+    crate::borg_blind::expect_heal(st, TV_STAFF, sval); // borg-reborn-rs (#1714)
 
     /* Perform the action */
     borg_keypress(st, key(b'u'));

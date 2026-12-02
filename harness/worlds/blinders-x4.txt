@@ -1,0 +1,18 @@
+# A blindness world (#1714, #1712, #1713; owner 2026-12-02: "a world where
+# there are a lot of creatures causing blindness, preferably starting at high
+# level"): the 124 non-unique races that can blind the player keep their
+# rarity, and every other race's rarity is multiplied by 4, so each of them is
+# about 4x as likely against a rarity-r race (the engine truncates 100 /
+# rarity, mon-make.c:113, so the realised odds differ; the zoo measures the
+# encounters). The level's monster count is unchanged; favour changes weights,
+# not depth. A race is listed when monster.txt gives it a BLIND blow, the
+# BLIND spell, or a darkness attack (BR_DARK, BA_DARK, DARKNESS): unresisted
+# darkness blinds (project-player.c:269-277, 600-611; DARKNESS is
+# BALL:DARK_WEAK, monster_spell.txt). Their share of the allocation weight of
+# non-unique races at depth 1 to DL (shipped -> this world):
+# DL5 1.5 -> 5.6 %, DL10 4.0 -> 14.5 %, DL15 6.3 -> 21.4 %, DL20 7.2 -> 23.9 %,
+# DL30 9.7 -> 30.2 %.
+# The Human Rogue 1935149248 (zoo run 46873531621) died blind on DL16 among
+# dark hounds (BR_DARK) and druadan mages (DARKNESS).
+favour = apprentice, bloodshot eye, eastern dwarf, king cobra, blacklock mage, pseudo-dragon, witch, drúadan mage, ironfist priest, master yeek, druid, illusionist, blue icky thing, dark hound, magic mushroom patch, quasit, imp, blackguard, potion mimic, dark dwarven lord, scroll mimic, necromancer, nruling, giant firefly, wolf chieftain, vampire, bat of Gorgoroth, black knight, mage, mind flayer, spirit naga, catoblepas, giant black scorpion, ring mimic, grave wight, ghost, huorn, serpent of the brownlands, barrow wight, drúadan druid, ethereal drake, shadow drake, Maia, lich, shade, troll blackguard, troll priest, chest mimic, dúnadan of Angmar, master vampire, smoke elemental, spectre, abyss spider, death knight, mummified chieftain, shimmering vortex, white wraith, 6-headed hydra, 7-headed hydra, beholder, death quasit, enchantress, patriarch, sorcerer, vrock, master lich, stiffbeard sorcerer, black-hearted huorn, Maia of Mandos, Maia of Nienna, mature multi-hued dragon, 8-headed hydra, dread, greater basilisk, grey wraith, nalfeshnee, lord of Carn Dûm, vampire lord, marilith, ancient spider, winged horror, black wraith, lesser Balrog, ancient blue dragon, ancient green dragon, ancient white dragon, death drake, ethereal dragon, ancient black dragon, ancient gold dragon, ancient red dragon, ancient multi-hued dragon, hezrou, demilich, dreadmaster, drolem, nether wraith, 9-headed hydra, hand druj, elder vampire, aether vortex, bile demon, nightwing, dreadlord, spider of Gorgoroth, werewolf of Sauron, beholder hive-mother, nightcrawler, great ice wyrm, great storm wyrm, great swamp wyrm, great bile wyrm, great hell wyrm, great wyrm of thunder, nightwalker, aether hound, black reaver, great wyrm of chaos, great wyrm of law, great wyrm of annihilation, sky dragon, great wyrm of balance, great wyrm of many colours, greater Balrog
+favour_weight = 4

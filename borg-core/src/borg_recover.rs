@@ -857,6 +857,12 @@ fn note_unseen(st: &mut BorgState, ranged: bool) {
     st.borg.unseen_turn = now;
     st.borg.unseen_x = x;
     st.borg.unseen_y = y;
+    // borg-reborn-rs (#1713): a blow, not a projection: the attacker is next
+    // to the Borg.
+    if !ranged {
+        st.borg.unseen_blow_turn = now;
+        st.borg.unseen_blow_at = (x, y);
+    }
     // borg-reborn-rs (#831): the blow is news about where the attacker is:
     // the grids found empty are no longer known to be. A blow after the
     // window lapsed starts a new episode, with its own budgets.

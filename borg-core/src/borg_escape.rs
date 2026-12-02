@@ -512,6 +512,22 @@ pub(crate) fn phase_is_pointless(st: &mut BorgState) -> bool {
     !phase_helps(&monsters) || (!adjacent && crate::borg_caution::ranged_before_recall(st))
 }
 
+/// borg-reborn-rs (#1713, `escape_phase_unseen_adjacent`): an unseen
+/// monster's blow struck the Borg within `escape_phase_unseen_blow_turns`
+/// game turns, on the square it still stands on: an awake enemy on an
+/// adjacent square for the Phase rule. A projection's hit ("You are hit by
+/// ...") is not: it comes from range.
+fn unseen_adjacent(st: &BorgState) -> bool {
+    param(Param::escape_phase_unseen_adjacent) != 0
+        && crate::borg_blind::unseen_blow_here(
+            engine::game_turn(),
+            st.borg.unseen_blow_turn,
+            param(Param::escape_phase_unseen_blow_turns),
+            (st.borg.c.x, st.borg.c.y),
+            st.borg.unseen_blow_at,
+        )
+}
+
 /// An awake known monster next to the Borg.
 fn adjacent_awake(st: &BorgState) -> bool {
     (1..st.kills.nxt.max(0) as usize).any(|i| {
@@ -1212,7 +1228,7 @@ fn phase_rule_verdict(st: &mut BorgState, site: PhaseSite, danger: Option<i32>) 
     // borg-reborn-rs (#878): with `escape_phase_lost_damage_only` the fight
     // is judged on the danger without fear (the site's own danger is not
     // used: it carries the fear prices).
-    let here = if param(Param::escape_phase_lost_damage_only) != 0 {
+    let mut here = if param(Param::escape_phase_lost_damage_only) != 0 {
         let feared = danger.unwrap_or_else(|| borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false));
         let here = crate::borg_danger::borg_danger_damage_only(st, st.borg.c.y, st.borg.c.x, 1, true, false);
         borg_note(st, &format!("# Phase rule: danger {here} without fear (with fear {feared}) (#878)"));
@@ -1220,7 +1236,18 @@ fn phase_rule_verdict(st: &mut BorgState, site: PhaseSite, danger: Option<i32>) 
     } else {
         danger.unwrap_or_else(|| borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false))
     };
-    let adjacent = adjacent_awake(st);
+    let known_adjacent = adjacent_awake(st);
+    // borg-reborn-rs (#1713, `escape_phase_unseen_adjacent`): an unseen
+    // monster's blow on this square is an awake enemy next to the Borg; its
+    // danger is the damage observed (`borg_blind`), which the monster list
+    // cannot price.
+    let unseen = unseen_adjacent(st);
+    let adjacent = known_adjacent || unseen;
+    if unseen {
+        let observed = crate::borg_blind::observed_damage(st);
+        borg_note(st, &format!("# Phase rule: an unseen attacker on an adjacent square; observed damage {observed}, danger {here} (#1713)"));
+        here = here.max(observed);
+    }
     // borg-reborn-rs (#1125, `escape_paralyser_fight_lost`): next to an
     // awake paralyser without Free Action the fight is lost, whatever the
     // danger number says (a floating eye's gaze has no dice: danger 0).
@@ -1239,6 +1266,11 @@ fn phase_rule_verdict(st: &mut BorgState, site: PhaseSite, danger: Option<i32>) 
         fight_hp = hp - pending;
         if pending > 0 {
             borg_note(st, &format!("# Phase rule: {pending} HP of running poison against HP {hp} (#1083)"));
+        }
+        // borg-reborn-rs (#1713): with only the unseen attacker next to it
+        // there is no known foe to fight, so the danger alone decides.
+        if !known_adjacent {
+            return phase_verdict(true, here, fight_hp, param(Param::escape_phase_lost_danger_percent)) == PhaseVerdict::Phase;
         }
         fight_lost(st, here, fight_hp) && !newcomer_wait(st, fight_hp)
     });
