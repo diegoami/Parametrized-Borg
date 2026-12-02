@@ -27,6 +27,12 @@ Follow-up to #1692 and #1695, from their post-merge review (owner, P2). Based on
     staves, a partly charging rod stack, a linear stack, and the attack row.
   - `a_pooled_device_stack_keeps_its_reserve_floor` (the town dispositions over
     the weight allowance). It fails on the old `row_keep`: the whole stack went.
+- Native fixture `device-pooled` (`test-town-loadout`,
+  `engine/tests/test_town_loadout.py`), from the re-reviews of #1692 and #1695
+  (GLM, P3: no test drove the spare arm with a `DEVICE_STACK` stack). A pack
+  with two Staves of Detect Evil sharing one charge, on the live model:
+  `removable_copies` sheds exactly the empty staff, the leaving copy prices no
+  device-row loss, and `reserve_keep` keeps one.
 - No setting: it corrects #1692's split where the floor reads it, so it is on
   with `town_device_detect_devices` and `town_device_rows_devices`.
 
@@ -34,5 +40,8 @@ Follow-up to #1692 and #1695, from their post-merge review (owner, P2). Based on
 
 - The review's P3: the shared capability curves still spread a device stack's
   charges fractionally over its copies (older than #1692). Not changed here.
+- The re-review of #1692 also found that `scripts/refresh-sources.py` watches
+  only C Borg citations, not engine ones such as `obj-util.c:distribute_charges`:
+  a tooling follow-up, its own issue.
 - Not measured (RULES 14). This should land before the zoo's comparison runs
   (#1666).

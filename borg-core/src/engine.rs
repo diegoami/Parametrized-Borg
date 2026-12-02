@@ -2802,13 +2802,19 @@ pub(crate) fn setup_test_zero_sale(st: &mut BorgState, setup: &str) {
         inven_carry(player, know(plain(TV_FOOD, "Ration of Food", 5)), false, false);
         let home = stores.add(crate::borg_store::BORG_HOME);
         assert_eq!((*home).stock_num, 0);
-        assert!(matches!(setup, "zero-sale" | "protected-staff" | "speed-surplus"), "unknown setup {setup}");
+        assert!(matches!(setup, "zero-sale" | "protected-staff" | "speed-surplus" | "pooled-staves"), "unknown setup {setup}");
         if setup == "protected-staff" {
             home_carry(know(plain(TV_SCROLL, "Teleportation", 1)));
             inven_carry(player, know(plain(TV_SCROLL, "Word of Recall", 3)), false, false);
             let staff = plain(TV_STAFF, "Teleportation", 1);
             (*staff).pval = 5;
             inven_carry(player, know(staff), false, false);
+        } else if setup == "pooled-staves" {
+            // #1718 (re-reviews of #1692 and #1695): two Staves of Detect Evil
+            // sharing one charge, the one detection device the row wants.
+            let staves = plain(TV_STAFF, "Detect Evil", 2);
+            (*staves).pval = 1;
+            inven_carry(player, know(staves), false, false);
         } else if setup == "speed-surplus" {
             // Rereview of #1479: a carried gate stash of a kind the departure rules do
             // not discard, against a weaker source of another capability at Home (a

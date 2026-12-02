@@ -11495,7 +11495,8 @@ keeps the fewest copies whose leaving ones take no more than the row can spare,
 where one copy's units times the stack kept none: two staves sharing one charge
 keep one. Linear stacks keep the old formula. Tests
 `a_device_reserve_floor_takes_the_engine_split` and
-`a_pooled_device_stack_keeps_its_reserve_floor`.
+`a_pooled_device_stack_keeps_its_reserve_floor`, and the native fixture
+`device-pooled` (the spare arm and the floor on the live model).
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|

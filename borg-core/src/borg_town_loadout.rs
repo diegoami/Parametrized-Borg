@@ -540,6 +540,9 @@ pub(crate) fn fixture(st: &mut BorgState, case: &str) {
     if matches!(case, "budget-speed" | "budget-speed-borrow") {
         speed_surplus_fixture(st, case);
     }
+    if case == "device-pooled" {
+        pooled_device_fixture(st);
+    }
     assert!(matches!(case, "trim" | "arrival" | "arrival-shop" | "restore" | "no-storage" | "reserve-overlap" | "reserve-swap" | "reserve-book" | "reserve-budget" | "swap-spare" | "digger-swap" | "reserve-overweight" | "reserve-overweight-shop"));
     let shop_reserve = case == "reserve-overweight-shop";
     let reserve = shop_reserve || case == "reserve-overweight";
@@ -846,6 +849,39 @@ fn protected_challenger_fixture(st: &mut BorgState) -> ! {
     assert_eq!(carried.gate_reserve, Some(1));
     assert_eq!(group_of(carried.home_role), Some(Group::Supply), "the staff is a supply: {:?}", carried.home_role);
     println!("#1239 town loadout passed: budget-protected");
+    std::process::exit(0);
+}
+
+/// #1718 (re-reviews of #1692 and #1695, P3): the spare arm and the reserve floor
+/// on the live model, with the engine's charge split: two Staves of Detect Evil
+/// sharing one charge are the one detection device. One staff leaving takes no
+/// charge and no device, both take it; `removable_copies` (the arm of
+/// `Model::discard_copies`, the split-aware target check) sheds exactly the empty
+/// staff, the leaving copy prices no device-row loss, and `reserve_keep` keeps one.
+#[cfg(feature = "test-town-loadout")]
+fn pooled_device_fixture(st: &mut BorgState) -> ! {
+    use crate::borg_town_capability::{carried_supplies, NAMES, PACK};
+    use crate::borg_town_dispose::Place;
+    use crate::borg_town_utility::UNIT;
+    engine::setup_test_zero_sale(st, "pooled-staves");
+    crate::borg_item::borg_find_all_items(st);
+    crate::borg_trait::borg_notice(st, true);
+    let wield = inven_wield() as usize;
+    let slot = st.items.items[..wield].iter().position(|it| it.iqty == 2 && u32::from(it.tval) == TV_STAFF)
+        .expect("the two staves");
+    assert_eq!(st.items.items[slot].pval, 1, "one charge for both staves");
+    assert_eq!(crate::params::value(crate::params::Param::town_device_detect_devices), 1, "the shipped switch");
+    let dev = NAMES.iter().position(|&n| n == "device: detection charges").expect("the detection device row");
+    let model = carried_supplies(st);
+    let on_row = |units: Vec<(usize, i64)>| units.iter().filter(|&&(cap, _)| cap == dev).map(|&(_, n)| n).sum::<i64>();
+    assert_eq!(on_row(model.units(PACK, slot as i64, 2)), UNIT, "both staves are the one device");
+    assert_eq!(on_row(model.units(PACK, slot as i64, 1)), 0, "one staff leaving takes no charge");
+    assert_eq!(on_row(model.removed_units(st, slot, 1)), 0, "the leaving staff prices no device-row loss");
+    assert_eq!(model.removable_copies(st, slot, 2), 1, "the spare arm sheds the empty staff and keeps one");
+    let kit = crate::borg_town_shadow::kit_for_test(st);
+    let staves = kit.iter().find(|k| k.place == Place::Pack && usize::from(k.slot) == slot).expect("the staves in the kit");
+    assert_eq!(model.reserve_keep(staves), 1, "the reserve floor keeps one staff");
+    println!("#1239 town loadout passed: device-pooled");
     std::process::exit(0);
 }
 
