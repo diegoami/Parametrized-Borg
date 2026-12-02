@@ -90,6 +90,29 @@ pub(crate) fn borg_los_projectable(st: &BorgState, y1: i32, x1: i32, y2: i32, x2
     )
 }
 
+/// borg-reborn-rs (#1706): `borg_los_projectable` on the terrain the player
+/// remembers (`seen_feat`), not on `feat`, which the Borg rewrites to floor
+/// under monsters. Unmapped grids block; passable rubble, which can hold a
+/// monster, blocks the engine's `los()` (lib/gamedata/terrain.txt:346-354);
+/// a remembered open door does not. The feature alone decides: the Borg's
+/// `trap` mark can be a guess (on passable rubble, after Create Traps), and a
+/// real trap lies on a floor the player remembers as floor.
+pub(crate) fn borg_los_observed(st: &BorgState, y1: i32, x1: i32, y2: i32, x2: i32) -> bool {
+    los_with(
+        y1,
+        x1,
+        y2,
+        x2,
+        || engine::square_in_bounds_fully(x1, y1),
+        |y, x| {
+            engine::square_in_bounds_fully(x, y) && {
+                let g = st.cave.grid(x, y);
+                known_projectable(u32::from(g.seen_feat), false, engine::feat_is_shop(i32::from(g.seen_feat)))
+            }
+        },
+    )
+}
+
 /// Whether a known grid allows a projection to pass through it.
 pub(crate) fn known_projectable(feat: u32, trap: bool, shop: bool) -> bool {
     trap || shop || [FEAT_FLOOR, FEAT_OPEN, FEAT_BROKEN, FEAT_LESS, FEAT_MORE, FEAT_LAVA].contains(&feat)
