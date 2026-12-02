@@ -79,7 +79,7 @@ pub struct LeashState {
     /// staircases it goes to). Other reasons for `goal.less` (the depth
     /// correction's climb) leave it false, so stranding ends only this one.
     pub returning: bool,
-    /// The Borg was stranded (`stranded`) at the last `stranding_began`.
+    /// The Borg was stranded (`stranded`) at the last `stranding_change`.
     pub was_stranded: bool,
     /// Up staircases are known and the Borg has no walkable route over
     /// known terrain to any of them, as of the last update; with
@@ -201,40 +201,77 @@ fn tracking() -> bool {
 
 /// `explore_stair_exit_stranded`: a teleport ends the stair-anchored
 /// exploration and every leash for the level, and so does having no route to
-/// a known up staircase, for as long as that holds.
+/// a known up staircase, or knowing none (#1711), for as long as that holds.
 fn exit_stranded() -> bool {
     crate::params::value(crate::params::Param::explore_stair_exit_stranded) != 0
 }
 
 /// Is the Borg stranded, so that breadth-first and mixed exploration stand
 /// down and no leash applies (the exploration, return, pick-up and kill
-/// leashes)? `explore_stair_exit_stranded`, in the dungeon: a teleport has
-/// happened on this level (`LeashState::teleported`), or up staircases are
-/// known and none is reachable (`LeashState::up_lost`).
+/// leashes, C's included)? `explore_stair_exit_stranded`, in the dungeon: a
+/// teleport has happened on this level (`LeashState::teleported`), up
+/// staircases are known and none is reachable (`LeashState::up_lost`), or no
+/// up staircase is known on the level (#1711; a known down staircase is no
+/// anchor, the town's on DL1 counts).
 pub fn stranded(st: &BorgState) -> bool {
-    stranded_verdict(exit_stranded(), st.borg.tr(BI_CDEPTH), st.leash.teleported, st.leash.up_lost)
+    stranded_verdict(
+        exit_stranded(),
+        st.borg.tr(BI_CDEPTH),
+        st.leash.teleported,
+        st.leash.up_lost,
+        st.stairs.less.num == 0,
+    )
 }
 
-/// Once per dungeon think: did stranding begin since the last call? The
-/// think then drops the committed stair-anchored exploration flow, so a flow
-/// planned before the teleport (or before the route to the up staircases
-/// was lost) is not followed on.
-pub fn stranding_began(st: &mut BorgState) -> bool {
+/// A change of `stranded` seen by `stranding_change`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stranding {
+    /// The Borg became stranded this think.
+    Began,
+    /// It was stranded and is not any more (review of #1715: an up
+    /// staircase became known and reachable).
+    Ended,
+}
+
+/// Once per dungeon think: did stranding begin or end since the last call?
+/// The think then drops the committed exploration flow, so a flow planned
+/// before the change is not followed on: a stair-anchored one planned
+/// before the teleport (or before the up staircases were lost or found
+/// missing) when it begins, and an unleashed one planned while stranded
+/// when it ends (review of #1715).
+pub fn stranding_change(st: &mut BorgState) -> Option<Stranding> {
     let now = stranded(st);
     stranding_step(&mut st.leash, now)
 }
 
-/// `stranding_began` for a Borg that is `now` stranded (or not): true on the
-/// think it becomes so, false while it stays so, and true again if it is
-/// freed and stranded afresh.
-fn stranding_step(l: &mut LeashState, now: bool) -> bool {
-    let began = now && !l.was_stranded;
+/// `stranding_change` for a Borg that is `now` stranded (or not): `Began` on
+/// the think it becomes so, `Ended` on the think it is freed, `None` while it
+/// stays as it was.
+fn stranding_step(l: &mut LeashState, now: bool) -> Option<Stranding> {
+    let was = l.was_stranded;
     l.was_stranded = now;
-    began
+    match (was, now) {
+        (false, true) => Some(Stranding::Began),
+        (true, false) => Some(Stranding::Ended),
+        _ => None,
+    }
 }
 
-fn stranded_verdict(on: bool, depth: i32, teleported: bool, up_lost: bool) -> bool {
-    on && depth > 0 && (teleported || up_lost)
+/// Why the Borg is stranded, for the notes: `None` when it is not.
+pub fn stranded_reason(st: &BorgState) -> Option<&'static str> {
+    if !stranded(st) {
+        None
+    } else if st.leash.teleported {
+        Some("teleported on this level")
+    } else if st.stairs.less.num == 0 {
+        Some("no up staircase known")
+    } else {
+        Some("no route to a known up staircase")
+    }
+}
+
+fn stranded_verdict(on: bool, depth: i32, teleported: bool, up_lost: bool, no_up: bool) -> bool {
+    on && depth > 0 && (teleported || up_lost || no_up)
 }
 
 /// The grids the exploration leash measures from, (y, x): with `any`, every
@@ -905,12 +942,13 @@ mod tests_1062 {
     fn stranding_begins_once() {
         // The transition, with the verdict given (the switch is off in tests).
         let mut l = LeashState::default();
-        assert!(!stranding_step(&mut l, false), "never stranded");
-        assert!(stranding_step(&mut l, true), "entering stranding");
-        assert!(!stranding_step(&mut l, true), "the next think");
-        assert!(!stranding_step(&mut l, true));
-        assert!(!stranding_step(&mut l, false), "a route restored");
-        assert!(stranding_step(&mut l, true), "lost again: a fresh transition");
+        assert_eq!(stranding_step(&mut l, false), None, "never stranded");
+        assert_eq!(stranding_step(&mut l, true), Some(Stranding::Began), "entering stranding");
+        assert_eq!(stranding_step(&mut l, true), None, "the next think");
+        assert_eq!(stranding_step(&mut l, true), None);
+        assert_eq!(stranding_step(&mut l, false), Some(Stranding::Ended), "an up staircase found");
+        assert_eq!(stranding_step(&mut l, false), None, "stays leashed");
+        assert_eq!(stranding_step(&mut l, true), Some(Stranding::Began), "lost again: a fresh transition");
         // A new level's state starts unstranded and not returning.
         assert!(!LeashState::default().was_stranded && !LeashState::default().returning);
     }
@@ -923,17 +961,20 @@ mod tests_1062 {
         st.borg.trait_ = vec![0; BI_MAX as usize];
         st.borg.trait_[BI_CDEPTH as usize] = 3;
         st.leash.teleported = true;
-        assert!(!stranded(&st) && !stranding_began(&mut st));
+        assert!(!stranded(&st) && stranding_change(&mut st).is_none() && stranded_reason(&st).is_none());
         assert!(!st.leash.was_stranded);
     }
 
     #[test]
     fn stranded_verdict_reads_its_facts() {
-        assert!(stranded_verdict(true, 3, true, false));
-        assert!(stranded_verdict(true, 3, false, true));
-        assert!(!stranded_verdict(true, 3, false, false));
-        assert!(!stranded_verdict(false, 3, true, true), "switch off");
-        assert!(!stranded_verdict(true, 0, true, true), "town has no leash");
+        assert!(stranded_verdict(true, 3, true, false, false));
+        assert!(stranded_verdict(true, 3, false, true, false));
+        assert!(!stranded_verdict(true, 3, false, false, false));
+        assert!(!stranded_verdict(false, 3, true, true, true), "switch off");
+        assert!(!stranded_verdict(true, 0, true, true, true), "town has no leash");
+        // #1711: no up staircase known.
+        assert!(stranded_verdict(true, 1, false, false, true), "DL1, none known");
+        assert!(!stranded_verdict(true, 1, false, false, false), "one known and reachable");
         assert!(!LeashState::default().up_lost);
     }
 
