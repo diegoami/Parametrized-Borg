@@ -1023,8 +1023,8 @@ the pack). Every switch compiles and ships 0 (C); borg-zoo measures them.
 | `caution_confusion_cure_when_stuck` | 0 | flag | 0–1 | `borg_caution.rs:2352` |
 | `caution_immobile_no_return` | 0 | mode | 0–2 | `borg_caution.rs:2077` |
 | `caution_immobile_step_mobile_first` | 0 | flag | 0–1 | `borg_caution.rs:2226` |
-| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:6512` |
-| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:6511` |
+| `town_restore_life_spell_fail` | 20 | percent | 0–100 | `borg_town_capability.rs:6587` |
+| `town_restore_life_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:6588` |
 | `town_confusion_cure_reserve` | 0 | count | 0–10 | `borg_town_capability.rs:2421` |
 | `town_confusion_cure_reserve_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:2424` |
 | `town_csw_reserve_percent` | 0 | percent | 0–1000 | `borg_town_capability.rs:2508` |
@@ -1363,7 +1363,7 @@ The registry now holds **2280** parameters (2276 before; four added).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `town_ranged_reserve` | 0 | count | 0–100 | `borg_town_capability.rs:2233` |
+| `town_ranged_reserve` | 0 | count | 0–100 | `borg_town_capability.rs:2236` |
 | `town_hunt` | 0 | flag | 0–1 | `borg_town_hunt.rs:22` |
 | `town_hunt_ranged_bonus_percent` | 0 | percent | 0–1000 | `borg_town_hunt.rs:198` |
 | `town_hunt_min_hp_percent` | 0 | percent of max HP | 0–100 | `borg_town_hunt.rs:140` |
@@ -3169,7 +3169,7 @@ against 38 (18 games: direction only).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_fear_cure_count` | 0 | count | 0–100 | `borg_town_capability.rs:2623` |
+| `town_fear_cure_count` | 0 | count | 0–100 | `borg_town_capability.rs:2626` |
 | `recover_rest_arms_see_invis` | 1 | flag | 0–1 | `borg_recover.rs:450` |
 
 
@@ -3422,7 +3422,7 @@ digger 500 gold.
 | `town_missiles_other_ranged_percent` | 100 | percent | 0–100 | `borg_town_capability.rs:2315` |
 | `town_devices_percent` | 100 | percent | 0–1000 | `borg_town_capability.rs:1784` |
 | `town_recall_reserve` | 0 | count | 0–5 | `borg_town_capability.rs:1948` (#557: this many Word of Recall are a requirement at the full trip weight each, at any depth; also in `borg_town_utility.rs`'s need model) |
-| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:5986` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
+| `town_recall_value_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:6037` (#557: a Word of Recall's value in percent of the walk it saves, in the capability and need models) |
 | `prepared_recall_depth` | 5 | depth | 0–127 | `borg_prepared.rs:240` (#557: C's "1 recall" for a descent from this depth; 0 = never; gates descents only) |
 
 ## Breeders and named scary monsters (#503)
@@ -7589,9 +7589,9 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_prepared_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2280` |
 | `town_prepared_poison` | 3 | copies | 1–20 | `borg_town_capability.rs:2412` |
 | `town_prepared_invisible` | 4 | copies | 1–20 | `borg_town_capability.rs:2414` |
-| `town_prepared_curse` | 2 | copies | 1–20 | `borg_town_capability.rs:2413` |
-| `town_prepared_confusion` | 2 | copies | 1–20 | `borg_town_capability.rs:2414` |
-| `town_prepared_fear` | 2 | copies | 1–20 | `borg_town_capability.rs:2415` |
+| `town_prepared_curse` | 2 | copies | 1–20 | `borg_town_capability.rs:2416` |
+| `town_prepared_confusion` | 2 | copies | 1–20 | `borg_town_capability.rs:2417` |
+| `town_prepared_fear` | 2 | copies | 1–20 | `borg_town_capability.rs:2418` |
 | `town_staple_decay_percent` | 80 | percent | 0–100 | `borg_town_capability.rs:2366` |
 | `town_staple_clw` | 0 | copies | 0–99 | `borg_town_capability.rs:2433` |
 | `town_staple_csw` | 0 | copies | 0–99 | `borg_town_capability.rs:2434` |
@@ -7600,7 +7600,7 @@ CONFUSED); Neutralize Poison (75 gold) and Cure Critical Wounds do
 | `town_staple_oil` | 0 | copies | 0–99 | `borg_town_capability.rs:2065` |
 | `town_staple_food` | 0 | copies | 0–99 | `borg_town_capability.rs:2291` |
 | `town_staple_light` | 0 | copies | 0–99 | `borg_town_capability.rs:2292` |
-| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:6027` |
+| `town_variety_min_depth` | 0 | depth | 0–127 | `borg_town_capability.rs:6078` |
 
 ## A monster at 0 HP is alive (#975)
 
@@ -7674,7 +7674,7 @@ lead only, RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:6262` |
+| `town_first_cure` | 0 (off) | count | 0–10 | `borg_town_capability.rs:6339` |
 | `town_first_cure_percent` | 200 | percent | 0–10000 | `borg_town_capability.rs:2305` |
 
 ## Grouped monster messages (#915)
@@ -8002,7 +8002,7 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2909` |
+| `town_wealth_curve_power` | 2 | power | 1–4 | `borg_town_capability.rs:2912` |
 | `town_wealth_healing_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2326` |
 | `town_wealth_healing_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2671` |
 | `town_wealth_healing_copies` | 0 | copies | 0–20 | `borg_town_capability.rs:2326` |
@@ -8024,13 +8024,13 @@ Magic Missile) and wands on the worthless list (Darkness, Wonder).
 | `town_wealth_all_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2678` |
 | `town_wealth_gear_from` | 0 | gold | 0–10000000 | `borg_town_capability.rs:2741` |
 | `town_wealth_gear_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2741` |
-| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:3027` |
+| `town_phase_max` | 0 | copies | 0–99 | `borg_town_capability.rs:3030` |
 | `town_recall_max` | 0 | copies | 0–99 | `borg_town_capability.rs:3027` |
 | `town_teleport_max` | 0 | copies | 0–99 | `borg_town_capability.rs:3034` |
 | `town_invisible_max` | 0 | copies | 0–99 | `borg_town_capability.rs:3029` |
 | `town_multicure_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2627` |
-| `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:3154` |
-| `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:3155` |
+| `town_ccw_only_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:3157` |
+| `town_no_clw_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:3158` |
 | `town_device_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2251` |
 | `town_device_attack` | 10 | charges | 1–99 | `borg_town_capability.rs:2252` |
 | `town_device_escape` | 5 | charges | 1–99 | `borg_town_capability.rs:2252` |
@@ -8150,9 +8150,9 @@ These are P9 candidates. The shipped settings are neutral during P8.
 |---|---|---|---|---|
 | `town_black_market_min_gold` | 0 | gold | 0–10000000 | `borg_town_budget.rs:332` |
 | `town_black_market_level_delta` | 0 | gold per level | 0–100000 | `borg_town_budget.rs:333` |
-| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:6512` |
+| `town_restore_life_min_depth` | 12 | level | 1–127 | `borg_town_capability.rs:6589` |
 | `town_restore_life_min_gold` | 0 | gold | 0–10000000 | `borg_town_capability.rs:1811` |
-| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:6035` |
+| `town_restore_stat_min_depth` | 0 | level | 0–127 | `borg_town_capability.rs:6086` |
 | `town_restore_stat_percent` | 0 | percent | 0–10000 | `borg_town_capability.rs:2263` |
 | `town_second_stat_potions_by_class` | 0 | flag | 0–1 | `borg_town_capability.rs:1675` |
 | `town_stat_trade_policy` | 0 | flag | 0–1 | `borg_town_capability.rs:270` |
@@ -11453,7 +11453,45 @@ No replay died. Unit tests `a_second_detection_device_is_a_spare` and
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_device_detect_devices` | 0 | 1 | flag | 0–1 | `borg_town_capability.rs:6046` |
+| `town_device_detect_devices` | 0 | 1 | flag | 0–1 | `borg_town_capability.rs:6097` |
+
+## The attack, escape and control device rows count one device too (#1694)
+
+After #1688 the owner asked for the other three device rows (#895) to count
+devices as well. They asked for `town_device_attack` (10), `town_device_escape`
+(5) and `town_device_control` (5) charges, each copy supplying its charges, and
+`Model::discard_copies` had no arm for these devices.
+
+- `town_device_rows_devices`: each of these rows asks for one charged device,
+  and each copy with a charge is one device on it. The charges stay on the
+  shared curves (`ATTACK`, `TELEPORT`, `CONTROL`, `OTHER`), and a recharge
+  target still marks a device below its average charges.
+- The `discard_copies` arm of #1688 now takes a device whose device rows all
+  count devices (`device_spare`). It keeps the first copy of the kind; the
+  copies past it are priced like any other spare (the shared curves and the
+  row's requirement tail). It reads the whole stack, so a pooled stack whose one
+  copy holds no charge is a candidate too (GLM review of #1695).
+- The Staff of Teleportation stays out of group cuts (`Model::group_keeps`,
+  `TELEPORT`) and keeps its purse floor (`town_device_escape_min_gold`).
+
+The engine's split of #1692's review (`DEVICE_STACK`) covers these rows: a
+Home stack of two Wands of Magic Missile sharing one charge fills no attack
+requirement with one copy, and a cooling Rod of Fire Bolts none now.
+
+Replays (canonical case: borg-cemetery
+[`studies/device-count-1688-1694`](https://github.com/diegoami/borg-cemetery/tree/8b421c104fc2d12c94c6e2eaa0796283e64fe812/studies/device-count-1688-1694), build `4ecca494`): on the #1677
+Mage at the shipped settings, the last visit sells the Wand of Magic Missile (7
+charges) and keeps Lightning Bolts (6), where off it sold Lightning Bolts: one
+attack wand meets the row, and the planner keeps the one worth more on the shared
+attack curve. The Mage with the #1681 switches off and the borg-cemetery#196
+Priest play identical keys.
+
+No replay died. Unit tests `a_device_is_a_spare_only_on_rows_that_count_devices`
+and `attack_and_control_devices_take_the_engine_split` (`borg_town_capability`). Shipped at 1 as a fix (RULES 28), not measured.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_device_rows_devices` | 0 | 1 | flag | 0–1 | `borg_town_capability.rs:6103` |
 
 ## Flee a level announced as dangerous (#1701)
 

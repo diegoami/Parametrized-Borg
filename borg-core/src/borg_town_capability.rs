@@ -1843,8 +1843,9 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
             let mut rows: Vec<usize> = DEVICE_ROWS.iter().filter(|&&(cap, row)| out.iter().any(|&(id, units)| id == cap && units > 0)
                 && (row != DEV_ATTACK || attack)).map(|&(_, row)| row).collect();
             rows.sort_unstable(); rows.dedup();
-            // borg-reborn-rs (#1688, `town_device_detect_devices`): a charged
-            // detection device is one device on its row, whatever its charges.
+            // borg-reborn-rs (#1688, `town_device_detect_devices`; #1694,
+            // `town_device_rows_devices`): a charged device is one device on a
+            // row that counts devices, whatever its charges.
             for &row in &rows { out.push((row, if counts_devices(row) { UNIT } else { charges })); }
             // #1688 (review of #1692, P2): what the engine's split gives a part of
             // the stack, for `Model::units`: a wand's or staff's charges, a rod's
@@ -2114,12 +2115,14 @@ impl Model {
             // past the first of its kind are spares, priced like any other
             // (their charges' worth on the shared detection curves, and the
             // row's requirement tail past its one device); the first copy is
-            // the requirement, its charges the town's to refill. Read on the
-            // whole stack (GLM review of #1692, P3-1): a pooled stack whose one
-            // copy holds no charge still feeds the row, and a copy leaving it
-            // takes none (`stack_units`, checked by the target check below).
-            TV_STAFF | TV_WAND | TV_ROD if detect_devices()
-                && self.units(PACK, slot as i64, i64::from(item.iqty)).iter().any(|&(cap, n)| cap == DEV_DETECT && n > 0) => (count_kind(), 1, 1),
+            // the requirement, its charges the town's to refill. #1694
+            // (`town_device_rows_devices`): the same for the attack, escape and
+            // control rows, when every device row it feeds counts devices. Read
+            // on the whole stack (GLM reviews of #1692 and #1695, P3): a pooled
+            // stack whose one copy holds no charge still feeds its rows, and a
+            // copy leaving it takes none (`stack_units`, checked by the target
+            // check below).
+            TV_STAFF | TV_WAND | TV_ROD if device_spare(&self.units(PACK, slot as i64, i64::from(item.iqty))) => (count_kind(), 1, 1),
             // borg-reborn-rs (#1681, `junk_spare_books`): the copies of a
             // spellbook past its requirement row's target (one per book: the
             // class book the Borg reads). A spare is worth a requirement tail,
@@ -2455,9 +2458,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         let percent = param(Param::town_device_percent);
         for (row, charges) in [(DEV_ATTACK, Param::town_device_attack), (DEV_ESCAPE, Param::town_device_escape),
             (DEV_DETECT, Param::town_device_detect), (DEV_CONTROL, Param::town_device_control)] {
-            // borg-reborn-rs (#1688): with `town_device_detect_devices` the
-            // detection row asks for one charged device, not charges.
-            let wanted = if row == DEV_DETECT && detect_devices() { 1 } else { param(charges) };
+            // borg-reborn-rs (#1688, #1694): a row that counts devices
+            // (`counts_devices`) asks for one charged device, not charges.
+            let wanted = if counts_devices(row) { 1 } else { param(charges) };
             let (weight, demand) = device_row(trip_weight, percent, wanted);
             curve(row, weight, demand);
         }
@@ -3835,6 +3838,23 @@ mod tests {
         assert!(m.removal_loss_of(&[(0, 2)]) >= curve_only + weight);
     }
 
+    /// #1694: a device is a spare only when every device row it feeds counts
+    /// devices; a wand on the detection row alone follows that row's switch.
+    #[test]
+    fn a_device_is_a_spare_only_on_rows_that_count_devices() {
+        let detect_only = |row| row_counts_devices(row, true, false);
+        assert!(spare_device(&[(MONSTERS, UNIT), (DEV_DETECT, UNIT)], detect_only));
+        assert!(!spare_device(&[(ATTACK, UNIT), (DEV_ATTACK, UNIT)], detect_only), "attack still counts charges");
+        assert!(!spare_device(&[(DEV_DETECT, UNIT), (DEV_CONTROL, UNIT)], detect_only), "one row still counts charges");
+        assert!(!spare_device(&[(MONSTERS, UNIT)], detect_only), "no device row");
+        assert!(!spare_device(&[(DEV_ATTACK, 0)], |_| true), "an empty device feeds nothing");
+        let all = |row| row_counts_devices(row, true, true);
+        assert!(spare_device(&[(DEV_DETECT, UNIT), (DEV_CONTROL, UNIT)], all));
+        assert!(spare_device(&[(TELEPORT, UNIT), (DEV_ESCAPE, UNIT)], all));
+        assert!(all(DEV_ATTACK) && !all(MONSTERS));
+        assert!(!row_counts_devices(DEV_ESCAPE, true, false) && row_counts_devices(DEV_ESCAPE, false, true));
+    }
+
     /// Review of #1692 (P2): the requirement takes what the engine's split gives.
     /// Two Staves of Detect Evil at the Home share one charge: withdrawing one
     /// moves `1 * 1 / 2 = 0` charges (obj-util.c:distribute_charges:960-1014), so it fills
@@ -3874,6 +3894,37 @@ mod tests {
         // A row the marker does not count stays per copy.
         m.supplies = vec![[PACK, 0, DEV_ATTACK as i64, 4 * UNIT], [PACK, 0, DEVICE_STACK as i64, device_stack(2, 1, false, &[DEV_DETECT])]];
         assert_eq!(m.units(PACK, 0, 2), vec![(DEV_ATTACK, 8 * UNIT)]);
+    }
+
+    /// Review of #1695 (P2): the attack and control rows take the engine's split
+    /// through the planner as the detection row does. Two Wands of Magic Missile
+    /// at the Home share one charge: withdrawing one leaves the charge at Home and
+    /// fills no attack requirement; both do. A fully cooling Rod of Fire Bolts
+    /// fills none now, its forecast stays on the shared attack curve. A pooled
+    /// stack whose one copy is empty: that copy feeds no device row, but the
+    /// whole stack does, which is what the spare arm reads (GLM review, P3).
+    #[test]
+    fn attack_and_control_devices_take_the_engine_split() {
+        let mut m = model();
+        let (weight, demand) = device_row(50 * 1000, 24, 1);
+        for row in [DEV_ATTACK, DEV_CONTROL] { m.curves[row] = [row as i64, weight, demand, 0, 0]; }
+        m.curves[ATTACK] = [ATTACK as i64, 0, UNIT, 0, 0];
+        let rows = [DEV_ATTACK, DEV_ESCAPE, DEV_CONTROL];
+        m.supplies = vec![[HOME, 0, ATTACK as i64, 700], [HOME, 0, DEV_ATTACK as i64, UNIT],
+            [HOME, 0, DEVICE_STACK as i64, device_stack(2, 1, false, &rows)]];
+        assert_eq!(m.take(&item(Place::Home, 0, 1)), 0, "an empty wand fills no attack requirement");
+        assert_eq!(m.take(&item(Place::Home, 0, 2)), weight);
+        let one = m.units(HOME, 0, 1);
+        assert!(!spare_device(&one, |row| row_counts_devices(row, true, true)), "the empty copy feeds no device row");
+        let whole = m.units(HOME, 0, 2);
+        assert!(spare_device(&whole, |row| row_counts_devices(row, true, true)), "the whole stack does");
+        // A Wand of Hold Monster: one charge each, so either copy is a device.
+        m.supplies = vec![[HOME, 1, DEV_CONTROL as i64, UNIT], [HOME, 1, DEVICE_STACK as i64, device_stack(2, 2, false, &rows)]];
+        assert_eq!(m.take(&item(Place::Home, 1, 1)), weight);
+        // A Rod of Fire Bolts, cooling: the forecast on the shared curve, no device now.
+        m.supplies = vec![[PACK, 2, ATTACK as i64, 3000], [PACK, 2, DEV_ATTACK as i64, UNIT],
+            [PACK, 2, DEVICE_STACK as i64, device_stack(1, 0, true, &rows)]];
+        assert_eq!(m.units(PACK, 2, 1), vec![(ATTACK, 3000)]);
     }
 
     /// #1681 (owner): a group cut may take Phase Door, not Recall, escapes or cures.
@@ -6045,8 +6096,34 @@ fn device_on(st: &BorgState) -> bool { variety_started(st) && param(Param::town_
 /// are refilled by recharging or bought (`RECHARGE_TARGET`, the shared curves).
 pub(crate) fn detect_devices() -> bool { param(Param::town_device_detect_devices) != 0 }
 
+/// borg-reborn-rs (#1694, owner: the other device rows too): with
+/// `town_device_rows_devices` the attack, escape and control device rows
+/// (`DEV_ATTACK`, `DEV_ESCAPE`, `DEV_CONTROL`) count one charged device, as the
+/// detection row does with `town_device_detect_devices`.
+fn rows_devices() -> bool { param(Param::town_device_rows_devices) != 0 }
+
 /// The device `row` asks for one charged device and counts each charged copy as one.
-fn counts_devices(row: usize) -> bool { row == DEV_DETECT && detect_devices() }
+fn counts_devices(row: usize) -> bool { row_counts_devices(row, detect_devices(), rows_devices()) }
+
+/// `counts_devices` with the two switches given: `detect` for the detection
+/// row, `others` for the attack, escape and control rows.
+fn row_counts_devices(row: usize, detect: bool, others: bool) -> bool {
+    match row {
+        DEV_DETECT => detect,
+        DEV_ATTACK | DEV_ESCAPE | DEV_CONTROL => others,
+        _ => false,
+    }
+}
+
+/// A device's copy past the first of its kind is a spare (`Model::discard_copies`):
+/// it feeds at least one device row, and every device row it feeds counts devices.
+fn device_spare(supplies: &[(usize, i64)]) -> bool { spare_device(supplies, counts_devices) }
+
+fn spare_device(supplies: &[(usize, i64)], counts: impl Fn(usize) -> bool) -> bool {
+    let rows: Vec<usize> = supplies.iter().filter(|&&(cap, n)| n > 0 && (DEV_ATTACK..=DEV_CONTROL).contains(&cap))
+        .map(|&(cap, _)| cap).collect();
+    !rows.is_empty() && rows.into_iter().all(counts)
+}
 
 /// borg-reborn-rs (#1688, review of #1692, P2): the `DEVICE_STACK` marker: the
 /// stack's copies (1..=255), its usable charges or ready rods, whether it is a
