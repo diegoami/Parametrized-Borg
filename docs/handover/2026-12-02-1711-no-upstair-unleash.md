@@ -63,6 +63,27 @@ P8, as a fix of the two Track P DL1 deaths of borg-zoo run 46960055294
   `explore_stair_exit_stranded: 0`, the pre-#1711 play for such a start.
   All 37 plain engine modules pass locally.
 
+- Review of #1715 (relayed on the PR), fixed:
+  1. Being leashed again did not drop the flow planned while stranded:
+     `borg_flow_old(GOAL_DARK)` (`borg_think_dungeon.rs`, "Continue
+     flowing") followed it on. #1098's `replan_on_new_stair` already drops
+     it when the new staircase starts breadth-first or mixed exploration,
+     but not past their range, nor when #1533's route to an up staircase
+     comes back. `borg_leash::stranding_change` now reports both
+     transitions; on `Ended` the think drops a `GOAL_DARK` flow. Each
+     transition leaves a note with its reason and the known staircases:
+     "# Stranded (<reason>; up staircases known U, down D): ..." and
+     "# Leashed again (up staircases known U, down D): ...".
+  2. `engine/tests/test_stranded_no_upstair.py`, at shipped settings: seed
+     325's Human Mage bounces (#1705) at game turn 91,307, is stranded with
+     a down staircase known and no up one, explores C's way, is leashed
+     again when it sees the up staircase (92,607), drops the stranded flow
+     and plans mixed exploration on the same think. Without the drop it
+     steps on and plans it at 92,617: the test fails (checked). About 40 s;
+     a long seeded game, so a new rustc can change it (borg-zoo#942).
+  3. The trap weights are integer: 100 / rarity, so x8 makes the teleport
+     rune about 8.3 times as likely (100 -> 12, 50 -> 6); the docs say so.
+
 ## Left, and for the owner
 
 - Not measured (RULES 14). Zoo requests, `9c0a3865` against `ea2e855d` at

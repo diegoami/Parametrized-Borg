@@ -42,8 +42,10 @@ The config is `key = value` lines (`#` starts a comment):
                             every other trap the level generator may place
                             (`appear:` rarity above 0) gets its rarity times
                             trap_favour_weight (`trap.c` `pick_trap`: weight
-                            100 / rarity), so the named traps are that much
-                            likelier against the rest; the number of traps
+                            100 / rarity, integer division), so the named
+                            traps are about that much likelier against the
+                            rest (weight 8: 100 -> 12 and 50 -> 6, 8.3
+                            times; review of #1715); the number of traps
                             on a level and their depths are unchanged; a
                             name that matches no generated trap is refused
   trap_favour_weight = N    the weight for `trap_favour`, at least 2; each
