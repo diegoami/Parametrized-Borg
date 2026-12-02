@@ -201,41 +201,26 @@ fn tracking() -> bool {
 
 /// `explore_stair_exit_stranded`: a teleport ends the stair-anchored
 /// exploration and every leash for the level, and so does having no route to
-/// a known up staircase, for as long as that holds.
+/// a known up staircase, or knowing none (#1711), for as long as that holds.
 fn exit_stranded() -> bool {
     crate::params::value(crate::params::Param::explore_stair_exit_stranded) != 0
 }
 
-/// `explore_unleash_no_upstair` (#1711): with no up staircase known on the
-/// level, every leash is off and C's exploration runs, for as long as that
-/// holds. A known down staircase is no anchor; on DL1 the town's up
-/// staircase counts like any other.
-fn unleash_no_upstair() -> bool {
-    crate::params::value(crate::params::Param::explore_unleash_no_upstair) != 0
-}
-
 /// Is the Borg stranded, so that breadth-first and mixed exploration stand
 /// down and no leash applies (the exploration, return, pick-up and kill
-/// leashes)? In the dungeon, with `explore_stair_exit_stranded`: a teleport
-/// has happened on this level (`LeashState::teleported`), or up staircases
-/// are known and none is reachable (`LeashState::up_lost`); with
-/// `explore_unleash_no_upstair` (#1711): no up staircase is known.
+/// leashes, C's included)? `explore_stair_exit_stranded`, in the dungeon: a
+/// teleport has happened on this level (`LeashState::teleported`), up
+/// staircases are known and none is reachable (`LeashState::up_lost`), or no
+/// up staircase is known on the level (#1711; a known down staircase is no
+/// anchor, the town's on DL1 counts).
 pub fn stranded(st: &BorgState) -> bool {
     stranded_verdict(
-        Switches { exit: exit_stranded(), no_up: unleash_no_upstair() },
+        exit_stranded(),
         st.borg.tr(BI_CDEPTH),
         st.leash.teleported,
         st.leash.up_lost,
         st.stairs.less.num == 0,
     )
-}
-
-/// The switches `stranded` reads: `explore_stair_exit_stranded` and
-/// `explore_unleash_no_upstair`.
-#[derive(Clone, Copy)]
-struct Switches {
-    exit: bool,
-    no_up: bool,
 }
 
 /// Once per dungeon think: did stranding begin since the last call? The
@@ -256,8 +241,8 @@ fn stranding_step(l: &mut LeashState, now: bool) -> bool {
     began
 }
 
-fn stranded_verdict(on: Switches, depth: i32, teleported: bool, up_lost: bool, no_up: bool) -> bool {
-    depth > 0 && ((on.exit && (teleported || up_lost)) || (on.no_up && no_up))
+fn stranded_verdict(on: bool, depth: i32, teleported: bool, up_lost: bool, no_up: bool) -> bool {
+    on && depth > 0 && (teleported || up_lost || no_up)
 }
 
 /// The grids the exploration leash measures from, (y, x): with `any`, every
@@ -952,22 +937,14 @@ mod tests_1062 {
 
     #[test]
     fn stranded_verdict_reads_its_facts() {
-        let exit = Switches { exit: true, no_up: false };
-        let no_up = Switches { exit: false, no_up: true };
-        let off = Switches { exit: false, no_up: false };
-        let both = Switches { exit: true, no_up: true };
-        assert!(stranded_verdict(exit, 3, true, false, false));
-        assert!(stranded_verdict(exit, 3, false, true, false));
-        assert!(!stranded_verdict(exit, 3, false, false, false));
-        assert!(!stranded_verdict(off, 3, true, true, true), "switches off");
-        assert!(!stranded_verdict(both, 0, true, true, true), "town has no leash");
-        // #1711: no up staircase known, with its own switch only.
-        assert!(stranded_verdict(no_up, 1, false, false, true), "DL1, none known");
-        assert!(!stranded_verdict(no_up, 1, false, false, false), "one known");
-        assert!(!stranded_verdict(exit, 3, false, false, true), "exit_stranded alone ignores it");
-        assert!(!stranded_verdict(no_up, 3, true, true, false), "no_up alone ignores teleports");
-        assert!(stranded_verdict(both, 3, true, false, false));
-        assert!(stranded_verdict(both, 3, false, false, true));
+        assert!(stranded_verdict(true, 3, true, false, false));
+        assert!(stranded_verdict(true, 3, false, true, false));
+        assert!(!stranded_verdict(true, 3, false, false, false));
+        assert!(!stranded_verdict(false, 3, true, true, true), "switch off");
+        assert!(!stranded_verdict(true, 0, true, true, true), "town has no leash");
+        // #1711: no up staircase known.
+        assert!(stranded_verdict(true, 1, false, false, true), "DL1, none known");
+        assert!(!stranded_verdict(true, 1, false, false, false), "one known and reachable");
         assert!(!LeashState::default().up_lost);
     }
 

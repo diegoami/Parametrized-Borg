@@ -817,7 +817,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     }
     // borg-reborn-rs (`explore_stair_exit_stranded`): when the Borg is
     // teleported, loses its way to the up staircases, or knows none
-    // (`explore_unleash_no_upstair`, #1711), a committed stair-anchored
+    // (#1711), a committed stair-anchored
     // exploration flow is dropped, so exploration plans again
     // (C's methods), and a walk back this leash started ends
     // (`return_leash_with` is off then). `returning` marks the leash's own

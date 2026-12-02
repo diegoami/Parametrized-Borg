@@ -1308,14 +1308,11 @@ borg_param_explore_bfs_leave_when_done: 1
 borg_param_explore_c_leave_when_done: 1
 # Get out of breadth-first and mixed exploration for the rest of the level
 # when the Borg was teleported (its own teleport, a trap, an unexplained jump;
-# not Phase Door), or when up staircases are known and none is reachable over
-# known grids: C's exploration runs then. Shipped 1 (RULES 28); 0 = stay in it.
+# not Phase Door), when up staircases are known and none is reachable over
+# known grids, or (#1711) while no up staircase is known on the level: C's
+# exploration runs then and no leash applies, C's included. Shipped 1
+# (RULES 28); 0 = stay in it.
 borg_param_explore_stair_exit_stranded: 1
-# #1711 (owner, 2026-12-02): while no up staircase is known on a dungeon
-# level, every leash is off and C's exploration runs (no breadth-first or
-# mixed), as when stranded above; a known down staircase is no anchor.
-# Shipped 1 (RULES 28); 0 = the play before #1711.
-borg_param_explore_unleash_no_upstair: 1
 # #1189, #1227: stair-anchored and legacy exploration aim only at unknown
 # grids, rubble and closed doors. GOAL_DARK refuses to dig walls and seams,
 # and repeatedly routing to them can trap the Borg in a loop. Shipped 1.

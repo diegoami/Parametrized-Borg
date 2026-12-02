@@ -5,18 +5,22 @@ P8, as a fix of the two Track P DL1 deaths of borg-zoo run 46960055294
 
 ## Done
 
-- `explore_unleash_no_upstair` (new, compiled and shipped 1; 0 in
-  `harness/pborg-legacy-defaults.yaml`): a third clause of
-  `borg_leash::stranded` (#1533). In the dungeon, while no up staircase is
-  known on the level (`st.stairs.less` empty), the Borg is stranded:
-  breadth-first and mixed exploration plan nothing (C's methods explore), and
-  the exploration, pick-up, kill, door-search, return and stair-scum
-  leashes are off. It reads the staircase list live, so no new state.
+- A third clause of `borg_leash::stranded` under the existing
+  `explore_stair_exit_stranded` (#1533, shipped 1): in the dungeon, while no
+  up staircase is known on the level (`st.stairs.less` empty), the Borg is
+  stranded: breadth-first and mixed exploration plan nothing (C's methods
+  explore), and the exploration, pick-up, kill, door-search, return and
+  stair-scum leashes are off. It reads the staircase list live, so no new
+  state.
 - Owner decisions (2026-12-02, on the pseudocode): a known down staircase
   is no anchor; the town's up staircase on DL1 counts like any other; once
   an up staircase is known the leashes apply again (the #1533 "for as long
-  as that holds"); a switch of its own, separate from
-  `explore_stair_exit_stranded`, so the zoo can tell the two apart.
+  as that holds"). A first version had a switch of its own
+  (`explore_unleash_no_upstair`); the owner then asked that
+  `explore_stair_exit_stranded` cover it ("should also cover the situation
+  when the borg does not know where the up ladder is"), so it is gone. No
+  setting restores the play before #1711 alone (0 also drops #1533's
+  cases): the zoo compares against the specimen `ea2e855d`.
 - The stranding notes now read "teleported, or no known up staircase
   reachable".
 - `scripts/make-world.py` gains `trap_favour` / `trap_favour_weight`, and

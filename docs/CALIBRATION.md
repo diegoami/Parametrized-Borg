@@ -8351,7 +8351,9 @@ is *stranded* (`borg_leash::stranded`), in the dungeon, when
   Borg knows. Phase Door and Dimension Door never count; or
 - up staircases are known and the Borg has no walking route over known
   grids to any of them (checked at each update, shared with the leash's step
-  map), for as long as that holds.
+  map), for as long as that holds; or
+- no up staircase is known on the level, for as long as that holds (#1711,
+  below).
 
 While stranded, breadth-first and mixed exploration plan nothing (C's
 methods explore), and no leash applies: the exploration leash
@@ -8370,25 +8372,23 @@ It does not read Recall: that is `flow_leash_teleported_recall`.
 The owner (2026-12-02), after two Track P DL1 deaths of borg-zoo run
 46960055294, both far from any staircase on a level where no up staircase
 was known: "When no upstair ladder is known on the level, remove all kind
-of leash and switch to standard movement (no breadth first or mixed)".
+of leash and switch to standard movement (no breadth first or mixed)", and
+"explore_stair_exit_stranded should also cover the situation when the borg
+does not know where the up ladder is".
 
-At `explore_unleash_no_upstair = 1` (compiled 1, **shipped 1**, RULES 28;
-not measured) the Borg is also *stranded*, in the dungeon, while no up
-staircase is known on the level (`st.stairs.less` is empty), with the
-consequences above. A known down staircase is no anchor (the #1705 stair
-bounce still uses it to leave); on DL1 the town's up staircase counts like
-any other. Once an up staircase is known the leashes and the stair-anchored
-exploration apply again, unless `explore_stair_exit_stranded` still holds.
-With connected stairs a descent creates an up staircase underfoot
-(`cmd-cave.c:137`, `gen-util.c:433`), so a level reached going down starts
-leashed as before; this applies on levels reached going up (the arrival is a
-down staircase, as after a #1705 bounce), by a trap door, by Recall or
-without connected stairs, until an up staircase is seen. At 0 the play is as
-before #1711.
-
-| parameter | default | unit | range | source |
-|---|---:|---|---|---|
-| `explore_unleash_no_upstair` | 1 | flag | 0–1 | `borg_leash.rs:213` |
+So `explore_stair_exit_stranded = 1` also strands the Borg, in the dungeon,
+while no up staircase is known on the level (`st.stairs.less` is empty),
+with the consequences above; C's leashes are off too. A known down
+staircase is no anchor (the #1705 stair bounce still uses it to leave); on
+DL1 the town's up staircase counts like any other. Once an up staircase is
+known and reachable, the leashes and the stair-anchored exploration apply
+again (unless a teleport stranded the level). With connected stairs a
+descent creates an up staircase underfoot (`cmd-cave.c:137`,
+`gen-util.c:433`), so a level reached going down starts leashed; this
+acts on levels reached going up (the arrival is a down staircase, as after
+a #1705 bounce), by a trap door, by Recall or without connected stairs,
+until an up staircase is seen. Not measured. The play before #1711 is the
+specimen before it (`ea2e855d`): no setting restores it alone.
 
 ## More food and light while breadth-first exploration applies (#1110)
 
