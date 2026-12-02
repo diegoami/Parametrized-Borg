@@ -1004,6 +1004,15 @@ pub(crate) fn stair_bounce_allowed(st: &BorgState) -> bool {
     )
 }
 
+/// #1705: run `f` (a descent flow or check) as a stair bounce: `more_refused`
+/// skips its preparation gate and keeps the others.
+pub(crate) fn as_stair_bounce<T>(st: &mut BorgState, f: impl FnOnce(&mut BorgState) -> T) -> T {
+    let was = std::mem::replace(&mut st.borg.mon.stair_bounce_gate, true);
+    let out = f(st);
+    st.borg.mon.stair_bounce_gate = was;
+    out
+}
+
 /// `stair_bounce_allowed` with its inputs given.
 fn stair_bounce_rule(on: bool, connected: bool, forced: bool, depth: i32, down_known: i32) -> bool {
     on && connected && !forced && depth > 0 && down_known > 0
@@ -1025,7 +1034,9 @@ pub(crate) fn more_refused(st: &mut BorgState, brave: bool) -> bool {
     // stairs_descent_gates_without_upstair applies them always; 0 keeps C.
     if st.stairs.less.num != 0 || p(Param::stairs_descent_gates_without_upstair) != 0 {
         /* not unless safe or brave */
-        if !brave {
+        // borg-reborn-rs (#1705): nor on a stair bounce, which comes straight
+        // back up; the food, sale and light gates below still refuse it.
+        if !brave && !st.borg.mon.stair_bounce_gate {
             let depth = st.borg.tr(BI_CDEPTH) + 1;
             if crate::borg_prepared::prepared_c_for_decision(st, depth).is_some() {
                 return true;

@@ -374,6 +374,9 @@ pub struct BorgMonInfo {
     /// stair bounce went down from; one level below it, on the connected up
     /// staircase, the Borg goes straight back up.
     pub stair_bounce_from: Option<i32>,
+    /// borg-reborn-rs (#1705): set while a stair bounce asks `more_refused`;
+    /// the preparation gate alone is then skipped.
+    pub stair_bounce_gate: bool,
     /// borg-reborn-rs (#932): the last strategic retreat: the think it was
     /// taken (`time.now`), the level's arrival time, the grid it left, and
     /// how many retreats in a row left that place (each within
