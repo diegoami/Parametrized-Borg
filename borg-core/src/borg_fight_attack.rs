@@ -4250,7 +4250,7 @@ fn score_tap_unlife(st: &mut BorgState) -> i32 {
 /// (detected, remembered) needs a line on the known map where unknown grids
 /// and floor inferred under a monster block.
 fn dispel_life_reaches(st: &BorgState, k: &BorgKill) -> bool {
-    use crate::borg_update::{BORG_FLOOR_INFERRED, BORG_SEEN_NOW};
+    use crate::borg_update::BORG_SEEN_NOW;
     let info = grid(st, k.pos.x, k.pos.y).info;
     if info & BORG_SEEN_NOW != 0 && borg_timer(st, k.when) <= 1 {
         return true;
