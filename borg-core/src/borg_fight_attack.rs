@@ -4240,6 +4240,25 @@ fn score_tap_unlife(st: &mut BorgState) -> i32 {
     (damage + mana) / 1000
 }
 
+/// #1706: whether Dispel Life reaches a monster's grid. The engine hits only
+/// grids in its view (`PROJECT_LOS_AWARE`, src/effect-handler-attack.c:1146-1149,
+/// `square_isview`), set from `los()` (src/cave-view.c:update_view_one:772-830).
+/// `BORG_VIEW` passes through unknown grids, so a Necromancer, who maps no
+/// distant walls by unlight, "sees" a detected monster behind an unmapped door.
+/// A monster observed this think on a grid the map scan sees now is in the
+/// engine's view, however much floor between is unmapped. Any other monster
+/// (detected, remembered) needs a line on the known map where unknown grids
+/// and floor inferred under a monster block.
+fn dispel_life_reaches(st: &BorgState, k: &BorgKill) -> bool {
+    use crate::borg_update::BORG_SEEN_NOW;
+    let info = grid(st, k.pos.x, k.pos.y).info;
+    if info & BORG_SEEN_NOW != 0 && borg_timer(st, k.when) <= 1 {
+        return true;
+    }
+    info & BORG_VIEW != 0
+        && crate::borg_projection::borg_los_observed(st, st.borg.c.y, st.borg.c.x, k.pos.y, k.pos.x)
+}
+
 fn score_dispel_life(st: &mut BorgState, dam: i32) -> i32 {
     let mut unseen = Vec::new();
     let mut score = 0;
@@ -4247,8 +4266,7 @@ fn score_dispel_life(st: &mut BorgState, dam: i32) -> i32 {
     st.fight_attack.kill_acc = 0.0;
     for i in 1..i32::from(st.kills.nxt) {
         let k = st.kills.kills[i as usize];
-        if k.r_idx != 0 && grid(st, k.pos.x, k.pos.y).info & BORG_VIEW != 0
-            && living(k.r_idx) {
+        if k.r_idx != 0 && living(k.r_idx) && dispel_life_reaches(st, &k) {
             score += borg_launch_bolt_aux_hack(st, i, dam, BORG_ATTACK_DRAIN_LIFE as i32, 0, &mut unseen);
         }
     }
@@ -8011,12 +8029,14 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
         for x in 5..=40 {
             let grid = st.cave.grid_mut(x, y);
             grid.feat = FEAT_FLOOR as u8;
+            grid.seen_feat = FEAT_FLOOR as u8;
             grid.info = BORG_OKAY | BORG_VIEW;
         }
     }
     // Two aligned living targets, one to the side and one behind a wall.
     // Of the two undead to the west, the nearer is adjacent to the caster.
     st.cave.grid_mut(20, 6).feat = FEAT_PERM as u8;
+    st.cave.grid_mut(20, 6).seen_feat = FEAT_PERM as u8;
     st.cave.grid_mut(20, 5).info &= !BORG_VIEW;
     let race = |name: &[u8]| (1..engine::r_max() - 1)
         .find(|&i| engine::race_name(i) == name).unwrap() as u16;
@@ -8071,6 +8091,66 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
     assert_eq!(st.fight_attack.dmg_best, 122, "two targets along the beam");
     assert!(borg_calculate_attack_effectiveness(st, BF_PRAYER_DISPEL_LIFE as i32) > 0);
     assert_eq!(st.fight_attack.dmg_best, 135, "three living monsters in view");
+    // #1706: the living monster at (20,5) is in BORG_VIEW, but the grid between
+    // is unknown, as an unmapped door is to a Necromancer. The engine's view
+    // stops there, so it adds nothing, and alone it gives the cast no utility.
+    st.cave.grid_mut(20, 6).feat = FEAT_NONE as u8;
+    st.cave.grid_mut(20, 6).seen_feat = FEAT_NONE as u8;
+    st.cave.grid_mut(20, 5).info |= BORG_VIEW;
+    assert!(borg_calculate_attack_effectiveness(st, BF_PRAYER_DISPEL_LIFE as i32) > 0);
+    assert_eq!(st.fight_attack.dmg_best, 135, "no damage behind an unknown grid");
+    {
+        use crate::borg_update::BORG_SEEN_NOW;
+        let dispel = |st: &mut BorgState| {
+            assert!(borg_calculate_attack_effectiveness(st, BF_PRAYER_DISPEL_LIFE as i32) > 0);
+            st.fight_attack.dmg_best
+        };
+        // Review of #1707 (1): the map scan sees the monster now, across the
+        // unmapped grid; the engine's view holds it, so it counts.
+        st.cave.grid_mut(20, 5).info |= BORG_SEEN_NOW;
+        assert_eq!(dispel(st), 180, "a monster seen now counts across unmapped floor");
+        // A grid seen now does not vouch for a monster last observed earlier.
+        st.kills.kills[4].when = st.borg.time.now - 5;
+        assert_eq!(dispel(st), 135, "a stale record needs the line on the known map");
+        st.kills.kills[4].when = st.borg.time.now - 1;
+        st.cave.grid_mut(20, 5).info &= !BORG_SEEN_NOW;
+        // Review of #1707 (2): an undead stands in the gap, and the Borg's
+        // own terrain pass rewrites its grid to floor. The line reads what
+        // the player remembers there instead.
+        st.kills.kills[7] = BorgKill { r_idx: undead, pos: loc { x: 20, y: 6 }, ..st.kills.kills[5] };
+        st.kills.nxt = 8;
+        crate::borg_update::mark_monster_terrain(st);
+        assert_eq!(u32::from(st.cave.grid(20, 6).feat), FEAT_FLOOR, "the Borg's guess under a monster");
+        for (seen, dmg, why) in [
+            (FEAT_NONE, 135, "unmapped grid under a monster, maybe passable rubble"),
+            (FEAT_PASS_RUBBLE, 135, "remembered passable rubble under a monster"),
+            (FEAT_OPEN, 180, "a remembered open door under a monster"),
+            (FEAT_FLOOR, 180, "remembered floor"),
+        ] {
+            st.cave.grid_mut(20, 6).seen_feat = seen as u8;
+            assert_eq!(dispel(st), dmg, "{why}");
+        }
+        // Re-review of #1707 at 28fc07f: a guessed trap mark does not clear
+        // remembered passable rubble; a trap on remembered floor stays clear.
+        st.cave.grid_mut(20, 6).trap = true;
+        for (seen, dmg, why) in [
+            (FEAT_PASS_RUBBLE, 135, "passable rubble marked as a trap"),
+            (FEAT_FLOOR, 180, "a trap on remembered floor"),
+        ] {
+            st.cave.grid_mut(20, 6).seen_feat = seen as u8;
+            assert_eq!(dispel(st), dmg, "{why}");
+        }
+        st.cave.grid_mut(20, 6).trap = false;
+        st.kills.kills[7] = BorgKill::BLANK;
+        st.kills.nxt = 7;
+        st.cave.grid_mut(20, 6).feat = FEAT_NONE as u8;
+        st.cave.grid_mut(20, 6).seen_feat = FEAT_NONE as u8;
+    }
+    let in_view = [1, 2, 3].map(|i| st.kills.kills[i].r_idx);
+    for i in 1..=3 { st.kills.kills[i].r_idx = 0; }
+    assert!(borg_calculate_attack_effectiveness(st, BF_PRAYER_DISPEL_LIFE as i32) <= 0,
+        "a living monster the engine cannot reach is worth no cast");
+    for (i, r_idx) in (1..=3).zip(in_view) { st.kills.kills[i].r_idx = r_idx; }
 
     st.kills.kills[1].observed_health = Some((3, 100));
     for y in 9..=11 {

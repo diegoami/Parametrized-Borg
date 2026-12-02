@@ -16,7 +16,8 @@ device, not charges. Based on `track-p` at `9f319641`.
     refills it by Recharging or buys a charged one.
 - `Model::discard_copies` has a new arm for detection devices. A wand, staff or
   rod that feeds `DEV_DETECT` keeps the first copy of its kind. The copies past
-  it are candidates, priced on the shared curves like any other spare. So the
+  it are candidates, priced like any other spare (their charges on the shared
+  curves, and the row's requirement tail past its one device). So the
   town planner's speed group, the arrival unload and the slowed dungeon drop
   (single and group cuts) can all shed a second Staff of Detect Evil.
 - Unit test `a_second_detection_device_is_a_spare`.

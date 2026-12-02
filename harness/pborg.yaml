@@ -443,7 +443,7 @@ borg_param_town_device_control: 5
 # detection row asks for one charged device (Detect Evil, Mapping), not
 # town_device_detect charges, and each charged copy is one device. A second copy
 # of the kind is a spare priced like any other (its charges on the shared
-# detection curves), so the town, the arrival unload and the slowed dungeon drop
+# detection curves and the row's requirement tail), so the town, the arrival unload and the slowed dungeon drop
 # can shed it; the charges are refilled by Recharging. Before, a Gnome Mage
 # (#1677) kept two Staves of Detect Evil, 3 charges each and 10 lb, at Slow (-3):
 # one alone fell short of 5 charges. The attack, escape and control rows still
@@ -452,7 +452,7 @@ borg_param_town_device_detect_devices: 1
 # town_device_rows_devices (#1694, owner: the other device rows too): the
 # attack, escape and control rows ask for one charged device each, not
 # town_device_attack/_escape/_control charges, and a copy past the first of its
-# kind is a spare priced on the shared curves. The Staff of Teleportation stays
+# kind is a spare priced like any other (shared curves, requirement tail). The Staff of Teleportation stays
 # out of group cuts and keeps its purse floor. Shipped as a fix (RULES 28), not
 # measured; 0 = the earlier play.
 borg_param_town_device_rows_devices: 1
