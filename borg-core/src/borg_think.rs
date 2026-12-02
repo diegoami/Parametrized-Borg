@@ -259,6 +259,12 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
         crate::borg_combat_heal::fixture::run(st, &case);
     }
 
+    // borg-reborn-rs (re-review of #1716): the blind heal's native fixtures.
+    #[cfg(feature = "test-combat-heal")]
+    if let Ok(case) = std::env::var("BORG_TEST_BLIND_HEAL") {
+        crate::borg_caution::blind_fixture::run(st, &case);
+    }
+
     #[cfg(feature = "test-town-loadout")]
     if let Ok(case) = std::env::var("BORG_TEST_EXPLORATION_PACK") {
         if crate::borg_spare_gear::fixture(st, &case) {

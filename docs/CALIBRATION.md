@@ -11578,8 +11578,9 @@ a world tick (`state.log`).
   `try_in_order`, because the shipped `item_use_consumables_first` would move
   the potions ahead of a device. The rod heals nothing, so at 1 it goes first
   only when the Borg outlasts the next round without a heal: the danger below
-  the HP, and while blind the observed damage (`rod_survives`, review of
-  #1716, finding 2). With 1 it also comes first in `borg_recover`'s costly
+  the HP, and while blind the observed damage once some loss is observed
+  (`rod_survives`, review of #1716, finding 2; with none yet the danger
+  stands, re-review). With 1 it also comes first in `borg_recover`'s costly
   blindness and confusion cures, which otherwise keep it last (finding 5).
   2 = after every option. CURE:BLIND, CUT,
   POISONED, STUN, CONFUSED, time:100 (object.txt). A rod charges once a

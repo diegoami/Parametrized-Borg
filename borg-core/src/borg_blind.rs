@@ -316,10 +316,15 @@ pub(crate) fn heal_level_danger(st: &BorgState, danger: i32) -> i32 {
     }
 }
 
-/// The danger a Rod of Curing is judged against (#1712): blind, the observed
-/// damage (the danger sum cannot see the attackers); otherwise the danger.
+/// The danger a Rod of Curing is judged against (#1712): blind with some
+/// damage observed, the observed damage (the danger sum cannot see the
+/// attackers); otherwise the danger. No loss in the window means the damage
+/// is unknown, not 0 (re-review of #1716: the first blind think after a reset
+/// would otherwise let the rod take a heal's place), so the danger stands, as
+/// in `heal_level_danger`.
 pub(crate) fn rod_danger(st: &BorgState, danger: i32) -> i32 {
-    if st.borg.tr(BI_ISBLIND) != 0 { observed_damage(st) } else { danger }
+    let d = observed_damage(st);
+    if st.borg.tr(BI_ISBLIND) != 0 && d > 0 { d } else { danger }
 }
 
 /// Review of #1716, finding 2: the Rod of Curing restores no HP, so where it
@@ -474,6 +479,28 @@ mod tests {
         assert!(!rod_survives(rod_danger(&st, 2000), st.borg.tr(BI_CURHP)));
         st.borg.trait_[BI_CURHP as usize] = 60;
         assert!(rod_survives(rod_danger(&st, 2000), st.borg.tr(BI_CURHP)));
+    }
+
+    /// Re-review of #1716, P1: on the first blind think after a reset (no loss
+    /// observed yet) the damage is unknown, not 0. HP 30 against a danger of
+    /// 50: the heal, not the rod. A window of zero losses is no evidence
+    /// either.
+    #[test]
+    fn a_cold_start_keeps_the_danger_for_the_rod() {
+        use crate::borg_headers::borg_trait_h::BI_MAX;
+        let mut st = BorgState::default();
+        st.borg.trait_ = vec![0; BI_MAX as usize];
+        st.borg.trait_[BI_ISBLIND as usize] = 1;
+        st.borg.trait_[BI_CURHP as usize] = 30;
+        assert!(st.borg.damage_watch.losses.is_empty());
+        assert_eq!(rod_danger(&st, 50), 50);
+        assert!(!rod_survives(rod_danger(&st, 50), st.borg.tr(BI_CURHP)));
+        st.borg.damage_watch.losses = vec![(100, 0), (110, 0)];
+        assert_eq!(rod_danger(&st, 50), 50);
+        assert!(!rod_survives(rod_danger(&st, 50), st.borg.tr(BI_CURHP)));
+        // Some damage observed: that is the danger (20 < 30: the rod).
+        st.borg.damage_watch.losses.push((120, 20));
+        assert!(rod_survives(rod_danger(&st, 50), st.borg.tr(BI_CURHP)));
     }
 
     /// Review of #1716, finding 3: a carried Potion of Healing the reserve

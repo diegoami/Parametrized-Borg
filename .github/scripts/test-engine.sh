@@ -12,6 +12,7 @@ if [[ ${1:-} == --fixtures ]]; then
     ' _ <<'FIXTURES'
 test_combat_heal.py
 test_horde_wait.py
+test_blind_heal.py
 test_town_loadout.py
 test_exploration_pack.py
 test_town_arrival_unload.py
