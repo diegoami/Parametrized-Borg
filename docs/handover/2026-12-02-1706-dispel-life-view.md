@@ -22,24 +22,45 @@ Track P bug fix. The incident packet is borg-cemetery PR #209.
 
 ## Done
 
-- `dispel_life_reaches` (borg_fight_attack.rs) also requires an
-  engine-style line on the known map (`borg_los_projectable`, which already
-  serves the LOS light and arc footprints). Unknown grids block that line.
-  Only the `attack_necromancer_spell_scoring` = 1 path changes. The parameter
-  citations moved with the file (`check-param-citations.py --fix`).
-- The `necromancer-attacks` engine test adds a living monster in
-  `BORG_VIEW` behind an unknown grid. It adds no damage beside the three in
-  view (135 stays), and on its own the cast scores no more than 0. This
-  assertion fails on the old scorer. The #1515 check still holds: three
-  living targets in view take damage from one unaimed cast, with only three
-  queued keys.
+- `dispel_life_reaches` (borg_fight_attack.rs) counts a living monster in
+  either of two cases:
+  - **Seen now:** it was observed this think on a grid the current map scan
+    sees (`map_info.in_view`, `square_isseen`, src/cave-map.c:118-139). The
+    engine's view holds such a grid, however much floor between is unmapped.
+  - **Otherwise** (detected, remembered): it needs `BORG_VIEW` and a line on
+    observed terrain (`borg_los_observed`, borg_projection.rs). Unknown grids
+    block that line, and so does floor inferred under a monster.
+- New grid marks in borg_update.rs:
+  - `BORG_SEEN_NOW`: set by the map scan, cleared on every grid before each
+    scan, because the scan covers only the panel.
+  - `BORG_FLOOR_INFERRED`: set when `mark_monster_terrain` turns a non-floor
+    grid into floor under a monster. Cleared when the screen gives the grid's
+    feature again. Such floor may be passable rubble, which holds a monster and
+    blocks `los()` (lib/gamedata/terrain.txt:346-354).
+- Only Dispel Life's `attack_necromancer_spell_scoring` = 1 path reads them.
+  The parameter citations moved with the files
+  (`check-param-citations.py --fix`), and the declared-file notes in
+  `scripts/borg-core-vendor.py` say #1706.
+- The `necromancer-attacks` engine test, on a constructed map:
+  - **Unknown grid between:** a living monster in `BORG_VIEW` behind an
+    unknown grid adds no damage (135 stays). On its own, the cast scores no
+    more than 0.
+  - **Seen now:** the same monster seen now counts across the unknown grid
+    (180). A stale record on a seen grid does not.
+  - **Inferred floor:** floor inferred from occupancy blocks (135). Observed
+    floor does not (180).
+  - **Each assertion bites:** each fails when its part of the fix is removed.
+  - **#1515 checks:** still hold. Three living targets in view take damage
+    from one unaimed cast, with only three queued keys.
+- Review of PR #1707 at `14ccdcd` (two P2 findings) is fixed here. The
+  reviewer also wrote a fix in their local checkout. The owner chose this
+  session's implementation; that copy is not used.
 
 ## Left, and for the owner
 
-- The fix is conservative. A living monster seen across a dark room the
-  Necromancer has not mapped is no longer credited, though the engine would
-  hit it. That costs some damage estimates; it does not cause a cast that
-  does nothing. Not measured (RULES 14).
+- Still conservative for monsters not seen now. A detected monster across
+  unmapped floor is not credited, though the engine may hit it. Not
+  measured (RULES 14).
 - The broader question remains: `BORG_VIEW` itself reaches past unmapped
   walls for any class in the dark, and more often for an unlit Necromancer.
   Other users of `BORG_VIEW` (danger, flow, the old `borg_launch_bolt`

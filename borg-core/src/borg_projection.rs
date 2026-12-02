@@ -90,6 +90,28 @@ pub(crate) fn borg_los_projectable(st: &BorgState, y1: i32, x1: i32, y2: i32, x2
     )
 }
 
+/// borg-reborn-rs (#1706): `borg_los_projectable` on observed terrain only.
+/// Floor `mark_monster_terrain` inferred under a monster
+/// (`BORG_FLOOR_INFERRED`) blocks too: it may be passable rubble, which
+/// holds a monster and blocks the engine's `los()`
+/// (lib/gamedata/terrain.txt:346-354).
+pub(crate) fn borg_los_observed(st: &BorgState, y1: i32, x1: i32, y2: i32, x2: i32) -> bool {
+    los_with(
+        y1,
+        x1,
+        y2,
+        x2,
+        || engine::square_in_bounds_fully(x1, y1),
+        |y, x| {
+            engine::square_in_bounds_fully(x, y) && {
+                let g = st.cave.grid(x, y);
+                g.info & crate::borg_update::BORG_FLOOR_INFERRED == 0
+                    && known_projectable(u32::from(g.feat), g.trap, engine::feat_is_shop(i32::from(g.feat)))
+            }
+        },
+    )
+}
+
 /// Whether a known grid allows a projection to pass through it.
 pub(crate) fn known_projectable(feat: u32, trap: bool, shop: bool) -> bool {
     trap || shop || [FEAT_FLOOR, FEAT_OPEN, FEAT_BROKEN, FEAT_LESS, FEAT_MORE, FEAT_LAVA].contains(&feat)

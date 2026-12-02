@@ -399,8 +399,28 @@ fn borg_forget_map(st: &mut BorgState) {
 /// monster on them), `BORG_MARK` observed grids, `BORG_OKAY` grids on the
 /// current panel. When a grid changes between blocking and not blocking
 /// motion it is removed from any flow, and the view/light are redone.
+/// borg-reborn-rs (#1706): the grid is seen on the current map scan
+/// (`map_info.in_view`, `square_isseen`, src/cave-map.c:118-139), so it is in
+/// the engine's view (`SQUARE_SEEN` implies `SQUARE_VIEW`,
+/// src/cave-view.c:become_viewable:730-760). Cleared on every grid before
+/// each scan, since the scan covers only the panel.
+pub const BORG_SEEN_NOW: u16 = 0x200;
+
+/// borg-reborn-rs (#1706): `mark_monster_terrain` made this grid floor
+/// because a monster stands on it, not because the player saw floor there.
+/// It may be passable rubble, which blocks the engine's `los()`
+/// (lib/gamedata/terrain.txt:346-354). Cleared when the screen gives the
+/// grid's feature again.
+pub const BORG_FLOOR_INFERRED: u16 = 0x400;
+
 fn borg_update_map(st: &mut BorgState) {
     st.update.monster_in_sight = false;
+    // borg-reborn-rs (#1706): no grid is seen until this scan says so.
+    for y in 0..AUTO_MAX_Y {
+        for x in 0..AUTO_MAX_X {
+            st.cave.grid_mut(x, y).info &= !BORG_SEEN_NOW;
+        }
+    }
     // Analyze the current map panel
     let mut dy = 0;
     while dy < screen_hgt() {
@@ -487,7 +507,11 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
             ag.info &= !BORG_IGNORE_MAP;
         }
         ag.info |= BORG_MARK;
+        ag.info &= !BORG_FLOOR_INFERRED;
         ag.feat = g.f_idx as u8;
+    }
+    if g.in_view {
+        ag.info |= BORG_SEEN_NOW;
     }
 
     // default store to HOME
@@ -1376,7 +1400,12 @@ fn mark_monster_terrain(st: &mut BorgState) {
         }
 
         // Make sure this grid keeps Floor grid
-        st.cave.grid_mut(kill.pos.x, kill.pos.y).feat = FEAT_FLOOR as u8;
+        let grid = st.cave.grid_mut(kill.pos.x, kill.pos.y);
+        // borg-reborn-rs (#1706): remember that this floor is only inferred
+        if u32::from(grid.feat) != FEAT_FLOOR {
+            grid.info |= BORG_FLOOR_INFERRED;
+        }
+        grid.feat = FEAT_FLOOR as u8;
     }
 }
 
