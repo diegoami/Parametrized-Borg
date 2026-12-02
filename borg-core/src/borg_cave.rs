@@ -36,6 +36,12 @@ pub struct BorgGrid {
     pub take: u8,
     pub kill: u8,
     pub xtra: u8,
+    /// borg-reborn-rs (#1706): the feature the player remembers here, as the
+    /// last map scan read it (`map_info.f_idx`, the known cave,
+    /// src/cave-map.c:100-103); `FEAT_NONE` before any. Only the scan writes
+    /// it: `feat` is also rewritten to floor under monsters (borg_flow_kill.rs,
+    /// `mark_monster_terrain`), which may hide passable rubble or an open door.
+    pub seen_feat: u8,
 }
 
 /// The map (`borg_grids`). In C, an array of `AUTO_MAX_Y` row pointers,

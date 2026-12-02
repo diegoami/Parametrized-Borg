@@ -399,8 +399,21 @@ fn borg_forget_map(st: &mut BorgState) {
 /// monster on them), `BORG_MARK` observed grids, `BORG_OKAY` grids on the
 /// current panel. When a grid changes between blocking and not blocking
 /// motion it is removed from any flow, and the view/light are redone.
+/// borg-reborn-rs (#1706): the grid is seen on the current map scan
+/// (`map_info.in_view`, `square_isseen`, src/cave-map.c:118-139), so it is in
+/// the engine's view (`SQUARE_SEEN` implies `SQUARE_VIEW`,
+/// src/cave-view.c:become_viewable:730-760). Cleared on every grid before
+/// each scan, since the scan covers only the panel.
+pub const BORG_SEEN_NOW: u16 = 0x200;
+
 fn borg_update_map(st: &mut BorgState) {
     st.update.monster_in_sight = false;
+    // borg-reborn-rs (#1706): no grid is seen until this scan says so.
+    for y in 0..AUTO_MAX_Y {
+        for x in 0..AUTO_MAX_X {
+            st.cave.grid_mut(x, y).info &= !BORG_SEEN_NOW;
+        }
+    }
     // Analyze the current map panel
     let mut dy = 0;
     while dy < screen_hgt() {
@@ -488,6 +501,11 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
         }
         ag.info |= BORG_MARK;
         ag.feat = g.f_idx as u8;
+    }
+    // borg-reborn-rs (#1706): what the player remembers, untouched by guesses
+    ag.seen_feat = g.f_idx as u8;
+    if g.in_view {
+        ag.info |= BORG_SEEN_NOW;
     }
 
     // default store to HOME
@@ -1357,7 +1375,7 @@ fn track_wanks(
     }
 }
 
-fn mark_monster_terrain(st: &mut BorgState) {
+pub(crate) fn mark_monster_terrain(st: &mut BorgState) {
     // make sure features that have monsters on them that can't passwall
     // are marked FEAT_FLOOR
     let mut i = 1;

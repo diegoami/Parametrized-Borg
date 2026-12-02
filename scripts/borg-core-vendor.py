@@ -72,7 +72,7 @@ HOOKED = {
     'src/borg_flow_kill.rs',  # #503: no breeder scary level without an easy escape; melee classes hunt breeders; named scary monsters behind a flag
     'src/borg_flow_stairs.rs',  # #557: no flight down a staircase while rising
     'src/borg_flow_misc.rs',  # #597: the twitch refuses lava
-    'src/borg_update.rs',  # #503: door-opened scare behind caution_scary_named_monsters; #929: a miss in view is not a wall; #1664: the depth for the carry price on leaving town
+    'src/borg_update.rs',  # #503: door-opened scare behind caution_scary_named_monsters; #929: a miss in view is not a wall; #1664: the depth for the carry price on leaving town; #1706: grids seen now, the remembered terrain
     'src/borg_store_sell.rs',  # #470: historical chooser sells one of each unaware kind
     'src/borg_town_packing.rs',  # #1652: extra quiver allocations at the class's percent (Packing::extra, slots_for_units)
     'src/borg_town_live.rs',  # #507: a planned purchase asks for its copies
@@ -80,11 +80,11 @@ HOOKED = {
     'src/borg_store_buy.rs',  # #507: types the purchase quantity, logs the copies bought
     'src/borg_object_log.rs',  # #507: a purchase of several copies is one log line
     'src/borg_cave_light.rs',  # #796: level-local dark-entry attempt tracking
-    'src/borg_cave.rs',  # #1119: allocate the map in standalone lighting tests
+    'src/borg_cave.rs',  # #1119: allocate the map in standalone lighting tests; #1706: seen_feat, the terrain the player remembers
     'src/borg_light.rs',  # #685: no detection spell by panel below a level; #884: radius branches, dark frontier and Light Beam read the own light radius; #1235: shortest-burning replacement torch at equal radius
     'src/borg_cave_view.rs',  # #917: passable rubble stops sight behind view_rubble_blocks_sight
     'src/borg_flow_dark.rs',  # #884: flow_dark_2 looks just outside the own light radius
-    'src/borg_projection.rs',  # #884: borg_los_light, line of sight through projectable grids only; #929: no wall guess on the Borg's grid
+    'src/borg_projection.rs',  # #884: borg_los_light, line of sight through projectable grids only; #929: no wall guess on the Borg's grid; #1706: line of sight on the remembered terrain
     'src/borg_flow.rs',  # #551: a Druid's flight step casts Fox Form first; #1361, #1464: carried_digger_skill restores the teleport readiness
     'build.rs',  # #328: receiving recorder integrity checker path
     'src/headers/option_h.rs',  # #328: receiving upstream player_options ABI
