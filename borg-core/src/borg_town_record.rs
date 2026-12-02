@@ -809,6 +809,9 @@ fn state_of(traits: &[i32], power: i64, params: &[i64; PARAMS], carried: &[(u8, 
         })
         .collect();
     st.core.cfg = crate::borg_init::BORG_SETTINGS.iter().map(|s| s.default_value).collect();
+    // The plan stores the effective knowledge weight in params. The source
+    // character's trip policy is neither recorded nor reapplied here.
+    st.core.cfg[crate::borg_headers::borg_h::BORG_TRIP_POLICY as usize] = 0;
     for (i, &p) in params.iter().enumerate() {
         st.core.cfg[BORG_TOWN_PLAN as usize + i] = p as i32;
     }

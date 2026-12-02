@@ -4161,9 +4161,9 @@ mod reserve_tests {
     }
 
     #[test]
-    fn overexertion_default_retains_todays_play() {
+    fn overexertion_ships_off() {
         use crate::params::{Param, SPECS};
-        assert_eq!(SPECS[Param::attack_reserve_spell_overexert as usize].default, 1);
+        assert_eq!(SPECS[Param::attack_reserve_spell_overexert as usize].default, 0);
     }
 }
 
@@ -7425,11 +7425,11 @@ mod floor_cure_tests {
         assert_eq!(floor_cure_choice(false, [CLW, CSW, CCW], |_| false), None);
     }
 
-    /// The flag is off when compiled, shipped on in `harness/pborg.yaml`.
+    /// The floor cure ships on.
     #[test]
-    fn the_floor_cure_is_compiled_off_and_shipped_on() {
+    fn the_floor_cure_ships_on() {
         let spec = crate::params::SPECS.iter().find(|s| s.name == "attack_kill_on_sight_floor_cure").unwrap();
-        assert_eq!((spec.default, spec.min, spec.max), (0, 0, 1));
+        assert_eq!((spec.default, spec.min, spec.max), (1, 0, 1));
         let shipped = include_str!("../../harness/pborg.yaml");
         assert!(shipped.lines().any(|l| l.trim() == "borg_param_attack_kill_on_sight_floor_cure: 1"));
     }

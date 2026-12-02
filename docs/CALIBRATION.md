@@ -2,13 +2,15 @@
 
 P1 exposes603 caution/danger/escape/recovery parameters. P2 adds167
 attack,218 defence,19 item-use and727 power values: **1734 total**.
-Defaults retain the vendored v12 policy. Input bounds support experiments;
+The original defaults retained the vendored v12 policy. Input bounds support experiments;
 no value is recommended or claimed to improve play. Each section below
 identifies its pre-extraction source and retained mechanics/interface data.
 
 
 Each section below is a snapshot: its "registry now holds N" is the count
-right after that change, so older sections show older counts.
+right after that change, so older sections show older counts. The
+compiled defaults now match the shipped PBorg profile (#1649). Earlier
+compiled and shipped value pairs describe their original revisions.
 
 ## Weapon-enchant scrolls only for a target (#1572)
 

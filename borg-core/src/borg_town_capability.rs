@@ -5546,7 +5546,7 @@ mod tests {
     #[test]
     fn book_look_ahead_counts_spells_a_few_levels_away() {
         let spec = crate::params::SPECS.iter().find(|s| s.name == "town_book_lookahead_levels").unwrap();
-        assert_eq!((spec.default, spec.min, spec.max), (0, 0, 50));
+        assert_eq!((spec.default, spec.min, spec.max), (1, 0, 50));
         // today's test: castable now only
         assert!(book_spell_counts(1, 1, 1, 1, 0));
         assert!(!book_spell_counts(1, 2, 1, 1, 0), "mana above the max SP");

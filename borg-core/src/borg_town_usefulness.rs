@@ -487,7 +487,9 @@ mod tests {
 
     #[test]
     fn weights_read_the_settings() {
-        let w = Weights::of(&cfg());
+        let mut cfg = cfg();
+        cfg[BORG_TRIP_POLICY as usize] = 0;
+        let w = Weights::of(&cfg);
         assert_eq!(Need::ALL.len(), 8);
         assert_eq!(w.get(Need::Light), 100);
         assert_eq!(w.get(Need::Food), 100);
