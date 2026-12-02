@@ -248,6 +248,12 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1693): horde_wait's group-attack fixture.
+    #[cfg(feature = "test-horde-wait")]
+    if let Ok(case) = std::env::var("BORG_TEST_HORDE_WAIT") {
+        crate::borg_caution::horde_fixture::run(st, &case);
+    }
+
     #[cfg(feature = "test-combat-heal")]
     if let Ok(case) = std::env::var("BORG_TEST_COMBAT_HEAL") {
         crate::borg_combat_heal::fixture::run(st, &case);

@@ -90,6 +90,9 @@ use crate::state::BorgState;
 pub struct ThinkDungeonState {
     /// `borg_feeling_danger`
     pub feeling_danger: i32,
+    /// borg-reborn-rs (#1701): when `feeling_danger` was announced
+    /// (`time.now`), so a feeling is believed only on its own level.
+    pub(crate) feeling_danger_time: Option<crate::borg::BorgTime>,
     /// `borg_feeling_stuff`
     pub feeling_stuff: i32,
     pub(crate) lightless: crate::borg_lightless::Recovery,
@@ -750,6 +753,10 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         start_leaving_fleeing(st, "boredom");
     }
 
+    // borg-reborn-rs (#1701): flee a level announced as dangerous
+    // (level_feeling_leave_max), before the caution picks the stairs.
+    crate::borg_level_feeling::think(st);
+
     /* am I fighting a unique or a summoner, or scaryguy? */
     let dist = if st.borg.tr(BI_MAXCLEVEL) < 15 {
         i32::from(engine::z_info().max_sight)
@@ -928,6 +935,24 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     // reads Word of Recall at danger 0 (`flow_leash_teleported_recall`).
     if crate::borg_leash::teleported_recall(st) {
         return choice!("leash_teleported_recall");
+    }
+
+    // borg-reborn-rs (#1705): the first think after a stair bounce's
+    // descent, standing on the connected up staircase, goes straight back up,
+    // at any character level ("Needing to get back on correct depth" below
+    // waits for an up staircase known and CL below 10). The pending bounce is
+    // used up by this think whatever it finds (review of #1704): a `>` that
+    // did not take leaves the Borg at the same depth, and a later ordinary
+    // descent must not climb back.
+    if let Some(from) = st.borg.mon.stair_bounce_from.take() {
+        if st.borg.tr(BI_CDEPTH) == from + 1
+            && feat_at(st, st.borg.c.x, st.borg.c.y) == FEAT_LESS
+            && !force_descend()
+        {
+            borg_note(st, "# Stair bounce: back up the connected staircase (#1705)");
+            borg_keypress(st, key(b'<'));
+            return choice!("stair_bounce_back");
+        }
     }
 
     /* Keep borg on a suitable level */

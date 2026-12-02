@@ -164,8 +164,11 @@ class CoreProfileContractTest(unittest.TestCase):
         self.assertEqual((receipt['class_index'], receipt['class_name']), (0, 'warrior'))
         # The legacy per-class name set above reaches the Warrior's effective settings.
         self.assertEqual(receipt['effective_settings']['town_phase_reserve'], 3)
-        # #1606: a shipped class value (the Warrior's Phase Door knee).
-        self.assertEqual(receipt['effective_settings']['town_staple_phase'], 10)
+        # #1606: the Warrior's shipped Phase Door knee comes from the
+        # profile and equals the compiled class default, so the receipt omits it.
+        warrior_knee = settings['town_staple_phase']['class_values']['warrior']
+        self.assertEqual((warrior_knee['value'], warrior_knee['origin']), (10, 'borg.txt'))
+        self.assertNotIn('town_staple_phase', receipt['effective_settings'])
         self.assertNotIn('attack_preference_spell_permille', receipt['effective_settings'])
         self.assertTrue((out / 'trace-core.jsonl').stat().st_size)
         self.assertEqual(record['binary_sha256'], self.binary_sha)

@@ -126,6 +126,14 @@ grape jelly | 50 | | ranged | exp-draining-touch
 radiation eye | 50 | | ranged | str-draining-gaze
 disenchanter eye | 50 | | ranged | disenchanting-gaze
 bloodshot eye | 50 | | ranged | blinding-gaze
+# The molds (#1703, owner 2026-12-02; monster.txt at c14fa18b): a brown mold
+# (DL6, SPORE:CONFUSE:1d4) killed Druid 1954553879, which was confused beside
+# it for 500 game turns. Grey and yellow molds (SPORE:HURT only) stay
+# targets.
+brown mold | 50 | | ranged | confusing-spores
+green mold | 50 | | ranged | terrifying-spores
+disenchanter mold | 50 | | ranged | disenchanting-spores
+hairy mold | 50 | | ranged | poisonous-spores
 
 # Fast and fragile: monster.txt:1133-1163 (120 speed, 9 average HP, 2x1d3).
 wild cat | 50 | | attack | fast-fragile
