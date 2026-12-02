@@ -11405,6 +11405,56 @@ No replay died. Unit tests: `light_stacks_reach_a_band_together`
 | `junk_shed_group` | 0 | 1 | flag | 0–1 | `borg_junk.rs:992` |
 | `junk_spare_books` | 0 | 1 | flag | 0–1 | `borg_junk.rs:986` |
 
+## A detection device counts as one device, not charges (#1688)
+
+The device-detection row (`DEV_DETECT`, #895) asked for `town_device_detect`
+charges (shipped 5). The #1677 Gnome Mage carried two Staves of Detect Evil, 3
+charges each: one alone fell short of 5, so the second held part of the
+requirement. `Model::discard_copies` had no arm for a device either, so neither
+the arrival unload nor the slowed dungeon drop ever saw it, and the town
+planner kept both staves (10 lb) at Slow (-3).
+
+Owner (2026-12-01, option 1): count devices, not charges.
+
+- `town_device_detect_devices`: the row asks for one charged device, and each
+  copy with a charge is one device on it, whatever its charges. The charges stay
+  on the shared detection curves (`MONSTERS`, `MAP`), and a staff below its
+  average charges is still a recharge target, so the town refills them by
+  Recharging or buys a charged one.
+- A copy of a detection device past the first of its kind is a candidate in
+  `Model::discard_copies` (keeping one), priced like any other spare: its loss is
+  its charges' worth on the shared curves and, on the row itself, the
+  requirement tail past its one device (`town_requirement_tail_percent`). The
+  arm reads the whole stack, so a pooled stack whose one copy holds no charge
+  is a candidate too: a copy leaving it takes no charge (GLM review of #1692).
+
+The attack, escape and control device rows (`town_device_attack`, `_escape`,
+`_control`) have the same shape (charges as the target, each copy supplying its
+charges, no `discard_copies` arm) and are unchanged. The owner decided only the
+detection row.
+
+Review of #1692 (P2): a device row takes what the engine's split gives a part
+of a stack (obj-util.c:distribute_charges), not `n` times one copy. One of two
+staves sharing one charge is empty and fills no requirement; a rod counts only
+when ready now, a moved part taking the charging rods first. A `DEVICE_STACK`
+marker (weight 0, recorded with the model) carries the stack's copies, usable
+charges or ready rods, and the rows that count devices; `Model::units`, the held
+totals and `discard_copies`' target check apply it. The forecast stays on the
+shared curves.
+
+Replays (canonical case: borg-cemetery
+[`studies/device-count-1688-1694`](https://github.com/diegoami/borg-cemetery/tree/8b421c104fc2d12c94c6e2eaa0796283e64fe812/studies/device-count-1688-1694), build `3e39f045`): at the shipped
+settings the #1677 Mage and the borg-cemetery#196 Priest play identical keys;
+with the three #1681 switches off, the Mage's town sells one Staff of Detect
+Evil at turn 2,716,650 and keeps the other.
+
+No replay died. Unit tests `a_second_detection_device_is_a_spare` and
+`a_device_requirement_takes_the_engine_split` (`borg_town_capability`). Shipped at 1 as a fix (RULES 28), not measured.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `town_device_detect_devices` | 0 | 1 | flag | 0–1 | `borg_town_capability.rs:6046` |
+
 ## Flee a level announced as dangerous (#1701)
 
 borg-core parsed the danger feeling the engine announces on arrival

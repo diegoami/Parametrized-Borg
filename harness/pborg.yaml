@@ -439,6 +439,16 @@ borg_param_town_device_attack: 10
 borg_param_town_device_escape: 5
 borg_param_town_device_detect: 5
 borg_param_town_device_control: 5
+# town_device_detect_devices (#1688, owner: count devices, not charges): the
+# detection row asks for one charged device (Detect Evil, Mapping), not
+# town_device_detect charges, and each charged copy is one device. A second copy
+# of the kind is a spare priced like any other (its charges on the shared
+# detection curves and the row's requirement tail), so the town, the arrival unload and the slowed dungeon drop
+# can shed it; the charges are refilled by Recharging. Before, a Gnome Mage
+# (#1677) kept two Staves of Detect Evil, 3 charges each and 10 lb, at Slow (-3):
+# one alone fell short of 5 charges. The attack, escape and control rows still
+# count charges. Shipped as a fix (RULES 28), not measured; 0 = the earlier play.
+borg_param_town_device_detect_devices: 1
 borg_param_town_device_escape_min_gold: 3000
 
 # The multi-cure bonus (#1504, owner, 2026-11-29: "increase the value of multi
