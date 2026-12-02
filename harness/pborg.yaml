@@ -1961,9 +1961,9 @@ borg_param_caution_walk_away_immobile: 1
 # know"): 1 = a monster that never moves and has a blow worse than plain
 # damage the Borg is not protected from is a walk-away monster even when the
 # list below does not name it (a brown mold killed Druid 1954553879). Shipped
-# on under RULES 28; not measured. Listed or not, a monster stops being a
-# walk-away monster once the Borg is protected from all its blows beyond
-# damage. The play before #1703 is 0 with the scary list before #1703
+# on under RULES 28; not measured. With it on, a monster, listed or not,
+# stops being a walk-away monster once the Borg is protected from all its
+# blows beyond damage; with it off a list entry is enough, as before. The play before #1703 is 0 with the scary list before #1703
 # (sha256 f35bfc49...), which has no mold.
 borg_param_caution_walk_away_unlisted: 1
 # #1147 (review of #1148): cornered next to a walk-away monster and not

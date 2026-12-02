@@ -2790,7 +2790,8 @@ pub(crate) fn walk_away_listed(st: &BorgState, r_idx: usize) -> bool {
         && walk_away_class(
             scary_ranged_entry(st, r_idx),
             race_paralyses(r_idx) && paralysis_locks(st),
-            p(Param::caution_walk_away_unlisted) != 0 && immobile_attacker(r_idx),
+            p(Param::caution_walk_away_unlisted) != 0,
+            immobile_attacker(r_idx),
             &race_blow_effects(r_idx),
             |bi| protected(st, bi),
         )
@@ -2798,20 +2799,25 @@ pub(crate) fn walk_away_listed(st: &BorgState, r_idx: usize) -> bool {
 
 /// `walk_away_listed` for a monster that never moves, with its tests given:
 /// `listed` (a `ranged` entry of the scary list), `paralyser_locks` (#1125: a
-/// paralyser and no Free Action), `unlisted` (#1703's switch on and a monster
-/// with blows), its blow `effects` and the Borg's protections `has`.
-/// borg-reborn-rs (#1703, review of #1704): a listed monster is a walk-away
-/// monster only while the Borg is not protected from all its blows that do
-/// more than damage (#852's `not_protected_from_all`, as `listed_ranged`): a
-/// brown mold, listed, is fought again with confusion resistance.
+/// paralyser and no Free Action), `on` (#1703's `caution_walk_away_unlisted`),
+/// `attacker` (a monster with blows), its blow `effects` and the Borg's
+/// protections `has`.
+/// borg-reborn-rs (#1703, reviews of #1704): with the switch on, a listed
+/// monster is a walk-away monster only while the Borg is not protected from
+/// all its blows that do more than damage (#852's `not_protected_from_all`,
+/// as `listed_ranged`): a brown mold, listed, is fought again with confusion
+/// resistance. With it off, a list entry is enough, as before #1703.
 fn walk_away_class(
     listed: bool,
     paralyser_locks: bool,
-    unlisted: bool,
+    on: bool,
+    attacker: bool,
     effects: &[&[u8]],
     has: impl Fn(u32) -> bool,
 ) -> bool {
-    (listed && not_protected_from_all(effects, &has)) || paralyser_locks || (unlisted && unlisted_walk_away(effects, &has))
+    (listed && (!on || not_protected_from_all(effects, &has)))
+        || paralyser_locks
+        || (on && attacker && unlisted_walk_away(effects, &has))
 }
 
 /// #1703: a never-moving monster's blows `effects` make it a walk-away
@@ -9876,24 +9882,30 @@ mod walk_away_tests {
             ("hairy mold", &[b"POISON"], Some(BI_RPOIS)),
             ("disenchanter mold", &[b"DISENCHANT"], None),
         ];
-        for unlisted in [true, false] {
-            for (name, blows, prot) in cases {
-                let l = listed(name);
-                assert!(walk_away_class(l, false, unlisted, blows, none), "{name}: walk away unprotected");
-                match prot {
-                    Some(t) => assert!(!walk_away_class(l, false, unlisted, blows, with(t)), "{name}: protected, fought (unlisted {unlisted})"),
-                    None => assert!(walk_away_class(l, false, unlisted, blows, |_| true), "{name}: no protection exists"),
+        for (name, blows, prot) in cases {
+            let l = listed(name);
+            assert!(walk_away_class(l, false, true, true, blows, none), "{name}: walk away unprotected");
+            assert!(walk_away_class(l, false, false, true, blows, none), "{name}: listed, switch off");
+            match prot {
+                Some(t) => {
+                    assert!(!walk_away_class(l, false, true, true, blows, with(t)), "{name}: protected, fought");
+                    assert!(walk_away_class(l, false, false, true, blows, with(t)), "{name}: switch off, the list alone decides");
                 }
+                None => assert!(walk_away_class(l, false, true, true, blows, |_| true), "{name}: no protection exists"),
             }
         }
-        // The list without the four molds (the play before #1703) and the
-        // switch off: the brown mold is no walk-away monster.
-        assert!(!walk_away_class(false, false, false, &[b"CONFUSE"], none));
-        // A listed patch is fought with confusion resistance too (#852).
+        // The list before #1703 (no mold) and the switch off: the brown mold
+        // is no walk-away monster.
+        assert!(!walk_away_class(false, false, false, true, &[b"CONFUSE"], none));
+        // A listed patch with confusion resistance: fought with the switch
+        // on (#852), still walked away from with it off (the play before #1703).
         assert!(listed("grey mushroom patch"));
-        assert!(!walk_away_class(true, false, true, &[b"CONFUSE"], with(BI_RCONF)));
+        assert!(!walk_away_class(true, false, true, true, &[b"CONFUSE"], with(BI_RCONF)));
+        assert!(walk_away_class(true, false, false, true, &[b"CONFUSE"], with(BI_RCONF)));
+        // Unlisted, the switch on, but no blows: not a walk-away monster.
+        assert!(!walk_away_class(false, false, true, false, &[b"CONFUSE"], none));
         // A paralyser without Free Action stays a walk-away monster whatever the list says.
-        assert!(walk_away_class(false, true, false, &[b"PARALYZE"], none));
+        assert!(walk_away_class(false, true, false, false, &[b"PARALYZE"], none));
     }
 
     /// #1703: the never-moving monsters the list does not name, by their

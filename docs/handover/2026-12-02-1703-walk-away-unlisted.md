@@ -20,15 +20,13 @@ borg-zoo run 46866994157; owner, 2026-12-02; RULES 28).
   resists confusion. The earlier play is `0` in
   `harness/pborg-legacy-defaults.yaml` together with the scary list before
   #1703 (sha256 `f35bfc49...`): the four mold entries stay active at `0`.
-- Review of #1704 (finding P2): a list entry used to make a walk-away
-  monster whatever the Borg's protections. Now `walk_away_class` checks
-  #852's `not_protected_from_all` for list entries too, so a brown mold is
-  fought again with confusion resistance. This also applies to the entries
-  that were there before (a grey mushroom patch with rConf is fought).
-  `shipped_list_molds_and_protection` tests it with the shipped list.
-- `harness/worlds/allmolds-x8.txt`: a world where all nine molds are favoured
-  8x, for the zoo (RULES 20/21). `molds-x8` (#1022) favours the grey mold
-  alone.
+- Reviews of #1704 (P2): a list entry used to make a walk-away monster
+  whatever the Borg's protections. Now, with `caution_walk_away_unlisted`
+  on, `walk_away_class` checks #852's `not_protected_from_all` for list
+  entries too, so a brown mold is fought again with confusion resistance,
+  and so is a listed grey mushroom patch. With it off, a list entry is
+  enough, as before #1703. `shipped_list_molds_and_protection` tests both
+  with the shipped list.
 
 ## Found
 
