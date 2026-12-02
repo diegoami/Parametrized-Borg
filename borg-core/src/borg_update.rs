@@ -406,13 +406,6 @@ fn borg_forget_map(st: &mut BorgState) {
 /// each scan, since the scan covers only the panel.
 pub const BORG_SEEN_NOW: u16 = 0x200;
 
-/// borg-reborn-rs (#1706): `mark_monster_terrain` made this grid floor
-/// because a monster stands on it, not because the player saw floor there.
-/// It may be passable rubble, which blocks the engine's `los()`
-/// (lib/gamedata/terrain.txt:346-354). Cleared when the screen gives the
-/// grid's feature again.
-pub const BORG_FLOOR_INFERRED: u16 = 0x400;
-
 fn borg_update_map(st: &mut BorgState) {
     st.update.monster_in_sight = false;
     // borg-reborn-rs (#1706): no grid is seen until this scan says so.
@@ -507,9 +500,10 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
             ag.info &= !BORG_IGNORE_MAP;
         }
         ag.info |= BORG_MARK;
-        ag.info &= !BORG_FLOOR_INFERRED;
         ag.feat = g.f_idx as u8;
     }
+    // borg-reborn-rs (#1706): what the player remembers, untouched by guesses
+    ag.seen_feat = g.f_idx as u8;
     if g.in_view {
         ag.info |= BORG_SEEN_NOW;
     }
@@ -1381,7 +1375,7 @@ fn track_wanks(
     }
 }
 
-fn mark_monster_terrain(st: &mut BorgState) {
+pub(crate) fn mark_monster_terrain(st: &mut BorgState) {
     // make sure features that have monsters on them that can't passwall
     // are marked FEAT_FLOOR
     let mut i = 1;
@@ -1400,12 +1394,7 @@ fn mark_monster_terrain(st: &mut BorgState) {
         }
 
         // Make sure this grid keeps Floor grid
-        let grid = st.cave.grid_mut(kill.pos.x, kill.pos.y);
-        // borg-reborn-rs (#1706): remember that this floor is only inferred
-        if u32::from(grid.feat) != FEAT_FLOOR {
-            grid.info |= BORG_FLOOR_INFERRED;
-        }
-        grid.feat = FEAT_FLOOR as u8;
+        st.cave.grid_mut(kill.pos.x, kill.pos.y).feat = FEAT_FLOOR as u8;
     }
 }
 

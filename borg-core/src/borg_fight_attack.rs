@@ -8029,12 +8029,14 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
         for x in 5..=40 {
             let grid = st.cave.grid_mut(x, y);
             grid.feat = FEAT_FLOOR as u8;
+            grid.seen_feat = FEAT_FLOOR as u8;
             grid.info = BORG_OKAY | BORG_VIEW;
         }
     }
     // Two aligned living targets, one to the side and one behind a wall.
     // Of the two undead to the west, the nearer is adjacent to the caster.
     st.cave.grid_mut(20, 6).feat = FEAT_PERM as u8;
+    st.cave.grid_mut(20, 6).seen_feat = FEAT_PERM as u8;
     st.cave.grid_mut(20, 5).info &= !BORG_VIEW;
     let race = |name: &[u8]| (1..engine::r_max() - 1)
         .find(|&i| engine::race_name(i) == name).unwrap() as u16;
@@ -8093,11 +8095,12 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
     // is unknown, as an unmapped door is to a Necromancer. The engine's view
     // stops there, so it adds nothing, and alone it gives the cast no utility.
     st.cave.grid_mut(20, 6).feat = FEAT_NONE as u8;
+    st.cave.grid_mut(20, 6).seen_feat = FEAT_NONE as u8;
     st.cave.grid_mut(20, 5).info |= BORG_VIEW;
     assert!(borg_calculate_attack_effectiveness(st, BF_PRAYER_DISPEL_LIFE as i32) > 0);
     assert_eq!(st.fight_attack.dmg_best, 135, "no damage behind an unknown grid");
     {
-        use crate::borg_update::{BORG_FLOOR_INFERRED, BORG_SEEN_NOW};
+        use crate::borg_update::BORG_SEEN_NOW;
         let dispel = |st: &mut BorgState| {
             assert!(borg_calculate_attack_effectiveness(st, BF_PRAYER_DISPEL_LIFE as i32) > 0);
             st.fight_attack.dmg_best
@@ -8111,14 +8114,26 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
         assert_eq!(dispel(st), 135, "a stale record needs the line on the known map");
         st.kills.kills[4].when = st.borg.time.now - 1;
         st.cave.grid_mut(20, 5).info &= !BORG_SEEN_NOW;
-        // Review of #1707 (2): floor inferred under a monster may be passable
-        // rubble, which blocks the engine's los(). Observed floor does not.
-        st.cave.grid_mut(20, 6).feat = FEAT_FLOOR as u8;
-        st.cave.grid_mut(20, 6).info |= BORG_FLOOR_INFERRED;
-        assert_eq!(dispel(st), 135, "no line through floor inferred from occupancy");
-        st.cave.grid_mut(20, 6).info &= !BORG_FLOOR_INFERRED;
-        assert_eq!(dispel(st), 180, "a line through observed floor");
+        // Review of #1707 (2): an undead stands in the gap, and the Borg's
+        // own terrain pass rewrites its grid to floor. The line reads what
+        // the player remembers there instead.
+        st.kills.kills[7] = BorgKill { r_idx: undead, pos: loc { x: 20, y: 6 }, ..st.kills.kills[5] };
+        st.kills.nxt = 8;
+        crate::borg_update::mark_monster_terrain(st);
+        assert_eq!(u32::from(st.cave.grid(20, 6).feat), FEAT_FLOOR, "the Borg's guess under a monster");
+        for (seen, dmg, why) in [
+            (FEAT_NONE, 135, "unmapped grid under a monster, maybe passable rubble"),
+            (FEAT_PASS_RUBBLE, 135, "remembered passable rubble under a monster"),
+            (FEAT_OPEN, 180, "a remembered open door under a monster"),
+            (FEAT_FLOOR, 180, "remembered floor"),
+        ] {
+            st.cave.grid_mut(20, 6).seen_feat = seen as u8;
+            assert_eq!(dispel(st), dmg, "{why}");
+        }
+        st.kills.kills[7] = BorgKill::BLANK;
+        st.kills.nxt = 7;
         st.cave.grid_mut(20, 6).feat = FEAT_NONE as u8;
+        st.cave.grid_mut(20, 6).seen_feat = FEAT_NONE as u8;
     }
     let in_view = [1, 2, 3].map(|i| st.kills.kills[i].r_idx);
     for i in 1..=3 { st.kills.kills[i].r_idx = 0; }

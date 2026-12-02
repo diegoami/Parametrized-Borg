@@ -28,15 +28,19 @@ Track P bug fix. The incident packet is borg-cemetery PR #209.
     sees (`map_info.in_view`, `square_isseen`, src/cave-map.c:118-139). The
     engine's view holds such a grid, however much floor between is unmapped.
   - **Otherwise** (detected, remembered): it needs `BORG_VIEW` and a line on
-    observed terrain (`borg_los_observed`, borg_projection.rs). Unknown grids
-    block that line, and so does floor inferred under a monster.
-- New grid marks in borg_update.rs:
-  - `BORG_SEEN_NOW`: set by the map scan, cleared on every grid before each
-    scan, because the scan covers only the panel.
-  - `BORG_FLOOR_INFERRED`: set when `mark_monster_terrain` turns a non-floor
-    grid into floor under a monster. Cleared when the screen gives the grid's
-    feature again. Such floor may be passable rubble, which holds a monster and
-    blocks `los()` (lib/gamedata/terrain.txt:346-354).
+    the terrain the player remembers (`borg_los_observed`,
+    borg_projection.rs). Unmapped grids and passable rubble block that line;
+    a remembered open door does not.
+- What the scorer reads, all written only by the map scan (borg_update.rs):
+  - `BORG_SEEN_NOW` (info bit): set by the scan, and cleared on every grid
+    before each scan, because the scan covers only the panel.
+  - `seen_feat` (new `BorgGrid` field, borg_cave.rs): the player's known
+    feature (`map_info.f_idx`, src/cave-map.c:100-103). The shared `feat` is
+    rewritten to floor under monsters by monster tracking
+    (borg_flow_kill.rs:453-459) and by `mark_monster_terrain`. That rewrite
+    hid passable rubble (re-review finding 1) and turned a known open door
+    into a guess (re-review finding 2). An inferred-floor flag tied to one
+    writer, as in `aea6acf5`, cannot catch every writer.
 - Only Dispel Life's `attack_necromancer_spell_scoring` = 1 path reads them.
   The parameter citations moved with the files
   (`check-param-citations.py --fix`), and the declared-file notes in
@@ -47,12 +51,16 @@ Track P bug fix. The incident packet is borg-cemetery PR #209.
     more than 0.
   - **Seen now:** the same monster seen now counts across the unknown grid
     (180). A stale record on a seen grid does not.
-  - **Inferred floor:** floor inferred from occupancy blocks (135). Observed
-    floor does not (180).
+  - **Monster in the gap:** an undead stands in the gap and the real
+    `mark_monster_terrain` rewrites its grid to floor. The line still follows
+    what the player remembers there: unmapped or passable rubble blocks
+    (135), an open door or floor does not (180). The unmapped case fails when
+    the line reads `feat`.
   - **Each assertion bites:** each fails when its part of the fix is removed.
   - **#1515 checks:** still hold. Three living targets in view take damage
     from one unaimed cast, with only three queued keys.
-- Review of PR #1707 at `14ccdcd` (two P2 findings) is fixed here. The
+- Review of PR #1707 at `14ccdcd` (two P2 findings) and the re-review at
+  `f23d572` (both still open) are fixed here. The
   reviewer also wrote a fix in their local checkout. The owner chose this
   session's implementation; that copy is not used.
 
