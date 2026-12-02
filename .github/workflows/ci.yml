@@ -63,6 +63,9 @@ jobs:
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+      # One GCC and one Rust: the container's are the pinned ones, and
+      # ci/Dockerfile and rust-toolchain.toml agree (ci/README.md).
+      - run: ci/check-toolchain.sh --tools
       - uses: ./.github/actions/cemetery-tools
       # borg-core is borg-rs vendored at its pin (#207): kept in borg-rs's
       # own formatting, and tested as borg-rs tests it (release: the unit
@@ -187,6 +190,7 @@ jobs:
                   if case.is_dir() and (case / 'record.json').is_file():
                       (known / case.name).symlink_to(case.resolve(), target_is_directory=True)
           PYREGISTRY
+      - run: ci/check-toolchain.sh --tools
       - run: BORG_IMPL=rust harness/build.sh
       - run: harness/identity.sh binary-impl build/rust/game/angband | grep -qx rust
       # Track P (#219): exercise the vendored core's real initialization,

@@ -2,24 +2,27 @@
 # this image, and `ci/run.sh` runs any command in it locally, so a CI
 # result reproduces with one command on any x86-64 machine with Docker.
 #
-# Everything is pinned, at the latest release of each when pinned
-# (2026-12-02): the base image by digest, the Ubuntu packages by an
-# archive snapshot (snapshot.ubuntu.com), the compiler by its major
-# version, Rust and bindgen by exact version. Changing a pin changes the
-# image's tag (the hash of this file) and is checked by CI like any other
-# change; a new compiler can play other games (harness/README.md, #855),
-# which the smoke references catch.
+# One toolchain everywhere: the GCC and Rust the zoo's games are built
+# with (borg-zoo, Ubuntu 24.04 runners, Rust 1.100.0), which are also the
+# release's (release.yml, job linux). ci/check-toolchain.sh fails a job
+# whose compilers are not these. Everything is pinned: the base image by
+# digest, the Ubuntu packages by an archive snapshot (snapshot.ubuntu.com),
+# GCC by its exact package version, Rust and bindgen by exact version.
+# Changing a pin changes the image's tag (the hash of this file).
 
-# Ubuntu 26.10, the latest release.
-ARG UBUNTU_IMAGE=docker.io/library/ubuntu:26.10@sha256:29ac5e68db830ab61b7d77c1ffdb78c73f0631de88a5d77bf4399868f64f38dd
+# Ubuntu 24.04, as the zoo's and the release's runners.
+ARG UBUNTU_IMAGE=docker.io/library/ubuntu:24.04@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2
 FROM ${UBUNTU_IMAGE}
 
 # The package lists as they were at this instant, whenever the image is built.
 ARG APT_SNAPSHOT=20261201T000000Z
-# GCC 16 (16.2.0 at the snapshot), the latest GCC release; cc, gcc, g++ and cpp are it.
-ARG GCC_VERSION=16
-# The latest stable Rust, through the latest rustup.
-ARG RUST_VERSION=1.100.1
+# GCC 13.3.0, the exact package the zoo's runners build with (the zoo's
+# fullgame-watch skill: "gcc-13 13.3.0-6ubuntu2~24.04.1"); cc, gcc, g++
+# and cpp are it.
+ARG GCC_MAJOR=13
+ARG GCC_PACKAGE_VERSION=13.3.0-6ubuntu2~24.04.1
+# Rust: the same as rust-toolchain.toml (ci/check-toolchain.sh checks it).
+ARG RUST_VERSION=1.100.0
 ARG RUSTUP_VERSION=1.29.3
 # The bindgen CI's bindings check uses (engine/bindings/generate.sh).
 ARG BINDGEN_VERSION=0.73.2
@@ -38,11 +41,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # git, curl, xz, bc, gawk as on the runner image, ...).
 RUN apt-get update -qq --snapshot "${APT_SNAPSHOT}" \
  && apt-get install -y -qq --no-install-recommends --snapshot "${APT_SNAPSHOT}" \
-      gcc-${GCC_VERSION} g++-${GCC_VERSION} cpp-${GCC_VERSION} libc6-dev binutils make cmake pkg-config \
+      "gcc-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "g++-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "cpp-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" libc6-dev binutils make cmake pkg-config \
       libx11-dev libssl-dev libncurses-dev \
       libclang-dev clang mingw-w64-x86-64-dev \
       python3 git curl ca-certificates xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux bc gawk \
- && for t in gcc g++ cpp; do ln -sf "/usr/bin/$t-${GCC_VERSION}" "/usr/local/bin/$t"; done \
+ && for t in gcc g++ cpp; do ln -sf "/usr/bin/$t-${GCC_MAJOR}" "/usr/local/bin/$t"; done \
  && ln -sf /usr/local/bin/gcc /usr/local/bin/cc \
  && ln -sf /usr/local/bin/g++ /usr/local/bin/c++ \
  && ! dpkg-query -W -f='${Status}' gcc 2>/dev/null | grep -q 'ok installed' \

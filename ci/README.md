@@ -3,27 +3,45 @@
 *The CI container: one image, pinned, that every Linux job of
 `.github/workflows/ci.yml` runs in and that runs locally with one command.*
 
-## What it holds
+## One GCC, one Rust
+
+CI, the release and the zoo build with the same compilers:
+
+| What | Version | Where it is pinned |
+| --- | --- | --- |
+| GCC (`cc`, `gcc`, `g++`, `cpp`) | 13.3.0, package `13.3.0-6ubuntu2~24.04.1` | `GCC_PACKAGE_VERSION` in `ci/Dockerfile`: the exact package the zoo's Ubuntu 24.04 runners have, and the release's (`release.yml`, job `linux`) |
+| Rust (`rustc`, `cargo`, `rustfmt`, `clippy`) | 1.100.0 | `rust-toolchain.toml`, which rustup follows for every build in this repository (CI, the release, the zoo's runners, a local machine), and `RUST_VERSION` in `ci/Dockerfile` |
+
+`ci/check-toolchain.sh` fails when `ci/Dockerfile` and
+`rust-toolchain.toml` disagree; with `--tools` also when the `cc` and
+`rustc` on PATH are not these. CI runs it in the container (jobs `rust`
+and `engine`) and the release on its runner, so a runner image that moves
+its GCC stops the release instead of shipping other games.
+
+**The compiler decides the game** (harness/README.md, #855): the engine
+draws random numbers inside function arguments, and GCC on x86-64
+evaluates them right to left. GCC 16.2 with Rust 1.100.1 on Ubuntu 26.10
+was checked to play the same games as every reference (2026-12-02), so
+other versions are not known to play differently; but the zoo's games are
+pinned to this GCC, and one toolchain leaves nothing to check.
+
+## The rest of the image
 
 | What | Version | Pinned by |
 | --- | --- | --- |
-| Ubuntu | 26.10, the latest release | the base image's digest |
-| Ubuntu packages (cmake, X11, OpenSSL, libclang and clang 22, MinGW-w64 headers, python3, git, ...) | as in the archive on 2026-12-01 | `APT_SNAPSHOT` (snapshot.ubuntu.com) |
-| GCC (`cc`, `gcc`, `g++`, `cpp`) | 16.2.0, the latest release | `GCC_VERSION` and the snapshot; the distribution's default `gcc` package is not installed; `clang` is there only for bindgen, and `harness/build.sh` refuses it (#855) |
-| Rust (`rustc`, `cargo`, `rustfmt`, `clippy`) | 1.100.1, the latest stable | `RUST_VERSION`, through rustup `RUSTUP_VERSION` (checksum checked) |
+| Ubuntu | 24.04, as the zoo's and the release's runners | the base image's digest |
+| Ubuntu packages (cmake, X11, OpenSSL, libclang and clang 18, MinGW-w64 headers, python3, git, bc, gawk, ...) | as in the archive on 2026-12-01 | `APT_SNAPSHOT` (snapshot.ubuntu.com) |
+| rustup | 1.29.3 | `RUSTUP_VERSION` (checksum checked) |
 | bindgen | 0.73.2 | `BINDGEN_VERSION` (the version the bindings are generated with) |
 
-The image prints them, and every CI run logs them (job `image`):
+The distribution's default `gcc` package is not installed; `clang` is
+there only because bindgen needs it to find clang's own headers, and
+`harness/build.sh` refuses it as the game's compiler (#855). The image
+prints its tools, and every CI run logs them (job `image`):
 
 ```sh
 ci/run.sh cat /etc/borg-ci-toolchain
 ```
-
-**The compiler decides the game** (harness/README.md, #855): GCC on
-x86-64 evaluates call arguments right to left, as the references and the
-zoo's games assume, whatever its version. A change of compiler or Rust
-version is still checked like any change of play: CI's smoke diffs against
-`harness/reference/` fail if the games differ.
 
 ## Reproducing CI locally
 
@@ -56,24 +74,31 @@ changed `ci/Dockerfile`), it builds and pushes it. Jobs `rust`, `engine` and
 
 ## Moving a pin
 
-Edit the `ARG` (or the digest) in `ci/Dockerfile`, with the date in its
-comment; the tag changes with the file. Latest versions:
+GCC and Rust move together with the zoo, never on their own: a new GCC or
+Rust here and not on the zoo's runners (or the reverse) builds other
+binaries than the ones the zoo measures. Rust: `rust-toolchain.toml` and
+`RUST_VERSION`, in one PR. GCC: `GCC_PACKAGE_VERSION` (and `GCC_MAJOR`),
+with the snapshot that has it. The other pins: edit the `ARG` (or the
+digest) in `ci/Dockerfile`; the tag changes with the file. Where to find
+the versions:
 
-- the Ubuntu image digest: `docker pull ubuntu:<release>` and
-  `docker inspect --format '{{json .RepoDigests}}' ubuntu:<release>`;
+- the Ubuntu image digest: `docker pull ubuntu:24.04` and
+  `docker inspect --format '{{json .RepoDigests}}' ubuntu:24.04`;
 - the snapshot: any `YYYYMMDDTHHMMSSZ` instant
-  (`apt-get update --snapshot <it>`);
+  (`apt-get update --snapshot <it>`, then `apt-cache policy gcc-13`);
 - Rust: `curl -s https://static.rust-lang.org/dist/channel-rust-stable.toml | grep -A1 '^\[pkg.rustc\]'`;
 - rustup: `curl -s https://static.rust-lang.org/rustup/release-stable.toml`.
 
-The PR runs the full CI in the new image. If the smoke references differ,
-the new toolchain plays other games: say so in the PR and keep the old pin
+The PR runs the full CI in the new image. If the references differ, the
+new toolchain plays other games: say so in the PR and keep the old pin
 unless the owner decides to re-record (AGENTS.md, *Which core a run plays*).
 
 ## Not in this image
 
-- `release.yml` keeps the runner's Ubuntu 24.04: its Linux package must
-  run on Ubuntu 24.04 (job `linux-clean`), and a binary built against
-  26.10's glibc would not.
+- `release.yml` builds on its runner (Ubuntu 24.04, as the image), checked
+  by `ci/check-toolchain.sh --tools`; its macOS (clang) and Windows (MSYS2
+  GCC and Rust) packages use their platforms' compilers by design
+  (docs/RELEASING.md).
 - `pr-base.yml` runs only a Python script on the runner.
-- borg-zoo builds with its own runners' compiler (docs/ZOO-INTERFACE.md).
+- borg-zoo builds on its own Ubuntu 24.04 runners, with this GCC; when it
+  builds this repository, rustup follows `rust-toolchain.toml`.
