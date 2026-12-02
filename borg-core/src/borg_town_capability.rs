@@ -2112,9 +2112,14 @@ impl Model {
             // borg-reborn-rs (#1688, owner: count devices, not charges; with
             // `town_device_detect_devices`): the copies of a detection device
             // past the first of its kind are spares, priced like any other
-            // (their charges' worth on the shared detection curves); the
-            // first copy is the requirement, its charges the town's to refill.
-            TV_STAFF | TV_WAND | TV_ROD if detect_devices() && supply(DEV_DETECT) > 0 => (count_kind(), 1, 1),
+            // (their charges' worth on the shared detection curves, and the
+            // row's requirement tail past its one device); the first copy is
+            // the requirement, its charges the town's to refill. Read on the
+            // whole stack (GLM review of #1692, P3-1): a pooled stack whose one
+            // copy holds no charge still feeds the row, and a copy leaving it
+            // takes none (`stack_units`, checked by the target check below).
+            TV_STAFF | TV_WAND | TV_ROD if detect_devices()
+                && self.units(PACK, slot as i64, i64::from(item.iqty)).iter().any(|&(cap, n)| cap == DEV_DETECT && n > 0) => (count_kind(), 1, 1),
             // borg-reborn-rs (#1681, `junk_spare_books`): the copies of a
             // spellbook past its requirement row's target (one per book: the
             // class book the Borg reads). A spare is worth a requirement tail,
@@ -3832,7 +3837,7 @@ mod tests {
 
     /// Review of #1692 (P2): the requirement takes what the engine's split gives.
     /// Two Staves of Detect Evil at the Home share one charge: withdrawing one
-    /// moves `1 * 1 / 2 = 0` charges (obj-util.c:distribute_charges), so it fills
+    /// moves `1 * 1 / 2 = 0` charges (obj-util.c:distribute_charges:960-1014), so it fills
     /// no device requirement, where both do. A fully cooling Rod of Treasure
     /// Location fills none now, though its forecast stays on the shared curve; a
     /// rod stack's part takes the cooling ones first. Removal from the pack follows
@@ -6053,7 +6058,7 @@ fn device_stack(copies: i64, usable: i64, rod: bool, rows: &[usize]) -> i64 {
 }
 
 /// The rods of a stack of `copies` charging with `timeout` left, as the engine
-/// counts them (obj-util.c:number_charging, at `c14fa18b`): one per started
+/// counts them (obj-util.c:number_charging:1020-1039, at `c14fa18b`): one per started
 /// `cooldown`, at most the stack.
 fn charging_rods(copies: i64, timeout: i64, cooldown: i64) -> i64 {
     if cooldown <= 0 || timeout <= 0 { return 0; }
@@ -6061,7 +6066,7 @@ fn charging_rods(copies: i64, timeout: i64, cooldown: i64) -> i64 {
 }
 
 /// The charged devices `count` copies of a `DEVICE_STACK` stack hold as the
-/// engine splits it (obj-util.c:distribute_charges, at `c14fa18b`): a part of a
+/// engine splits it (obj-util.c:distribute_charges:960-1014, at `c14fa18b`): a part of a
 /// wand or staff stack takes `charges * count / copies` charges, and a device is
 /// charged with one of them; a part of a rod stack takes the charging time first,
 /// so its ready rods are those past the stack's charging ones.

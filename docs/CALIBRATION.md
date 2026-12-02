@@ -11423,7 +11423,10 @@ Owner (2026-12-01, option 1): count devices, not charges.
   Recharging or buys a charged one.
 - A copy of a detection device past the first of its kind is a candidate in
   `Model::discard_copies` (keeping one), priced like any other spare: its loss is
-  its charges' worth on the shared curves.
+  its charges' worth on the shared curves and, on the row itself, the
+  requirement tail past its one device (`town_requirement_tail_percent`). The
+  arm reads the whole stack, so a pooled stack whose one copy holds no charge
+  is a candidate too: a copy leaving it takes no charge (GLM review of #1692).
 
 The attack, escape and control device rows (`town_device_attack`, `_escape`,
 `_control`) have the same shape (charges as the target, each copy supplying its
