@@ -8365,6 +8365,31 @@ It does not read Recall: that is `flow_leash_teleported_recall`.
 |---|---:|---|---|---|
 | `explore_stair_exit_stranded` | 0 | flag | 0–1 | `borg_leash.rs:206` |
 
+### No up staircase known (#1711)
+
+The owner (2026-12-02), after two Track P DL1 deaths of borg-zoo run
+46960055294, both far from any staircase on a level where no up staircase
+was known: "When no upstair ladder is known on the level, remove all kind
+of leash and switch to standard movement (no breadth first or mixed)".
+
+At `explore_unleash_no_upstair = 1` (compiled 1, **shipped 1**, RULES 28;
+not measured) the Borg is also *stranded*, in the dungeon, while no up
+staircase is known on the level (`st.stairs.less` is empty), with the
+consequences above. A known down staircase is no anchor (the #1705 stair
+bounce still uses it to leave); on DL1 the town's up staircase counts like
+any other. Once an up staircase is known the leashes and the stair-anchored
+exploration apply again, unless `explore_stair_exit_stranded` still holds.
+With connected stairs a descent creates an up staircase underfoot
+(`cmd-cave.c:137`, `gen-util.c:433`), so a level reached going down starts
+leashed as before; this applies on levels reached going up (the arrival is a
+down staircase, as after a #1705 bounce), by a trap door, by Recall or
+without connected stairs, until an up staircase is seen. At 0 the play is as
+before #1711.
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `explore_unleash_no_upstair` | 1 | flag | 0–1 | `borg_leash.rs:213` |
+
 ## More food and light while breadth-first exploration applies (#1110)
 
 The owner (2026-11-23), after #1085 shipped breadth-first exploration on: "I

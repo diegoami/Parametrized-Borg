@@ -816,23 +816,24 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         st.leash.returning = false;
     }
     // borg-reborn-rs (`explore_stair_exit_stranded`): when the Borg is
-    // teleported or loses its way to the up staircases, a committed
-    // stair-anchored exploration flow is dropped, so exploration plans again
+    // teleported, loses its way to the up staircases, or knows none
+    // (`explore_unleash_no_upstair`, #1711), a committed stair-anchored
+    // exploration flow is dropped, so exploration plans again
     // (C's methods), and a walk back this leash started ends
     // (`return_leash_with` is off then). `returning` marks the leash's own
     // return in either stair mode; the depth correction's climb stays.
     if crate::borg_leash::stranding_began(st) {
         if i32::from(st.borg.goal.type_0) == GOAL_DARK {
-            borg_note(st, "# Stranded (teleported, or no route to an up staircase): exploring on afresh.");
+            borg_note(st, "# Stranded (teleported, or no known up staircase reachable): exploring on afresh.");
             st.borg.goal.type_0 = 0;
         }
         // Stair scum's committed walk back or departure, from the old safe area.
         if crate::borg_stair_scum::stranded_cancel(st) {
-            borg_note(st, "# Stranded (teleported, or no route to an up staircase): no stair scum departure.");
+            borg_note(st, "# Stranded (teleported, or no known up staircase reachable): no stair scum departure.");
         }
     }
     if st.leash.returning && st.borg.goal.less && crate::borg_leash::stranded(st) {
-        borg_note(st, "# Leash off (teleported, or no route to an up staircase): no return to the stairs.");
+        borg_note(st, "# Leash off (teleported, or no known up staircase reachable): no return to the stairs.");
         st.borg.goal.less = false;
         st.borg.goal.type_0 = 0;
         st.leash.return_any = false;

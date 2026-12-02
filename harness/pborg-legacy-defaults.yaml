@@ -103,6 +103,7 @@ borg_param_explore_mix_step: 2
 borg_param_explore_mix_step_dp: 0
 borg_param_explore_mixed: 0
 borg_param_explore_stair_exit_stranded: 0
+borg_param_explore_unleash_no_upstair: 0
 borg_param_explore_stepable_goals: 0
 borg_param_fast_fragile_count_dot: 0
 borg_param_fast_fragile_escape_quantile: 0
