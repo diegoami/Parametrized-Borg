@@ -53,6 +53,16 @@ device, not charges. Based on `track-p` at `9f319641`.
 - Test `a_device_requirement_takes_the_engine_split`. The replays at `3e39f045`
   play as before the fix.
 
+## Review of #1692 (GLM, at `0b7ffde8`)
+
+P3 findings only, all addressed: the spare arm reads the whole stack, so a
+pooled stack whose one copy holds no charge is a candidate (a copy leaving it
+takes none); the wording says a spare is also worth the row's requirement tail
+(`town_requirement_tail_percent`), not only its charges on the shared curves;
+the engine citations give their lines (obj-util.c:960-1014, 1020-1039); the PR
+body describes the head; the merge of `track-p` carries a citation refresh
+(citation numbers only).
+
 ## Left, and for the owner
 
 - Not measured (RULES 14). The zoo's carry measurement (#1666) could run with it.
