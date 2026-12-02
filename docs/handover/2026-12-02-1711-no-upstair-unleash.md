@@ -54,6 +54,15 @@ P8, as a fix of the two Track P DL1 deaths of borg-zoo run 46960055294
   cave spider at turn 2,596 (it was alive at the 6,001 cap). One game,
   re-recorded in this PR.
 
+- Two engine tests broke on CI and are fixed here:
+  `test_attack_wares` (wand aimed and its menu answered) and `test_idle_use`
+  (combat before idle use). Both start on a synthetic level with no
+  staircase known, so the rule acted at once and the Borg explored away
+  (the wand test ran out of its 60 keys before the wand result was printed).
+  They test ware and idle use, not exploration, so both now pin
+  `explore_stair_exit_stranded: 0`, the pre-#1711 play for such a start.
+  All 37 plain engine modules pass locally.
+
 ## Left, and for the owner
 
 - Not measured (RULES 14). Zoo requests, `9c0a3865` against `ea2e855d` at
