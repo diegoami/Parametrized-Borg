@@ -44,8 +44,13 @@ pub struct DamageWatch {
     pub depth: i32,
     /// Its HP.
     pub hp: i32,
-    /// What the heals used since restore (engine HEAL_HP, capped).
+    /// What the potions drunk since restore (engine HEAL_HP, capped): a
+    /// potion cannot fail.
     pub heal: i32,
+    /// What the staffs and rods used since restore, unless the engine
+    /// reported the use failed (`device_message`; review of #1716, finding 1:
+    /// a failed use counted as a heal made up damage).
+    pub device_heal: i32,
     /// (game turn, HP lost) of the thinks in the window.
     pub losses: Vec<(i32, i32)>,
 }
@@ -59,7 +64,7 @@ impl DamageWatch {
         if !same {
             self.losses.clear();
         } else if now > self.turn {
-            let expected = (self.hp + self.heal).min(maxhp);
+            let expected = (self.hp + self.heal + self.device_heal).min(maxhp);
             self.losses.push((now, (expected - hp).max(0)));
         }
         self.losses.retain(|&(t, _)| now - t <= window);
@@ -67,10 +72,16 @@ impl DamageWatch {
         // expected (the action has not been taken yet).
         if now > self.turn || !same {
             self.heal = 0;
+            self.device_heal = 0;
         }
         self.turn = now;
         self.depth = depth;
         self.hp = hp;
+    }
+
+    /// The engine said the last device use failed: it healed nothing.
+    pub(crate) fn device_failed(&mut self) {
+        self.device_heal = 0;
     }
 
     /// The largest loss in the window (0: none).
@@ -126,7 +137,32 @@ fn heal_dice(st: &BorgState, tval: u32, sval: i32) -> Option<(i32, i32)> {
 pub(crate) fn expect_heal(st: &mut BorgState, tval: u32, sval: i32) {
     if let Some((base, m)) = heal_dice(st, tval, sval) {
         let missing = st.borg.tr(BI_MAXHP) - st.borg.tr(BI_CURHP);
-        st.borg.damage_watch.heal += heal_hp(missing, base, m);
+        let healed = heal_hp(missing, base, m);
+        if tval == TV_POTION {
+            st.borg.damage_watch.heal += healed;
+        } else {
+            st.borg.damage_watch.device_heal += healed;
+        }
+    }
+}
+
+/// The engine's messages for a staff or rod that did not act: a failed roll
+/// ("You failed to use the staff properly.", "You failed to zap the rod
+/// properly.", cmd-obj.c:66-93), no charge ("The staff has no charges
+/// left.", cmd-obj.c:83) or still charging ("That rod is still charging.",
+/// cmd-obj.c:852).
+pub(crate) fn device_use_failed(msg: &[u8]) -> bool {
+    msg == b"You failed to use the staff properly."
+        || msg == b"You failed to zap the rod properly."
+        || msg.ends_with(b"has no charges left.")
+        || msg == b"That rod is still charging."
+}
+
+/// Every message (`borg_parse_msg`): a device that did not act healed
+/// nothing.
+pub(crate) fn device_message(st: &mut BorgState, msg: &[u8]) {
+    if device_use_failed(msg) {
+        st.borg.damage_watch.device_failed();
     }
 }
 
@@ -149,20 +185,49 @@ pub(crate) fn heal_order(heals: &[i32], d: i32) -> Vec<usize> {
     covers
 }
 
-/// One option of the blind heal: its name (the note), the item, and its use.
+/// What the blind heal decides from what each option heals now (`heals`,
+/// -1 for one it cannot or may not use), the observed damage `d` and the HP:
+/// the best heal; whether an escape comes first (no heal outlasts the next
+/// round, `d >= hp + best`); the options to try, in `heal_order`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct BlindChoice {
+    pub best: i32,
+    pub escape_first: bool,
+    pub order: Vec<usize>,
+}
+
+pub(crate) fn blind_choice(heals: &[i32], d: i32, hp: i32) -> BlindChoice {
+    let best = heals.iter().copied().max().unwrap_or(-1).max(0);
+    let order = heal_order(heals, d).into_iter().filter(|&i| heals[i] >= 0).collect();
+    BlindChoice { best, escape_first: d >= hp.saturating_add(best), order }
+}
+
+/// The ez-heal reserve of `borg_heal`'s "Fixing Confusion/Blind" (the
+/// Potions of *Healing* and Life): HP down at least
+/// `caution_blind_confused_star_loss`, or the danger above the HP times
+/// `caution_blind_confused_danger_multiplier` with more than
+/// `caution_blind_confused_min_loss` down.
+pub(crate) fn star_heal_allowed(hp_down: i32, danger: i32, hp: i32, star_loss: i32, multiplier: i32, min_loss: i32) -> bool {
+    hp_down >= star_loss || (danger > hp.saturating_mul(multiplier) && hp_down > min_loss)
+}
+
+/// One option of the blind heal: its name (the note), the item, and whether
+/// its reserve allows it now.
 struct HealOption {
     name: &'static str,
     tval: u32,
     sval: i32,
+    allowed: bool,
 }
 
 /// `borg_heal`'s first check (`blind_heal_rounds`): blind and threatened,
-/// escape when no heal outlasts the next round, else heal (the cheapest heal
-/// that covers the observed damage, else the largest). False when it does not
-/// apply or nothing acted: the blindness cure and the Healing Levels follow.
+/// escape when no heal it may use outlasts the next round, else heal (the
+/// cheapest heal that covers the observed damage, else the largest). False
+/// when it does not apply or nothing acted: the blindness cure and the
+/// Healing Levels follow.
 pub(crate) fn blind_heal(st: &mut BorgState) -> bool {
-    use crate::borg_item_use::{borg_activate_item, borg_quaff_potion, borg_use_staff_fail, staff_fires};
     use crate::borg_inventory::borg_slot;
+    use crate::borg_item_use::{borg_activate_item, borg_quaff_potion, borg_use_staff_fail, borg_zap_rod, rod_fires, staff_fires};
 
     let rounds = param(Param::blind_heal_rounds);
     let blind = st.borg.tr(BI_ISBLIND) != 0;
@@ -172,32 +237,46 @@ pub(crate) fn blind_heal(st: &mut BorgState) -> bool {
         return false;
     }
     let missing = st.borg.tr(BI_MAXHP) - hp;
+    // Review of #1716, finding 3: the emergency heals count too, each behind
+    // its own reserve, so a Borg that carries one does not teleport for want
+    // of a heal.
+    let star = star_heal_allowed(
+        missing,
+        d,
+        hp,
+        param(Param::caution_blind_confused_star_loss),
+        param(Param::caution_blind_confused_danger_multiplier),
+        param(Param::caution_blind_confused_min_loss),
+    );
     let v = &st.item_val;
-    let mut options = vec![
-        HealOption { name: "Cure Light Wounds", tval: TV_POTION, sval: v.sv_potion_cure_light },
-        HealOption { name: "Staff of Cure Light Wounds", tval: TV_STAFF, sval: v.sv_staff_cure_light },
-        HealOption { name: "Cure Serious Wounds", tval: TV_POTION, sval: v.sv_potion_cure_serious },
-        HealOption { name: "Cure Critical Wounds", tval: TV_POTION, sval: v.sv_potion_cure_critical },
-        HealOption { name: "Staff of Healing", tval: TV_STAFF, sval: v.sv_staff_healing },
+    let options = [
+        HealOption { name: "Cure Light Wounds", tval: TV_POTION, sval: v.sv_potion_cure_light, allowed: true },
+        HealOption { name: "Staff of Cure Light Wounds", tval: TV_STAFF, sval: v.sv_staff_cure_light, allowed: true },
+        HealOption { name: "Cure Serious Wounds", tval: TV_POTION, sval: v.sv_potion_cure_serious, allowed: true },
+        HealOption { name: "Cure Critical Wounds", tval: TV_POTION, sval: v.sv_potion_cure_critical, allowed: true },
+        HealOption { name: "Staff of Healing", tval: TV_STAFF, sval: v.sv_staff_healing, allowed: true },
+        // HEAL_HP 500, no CURE:BLIND (object.txt): it heals, the blindness stays.
+        HealOption { name: "Rod of Healing", tval: TV_ROD, sval: v.sv_rod_healing, allowed: true },
+        // The blind chain's reserve (`caution_blind_heal_loss`).
+        HealOption { name: "Healing", tval: TV_POTION, sval: v.sv_potion_healing, allowed: missing >= param(Param::caution_blind_heal_loss) },
+        HealOption { name: "*Healing*", tval: TV_POTION, sval: v.sv_potion_star_healing, allowed: star },
+        HealOption { name: "Life", tval: TV_POTION, sval: v.sv_potion_life, allowed: star },
     ];
-    // The Potion of Healing keeps the blind chain's reserve
-    // (`caution_blind_heal_loss`).
-    if missing >= param(Param::caution_blind_heal_loss) {
-        options.push(HealOption { name: "Healing", tval: TV_POTION, sval: v.sv_potion_healing });
+    // What each usable option heals now (-1: absent, would not fire, or held
+    // back by its reserve).
+    let mut heals = Vec::with_capacity(options.len());
+    for o in &options {
+        let usable = o.allowed
+            && match o.tval {
+                TV_STAFF => staff_fires(st, o.sval),
+                TV_ROD => rod_fires(st, o.sval),
+                _ => borg_slot(st, o.tval as i32, o.sval) >= 0,
+            };
+        heals.push(if usable { heal_dice(st, o.tval, o.sval).map_or(0, |(b, m)| heal_hp(missing, b, m)) } else { -1 });
     }
-    // What each carried option heals now (an absent or unusable one: none).
-    let carried: Vec<bool> = options
-        .iter()
-        .map(|o| if o.tval == TV_STAFF { staff_fires(st, o.sval) } else { borg_slot(st, o.tval as i32, o.sval) >= 0 })
-        .collect();
-    let heals: Vec<i32> = options
-        .iter()
-        .zip(&carried)
-        .map(|(o, &c)| if c { heal_dice(st, o.tval, o.sval).map_or(0, |(b, m)| heal_hp(missing, b, m)) } else { -1 })
-        .collect();
-    let best = heals.iter().copied().max().unwrap_or(-1).max(0);
-    borg_note(st, &format!("# Blind: observed damage {d} a think, HP {hp}, best heal {best}: heal first ({rounds} rounds, #1714)"));
-    if d >= hp + best {
+    let choice = blind_choice(&heals, d, hp);
+    borg_note(st, &format!("# Blind: observed damage {d} a think, HP {hp}, best heal {}: heal first ({rounds} rounds, #1714)", choice.best));
+    if choice.escape_first {
         // No heal outlasts the next round: an escape that works blind.
         if borg_use_staff_fail(st, st.item_val.sv_staff_teleportation) {
             borg_note(st, "# Blind: no heal outlasts the next round: Staff of Teleportation (#1714)");
@@ -209,12 +288,13 @@ pub(crate) fn blind_heal(st: &mut BorgState) -> bool {
             return true;
         }
     }
-    for i in heal_order(&heals, d) {
-        if heals[i] < 0 {
-            continue;
-        }
+    for i in choice.order {
         let (name, tval, sval) = (options[i].name, options[i].tval, options[i].sval);
-        let used = if tval == TV_STAFF { borg_use_staff_fail(st, sval) } else { borg_quaff_potion(st, sval) };
+        let used = match tval {
+            TV_STAFF => borg_use_staff_fail(st, sval),
+            TV_ROD => borg_zap_rod(st, sval),
+            _ => borg_quaff_potion(st, sval),
+        };
         if used {
             borg_note(st, &format!("# Blind: healing with {name} ({} HP) against {d} a think (#1714)", heals[i]));
             return true;
@@ -223,7 +303,8 @@ pub(crate) fn blind_heal(st: &mut BorgState) -> bool {
     false
 }
 
-/// The danger `borg_heal`'s Healing Levels read while blind with
+/// The danger the rest of `borg_heal` reads (its confusion and blindness
+/// cures, its Healing Levels; review of #1716, finding 4) while blind with
 /// `blind_heal_rounds` on and some damage observed: the observed damage, not
 /// the fear sum (pinned at `danger_maximum` by unseen monsters).
 pub(crate) fn heal_level_danger(st: &BorgState, danger: i32) -> i32 {
@@ -233,6 +314,19 @@ pub(crate) fn heal_level_danger(st: &BorgState, danger: i32) -> i32 {
     } else {
         danger
     }
+}
+
+/// The danger a Rod of Curing is judged against (#1712): blind, the observed
+/// damage (the danger sum cannot see the attackers); otherwise the danger.
+pub(crate) fn rod_danger(st: &BorgState, danger: i32) -> i32 {
+    if st.borg.tr(BI_ISBLIND) != 0 { observed_damage(st) } else { danger }
+}
+
+/// Review of #1716, finding 2: the Rod of Curing restores no HP, so where it
+/// would take a potion's place it is used only when the Borg outlasts the
+/// next round without a heal: the danger below the HP.
+pub(crate) fn rod_survives(danger: i32, hp: i32) -> bool {
+    danger < hp
 }
 
 /// A blow at `blow_turn` (0: none) on `blow_at`, within `turns` of `now`,
@@ -328,6 +422,89 @@ mod tests {
         assert_eq!(&heal_order(&heals, 75)[..3], &[3, 2, 0]);
         // Without Cure Critical, Cure Serious is the largest left.
         assert_eq!(heal_order(&[20, -1, 40, -1, -1], 46)[0], 2);
+    }
+
+    /// Review of #1716, finding 1: a staff that failed healed nothing, so its
+    /// heal does not turn into made-up damage (100 HP, a 60 HP staff fails,
+    /// 10 HP of blows: the loss is 10, not 70).
+    #[test]
+    fn a_failed_device_heal_is_no_damage() {
+        let mut st = BorgState::default();
+        st.borg.damage_watch.step(100, 16, 100, 206, 30);
+        st.borg.damage_watch.device_heal = 60;
+        device_message(&mut st, b"You failed to use the staff properly.");
+        st.borg.damage_watch.step(110, 16, 90, 206, 30);
+        assert_eq!(st.borg.damage_watch.peak(), 10);
+        // A staff that acted heals: 90 + 60 - 100 = 50 of blows.
+        st.borg.damage_watch.device_heal = 60;
+        st.borg.damage_watch.step(120, 16, 100, 206, 30);
+        assert_eq!(st.borg.damage_watch.losses.last(), Some(&(120, 50)));
+        // A potion cannot fail: the message does not touch it.
+        st.borg.damage_watch.heal = 40;
+        device_message(&mut st, b"You failed to zap the rod properly.");
+        assert_eq!(st.borg.damage_watch.heal, 40);
+        for msg in [
+            &b"You failed to use the staff properly."[..],
+            b"You failed to zap the rod properly.",
+            b"The staff has no charges left.",
+            b"That rod is still charging.",
+        ] {
+            assert!(device_use_failed(msg), "{}", String::from_utf8_lossy(msg));
+        }
+        assert!(!device_use_failed(b"You failed to pick the lock."));
+        assert!(!device_use_failed(b"You feel better."));
+    }
+
+    /// Review of #1716, finding 2: the Rod of Curing heals nothing, so it
+    /// takes a potion's place only when the Borg outlasts the next round
+    /// without a heal. Blind, the danger it is judged against is the
+    /// observed damage, not the capped fear sum.
+    #[test]
+    fn the_rod_goes_first_only_when_the_borg_survives_without_a_heal() {
+        use crate::borg_headers::borg_trait_h::BI_MAX;
+        let mut st = BorgState::default();
+        st.borg.trait_ = vec![0; BI_MAX as usize];
+        assert!(!rod_survives(50, 30), "30 HP against 50: the potion, not the rod");
+        assert!(rod_survives(20, 30));
+        assert_eq!(rod_danger(&st, 50), 50, "sighted: the danger itself");
+        st.borg.trait_[BI_ISBLIND as usize] = 1;
+        st.borg.damage_watch.losses = vec![(100, 50)];
+        assert_eq!(rod_danger(&st, 2000), 50, "blind: the observed damage, not the cap");
+        st.borg.trait_[BI_CURHP as usize] = 30;
+        assert!(!rod_survives(rod_danger(&st, 2000), st.borg.tr(BI_CURHP)));
+        st.borg.trait_[BI_CURHP as usize] = 60;
+        assert!(rod_survives(rod_danger(&st, 2000), st.borg.tr(BI_CURHP)));
+    }
+
+    /// Review of #1716, finding 3: a carried Potion of Healing the reserve
+    /// allows is a heal that outlasts the round, so no teleport comes first;
+    /// held back by its reserve, it is no heal.
+    #[test]
+    fn an_allowed_emergency_heal_prevents_the_escape() {
+        // CLW, CLW staff, CSW, CCW, Staff of Healing, Rod of Healing, Healing,
+        // *Healing*, Life: only the Potion of Healing (300) is carried.
+        let mut heals = [-1; 9];
+        heals[6] = 300;
+        let c = blind_choice(&heals, 100, 30);
+        assert!(!c.escape_first, "300 outlasts 100 against 30 HP");
+        assert_eq!(c.order, vec![6]);
+        assert_eq!(c.best, 300);
+        heals[6] = -1; // held back (caution_blind_heal_loss) or absent
+        let c = blind_choice(&heals, 100, 30);
+        assert!(c.escape_first);
+        assert!(c.order.is_empty());
+        // The Rod of Healing (500) too, before a CCW that cannot cover 100.
+        let mut heals = [-1; 9];
+        heals[3] = 60;
+        heals[5] = 500;
+        let c = blind_choice(&heals, 100, 30);
+        assert!(!c.escape_first);
+        assert_eq!(c.order, vec![5, 3]);
+        // The ez-heal reserve as borg_heal's "Fixing Confusion/Blind".
+        assert!(star_heal_allowed(400, 0, 100, 400, 3, 100), "HP down at the star loss");
+        assert!(star_heal_allowed(150, 301, 100, 400, 3, 100), "danger above 3x HP, 150 down");
+        assert!(!star_heal_allowed(150, 300, 100, 400, 3, 100));
+        assert!(!star_heal_allowed(100, 301, 100, 400, 3, 100), "not more than the minimum down");
     }
 
     #[test]

@@ -303,6 +303,28 @@ fn borg_true_seeing_cure(st: &mut BorgState) -> bool {
     false
 }
 
+/// borg-reborn-rs (#1712): `caution_blind_rod_curing`.
+pub(crate) fn rod_curing_place() -> i32 {
+    p(Param::caution_blind_rod_curing)
+}
+
+/// borg-reborn-rs (#1712, `caution_blind_rod_curing`): zap the Rod of Curing
+/// (CURE:BLIND, CUT, POISONED, STUN, CONFUSED; time 100, object.txt) when the
+/// setting puts it at `place` (1: before the potions of the blindness and
+/// confusion cures, outside `try_in_order` so `item_use_consumables_first`
+/// cannot move the potions ahead of it; 2: after every option) and it would
+/// fire. 0: never (today's play). At place 1 the rod takes a potion's place,
+/// and a cure potion also heals, so the rod goes first only when the Borg
+/// outlasts the next round without that heal (`danger`, against the HP:
+/// `borg_blind::rod_survives`; review of #1716, finding 2). Also read by
+/// `borg_recover`'s costly blindness and confusion cures.
+pub(crate) fn rod_of_curing(st: &mut BorgState, place: i32, danger: i32) -> bool {
+    rod_curing_place() == place
+        && (place != 1 || crate::borg_blind::rod_survives(crate::borg_blind::rod_danger(st, danger), st.borg.tr(BI_CURHP)))
+        && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)
+        && borg_zap_rod(st, st.item_val.sv_rod_curing)
+}
+
 /// Try healing.
 ///
 /// This function tries to heal the borg before trying to flee.
@@ -312,18 +334,6 @@ fn borg_true_seeing_cure(st: &mut BorgState) -> bool {
 /// using an ez_heal.
 ///
 /// Divides by `BI_MAXHP` like C (0 panics where C would trap).
-/// borg-reborn-rs (#1712, `caution_blind_rod_curing`): zap the Rod of Curing
-/// (CURE:BLIND, CUT, POISONED, STUN, CONFUSED; time 100, object.txt) when the
-/// setting puts it at `place` (1: before the potions of the blindness and
-/// confusion cures, outside `try_in_order` so `item_use_consumables_first`
-/// cannot move the potions ahead of it; 2: after every option) and it would
-/// fire. 0: never (today's play).
-fn rod_of_curing(st: &mut BorgState, place: i32) -> bool {
-    p(Param::caution_blind_rod_curing) == place
-        && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)
-        && borg_zap_rod(st, st.item_val.sv_rod_curing)
-}
-
 fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // borg-reborn-rs (#1714, `blind_heal_rounds`): blind, with at most that
     // many rounds of the observed damage left, heal (a cure that also cures
@@ -331,6 +341,11 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     if crate::borg_blind::blind_heal(st) {
         return true;
     }
+    // borg-reborn-rs (#1714, review of #1716, finding 4): blind, the rest of
+    // `borg_heal` (its confusion and blindness cures and its Healing Levels)
+    // reads the observed damage, not the fear sum the unseen monsters pin at
+    // `danger_maximum`.
+    let danger = crate::borg_blind::heal_level_danger(st, danger);
     let allow_fail = p(Param::caution_heal_spell_fail);
     let avoidance = |st: &BorgState| i32::from(st.borg.avoidance);
 
@@ -397,7 +412,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             borg_note(st, "# Fixing Confusion. Level 1.a");
             return true;
         }
-        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 1) {
+        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 1, danger) {
             borg_note(st, "# Fixing Confusion. Level 2 (Rod of Curing, #1712)");
             return true;
         }
@@ -420,7 +435,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             borg_note(st, "# Fixing Confusion. Level 2");
             return true;
         }
-        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 2) {
+        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 2, danger) {
             borg_note(st, "# Fixing Confusion. Level 2 (Rod of Curing, #1712)");
             return true;
         }
@@ -451,12 +466,22 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         } else {
             // If I do not have a staff to teleport, take the potion
             // and try to fix the confusion
+            // borg-reborn-rs (#1712, review of #1716, finding 5): the Rod of
+            // Curing first or last, as in Level 2.
+            if rod_of_curing(st, 1, danger) {
+                borg_note(st, "# Fixing Confusion. Level 5 (Rod of Curing, #1712)");
+                return true;
+            }
             if borg_quaff_crit(st, true)
                 || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
                 || (confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
                 || borg_quaff_potion(st, st.item_val.sv_potion_healing)
             {
                 borg_note(st, "# Fixing Confusion. Level 5");
+                return true;
+            }
+            if rod_of_curing(st, 2, danger) {
+                borg_note(st, "# Fixing Confusion. Level 5 (Rod of Curing, #1712)");
                 return true;
             }
         }
@@ -483,7 +508,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             && st.borg.tr(BI_ESP) != 0;
         // borg-reborn-rs (#1712, `caution_blind_rod_curing` 1): the Rod of
         // Curing (CURE:BLIND, time 100, object.txt) before the potions.
-        if !esp_warrior && rod_of_curing(st, 1) {
+        if !esp_warrior && rod_of_curing(st, 1, danger) {
             borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
             return true;
         }
@@ -510,7 +535,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         }
         // borg-reborn-rs (#1712, `caution_blind_rod_curing` 2): the rod as
         // the fallback, after every potion and staff.
-        if !esp_warrior && rod_of_curing(st, 2) {
+        if !esp_warrior && rod_of_curing(st, 2, danger) {
             borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
             return true;
         }
@@ -531,11 +556,6 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         borg_note(st, "# Fixing Confusion/Blind.");
         return true;
     }
-
-    // borg-reborn-rs (#1714, `blind_heal_rounds`): blind, the Healing Levels
-    // below read the observed damage, not the fear sum the unseen monsters
-    // pin at `danger_maximum`.
-    let danger = crate::borg_blind::heal_level_danger(st, danger);
 
     // Healing and fighting Morgoth.
     if st.borg.near.unique >= 10
