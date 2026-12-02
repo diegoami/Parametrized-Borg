@@ -873,8 +873,8 @@ pub(crate) fn teleport_uses(st: &BorgState, value: &impl Fn(Param) -> i32, or_le
     st.prepared.use_teleports + staff
 }
 
-/// Preserve the legacy message at the inherited threshold and report the
-/// configured threshold when it changes.
+/// The legacy message describes its original threshold. Other values
+/// need a reason that shows the effective requirement.
 fn minimum(
     param: Param,
     actual: i32,
@@ -885,7 +885,7 @@ fn minimum(
     let required = value(param);
     if actual >= required {
         None
-    } else if required == SPECS[param as usize].default {
+    } else if required == SPECS[param as usize].legacy_default {
         Some(Reason::fixed(legacy_message, name, actual, required))
     } else {
         Some(Reason::threshold(format!("{name}: {actual} < {required}"), name, actual, required))
@@ -1442,6 +1442,25 @@ fn recall_applies(depth: i32, recall_depth: i32) -> bool {
 mod tests {
     use super::recall_applies;
 
+    #[test]
+    fn restock_reason_reports_the_effective_teleport_requirement() {
+        use super::*;
+
+        let param = Param::restock_dl10_min_teleports;
+        let legacy = "restock tele + tele staff < 2";
+        let shipped = SPECS[param as usize].default;
+
+        assert_eq!(
+            minimum(param, 0, legacy, "teleports", |_| shipped),
+            Some(Reason::threshold("teleports: 0 < 1".into(), "teleports", 0, 1))
+        );
+        assert_eq!(
+            minimum(param, 0, legacy, "teleports", |_| 2),
+            Some(Reason::fixed(legacy, "teleports", 0, 2))
+        );
+        assert!(minimum(param, 1, legacy, "teleports", |_| shipped).is_none());
+    }
+
     /// #1556: every consumable the gate still lacks, behind the checks that fail
     /// first (hit points, character level), in check order; none at DL1.
     #[test]
@@ -1522,7 +1541,8 @@ mod tests {
         use super::*;
         use crate::params::test_class_values;
 
-        let config = "borg_param_prepared_dl20_min_depth__warrior = 19\n\
+        let config = "borg_param_prepared_dl20_min_depth = 20\n\
+                      borg_param_prepared_dl20_min_depth__warrior = 19\n\
                       borg_param_restock_dl20_min_teleports__warrior = 5";
         let warrior = test_class_values(config, CLASS_WARRIOR as usize);
         let mage = test_class_values(config, CLASS_MAGE as usize);

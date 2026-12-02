@@ -44,12 +44,14 @@ Every think of the borg-rs core writes one line of `trace-core.jsonl`:
 The schema is in [docs/CORE-TRACE.md](../CORE-TRACE.md). Other
 run outputs:
 - `messages.log`, `keys.log` and `state.log`;
-- `settings-resolved.json`, which says which value of each setting the run
-  played with, and where it came from.
+- `params-core.json`, the full parameter table with values and origins;
+- `settings-resolved.json`, the active character’s resolved overrides relative
+  to compiled defaults.
 
 ## Death dossiers
 
-A headless run that dies exports a **dossier** to borg-cemetery: its
+An ordinary headless run that ends in a natural death exports a **dossier**
+to borg-cemetery. Synthetic depth starts skip this export. The dossier holds its
 settings, its keys, the trace's tail. The tools are borg-cemetery's, run
 through the pointers in `tools/` after checking `death-tools-pin.txt`
 ([tools/README.md](../../tools/README.md)). To rerun a death and verify

@@ -123,7 +123,7 @@ not undo other-track work already authorized before the gate.
    use it only to read and to fetch. Start a task with
    `git worktree add .worktrees/<name> -b <branch> origin/<base>`, where
    `<branch>` is rule 5's name (`task/Tn.m-short-name`) and `<base>` is
-   `track-p` for a P task (rule 1), otherwise `main` (`.worktrees/` is the
+   `track-p` for a P task (rule 1), `feature/track-r` for R, and `main` for general tasks (`.worktrees/` is the
    ignored directory for them, as in better-borg-c and borg-rs); do every
    edit, build, commit and push there. Before each commit check
    `git branch --show-current`, and push with an explicit refspec
@@ -295,7 +295,7 @@ not undo other-track work already authorized before the gate.
     borg-zoo** (owner, 2026-11-20: "add a rule to always use the zoo for such
     tasks"). The session pushes the code (a scratch branch is fine), then
     files a request issue in diegoami/borg-zoo with the exact commit, the
-    arms as `borg_param_*` overrides on the shipped `harness/borg.txt`, the
+    arms as `borg_param_*` overrides on the shipped `harness/pborg.yaml`, the
     runs and what it wants back (borg-zoo#510 is a model); a zoo session
     dispatches it. Local games are for checking named cases (a death
     replayed by seed, before and after a switch), builds and smoke, not for
@@ -415,7 +415,7 @@ No strategy, default frontend flags or measured baseline changes are implied.
     until a zoo comparison, and does not open a follow-up to turn it on
     later. This overrides the "shipped off" gate for such fixes in PLAN.md
     (P8, P9). Rule 14 still governs what the PR *claims*: it says the
-    effect is not measured, and claims no improvement. The switch keeps
-    its 0 as the earlier play, so a comparison can run when the owner
-    asks for one (rule 20). A new behaviour that fixes no observed defect
+    effect is not measured, and claims no improvement. Compile the switch
+    at its shipped value and document the setting for the earlier play
+    so the Zoo can compare both values (rule 20). A new behaviour that fixes no observed defect
     still waits for the owner's word.
