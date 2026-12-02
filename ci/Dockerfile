@@ -35,13 +35,13 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # X11, OpenSSL), the bindings check (libclang; clang, from which bindgen
 # learns clang's own headers, without which the Windows layouts lack
 # stdbool.h; the MinGW-w64 headers), the harness and its checks (python3,
-# git, curl, xz, ...).
+# git, curl, xz, bc, gawk as on the runner image, ...).
 RUN apt-get update -qq --snapshot "${APT_SNAPSHOT}" \
  && apt-get install -y -qq --no-install-recommends --snapshot "${APT_SNAPSHOT}" \
       gcc-${GCC_VERSION} g++-${GCC_VERSION} cpp-${GCC_VERSION} libc6-dev binutils make cmake pkg-config \
       libx11-dev libssl-dev libncurses-dev \
       libclang-dev clang mingw-w64-x86-64-dev \
-      python3 git curl ca-certificates xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux \
+      python3 git curl ca-certificates xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux bc gawk \
  && for t in gcc g++ cpp; do ln -sf "/usr/bin/$t-${GCC_VERSION}" "/usr/local/bin/$t"; done \
  && ln -sf /usr/local/bin/gcc /usr/local/bin/cc \
  && ln -sf /usr/local/bin/g++ /usr/local/bin/c++ \
