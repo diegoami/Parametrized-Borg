@@ -3551,6 +3551,31 @@ mod make_way_tests {
             "the dungeon: the charging rod is covered by the ready one, not the other way round");
     }
 
+    /// #1718 (post-merge review of #1692, P2): over the weight allowance, a
+    /// pooled detection stack (two Staves of Detect Evil sharing one charge, the
+    /// one device its row wants) keeps the copy the floor asks for: at most the
+    /// empty staff leaves. One copy's units (0) times two kept none, so the whole
+    /// stack could go and the requirement with it.
+    #[test]
+    fn a_pooled_device_stack_keeps_its_reserve_floor() {
+        use crate::borg_town_capability::{device_stack, DEVICE_STACK};
+        let dev = crate::borg_town_capability::NAMES.iter().position(|&n| n == "device: detection charges").unwrap();
+        let mut m = model(&[(dev, 2000, -U)], &[[PACK, 0, dev as i64, U], [PACK, 0, ACTION as i64, ACTS_NOW]]);
+        m.supplies.push([PACK, 0, DEVICE_STACK as i64, device_stack(2, 1, false, &[dev])]);
+        m.curves[dev][3] = U;
+        let staves = KitItem { qty: 2, weight: 50, sell_shop: -1, ..stack(0, 1) };
+        assert_eq!(m.reserve_keep(&staves), 1);
+        let kit = [staves];
+        let mut inp = input(&kit, Vec::new(), &m);
+        inp.limits.weight = -100;
+        let st = state();
+        let mut u = Utility::of(&st, inp.kit, false);
+        u.capability = Some(m.clone());
+        let storing = Storing { only_overweight: true, ..Storing::default() };
+        let (out, _, copies) = dispositions_by(&inp, &mut u, &st, storing);
+        assert!(out[0] == Disposition::Keep || copies[0] <= 1, "the floor's staff stays: {out:?} {copies:?}");
+    }
+
     /// Steps the full plan (purchases included) with the make-way rule on.
     fn plan(inp: &StepInput, model: &Model) -> crate::borg_town_record::StepOutput {
         let storing = Storing { only_overweight: true, make_way: true, ..Storing::default() };
