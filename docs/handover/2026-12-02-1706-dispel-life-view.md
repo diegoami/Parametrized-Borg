@@ -30,7 +30,10 @@ Track P bug fix. The incident packet is borg-cemetery PR #209.
   - **Otherwise** (detected, remembered): it needs `BORG_VIEW` and a line on
     the terrain the player remembers (`borg_los_observed`,
     borg_projection.rs). Unmapped grids and passable rubble block that line;
-    a remembered open door does not.
+    a remembered open door does not. The feature alone decides, not the
+    Borg's `trap` mark, which can be a guess on passable rubble after Create
+    Traps. Traps are not terrain in this engine, so a real trap's remembered
+    feature is the floor under it.
 - What the scorer reads, all written only by the map scan (borg_update.rs):
   - `BORG_SEEN_NOW` (info bit): set by the scan, and cleared on every grid
     before each scan, because the scan covers only the panel.
@@ -56,11 +59,15 @@ Track P bug fix. The incident packet is borg-cemetery PR #209.
     what the player remembers there: unmapped or passable rubble blocks
     (135), an open door or floor does not (180). The unmapped case fails when
     the line reads `feat`.
+  - **Trap mark:** passable rubble marked as a trap still blocks (135). A
+    trap on remembered floor does not (180). The rubble case fails when the
+    `trap` mark is passed to `known_projectable`.
   - **Each assertion bites:** each fails when its part of the fix is removed.
   - **#1515 checks:** still hold. Three living targets in view take damage
     from one unaimed cast, with only three queued keys.
-- Review of PR #1707 at `14ccdcd` (two P2 findings) and the re-review at
-  `f23d572` (both still open) are fixed here. The
+- Review of PR #1707 at `14ccdcd` (two P2 findings), the re-review at
+  `f23d572` (both still open) and the re-review at `28fc07f` (a guessed trap
+  on rubble) are fixed here. The
   reviewer also wrote a fix in their local checkout. The owner chose this
   session's implementation; that copy is not used.
 

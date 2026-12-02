@@ -8130,6 +8130,17 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
             st.cave.grid_mut(20, 6).seen_feat = seen as u8;
             assert_eq!(dispel(st), dmg, "{why}");
         }
+        // Re-review of #1707 at 28fc07f: a guessed trap mark does not clear
+        // remembered passable rubble; a trap on remembered floor stays clear.
+        st.cave.grid_mut(20, 6).trap = true;
+        for (seen, dmg, why) in [
+            (FEAT_PASS_RUBBLE, 135, "passable rubble marked as a trap"),
+            (FEAT_FLOOR, 180, "a trap on remembered floor"),
+        ] {
+            st.cave.grid_mut(20, 6).seen_feat = seen as u8;
+            assert_eq!(dispel(st), dmg, "{why}");
+        }
+        st.cave.grid_mut(20, 6).trap = false;
         st.kills.kills[7] = BorgKill::BLANK;
         st.kills.nxt = 7;
         st.cave.grid_mut(20, 6).feat = FEAT_NONE as u8;
