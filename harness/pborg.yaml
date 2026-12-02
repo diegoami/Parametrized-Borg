@@ -2017,6 +2017,13 @@ borg_param_caution_note_standing_on_stairs: 1
 # hunger, sale hold, light) apply even when no up staircase has been seen.
 # Enabled by owner (#1247).
 borg_param_stairs_descent_gates_without_upstair: 1
+# #1705 (owner, 2026-12-02: "when he cannot find an up stair but he knows a
+# down stair, he should go down the stairs and up"): 1 = bored, wanting to
+# rise, with no up staircase known and a down staircase known (connected
+# stairs), the Borg goes down and straight back up for a new level; the
+# preparation gate above does not refuse that descent. Shipped on under
+# RULES 28; not measured. 0 = the play before #1705.
+borg_param_stairs_bounce_without_upstair: 1
 
 # #751 (owner on 247597266): with a ranged attack and nothing adjacent, the
 # desperate walk does not start toward a dangerous monster within this many

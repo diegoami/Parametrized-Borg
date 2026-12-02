@@ -937,6 +937,25 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("leash_teleported_recall");
     }
 
+    // borg-reborn-rs (#1705): the first think after a stair bounce's
+    // descent, standing on the connected up staircase, goes straight back up,
+    // at any character level ("Needing to get back on correct depth" below
+    // waits for an up staircase known and CL below 10). Anywhere else the
+    // bounce is over and the ordinary think decides.
+    if let Some(from) = st.borg.mon.stair_bounce_from {
+        if st.borg.tr(BI_CDEPTH) != from {
+            st.borg.mon.stair_bounce_from = None;
+            if st.borg.tr(BI_CDEPTH) == from + 1
+                && feat_at(st, st.borg.c.x, st.borg.c.y) == FEAT_LESS
+                && !force_descend()
+            {
+                borg_note(st, "# Stair bounce: back up the connected staircase (#1705)");
+                borg_keypress(st, key(b'<'));
+                return choice!("stair_bounce_back");
+            }
+        }
+    }
+
     /* Keep borg on a suitable level */
     if st.stairs.less.num != 0 && st.borg.tr(BI_CLEVEL) < 10 && !st.borg.goal.less && {
         let d = st.borg.tr(BI_CDEPTH);
