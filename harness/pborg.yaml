@@ -1345,6 +1345,11 @@ borg_param_explore_stepable_goals: 1
 # explore_mix_max_radius and C's leash. Shipped 1 (owner, 2026-11-23: "merge
 # it but with all settings on"), up to explore_mix_max_clevel per class.
 borg_param_explore_mixed: 1
+# #1732 (owner, 2026-12-03): 1 = no mixed exploration while stair scum is
+# active; its safe area emptied the mixed walk's targets and the level was
+# left on the first think. Shipped on under RULES 28; not measured.
+# 0 = both at once (the play before).
+borg_param_explore_mixed_not_in_stair_scum: 1
 borg_param_explore_mix_radius: 2
 borg_param_explore_mix_step: 3
 borg_param_explore_mix_sight: 5

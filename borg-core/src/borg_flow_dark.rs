@@ -1311,7 +1311,29 @@ fn released(st: &BorgState) -> bool {
 /// Not above `explore_mix_max_clevel` (per class), and not on a level where
 /// leaving after the walk failed (`release_after_failed_exit`).
 pub(crate) fn mixed_active(st: &BorgState) -> bool {
-    mixed_active_with(st, c_leash_on, value)
+    mixed_active_with(st, c_leash_on, value) && !stair_scum_holds_mixed(st)
+}
+
+/// borg-reborn-rs (#1732, owner 2026-12-03: "the issue is that we have mixed
+/// exploration and stair scum active at the same time"): with
+/// `explore_mixed_not_in_stair_scum`, no mixed exploration while stair scum
+/// (#1061) is active. Its safe area filters the mixed walk's targets; for a
+/// weak character it rejects every frontier grid (smoke mage-2 on DL1: 3 of
+/// 3, then 18 of 18), so the walk found nothing, marked the level exhausted
+/// on the first think, and `borg_leave_level` left on its own path, not
+/// stair scum's. Stair scum and C's methods explore inside the safe area
+/// then, and stair scum leaves by its own rule (`borg_stair_scum::leave`).
+/// The switch is read first: at 0 nothing else is.
+fn stair_scum_holds_mixed(st: &BorgState) -> bool {
+    value(Param::explore_mixed_not_in_stair_scum) != 0 && crate::borg_stair_scum::active(st)
+}
+
+#[cfg(test)]
+mod mixed_stair_scum_tests {
+    #[test]
+    fn shipped_off_in_the_test_defaults() {
+        assert_eq!(crate::params::value(crate::params::Param::explore_mixed_not_in_stair_scum), 0);
+    }
 }
 
 fn mixed_active_with(st: &BorgState, leash_on: impl FnOnce(&BorgState) -> bool, value: impl Fn(Param) -> i32) -> bool {

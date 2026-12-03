@@ -1,4 +1,4 @@
-## 2026-12-03: The up staircase underfoot, taken in the think that chose it (#1732)
+## 2026-12-03: The up staircase underfoot, taken in the think that chose it; no mixed exploration under stair scum (#1732)
 
 P8, as a fix of the death of Rogue 997402916 (Half-Troll), from borg-zoo run
 47013395228, specimen `4.2.6-reborn-rust-trackp-d6a9412c`. Owner, 2026-12-03;
@@ -43,7 +43,8 @@ RULES 28. The up counterpart of #1174.
   stair scum active the staircase is now left to it, so the 432 thinks the
   issue counts under stair scum play as before, and the take covers the
   thinks nothing caught. Smoke: 4/4 identical to `smoke-borg-rs`, no
-  re-record (also after the review fixes and the merge of #1731).
+  re-record (also after the review fixes and the merge of #1731). The
+  mixed-exploration switch below changes three of them; see there.
 - Replays with `harness/run.sh` (seed 997402916, race 7, class 6, 100,000
   turns, `exact,menu`):
   - At 0 the Rogue dies to the floating eye at 14,659 with 6,228 keys, as in
@@ -99,3 +100,37 @@ RULES 28. The up counterpart of #1174.
   (the probe's map); now the switch at 0 reads nothing.
 - Owner's decision: whether stair scum should also take the staircase in
   the same think. It would drop its same-turn hold, so it is not done here.
+
+## No mixed exploration under stair scum (owner, 2026-12-03)
+
+The owner kept the stair-scum check above as it is, and asked for the cause
+of the early boredom to be fixed in this issue: "the issue is that we have
+mixed exploration and stair scum active at the same time".
+
+- What happened: a weak character (max HP below 28, no detection) arrives
+  on DL1 with both modes on. Stair scum's safe area rejects every frontier
+  grid the mixed walk (#1098) targets, so the walk finds nothing and marks
+  the level done on the first think ("Mixed exploration: nothing reachable
+  left ... (0 frontier grids known)"), and `borg_leave_level` leaves on its
+  own path, not stair scum's. In the smoke games before this change the mage
+  marked 511 levels so, the priest 222, the warrior 102.
+- `explore_mixed_not_in_stair_scum` (new, shipped 1): `mixed_active` is false
+  while `borg_stair_scum::active` holds. Ordinary exploration and stair
+  scum's own rule then run, and the level is left by
+  `borg_stair_scum::leave`, with its same-turn hold. 0 is the earlier play
+  (`pborg-legacy-defaults.yaml`, and the test default).
+- Smoke at 1: three of four games change (warrior 3,829 keys against 3,487,
+  mage 6,575 against 6,598, priest 3,664 against 3,169); all three alive at
+  the cap at CL3, DL1, as before; the overexert mage dies as before. The
+  mixed walk's "nothing reachable left": mage 0, priest 0, warrior 13 (after
+  stair scum ends). `smoke-borg-rs` is re-recorded in this PR. Named games,
+  not a measurement (RULES 14).
+- Tests: `engine/tests/test_mixed_stair_scum.py` plays smoke mage-2 (seed
+  102) to turn 700: at 1 no "nothing reachable left" and stair scum's own
+  "taking the stairs"; at 0 the walk marks a level done with 0 frontier
+  grids. Unit test of the test default in `borg_flow_dark.rs`.
+- Recorded games pinned to 0 because they were recorded with both modes on:
+  `test_up_stair_underfoot.py` (the Rogue), `test_stranded_no_upstair.py`
+  (seeds 321 and 325), `test_unknown_consumables.py`.
+- Left: the zoo should compare the switch at 0 and 1 on weak starts (time on
+  DL1, town trips, deaths before CL5). Not measured.

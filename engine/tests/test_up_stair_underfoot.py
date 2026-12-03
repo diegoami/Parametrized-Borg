@@ -38,8 +38,11 @@ class UpStairUnderfootTest(unittest.TestCase):
                    if key == "BORG_CEMETERY_DIR"
                    or not key.startswith(("BORG_", "BORGH_", "ANGBAND_BIN", "PBORG_"))}
             env.update(BORG_CORE="borg-rs")
-            if overrides:
-                env.update(PBORG_SET=overrides)
+            # #1732: the Rogue's game was recorded with mixed exploration
+            # beside stair scum; with explore_mixed_not_in_stair_scum its
+            # early levels (max HP below 28) play another game.
+            pinned = "borg_param_explore_mixed_not_in_stair_scum=0"
+            env.update(PBORG_SET=f"{pinned};{overrides}" if overrides else pinned)
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(out), "997402916", "7", "6", "11500", "menu"],
                 cwd=ROOT, env=env, capture_output=True, text=True, timeout=600,
