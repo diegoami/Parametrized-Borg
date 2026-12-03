@@ -1104,6 +1104,30 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
             }
         }
 
+        // borg-reborn-rs (#1732, owner 2026-12-03; the up counterpart of
+        // #1174's take below): standing on an up staircase, the flow below
+        // has no step to queue (cost 0) and returns false, and caution's
+        // "Take stairs up" presses `<` only at the next think, if something
+        // else ends this one. Rogue 997402916 fell through 453 times; the
+        // last time nothing else queued a key and the think reached the
+        // twitch Recall. Take the staircase underfoot now, with caution's
+        // own gates (forced descent, the DL1 Recall hold) and the prep
+        // spells of #1174's take. Not while stair scum (#1061) is active:
+        // its own take follows in this think, with its same-turn hold.
+        let here = crate::borg_danger::borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false);
+        if crate::borg_flow_stairs::up_underfoot_allowed(
+            st,
+            feat_at(st, st.borg.c.x, st.borg.c.y) == FEAT_LESS,
+            crate::borg_caution::recall_holds_up_stair(st, here),
+        ) {
+            borg_note(st, "# Taking the up stair underfoot (#1732)");
+            if borg_prep_leave_level_spells(st) {
+                return true;
+            }
+            borg_keypress(st, key(b'<'));
+            return true;
+        }
+
         /* Attempt to use stairs */
         if borg_flow_stair_less(st, GOAL_BORE, false) {
             borg_note(st, "# Going to stairs up. I'm bored.");

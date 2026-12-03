@@ -1018,6 +1018,32 @@ fn stair_bounce_rule(on: bool, connected: bool, forced: bool, depth: i32, down_k
     on && connected && !forced && depth > 0 && down_known > 0
 }
 
+/// borg-reborn-rs (#1732): may the bored leave-level code press `<` on the
+/// staircase underfoot in the think that decided to go up
+/// (`stairs_take_up_underfoot`)? `on_less`: the Borg stands on an up
+/// staircase; `recall_hold`: `borg_caution::recall_holds_up_stair` there.
+/// While stair scum (#1061) is active the staircase is left to its own
+/// take (`borg_stair_scum::leave`), which runs later in the same think and
+/// holds a second same-turn return to town.
+pub(crate) fn up_underfoot_allowed(st: &BorgState, on_less: bool, recall_hold: bool) -> bool {
+    up_underfoot_rule(
+        crate::params::value(crate::params::Param::stairs_take_up_underfoot) != 0,
+        st.borg.stair_less,
+        on_less,
+        engine::player_opt(crate::headers::list_options_h::OPT_birth_force_descend),
+        recall_hold,
+        crate::borg_stair_scum::active(st),
+    )
+}
+
+/// `up_underfoot_allowed` with its inputs given: the switch, the decision
+/// to go up (`stair_less`), the staircase underfoot, the two gates of
+/// caution's "Take stairs up" (forced descent, the DL1 Recall hold), and
+/// stair scum active.
+fn up_underfoot_rule(on: bool, stair_less: bool, on_less: bool, forced: bool, recall_hold: bool, scum: bool) -> bool {
+    on && stair_less && on_less && !forced && !recall_hold && !scum
+}
+
 /// borg-reborn-rs (#548, review of #566): the refusals of
 /// `borg_flow_stair_more` before its flow (with an up staircase known: not
 /// prepared for the next depth unless `brave`, hungry, a sale held, no
@@ -2116,5 +2142,28 @@ mod stair_bounce_tests {
     #[test]
     fn shipped_off_in_the_test_defaults() {
         assert_eq!(crate::params::value(crate::params::Param::stairs_bounce_without_upstair), 0);
+    }
+}
+
+#[cfg(test)]
+mod up_underfoot_tests {
+    use super::up_underfoot_rule;
+
+    /// #1732: the take needs the switch, the decision to go up and an up
+    /// staircase underfoot, and keeps caution's two gates.
+    #[test]
+    fn the_up_underfoot_rule() {
+        assert!(up_underfoot_rule(true, true, true, false, false, false), "Rogue 997402916 at turn 11,471");
+        assert!(!up_underfoot_rule(false, true, true, false, false, false), "switch off: the play before #1732");
+        assert!(!up_underfoot_rule(true, false, true, false, false, false), "no decision to go up");
+        assert!(!up_underfoot_rule(true, true, false, false, false, false), "not on an up staircase: the walk");
+        assert!(!up_underfoot_rule(true, true, true, true, false, false), "forced descent");
+        assert!(!up_underfoot_rule(true, true, true, false, true, false), "the DL1 Recall hold");
+        assert!(!up_underfoot_rule(true, true, true, false, false, true), "stair scum takes its own staircase");
+    }
+
+    #[test]
+    fn shipped_off_in_the_test_defaults() {
+        assert_eq!(crate::params::value(crate::params::Param::stairs_take_up_underfoot), 0);
     }
 }
