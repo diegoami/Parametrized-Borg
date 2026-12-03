@@ -41,6 +41,9 @@ DROPPED = "# Leashed again: the exploration planned while stranded is dropped."
 
 
 HINT = " (a different game from this seed? borg-zoo#942: rustc decides the game)"
+# #1728 keeps (and throws) ammunition with no launcher; the seeded games below
+# were found before it, so they play it off.
+PINNED = "borg_param_junk_keep_unlaunched_ammo=0;borg_param_attack_throw_unlaunched_ammo=0"
 
 
 @unittest.skipUnless(GAME.is_file(), "native build required")
@@ -54,8 +57,7 @@ class StrandedNoUpstairTest(unittest.TestCase):
                    if key == "BORG_CEMETERY_DIR"
                    or not key.startswith(("BORG_", "BORGH_", "ANGBAND_BIN", "PBORG_"))}
             env.update(BORG_CORE="borg-rs")
-            if overrides:
-                env.update(BORG_TXT_SET=overrides)
+            env.update(BORG_TXT_SET=";".join(part for part in (PINNED, overrides) if part))
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(out), str(seed), str(race), str(cls), str(turns), flags],
                 cwd=ROOT, env=env, capture_output=True, text=True, timeout=600,

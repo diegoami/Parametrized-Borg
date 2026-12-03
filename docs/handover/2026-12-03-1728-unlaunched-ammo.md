@@ -107,6 +107,14 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
   A Warrior with no launcher throws a pebble from quiver slot 0 at a mouse 5
   grids away and has 18 left. With `attack_throw_unlaunched_ammo` 0 it does
   not throw. The rest of the junk-consumables suite (16 tests) still passes.
+- **Seeded-game tests pinned** (CI failed them on the first push). The tests
+  are `StairHandoffTest.test_desperate_fallback_makes_way_for_recall` and the
+  two seeded cases of `test_stranded_no_upstair.py` (seed 321's Rogue, seed
+  325's Mage). They replay games found before this change, and keeping or
+  throwing pebbles plays those games differently. They now pin both new
+  settings at 0, as `PINNED_TOWN_SETTINGS` already does for later changes.
+  With rustc 1.100.1 (CI's), CI's two engine test sets both pass locally:
+  `.github/scripts/test-engine.sh` and `--fixtures`.
 - **Not checked:** the town hooks (the arrival unload and the allocation trim)
   have no native case; they reuse `drop_surplus` and the existing
   `DROP_SURPLUS` action.
