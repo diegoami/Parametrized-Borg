@@ -3,7 +3,8 @@
 Track P, P8. From the Rogue death of borg-zoo run 47013395228 (#756, Track P
 `d6a9412c`), cemetery case
 `D-9f954f62c3a9d5dd1331868a16af05271419964adb8139cf7a3dd58a5342d9f8`.
-Based on `track-p` at `d6a9412c`.
+Based on `track-p` at `d6a9412c`; `track-p` at `52481052` (#1725, PR #1731)
+merged in before the review fixes.
 
 ## Found
 
@@ -45,7 +46,10 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
    three hold:
    - the grids the Borg reaches without entering a walk-away reach hold no
      staircase, never-seen grid, closed door or rubble (`dead_end_pocket`);
-   - every way out passes a walk-away monster;
+   - every way out passes a walk-away monster, and leads on: from it, the
+     reach grids (the monster's own included) reach an exit or a floor grid
+     off the pocket (`leads_on`). A sealed alcove such as `#@.e##` is no dead
+     end (review of #1734, finding 4);
    - no missile (owner, 2026-12-03, in the session: "carries none, or can't
      shoot from anywhere"):
      - With an attack from where it stands (`borg_attack_estimate`), the
@@ -63,10 +67,13 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
        grid of the dead end with a line of fire to the blocking monster
        that is nearest it. The walk keeps to the dead end's grids, which are
        out of every walk-away reach, so it never comes next to the monster.
-     - Only when no grid of the dead end has a line of fire, or the Borg
-       already stands as near as any of them and still cannot shoot (the
-       monster out of view, a stale record, a scary level), is the missile
-       unusable and the order below applies.
+     - A firing grid where the attack still finds no shot (the monster out
+       of view, a stale record, a scary level) is remembered for the level
+       (`dead_end_no_shot`), and the walk tries the others, ties included
+       (finding 3).
+     - Only when no grid of the dead end has a line of fire, or every one
+       has been tried, is the missile unusable and the order below
+       applies.
 
    It runs once the dungeon think's ordinary actions found nothing, before the
    bravery boosts and the twitchy step. Then, in order:
@@ -74,14 +81,20 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
      neither #584's rule, nor a landing check, nor #1066's never-seen gate
      vetoes it, as in C's twitch phase. A landing back inside is tried again
      at the next think, while scrolls last.
-   - Word of Recall, then Deep Descent.
+   - Word of Recall, then Deep Descent. #470's discard keeps a Scroll of Deep
+     Descent while the Borg stands in such a dead end
+     (`dead_end_keeps_descent`), so the order can read it. A Recall or a
+     Deep Descent counting down counts as an escape, so no melee starts
+     while it is pending, and a pending descent is not read again
+     (`goal.deep_descent`, from `player->deep_descent`; finding 1).
    - Melee as the last resort, as soon as no escape item is left (owner,
      2026-12-03: no wait for the HP to fall), with no other monster seen this
      think. It steps through the pocket to a way
      out next to the monster, then strikes ('+' and a direction). It is
      re-checked every think, and ends if another monster appears, an escape
      comes back, or the level changes. `walk_away_step` does not step away
-     from that melee (`dead_end_melee_holds`).
+     from that melee (`dead_end_melee_holds`), but a staircase underfoot
+     comes first: the approach can land on one (finding 2).
 
 ## Checked
 
@@ -91,7 +104,8 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
   pocket counts every way out; condition 3 (an attack from here, a missile
   carried with or without a grid to shoot from); melee only as the last
   resort; the rule sits after the ordinary think and before the
-  twitch. 1345 borg-core tests pass.
+  twitch; a sealed alcove is none (`a_sealed_alcove_is_not_the_case`).
+  1350 borg-core tests pass.
 - Engine fixtures (`BORG_TEST_DEAD_END`, `engine/tests/test_dead_end.py`, in
   `test-engine.sh --fixtures`), on the shipped profile and the engine's own
   races and kinds:
@@ -109,6 +123,15 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
     Phase Door at once. With a bow, one step a think toward (40,20), each
     landing grid asserted out of the eye's reach and no Phase Door on the
     way; there the rule stays out and the attack shoots the eye.
+  - `second-angle`: the nearest firing grid finds no shot; the walk tries
+    the other angle at the same distance, never in the eye's reach, and
+    shoots from there.
+  - `no-ray`: rubble on the way out blocks every ray; with a bow, Phase Door.
+  - `deep-descent`: through `borg_think_dungeon`, a Scroll of Deep Descent,
+    the only escape, is kept and read; counting down, nothing more is read
+    and no melee starts.
+  - `stair-melee`: the melee approach lands on a down staircase in the
+    eye's reach; the walk-away step takes it ('>').
   - `clean-way`: a staircase in the pocket; nothing changes.
   - `melee`: no missile, no escape: a step to the way out at once, then a
     blow. A second monster ends the melee.
@@ -116,7 +139,8 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
   branch on `pborg.yaml`, both switches on and off: all 8 cases pass in both
   arms. They are not committed here; they stay #1167's.
 - Smoke (borg-rs core, shipped settings): 4/4 runs identical to
-  `smoke-borg-rs`. No re-record.
+  `smoke-borg-rs`. No re-record. (Run on the first version; CI reruns it on
+  every head.)
 - Replays (`rerun-death.py --any-build`; the local rustc gives another binary
   hash, but the original key stream reproduces):
   - Rogue 997402916: at turn 11,651, its first think in the dead end, it
@@ -130,6 +154,16 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
     a floating eye at 77,923). The dead-end rule never fires. The key
     stream is identical with both switches set to 0, so this play is
     unchanged.
+  - After the merge of #1725 and the review fixes: the Rogue's case
+    replays with its retained `pborg.yaml`, so #1725's
+    `recall_stairs_first` takes its embedded default, 1. The Rogue then
+    plays differently before the dead end and never comes to it: alive at
+    the cap at CL7, no "Dead end" note. With
+    `borg_param_recall_stairs_first: 0` added to a scratch copy of the case,
+    the rule fires at turn 11,651 as before (one grid, one way out, no
+    missile) and reads Phase Door, and the Rogue is alive at the cap at CL6.
+    The Necromancer's key stream is still identical with both switches set
+    to 0.
 
 ## Left, and for the owner
 
