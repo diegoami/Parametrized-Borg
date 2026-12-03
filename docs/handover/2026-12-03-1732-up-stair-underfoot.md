@@ -138,3 +138,16 @@ mixed exploration and stair scum active at the same time".
   the game it was recorded on. Smoke is unchanged by that merge.
 - Left: the zoo should compare the switch at 0 and 1 on weak starts (time on
   DL1, town trips, deaths before CL5). Not measured.
+
+## Re-review of #1735 (Codex, GPT-6, on `ca245a12` and `2a4cd111`)
+
+- P3, a mixed route committed before stair scum began (max HP drained below
+  its threshold mid-route) could still be continued by `borg_flow_old`:
+  fixed. The mixed walk records the commit of its route
+  (`FlowState::mixed_seq`), and `borg_flow_old` drops that route, and only
+  that one, while stair scum holds the mixed walk
+  (`borg_flow_dark::drops_mixed_route`; note "# Dropping the mixed
+  exploration route: stair scum is active (#1732)"). Ordinary dark routes
+  continue. Unit test `only_the_mixed_walks_own_route_is_dropped_under_stair_scum`.
+- P3, the CALIBRATION.md row for `explore_mixed_not_in_stair_scum`: added.
+- The PR body's generated-by footer (RULES 4): removed.

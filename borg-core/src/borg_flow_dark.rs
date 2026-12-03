@@ -1328,11 +1328,34 @@ fn stair_scum_holds_mixed(st: &BorgState) -> bool {
     value(Param::explore_mixed_not_in_stair_scum) != 0 && crate::borg_stair_scum::active(st)
 }
 
+/// borg-reborn-rs (#1732, review of #1735): is the current route the mixed
+/// walk's, committed before stair scum began (max HP fell below its
+/// threshold mid-route, say)? `borg_flow_old` then drops it.
+pub(crate) fn drops_mixed_route(st: &BorgState) -> bool {
+    let dark = i32::from(st.borg.goal.type_0) == GOAL_DARK;
+    drops_mixed_with(dark, st.flow.mixed_seq, st.flow.commit_seq, || stair_scum_holds_mixed(st))
+}
+
+fn drops_mixed_with(dark: bool, mixed_seq: Option<u32>, commit_seq: u32, held: impl FnOnce() -> bool) -> bool {
+    dark && mixed_seq == Some(commit_seq) && held()
+}
+
 #[cfg(test)]
 mod mixed_stair_scum_tests {
     #[test]
     fn shipped_off_in_the_test_defaults() {
         assert_eq!(crate::params::value(crate::params::Param::explore_mixed_not_in_stair_scum), 0);
+    }
+
+    #[test]
+    fn only_the_mixed_walks_own_route_is_dropped_under_stair_scum() {
+        use super::drops_mixed_with;
+        assert!(drops_mixed_with(true, Some(7), 7, || true), "the mixed route, stair scum holds it");
+        assert!(!drops_mixed_with(true, Some(7), 7, || false), "stair scum does not hold it: continued");
+        assert!(!drops_mixed_with(true, Some(6), 7, || true), "another flow committed since: an ordinary route");
+        assert!(!drops_mixed_with(true, None, 7, || true), "no mixed route this game");
+        assert!(!drops_mixed_with(false, Some(7), 7, || true), "not a dark route");
+        assert!(!drops_mixed_with(false, Some(7), 7, || panic!("probed")), "the cheap checks first");
     }
 }
 
@@ -1510,6 +1533,7 @@ fn borg_flow_dark_mixed(st: &mut BorgState, scum: Option<&Scum>) -> Option<bool>
         Plan::Rings(tries) => run_tries(st, &frame, tries, |t| format!("dark-mix (radius {} of {limit})", t.base)),
     };
     if mix_result(stepped) == MixOutcome::Stepped {
+        st.flow.mixed_seq = Some(st.flow.commit_seq);
         return Some(true);
     }
     // Review of #1117: not an ordinary miss. Nothing within the limit, or
