@@ -2915,6 +2915,24 @@ pub(crate) fn in_walk_away_reach(st: &BorgState, x: i32, y: i32) -> bool {
     walk_away_on(st) && walk_away_next_to(st, y, x).is_some()
 }
 
+/// borg-reborn-rs (#1727, `caution_walk_away_no_bypass`): two moves stepped
+/// Rogue 997402916 into a floating eye's reach although every flow refused
+/// it. The dark flows' direct path (`borg_flow_direct`, dark-1 and dark-2)
+/// draws a straight line with its own checks (danger, traps, lava), and the
+/// stuck think forgot every monster before `borg_twitchy` stepped at
+/// random. With the switch on, grid (`x`, `y`) in a walk-away reach is
+/// refused to both.
+pub(crate) fn walk_away_bypass_refuses(st: &BorgState, x: i32, y: i32) -> bool {
+    p(Param::caution_walk_away_no_bypass) != 0 && in_walk_away_reach(st, x, y)
+}
+
+/// #1727: the stuck think's monster reset keeps the record of race `r_idx`
+/// (a walk-away monster), as the anti-bounce reset does (`remember_record`),
+/// so its reach stays closed to the moves that follow.
+pub(crate) fn stuck_reset_keeps(st: &BorgState, r_idx: usize) -> bool {
+    p(Param::caution_walk_away_no_bypass) != 0 && walk_away_listed(st, r_idx)
+}
+
 /// #1147: a staircase here the Borg may take: up unless the birth option
 /// forces descent, down only to a depth it has already reached and when
 /// Recall does not restrict it. Which one, if any.

@@ -333,6 +333,13 @@ fn borg_flow_direct(st: &mut BorgState, mut y: i32, mut x: i32) {
         return;
     }
 
+    // borg-reborn-rs (#1727, `caution_walk_away_no_bypass`): no destination
+    // in a walk-away monster's reach (Rogue 997402916's dark-2 led next to a
+    // floating eye).
+    if crate::borg_caution::walk_away_bypass_refuses(st, x, y) {
+        return;
+    }
+
     /* Unknown: mark as known, dangerous grids as icky */
     if !analyze_once(st, y, x) {
         return;
@@ -417,6 +424,11 @@ fn borg_flow_direct(st: &mut BorgState, mut y: i32, mut x: i32) {
 
         /* Abort at "icky" grids */
         if borg_data_at(st, FlowData::Icky, y, x) != 0 {
+            return;
+        }
+
+        // borg-reborn-rs (#1727): nor across a walk-away reach.
+        if crate::borg_caution::walk_away_bypass_refuses(st, x, y) {
             return;
         }
 
