@@ -79,7 +79,7 @@ The registry holds **2561** parameters with this switch.
 
 | Parameter | Default | Unit | Bounds | Reads |
 | --- | --- | --- | --- | --- |
-| `escape_phase_lost_poison_pending` | 0 | flag | 0–1 | `borg_poison.rs:94` |
+| `escape_phase_lost_poison_pending` | 1 | flag | 0–1 | `borg_poison.rs:94` |
 
 The switch compiles and ships at 0. With it on, the Borg counts the HP
 from the running poison timer using the engine's effective CON index.

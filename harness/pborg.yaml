@@ -1893,7 +1893,12 @@ borg_param_escape_phase_lost_mana: 1
 borg_param_lone_slow_attack: 1
 borg_param_escape_phase_lost_damage_only: 1
 # #1083: count the running poison in Phase, outmatched healing and fleeing.
-borg_param_escape_phase_lost_poison_pending: 0
+# Shipped 1 (owner, 2026-12-03: "Turn on escape_phase_lost_poison_pending 1
+# ... if it does not hurt it is ok for me"): borg-zoo run 47159371704 on
+# 6bac5b6f, 540 games per value (normal world and breeders-x8), plays 539 of
+# 540 key for key as 0 and the one other game ends the same; it saves Druid
+# 1200584787 of run 47122368367 when replayed.
+borg_param_escape_phase_lost_poison_pending: 1
 borg_param_caution_unseen_bump_phase_turns: 20
 borg_param_caution_unseen_bump_phase_min_danger: 5
 
