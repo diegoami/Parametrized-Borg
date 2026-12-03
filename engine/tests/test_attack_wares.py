@@ -49,6 +49,11 @@ class AttackWaresTest(unittest.TestCase):
             build.write_text("\n".join([*records, "end"]) + "\n")
             env = {k: v for k, v in os.environ.items() if not k.startswith(("BORG_", "BORGH_"))}
             env.update(BORG_CORE="borg-rs", BORG_RUN_DIR=str(out))
+            # #1711: a synthetic start on DL1 knows no up staircase, so the
+            # shipped explore_stair_exit_stranded would send the Borg exploring
+            # away from the ware's target within the 60 keys; these tests are
+            # about the ware, so the start plays as before #1711.
+            params = {"explore_stair_exit_stranded": 0, **params}
             env.update({f"BORG_PARAM_{name.upper()}": str(value) for name, value in params.items()})
             messages = out / "messages.log"
             args = [

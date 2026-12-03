@@ -39,7 +39,9 @@ class IdleUseTest(unittest.TestCase):
             env.update(
                 BORG_CORE="borg-rs",
                 BORG_CORE_TRACE="1",
-                BORG_TXT_SET=f"borg_param_item_use_idle={enabled}",
+                # #1711: the synthetic start knows no up staircase; pin the
+                # pre-#1711 exploration so the idle check is reached as before.
+                BORG_TXT_SET=f"borg_param_item_use_idle={enabled};borg_param_explore_stair_exit_stranded=0",
             )
             flags = "menu,start-depth=1"
             if starter_monster:
