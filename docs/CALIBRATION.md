@@ -7843,7 +7843,8 @@ its difficulty.
     (`cmd-cave.c:902-908`), one given up or over the limit. It waits for the
     confusion to pass.
   - Confused next to such a chest and next to a known closed door or floor
-    trap, a walk the think queued is replaced by a hold (`,`): the engine
+    trap (with no monster on it, which a walk attacks first, and a trap only
+    when not trap-safe, since a trap-safe walk does not disarm), a walk the think queued is replaced by a hold (`,`): the engine
     may turn the walk onto the door or trap (`cmd-cave.c:1299-1312`), where
     it becomes an Alter (`1066-1083`) whose own confusion roll may turn it
     onto the chest (`958-992`). Every other command (a cure, an escape, a

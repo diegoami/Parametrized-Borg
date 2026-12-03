@@ -3863,10 +3863,12 @@ pub fn known_trapped_chest(x: i32, y: i32) -> Option<(u32, i32)> {
     None
 }
 
-/// borg-reborn-rs (#1726, review of 5e81e36a): whether a walk into
-/// `(x, y)` turns into an Alter (`move_player`, cmd-cave.c:1066-1083): a
-/// closed door, or a disarmable trap, on a grid the player knows. The
-/// Alter then rolls the confusion again (cmd-cave.c:958-992).
+/// borg-reborn-rs (#1726, reviews of 5e81e36a and 95a3d67b): whether a
+/// walk into `(x, y)` turns into an Alter (`move_player`, cmd-cave.c:
+/// 1058-1083): no monster there (one is attacked first), and a closed door,
+/// or a disarmable trap when the player is not trap-safe (a walk does not
+/// disarm then, 1309-1312), on a grid the player knows. The Alter then
+/// rolls the confusion again (cmd-cave.c:958-992).
 pub fn walk_alters(x: i32, y: i32) -> bool {
     if !square_in_bounds(x, y) {
         return false;
@@ -3876,11 +3878,13 @@ pub fn walk_alters(x: i32, y: i32) -> bool {
         fn square_isknown(c: *mut headers::cave_h::chunk, grid: loc) -> bool;
     }
     let grid = loc { x, y };
+    let trapsafe = player_is_trapsafe();
     // SAFETY: `cave` is the current level; the grid is in bounds; the
     // callees only read it.
     unsafe {
         let c = headers::cave_h::cave;
-        (square_iscloseddoor(c, grid) || headers::cave_h::square_isdisarmabletrap(c, grid))
+        (*headers::cave_h::square(c, grid)).mon <= 0
+            && (square_iscloseddoor(c, grid) || (!trapsafe && headers::cave_h::square_isdisarmabletrap(c, grid)))
             && square_isknown(c, grid)
     }
 }
