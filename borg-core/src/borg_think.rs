@@ -297,6 +297,9 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
         if case == "quiver-dump-floor" {
             crate::borg_junk::check_quiver_dump_floor(st);
         }
+        if case == "unlaunched-ammo" {
+            crate::borg_junk::check_unlaunched_ammo(st);
+        }
         crate::borg_junk::check_cursed_spares(st);
     }
 

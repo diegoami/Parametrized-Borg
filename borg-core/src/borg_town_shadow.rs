@@ -1297,7 +1297,8 @@ fn evaluate_for(st: &mut BorgState, live: bool, want_disposal: bool) -> LivePlan
         },
         gold: budget.gold,
         disposal,
-        slot_value: if live && crate::borg_town_quiver::enabled() { blocked_slot_value(&plan_out, &stock.candidates, budget.gold) } else { 0 },
+        // #1728: also while ammunition kept with no launcher could give way.
+        slot_value: if live && (crate::borg_town_quiver::enabled() || !crate::borg_junk::kept_unlaunched_ammo(st).is_empty()) { blocked_slot_value(&plan_out, &stock.candidates, budget.gold) } else { 0 },
     };
     if file.is_none() { return chosen; }
     let rec = PlanRecord {

@@ -35,13 +35,14 @@ CONTEMPLATION = (26, 19)
 NIMBLENESS = (26, 20)
 SECOND_SIGHT = (29, 1)
 EXPERIENCE = (26, 7)
+ROUNDED_PEBBLE = (2, 1)
 STAR_ENLIGHTENMENT = (26, 23)
 
 
 @unittest.skipUnless(GAME.is_file(), "test-junk-consumables build required")
 class JunkConsumablesTest(unittest.TestCase):
     def launch(self, items, *, distance=None, monster="giant_white_mouse", keys=45, params=None,
-               player_class=0, base_kit=BASE_KIT, env=None):
+               player_class=0, base_kit=BASE_KIT, env=None, bare=False):
         with tempfile.TemporaryDirectory(prefix="junk-consumables-") as directory:
             out = Path(directory)
             paths = {name: out / name for name in ("user", "save", "archive", "panic", "scores")}
@@ -54,8 +55,10 @@ class JunkConsumablesTest(unittest.TestCase):
             records = [
                 line for line in base_kit.read_text().splitlines()
                 if line != "end" and (
-                    not line.startswith("item:") or line.split(":")[4] != "-1"
-                    or line.startswith(("item:19:", "item:28:", "item:32:", "item:33:"))
+                    not line.startswith("item:") or (not bare and (
+                        line.split(":")[4] != "-1"
+                        or line.startswith(("item:19:", "item:28:", "item:32:", "item:33:"))
+                    ))
                 )
             ]
             for (tval, sval), qty, known, charges in items:
@@ -118,6 +121,36 @@ class JunkConsumablesTest(unittest.TestCase):
         self.assertIn(ord("v"), frames[0]["keys"])
         self.assertIn("Throwing painful object 'Potion of Slime Mold Juice'", messages)
         self.assertIn("You have no more Potions of Slime Mold Juice", messages)
+
+    def test_unlaunched_pebbles_are_thrown(self):
+        # #1728: the Warrior kit wields no launcher; 19 Rounded Pebbles go to
+        # the quiver, are kept (junk_keep_unlaunched_ammo) and thrown from it.
+        kit = [(ROUNDED_PEBBLE, 19, True, 0)]
+        messages, frames = self.launch(kit, distance=5, params={"attack_throw_unlaunched_ammo": 1})
+        self.assertIn(ord("v"), frames[0]["keys"])
+        self.assertIn(ord("|"), frames[0]["keys"])
+        self.assertIn("# Unlaunched ammo throw: quiver slot 0", messages)
+        self.assertIn("Throwing painful object 'Rounded Pebbles", messages)
+        self.assertIn("You have 18 Rounded Pebbles", messages)
+        self.assertNotIn("Bad ammo in quiver", messages)
+
+        messages, frames = self.launch(kit, distance=5, params={"attack_throw_unlaunched_ammo": 0})
+        self.assertNotIn("Unlaunched ammo throw", messages)
+        self.assertNotIn("You have 18 Rounded Pebbles", messages)
+
+    def test_unlaunched_pebbles_are_thrown_with_nothing_else_carried(self):
+        # #1728 review: with nothing in the pack or the equipment, `/` from
+        # the throwing list rings the bell (ui-object.c:963-975); the queued
+        # `|` goes to the quiver from the throwing list directly. With `/`
+        # first, the bell flushed the throw and the Borg had to queue it again.
+        kit = [(ROUNDED_PEBBLE, 19, True, 0)]
+        messages, frames = self.launch(kit, distance=5, bare=True,
+                                       params={"attack_throw_unlaunched_ammo": 1})
+        self.assertIn("# Unlaunched ammo throw: quiver slot 0", messages)
+        self.assertIn("You have 18 Rounded Pebbles", messages)
+        first = messages.index("# Throwing painful object 'Rounded Pebbles")
+        self.assertNotIn("# Throwing painful object", messages[first + 1:messages.index("You have 18 Rounded Pebbles")])
+        self.assertNotIn("BELL SOUNDED", messages)
 
     def test_stronger_melee_attack_wins(self):
         messages, frames = self.launch([(BLINDNESS, 1, True, 0)], distance=1)
