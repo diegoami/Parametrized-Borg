@@ -195,12 +195,13 @@ pub(crate) fn given_up(st: &mut BorgState, chest: Chest) -> bool {
     st.chest.given_up.contains(&chest)
 }
 
-/// The take on the given-up chest's grid is worth nothing and a goal to
-/// take it ends.
+/// The given-up chest's own take is worth nothing and a goal to take it
+/// ends; another object's take on its grid is kept (review of 21bf2710,
+/// P3).
 fn drop_take(st: &mut BorgState, chest: Chest, why: &str) {
     let (x, y) = (chest.grid.x, chest.grid.y);
     let t = usize::from(st.cave.grid(x, y).take);
-    if t != 0 && st.takes.takes[t].kidx != 0 {
+    if t != 0 && st.takes.takes[t].kidx == chest.kidx {
         st.takes.takes[t].value = -10;
         if st.borg.goal.type_0 == GOAL_TAKE {
             st.borg.goal.type_0 = 0;
@@ -285,18 +286,26 @@ pub(crate) fn floor_disarm_ok(st: &mut BorgState, x: i32, y: i32) -> bool {
     }
 }
 
-/// With `chest_disarm_engine_chance`, whether the Borg is confused next to
-/// (or on) a known trapped chest it would not disarm now: an Alter (`+`) or
-/// an open may then be turned onto it unjudged (cmd-cave.c:950-992,
-/// player_confuse_dir: three times in four). The callers use a plain step
-/// or wait instead (review of e26a9917, P2).
+/// Whether the Borg is confused next to (or on) a known trapped chest it
+/// would not disarm now: one given up (either switch; review of 21bf2710,
+/// P2), or, with `chest_disarm_engine_chance`, one over the risk limit. An
+/// Alter (`+`) or an open may then be turned onto it unjudged
+/// (cmd-cave.c:950-992, player_confuse_dir: three times in four). The
+/// callers use a plain step or wait instead (review of e26a9917, P2).
 pub(crate) fn confused_near_chest(st: &mut BorgState) -> bool {
-    if param(Param::chest_disarm_engine_chance) == 0 || st.borg.tr(BI_ISCONFUSED) == 0 {
+    if !any_on() || st.borg.tr(BI_ISCONFUSED) == 0 {
         return false;
     }
     let max = param(Param::chest_trap_fire_max_percent);
+    let chance = param(Param::chest_disarm_engine_chance) != 0;
     let near = chests_around(st);
-    let risky = near.iter().any(|&c| !fire_ok(odds(st, c, true).1, max));
+    let mut risky = false;
+    for c in near {
+        if given_up(st, c) || (chance && !fire_ok(odds(st, c, true).1, max)) {
+            risky = true;
+            break;
+        }
+    }
     if risky {
         borg_note(st, "# Chest: confused next to a trapped chest, no Alter or open");
     }

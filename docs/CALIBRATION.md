@@ -616,7 +616,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7030` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7037` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -645,7 +645,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7047` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7054` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -704,7 +704,7 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1231` |
 | `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:4031` |
-| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3938` |
+| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3945` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:9434` |
 | `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:9434` |
 
@@ -2119,7 +2119,7 @@ one flask and Grip fled.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3409` |
+| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3416` |
 
 - **`attack_throw_as_melee`** (flag, 0 = C; **shipped 1**, owner 2026-11-20). With 1, `borg_attack_aux_object`
   rates a throw on melee's footing:
@@ -4660,8 +4660,8 @@ recommended values.
 | `attack_dispel_escape_penalty` | 750 | multiplier | 2787 |
 | `attack_wand_paranoia_chance` | 2 | percent | 2818 |
 | `attack_wand_charge_penalty` | 50 | score | 2831 |
-| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4571` |
-| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4594` |
+| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4578` |
+| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4601` |
 | `attack_rod_paranoia_chance` | 2 | percent | 2854 |
 | `attack_rod_max_failure` | 500 | permille | 2859 |
 | `attack_unknown_device_paranoia_chance` | 2 | percent | 2911 |
@@ -5885,7 +5885,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7321` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7328` |
 
 ## C Borg dive gates (#768)
 
@@ -7831,10 +7831,13 @@ its difficulty.
   - The engine's `D` takes a known trapped chest of its grid before a floor
     trap (`cmd-cave.c:890-891`), so a floor-trap `D` at such a grid is
     judged the same way and not pressed when refused.
-  - Confused next to a known trapped chest it would not disarm now, the
-    Borg sends no Alter (`+`) or open: the engine turns three confused
-    commands in four (`player_confuse_dir`) and Alter or open would reach
-    the chest unjudged. It attacks by walking (`;`) and a door waits.
+  - Confused next to a known trapped chest it would not disarm now (over
+    the risk limit, or given up, with either switch), the Borg sends no
+    Alter (`+`) or open: the engine turns three confused commands in four
+    (`player_confuse_dir`) and Alter or open would reach the chest
+    unjudged. Melee and the flow's attack walk into the monster (`;`), a
+    door waits, the twitch and `need_alter` steps drop `+`, and a chest is
+    not opened.
   - 0 = C's rule on the device skill and `borg_chest_fail_tolerance`.
 - `chest_give_up_after_trap = 1`: "You set off a trap!" (printed only for a
   chest, `obj-chest.c:720`) gives up the chest it came from for the level:
@@ -7846,7 +7849,8 @@ its difficulty.
     trapped chest on or next to the Borg's grid, the only grids those
     commands reach.
 - A chest given up is worth nothing as a take (`borg_new_take` and the take
-  already noted), a goal to take it ends, and `step_take` neither opens nor
+  already noted, only when that take is the chest: another object on its
+  grid keeps its value), a goal to take it ends, and `step_take` neither opens nor
   disarms it (a step onto its grid walks there, as for a refused chest
   before).
 - A chest is its grid, kind and pval (its traps). An identical chest
