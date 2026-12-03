@@ -1007,13 +1007,14 @@ impl Model {
         if gate_row(id) { return 0; }
         let Some(row) = self.curves.get(id) else { return 0; };
         if row[1] <= 0 || row[2] >= 0 { return 0; }
-        let modeled: i64 = self.units(Self::scope(it), i64::from(it.slot), 1).iter()
-            .filter(|&&(cap, _)| cap == id).map(|&(_, n)| n).sum();
-        if modeled <= 0 { return 0; }
-        let per_copy = if id == LIGHT && it.fuel > 0 { it.fuel } else { modeled };
+        let units_of = |n: i64| -> i64 {
+            self.units(Self::scope(it), i64::from(it.slot), n).iter().filter(|&&(cap, _)| cap == id).map(|&(_, u)| u).sum()
+        };
+        let qty = i64::from(it.qty);
+        let modeled = units_of(1);
         // The multi-cure bonus is earned on the pack plus the Home (`gain`), so a stored
         // device covers it here too (review of 0498d529, P2).
-        let other = if id == MULTI_CURE { row[3] + row[4] } else { row[3] } - modeled * i64::from(it.qty);
+        let held = if id == MULTI_CURE { row[3] + row[4] } else { row[3] };
         // #1433 (review of #1478, P2): an early Cure Critical Wounds target (from
         // DL5, before the gate's DL10) is bought and valued, not a mandatory carry
         // floor: the hard target is the copies the row already protected, counted
@@ -1022,8 +1023,25 @@ impl Model {
             Some(cap) => self.hard_target(id).min(i64::from(cap) * UNIT),
             None => self.hard_target(id),
         };
+        // #1718 (post-merge review of #1692, P2): a device row's stack whose
+        // split is not linear (`DEVICE_STACK`: two staves sharing one charge, a
+        // rod stack partly charging) keeps the fewest copies whose leaving ones
+        // take no more than the row can spare, as `units` splits them; one
+        // copy's units times the stack would keep none.
+        if (DEV_ATTACK..=DEV_CONTROL).contains(&id) {
+            let stack = units_of(qty);
+            if stack != modeled * qty {
+                if stack <= 0 { return 0; }
+                let other = held - stack;
+                if other >= target { return 0; }
+                return (0..=qty).find(|&kept| other + stack - units_of(qty - kept) >= target).unwrap_or(qty) as i32;
+            }
+        }
+        if modeled <= 0 { return 0; }
+        let per_copy = if id == LIGHT && it.fuel > 0 { it.fuel } else { modeled };
+        let other = held - modeled * qty;
         let missing = (target - other).max(0);
-        ((missing + per_copy - 1) / per_copy).clamp(0, i64::from(it.qty)) as i32
+        ((missing + per_copy - 1) / per_copy).clamp(0, qty) as i32
     }
     /// #1433 (review of #1478, P2): how many Cure Critical Wounds copies stay a
     /// hard floor while the target is the early one, from the policy row's demand
@@ -3927,6 +3945,38 @@ mod tests {
         assert_eq!(m.units(PACK, 2, 1), vec![(ATTACK, 3000)]);
     }
 
+    /// #1718 (post-merge review of #1692, P2): the reserve floor follows the
+    /// engine's split. Two Staves of Detect Evil sharing one charge are the one
+    /// device the row wants: one copy leaving takes no charge, both take it, so
+    /// one copy is the floor (one copy's units, 0, times two kept none). A rod
+    /// stack of three, two charging: the leaving ones take the charging rods
+    /// first, so one is kept. Linear stacks keep the formula.
+    #[test]
+    fn a_device_reserve_floor_takes_the_engine_split() {
+        let mut m = model();
+        let (weight, demand) = device_row(50 * 1000, 24, 1);
+        m.curves[DEV_DETECT] = [DEV_DETECT as i64, weight, demand, UNIT, 0];
+        m.supplies = vec![[PACK, 0, DEV_DETECT as i64, UNIT], [PACK, 0, DEVICE_STACK as i64, device_stack(2, 1, false, &[DEV_DETECT])]];
+        let staves = item(Place::Pack, 0, 2);
+        assert_eq!(m.units(PACK, 0, 1), vec![], "one copy alone supplies no device");
+        assert_eq!(m.reserve_keep(&staves), 1, "one staff stays, the empty one can go");
+        // Another charged detection device carried: the stack is free to go.
+        m.curves[DEV_DETECT][3] = 2 * UNIT;
+        assert_eq!(m.reserve_keep(&staves), 0);
+        // Rods: three, two charging.
+        m.curves[DEV_DETECT][3] = UNIT;
+        m.supplies[1][3] = device_stack(3, 1, true, &[DEV_DETECT]);
+        assert_eq!(m.reserve_keep(&item(Place::Pack, 0, 3)), 1);
+        // Six charges over two staves: linear, either one is the device.
+        m.curves[DEV_DETECT][3] = 2 * UNIT;
+        m.supplies[1][3] = device_stack(2, 6, false, &[DEV_DETECT]);
+        assert_eq!(m.reserve_keep(&staves), 1);
+        // The attack row of #1695: two Wands of Magic Missile sharing one charge.
+        m.curves[DEV_ATTACK] = [DEV_ATTACK as i64, weight, demand, UNIT, 0];
+        m.supplies = vec![[PACK, 1, DEV_ATTACK as i64, UNIT], [PACK, 1, DEVICE_STACK as i64, device_stack(2, 1, false, &[DEV_ATTACK])]];
+        assert_eq!(m.reserve_keep(&item(Place::Pack, 1, 2)), 1);
+    }
+
     /// #1681 (owner): a group cut may take Phase Door, not Recall, escapes or cures.
     #[test]
     fn group_cuts_keep_escapes_recall_and_cures() {
@@ -6128,7 +6178,7 @@ fn spare_device(supplies: &[(usize, i64)], counts: impl Fn(usize) -> bool) -> bo
 /// borg-reborn-rs (#1688, review of #1692, P2): the `DEVICE_STACK` marker: the
 /// stack's copies (1..=255), its usable charges or ready rods, whether it is a
 /// rod, and the device rows that count devices (one bit each from `DEV_ATTACK`).
-fn device_stack(copies: i64, usable: i64, rod: bool, rows: &[usize]) -> i64 {
+pub(crate) fn device_stack(copies: i64, usable: i64, rod: bool, rows: &[usize]) -> i64 {
     let mask = rows.iter().filter(|&&row| (DEV_ATTACK..=DEV_CONTROL).contains(&row))
         .fold(0i64, |m, &row| m | 1 << (row - DEV_ATTACK));
     (copies.clamp(1, 255) << 32) | (usable.clamp(0, 1 << 24) << 6) | (mask << 1) | i64::from(rod)
