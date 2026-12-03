@@ -159,6 +159,11 @@ class TownLoadoutTest(unittest.TestCase):
             BORG_PARAM_TOWN_SHOP_OVERLOADED="2",
         )
 
+    def test_a_pooled_device_stack_sheds_only_its_empty_copy(self):
+        # #1718 (re-reviews of #1692 and #1695): two Staves of Detect Evil sharing one
+        # charge, through the live model's spare arm, split and reserve floor.
+        self.run_case("device-pooled", BORG_PARAM_TOWN_SHOP_OVERLOADED="2")
+
     def test_the_active_swap_stays_in_the_pack(self):
         # #1315: the active armour swap is never stored, sold or dropped.
         self.run_case("swap-spare")
