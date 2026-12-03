@@ -3689,7 +3689,8 @@ fn queue_object_throw(st: &mut BorgState, b_k: i32) {
     borg_keypress(st, key(b'v'));
 
     // borg_messages_react switches the native compact throw list to the
-    // pack before the queued slot letter is read.
+    // pack before the queued slot letter is read, unless the next queued
+    // key is the quiver's `|` (#1728).
     /* Use the object */
     if b_k >= quiver_start() {
         // borg-reborn-rs (#1728): a quiver object: '|' toggles the item menu
