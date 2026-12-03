@@ -616,7 +616,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7037` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7070` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -645,7 +645,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7054` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7087` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -704,7 +704,7 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1231` |
 | `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:4031` |
-| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3945` |
+| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3978` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:9434` |
 | `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:9434` |
 
@@ -4660,8 +4660,8 @@ recommended values.
 | `attack_dispel_escape_penalty` | 750 | multiplier | 2787 |
 | `attack_wand_paranoia_chance` | 2 | percent | 2818 |
 | `attack_wand_charge_penalty` | 50 | score | 2831 |
-| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4578` |
-| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4601` |
+| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4611` |
+| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4634` |
 | `attack_rod_paranoia_chance` | 2 | percent | 2854 |
 | `attack_rod_max_failure` | 500 | permille | 2859 |
 | `attack_unknown_device_paranoia_chance` | 2 | percent | 2911 |
@@ -5885,7 +5885,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7328` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7361` |
 
 ## C Borg dive gates (#768)
 
@@ -9656,7 +9656,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:2108` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:2119` |
 
 ### Spare lanterns (#1413)
 
@@ -10021,8 +10021,8 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3275` |
-| `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3580` |
+| `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:68` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
 The removal establishes the control for the paired pilot of the #1264
@@ -10053,7 +10053,7 @@ carried or free Home Recall eligible for the reserve.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_exploration_first` | 0 | flag | 0–1 | `borg_junk.rs:60` |
+| `junk_exploration_first` | 0 | flag | 0–1 | `borg_junk.rs:62` |
 
 Track P ships this flag at 1 by owner decision. The compiled default is 0,
 which also serves as the Zoo control.
@@ -10145,7 +10145,7 @@ is still the #1276 cutoff of better options. That policy shipped with 2.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
+| `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:68` |
 
 [Handover](handover/2026-11-27-1310-home-backups.md)
 
@@ -10654,8 +10654,8 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1185` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1255` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1191` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1265` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10952,7 +10952,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2617` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2628` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 
@@ -11035,7 +11035,7 @@ modest slowdown is kept and a heavy overload is still relieved
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:1149` |
+| `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:1155` |
 
 ## The arrival unload does not shed what the visit buys back (#1668)
 
@@ -11062,7 +11062,7 @@ round trip exists, so it was not replayed.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1113` |
+| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1123` |
 | `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1225` |
 
 ## The visit does not buy back what it disposed of (#1673)
@@ -11101,7 +11101,7 @@ the gold at the end of a stretch moved both ways (lower to 622,580, higher to
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1140` |
+| `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1150` |
 | `town_partial_no_slot_cost` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:381` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
@@ -11172,7 +11172,7 @@ below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:325` |
-| `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1117` |
+| `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1123` |
 | `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2731` |
 
 [Handover #1667](handover/2026-12-01-1667-loot-room.md)
@@ -11431,7 +11431,7 @@ All three are hypotheses until borg-zoo measures them.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_slow_shed_slack_points` | -1 | 1 | speed points | -1–10 | `borg_junk.rs:1124` |
+| `junk_slow_shed_slack_points` | -1 | 1 | speed points | -1–10 | `borg_junk.rs:1130` |
 | `town_carry_speed_percent` | 10 | 30 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
 | `town_carry_speed_growth` | 200 | 300 | percent | 100–10000 | `borg_town_carry.rs:102` |
 
@@ -11484,7 +11484,7 @@ as a fix (RULES 28), not measured.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_shed_unvalued` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1090` |
+| `junk_shed_unvalued` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1096` |
 
 ## Several stacks reach a band together, and spare books are candidates (#1681)
 
@@ -11527,8 +11527,8 @@ No replay died. Unit tests: `light_stacks_reach_a_band_together`
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_shed_group` | 0 | 1 | flag | 0–1 | `borg_junk.rs:992` |
-| `junk_spare_books` | 0 | 1 | flag | 0–1 | `borg_junk.rs:986` |
+| `junk_shed_group` | 0 | 1 | flag | 0–1 | `borg_junk.rs:998` |
+| `junk_spare_books` | 0 | 1 | flag | 0–1 | `borg_junk.rs:992` |
 
 ## A detection device counts as one device, not charges (#1688)
 
@@ -11882,4 +11882,4 @@ and `attack_throw_unlaunched_ammo = 0` (harness/pborg-legacy-defaults.yaml).
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `junk_keep_unlaunched_ammo` | 0 | 40 | quivered ammunition | 0–400 | `borg_junk.rs:3146` |
-| `attack_throw_unlaunched_ammo` | 0 | 1 | flag | 0–1 | `borg_fight_attack.rs:3434` |
+| `attack_throw_unlaunched_ammo` | 0 | 1 | flag | 0–1 | `borg_fight_attack.rs:3441` |
