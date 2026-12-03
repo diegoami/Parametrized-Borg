@@ -78,7 +78,10 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
        blocker at its grid; the search ends, and the grids are forgotten,
        when an attack results, when the order acts (Phase Door, Recall,
        melee), or when the Borg is no longer in a dead end (re-review,
-       finding 3).
+       finding 3); also when the dungeon think's ordinary attack acts
+       (`dead_end_fight_changed`) and when the blocker's record is deleted
+       (`borg_delete_kill`, whose slot `borg_new_kill` reuses:
+       `dead_end_kill_forgotten`; re-review at `8ecb58fa`).
      - Only when no grid of the dead end has a line of fire, or every one
        has been tried, is the missile unusable and the order below
        applies.
@@ -114,7 +117,7 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
   carried with or without a grid to shoot from); melee only as the last
   resort; the rule sits after the ordinary think and before the
   twitch; a sealed alcove is none (`a_sealed_alcove_is_not_the_case`).
-  1351 borg-core tests pass (after merging #1728).
+  1359 borg-core tests pass (after merging #1726 and #1728).
 - Engine fixtures (`BORG_TEST_DEAD_END`, `engine/tests/test_dead_end.py`, in
   `test-engine.sh --fixtures`), on the shipped profile and the engine's own
   races and kinds:
@@ -140,8 +143,11 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
     coverage, yet the Borg walks round the corner to the firing grid, never
     into the reach, and throws at the eye.
   - `new-blocker`: the grids tried end with the Phase Door read; a fresh
-    search tries the nearest grid again; when the eye dies and a second
-    takes its place, the search starts anew for it.
+    search tries the nearest grid again; when the eye's record is deleted
+    (`borg_delete_kill`) the search ends, and a second eye in the same
+    slot gets a fresh one.
+  - `attack-resets`: the dungeon think's ordinary attack shoots the eye
+    and ends the search.
   - `deep-descent`: through `borg_think_dungeon`, a Scroll of Deep Descent,
     the only item, is discarded (#470), never read, and is no escape; the
     next think starts the melee.
