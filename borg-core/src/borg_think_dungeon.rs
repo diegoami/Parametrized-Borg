@@ -1846,6 +1846,16 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("wait_for_recall");
     }
 
+    // borg-reborn-rs (#1727, `caution_walk_away_dead_end`): nothing above
+    // acted. In a dead end whose every way out passes a walk-away monster,
+    // with no missile: Phase Door, then Word of Recall or Deep Descent, and a
+    // blow at the blocking monster only as the last resort (before the
+    // bravery boosts and the twitchy step, which walked Rogue 997402916 back
+    // next to a floating eye).
+    if crate::borg_caution::walk_away_dead_end(st) {
+        return choice!("walk_away_dead_end");
+    }
+
     /*** Nothing to do ***/
 
     /* Twitching in town can be fatal.  Really he should not become twitchy

@@ -377,6 +377,16 @@ pub struct BorgMonInfo {
     /// no grid out of its reach to step to; in that think a blow at it is
     /// allowed again (the last resort).
     pub walk_away_cornered: Option<BorgTime>,
+    /// borg-reborn-rs (#1727, `caution_walk_away_dead_end`): the level
+    /// (`time.level`) and the HP of the last think in which the Borg stood
+    /// in a dead end whose ways out pass a walk-away monster (HP falling is
+    /// one of the conditions of the last-resort blow).
+    pub dead_end_hp: Option<(BorgTime, i32)>,
+    /// #1727: the level and the grid of the walk-away monster the Borg
+    /// melees as the last resort, while the conditions hold.
+    pub dead_end_melee: Option<(BorgTime, loc)>,
+    /// #1727: the level on which the dead end was last noted (once a level).
+    pub dead_end_noted: Option<BorgTime>,
     /// borg-reborn-rs (#1705, `stairs_bounce_without_upstair`): the depth a
     /// stair bounce went down from; one level below it, on the connected up
     /// staircase, the Borg goes straight back up.

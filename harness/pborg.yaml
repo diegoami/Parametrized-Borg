@@ -1995,6 +1995,17 @@ borg_param_caution_walk_away_phase_fail: 30
 # the twitchy step treats a walk-away reach as a wall. Shipped on under
 # RULES 28; not measured. 0 = the play before #1727.
 borg_param_caution_walk_away_no_bypass: 1
+# #1727 (owner, 2026-12-03; Rogue 997402916 died beside a floating eye in a
+# dead end with a Phase Door unread): 1 = in a dead end (no staircase and
+# nothing to explore reachable without entering a walk-away reach) whose every
+# way out passes a walk-away monster, with no attack from where it stands (no
+# missile, or no line of fire), the stuck think reads Phase Door (the Phase
+# rule's "no enemy adjacent" and "danger 0" do not veto it, nor a landing
+# check: the Rogue knew no grid around it), then Word of Recall, then Deep
+# Descent; with none left, HP falling and no other monster in
+# view, it melees the blocking monster as the last resort. Shipped on under
+# RULES 28; not measured. 0 = the play before #1727.
+borg_param_caution_walk_away_dead_end: 1
 borg_param_caution_remember_never_move: 0
 # #747: Desperate for Stairs (three) stays put for a faster adjacent monster
 # only when its danger is at least this percent of the HP (0 = C: any).

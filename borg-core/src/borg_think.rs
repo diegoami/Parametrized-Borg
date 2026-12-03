@@ -248,6 +248,12 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1727): the walk-away dead end's native fixtures.
+    #[cfg(feature = "test-stair-handoff")]
+    if let Ok(case) = std::env::var("BORG_TEST_DEAD_END") {
+        crate::borg_caution::dead_end_fixture::run(st, &case);
+    }
+
     // borg-reborn-rs (#1693): horde_wait's group-attack fixture.
     #[cfg(feature = "test-horde-wait")]
     if let Ok(case) = std::env::var("BORG_TEST_HORDE_WAIT") {

@@ -55,8 +55,8 @@ use crate::engine;
 use crate::headers::list_mon_race_flags_h::{RF_MULTIPLY, RF_NEVER_MOVE, RF_NO_CONF, RF_UNIQUE};
 use crate::headers::list_options_h::OPT_birth_force_descend;
 use crate::headers::list_player_timed_h::{TMD_ATT_CONF, TMD_OPP_ACID};
-use crate::headers::list_terrain_h::{FEAT_LAVA, FEAT_LESS, FEAT_MORE, FEAT_NONE};
-use crate::headers::list_tvals_h::{TV_MUSHROOM, TV_POTION, TV_ROD, TV_STAFF};
+use crate::headers::list_terrain_h::{FEAT_CLOSED, FEAT_LAVA, FEAT_LESS, FEAT_MORE, FEAT_NONE, FEAT_RUBBLE};
+use crate::headers::list_tvals_h::{TV_MUSHROOM, TV_POTION, TV_ROD, TV_SCROLL, TV_STAFF};
 use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
 use crate::params::{value as p, Param};
@@ -3167,6 +3167,13 @@ pub(crate) fn walk_away_step(st: &mut BorgState) -> bool {
         return false;
     };
     let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[who].r_idx))).into_owned();
+    // borg-reborn-rs (#1727): the last-resort melee of a dead end goes on
+    // (`walk_away_dead_end`): no step away, the think is cornered, so the
+    // attack may strike.
+    if dead_end_melee_holds(st, who) {
+        borg_note(st, &format!("# Walk-away: next to the {name} in a dead end with no escape left: the last-resort melee goes on (#1727)"));
+        return false;
+    }
     if let Some(stair) = walk_away_stair_here(st, cx, cy) {
         let way = if stair == b'<' { "up" } else { "down" };
         borg_note(st, &format!("# Walk-away: next to the {name} on a staircase, leaving {way} (#1147)"));
@@ -3199,6 +3206,366 @@ pub(crate) fn walk_away_step(st: &mut BorgState) -> bool {
             false
         }
     }
+}
+
+/// borg-reborn-rs (#1727, owner, 2026-12-03): `caution_walk_away_dead_end` is
+/// on, with `caution_walk_away_immobile`, in the dungeon.
+fn dead_end_on(st: &BorgState) -> bool {
+    walk_away_on(st) && p(Param::caution_walk_away_dead_end) != 0
+}
+
+/// #1727: what a grid is to the dead-end test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PocketCell {
+    /// Not walked: a wall, or lava the Borg may not walk on.
+    Wall,
+    /// Known floor out of every walk-away reach.
+    Floor,
+    /// A way on that passes no walk-away monster: a staircase, a grid never
+    /// seen (a frontier to explore), a closed door or rubble.
+    Exit,
+    /// A grid in a walk-away monster's reach the Borg could walk on, or does
+    /// not know.
+    Reach,
+}
+
+/// #1727: the cell of a grid with terrain `feat`, `walkable` (a floor grid
+/// the Borg may step on: `borg_cave_floor_grid`, not forbidden lava) and
+/// `in_reach` (on or next to a known walk-away monster).
+fn pocket_cell(feat: u32, walkable: bool, in_reach: bool) -> PocketCell {
+    let unknown = feat == FEAT_NONE;
+    let opening = feat == FEAT_CLOSED || feat == FEAT_RUBBLE;
+    let stair = feat == FEAT_LESS || feat == FEAT_MORE;
+    if in_reach {
+        if unknown || walkable || opening { PocketCell::Reach } else { PocketCell::Wall }
+    } else if unknown || stair || opening {
+        PocketCell::Exit
+    } else if walkable {
+        PocketCell::Floor
+    } else {
+        PocketCell::Wall
+    }
+}
+
+/// #1727, conditions 1 and 2: the dead end around grid `start` of a `w` by
+/// `h` map of `cells` (row-major). The pocket is every Floor grid reachable
+/// from `start` over Floor grids (in the eight directions); its ways out are
+/// the Reach grids next to it. A dead end is a pocket with no Exit in it or
+/// next to it (no staircase, nothing left to explore, no door or rubble to
+/// open), with at least one way out: every way off it passes a walk-away
+/// monster. Returns the pocket and the ways out, in a fixed order; None
+/// when `start` is not Floor or the pocket is no such dead end.
+fn dead_end_pocket(w: usize, h: usize, cells: &[PocketCell], start: usize) -> Option<(Vec<usize>, Vec<usize>)> {
+    if cells.get(start) != Some(&PocketCell::Floor) {
+        return None;
+    }
+    let mut seen = vec![false; w * h];
+    let mut pocket = vec![start];
+    let mut ways = Vec::new();
+    seen[start] = true;
+    let mut i = 0;
+    while i < pocket.len() {
+        let c = pocket[i];
+        i += 1;
+        let (cx, cy) = ((c % w) as i32, (c / w) as i32);
+        for (dx, dy) in NEIGHBOURS {
+            let (nx, ny) = (cx + dx, cy + dy);
+            if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                continue;
+            }
+            let n = ny as usize * w + nx as usize;
+            match cells[n] {
+                PocketCell::Exit => return None,
+                PocketCell::Floor if !seen[n] => {
+                    seen[n] = true;
+                    pocket.push(n);
+                }
+                PocketCell::Reach if !seen[n] => {
+                    seen[n] = true;
+                    ways.push(n);
+                }
+                _ => {}
+            }
+        }
+    }
+    (!ways.is_empty()).then_some((pocket, ways))
+}
+
+/// #1727, condition 3: no attack results from here: `estimate` is
+/// `borg_attack_estimate`'s (the winner's damage, every target in view and
+/// every attack kind: a launcher with ammunition, a throw, a wand, a rod, a
+/// spell, a blow). No line of fire, no ammunition, and #736's
+/// `attack_mobile_threat_first` taking the immobile monsters off the list
+/// with nothing else to attack all leave no attack.
+fn dead_end_no_missile(estimate: Option<i32>) -> bool {
+    estimate.is_none_or(|damage| damage <= 0)
+}
+
+/// #1727: the HP is falling: below the HP of the last think in the same
+/// dead end (`last`) and below the maximum.
+fn dead_end_hp_falling(last: Option<i32>, hp: i32, max_hp: i32) -> bool {
+    last.is_some_and(|before| hp < before) && hp < max_hp
+}
+
+/// #1727, the order's third step: the blow at the blocking monster is the
+/// last resort, only with no escape item left (Phase Door, Word of Recall,
+/// Deep Descent), the HP falling and no other monster in view.
+fn dead_end_melee_allowed(escapes_left: bool, hp_falling: bool, alone: bool) -> bool {
+    !escapes_left && hp_falling && alone
+}
+
+/// #1727: the dead end the Borg stands in (`dead_end_pocket` on the known
+/// map), with the kill index of the walk-away monster whose reach holds its
+/// first way out.
+struct DeadEnd {
+    pocket: Vec<usize>,
+    ways: Vec<usize>,
+    blocker: usize,
+}
+
+fn dead_end_here(st: &BorgState) -> Option<DeadEnd> {
+    let (w, h) = (AUTO_MAX_X as usize, AUTO_MAX_Y as usize);
+    let mut reach = vec![false; w * h];
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    let mut any = false;
+    for i in 1..n {
+        let kill = st.kills.kills[i];
+        if kill.r_idx == 0 || !walk_away_listed(st, usize::from(kill.r_idx)) {
+            continue;
+        }
+        any = true;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let (x, y) = (i32::from(kill.pos.x) + dx, i32::from(kill.pos.y) + dy);
+                if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
+                    reach[y as usize * w + x as usize] = true;
+                }
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    let cells: Vec<PocketCell> = (0..w * h)
+        .map(|g| {
+            let ag = st.cave.grid((g % w) as i32, (g / w) as i32);
+            let walkable = borg_cave_floor_grid(ag) && !lava_forbids_step(st, ag);
+            pocket_cell(u32::from(ag.feat), walkable, reach[g])
+        })
+        .collect();
+    let (cx, cy) = (st.borg.c.x, st.borg.c.y);
+    if cx < 0 || cy < 0 || cx as usize >= w || cy as usize >= h {
+        return None;
+    }
+    let (pocket, ways) = dead_end_pocket(w, h, &cells, cy as usize * w + cx as usize)?;
+    let first = ways[0];
+    let blocker = walk_away_next_to(st, (first / w) as i32, (first % w) as i32)?;
+    Some(DeadEnd { pocket, ways, blocker })
+}
+
+/// #1727: an escape item is left: Phase Door (`has_phase` as the dead-end
+/// site counts it, the spell up to `caution_walk_away_phase_fail`), Word of
+/// Recall, or a Deep Descent scroll.
+fn dead_end_escapes_left(st: &BorgState) -> bool {
+    crate::borg_escape::has_phase(st, crate::borg_escape::PhaseSite::WalkAwayDeadEnd)
+        || st.borg.tr(BI_RECALL) > 0
+        || borg_slot(st, TV_SCROLL as i32, st.item_val.sv_scroll_deep_descent) >= 0
+}
+
+/// #1727: no monster but `target` was seen in this think.
+fn dead_end_alone(st: &BorgState, target: usize) -> bool {
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    !(1..n).any(|i| i != target && st.kills.kills[i].r_idx != 0 && st.kills.kills[i].when == st.borg.time.now)
+}
+
+/// #1727: the kill index of the monster the last-resort melee goes on
+/// against, re-checked every think: on this level, still known at its
+/// grid and a walk-away monster, no escape item come back, and no other
+/// monster in view. Otherwise the melee ends.
+fn dead_end_melee_target(st: &mut BorgState) -> Option<usize> {
+    let (level, at) = st.borg.mon.dead_end_melee?;
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    let target = (1..n).find(|&i| {
+        let kill = &st.kills.kills[i];
+        kill.r_idx != 0 && kill.pos == at && walk_away_listed(st, usize::from(kill.r_idx))
+    });
+    let holds = dead_end_on(st)
+        && level == st.borg.time.level
+        && target.is_some_and(|t| dead_end_alone(st, t))
+        && !dead_end_escapes_left(st);
+    if !holds {
+        st.borg.mon.dead_end_melee = None;
+        borg_note(st, "# Dead end: the last-resort melee ends (#1727)");
+        return None;
+    }
+    target
+}
+
+/// #1727 (re-review, `walk_away_step`): next to walk-away monster `who`,
+/// the last-resort melee against it goes on: the step away is skipped and
+/// the think is cornered (`walk_away_cornered`), so a blow is allowed.
+pub(crate) fn dead_end_melee_holds(st: &mut BorgState, who: usize) -> bool {
+    if st.borg.mon.dead_end_melee.is_none() || dead_end_melee_target(st) != Some(who) {
+        return false;
+    }
+    st.borg.mon.walk_away_cornered = Some(st.borg.time.now);
+    true
+}
+
+/// #1727: one action of the last-resort melee against kill `target`: a blow
+/// when next to it, else a step through the pocket toward a way out next to
+/// it. Returns whether the Borg acted.
+fn dead_end_melee_step(st: &mut BorgState, target: usize) -> bool {
+    let at = st.kills.kills[target].pos;
+    let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[target].r_idx))).into_owned();
+    if engine::distance(st.borg.c, at) == 1 {
+        st.borg.mon.walk_away_cornered = Some(st.borg.time.now);
+        borg_note(st, &format!("# Dead end: a blow at the {name}, the last resort (#1727)"));
+        let dir = crate::borg_flow_misc::borg_extract_dir(st.borg.c.y, st.borg.c.x, at.y, at.x);
+        borg_keypress(st, key(b'+'));
+        borg_keypress(st, i2d(dir));
+        return true;
+    }
+    let Some(de) = dead_end_here(st) else {
+        return false;
+    };
+    let w = AUTO_MAX_X as usize;
+    let goals: Vec<usize> = de
+        .ways
+        .iter()
+        .copied()
+        .filter(|&g| engine::distance(loc { x: (g % w) as i32, y: (g / w) as i32 }, at) == 1)
+        .collect();
+    let mut passable = vec![false; w * AUTO_MAX_Y as usize];
+    for &g in de.pocket.iter().chain(goals.iter()) {
+        passable[g] = true;
+    }
+    let dist = grid_steps(w, AUTO_MAX_Y as usize, &passable, &goals);
+    let (cx, cy) = (st.borg.c.x, st.borg.c.y);
+    let here = dist[cy as usize * w + cx as usize];
+    let best = (0..8)
+        .filter_map(|i| {
+            let x = cx + i32::from(engine::ddx_ddd(i));
+            let y = cy + i32::from(engine::ddy_ddd(i));
+            if x < 0 || y < 0 || x as usize >= w || y as usize >= AUTO_MAX_Y as usize {
+                return None;
+            }
+            let d = dist[y as usize * w + x as usize];
+            (d < here && st.cave.grid(x, y).kill == 0).then_some((d, i))
+        })
+        .min();
+    let Some((_, i)) = best else {
+        return false;
+    };
+    borg_note(st, &format!("# Dead end: stepping toward the {name} for the last-resort melee (#1727)"));
+    borg_keypress(st, i2d(i32::from(engine::ddd(i))));
+    st.borg.goal.type_0 = 0;
+    true
+}
+
+/// #1727: Phase Door out of the dead end, through the one Phase Door
+/// decision as its own site (the teleport block still applies). Neither the
+/// owner's rule (#584: "no enemy on an adjacent square", "danger 0") nor a
+/// landing check vetoes it, as C's stuck think phases (`twitch_phase`): the
+/// landing sampler counts a draw that finds no known floor as scary, and
+/// arrived by Word of Recall, Rogue 997402916 knew nothing around its dead
+/// end (100 scary landings of 100, every one never seen; #1066's gate is
+/// skipped here too). Staying is the certain slow death.
+fn dead_end_phase(st: &mut BorgState) -> bool {
+    let danger = borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false);
+    let check = crate::borg_escape::PhaseCheck::None;
+    crate::borg_escape::phase_door(st, crate::borg_escape::PhaseSite::WalkAwayDeadEnd, check, Some(danger), |st| {
+        borg_activate_item(st, st.act.tele_phase)
+            || borg_read_scroll(st, st.item_val.sv_scroll_phase_door)
+            || borg_spell_fail(st, PHASE_DOOR, p(Param::caution_walk_away_phase_fail))
+    })
+}
+
+/// borg-reborn-rs (#1727, owner, 2026-12-03: "only this particular case: a
+/// dead end, the way out past a walk-away monster, no missile"):
+/// `caution_walk_away_dead_end`. Rogue 997402916 arrived by Word of Recall in
+/// a dead end whose only way out passed a floating eye, with no ammunition,
+/// no flask and no spare dagger, and died beside the eye 3,009 game turns
+/// later (a paralysing blow on a paralysed player does 1 damage,
+/// `mon-blows.c:1021`) with a Phase Door unread.
+///
+/// It acts when all three hold: the Borg is in a dead end (no staircase and
+/// nothing to explore reachable without entering a walk-away reach), every
+/// way out passes a walk-away monster (`dead_end_here`), and no attack
+/// results from where it stands (`dead_end_no_missile`; with a missile the
+/// ordinary attack shoots). Then the order of #1125's walk-away rule:
+/// Phase Door (`dead_end_phase`; if it lands back inside, the next think
+/// tries again while scrolls last), Word of Recall, Deep Descent; and only
+/// with none of them left, the HP falling and no other monster in view, a
+/// blow at the monster that blocks the way out, re-checked every think
+/// (`dead_end_melee_target`; #1125: a paralyser of equal speed gazes as each
+/// paralysis ends). The dungeon think asks it once its ordinary actions
+/// found nothing, before the bravery boosts and the twitchy step: the
+/// Rogue's first think there was its first think on the level. Outside the
+/// case nothing changes: no danger, no flow grid. Returns whether the Borg
+/// acted.
+pub(crate) fn walk_away_dead_end(st: &mut BorgState) -> bool {
+    if !dead_end_on(st) {
+        return false;
+    }
+    if st.borg.mon.dead_end_melee.is_some() {
+        if let Some(target) = dead_end_melee_target(st) {
+            return dead_end_melee_step(st, target);
+        }
+    }
+    let level = st.borg.time.level;
+    let Some(de) = dead_end_here(st) else {
+        st.borg.mon.dead_end_hp = None;
+        return false;
+    };
+    let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[de.blocker].r_idx))).into_owned();
+    // A ranged attack just used and not yet resolved (`successful_target`
+    // below zero: the shot's message is awaited, or a miss skips one round,
+    // `missed_before`) leaves no estimate this think, yet the Borg has a
+    // missile: the ordinary attack decides.
+    let shot_pending = st.fight_attack.successful_target < 0;
+    if shot_pending || !dead_end_no_missile(crate::borg_fight_attack::borg_attack_estimate(st)) {
+        if st.borg.mon.dead_end_noted != Some(level) {
+            st.borg.mon.dead_end_noted = Some(level);
+            borg_note(st, &format!("# Dead end past the {name}: an attack results from here, the ordinary attack decides (#1727)"));
+        }
+        return false;
+    }
+    if st.borg.mon.dead_end_noted != Some(level) {
+        st.borg.mon.dead_end_noted = Some(level);
+        borg_note(st, &format!(
+            "# Dead end: {} grids reachable without entering a walk-away reach, no staircase or unexplored grid among them; {} ways out, past the {name}; no missile (#1727)",
+            de.pocket.len(),
+            de.ways.len()
+        ));
+    }
+    let hp = st.borg.tr(BI_CURHP);
+    let last = st.borg.mon.dead_end_hp.filter(|&(l, _)| l == level).map(|(_, h)| h);
+    st.borg.mon.dead_end_hp = Some((level, hp));
+    if dead_end_phase(st) {
+        borg_note(st, &format!("# Dead end past the {name}: Phase Door (#1727)"));
+        return true;
+    }
+    if crate::borg_escape::borg_recall(st) {
+        borg_note(st, &format!("# Dead end past the {name}: Word of Recall (#1727)"));
+        return true;
+    }
+    if borg_read_scroll(st, st.item_val.sv_scroll_deep_descent) {
+        borg_note(st, &format!("# Dead end past the {name}: Deep Descent (#1727)"));
+        return true;
+    }
+    let escapes = dead_end_escapes_left(st);
+    let falling = dead_end_hp_falling(last, hp, st.borg.tr(BI_MAXHP));
+    let alone = dead_end_alone(st, de.blocker);
+    if dead_end_melee_allowed(escapes, falling, alone) {
+        st.borg.mon.dead_end_melee = Some((level, st.kills.kills[de.blocker].pos));
+        borg_note(st, &format!(
+            "# Dead end past the {name}: no escape left, HP falling ({} to {hp}), no other monster in view: melee as the last resort (#1727, #1125)",
+            last.unwrap_or(hp)
+        ));
+        return dead_end_melee_step(st, de.blocker);
+    }
+    false
 }
 
 /// A lone adjacent known monster that one blow would kill does not justify
@@ -10048,6 +10415,147 @@ mod walk_away_tests {
 }
 
 #[cfg(test)]
+mod dead_end_tests {
+    use super::{
+        dead_end_hp_falling, dead_end_melee_allowed, dead_end_no_missile, dead_end_pocket, pocket_cell, PocketCell,
+    };
+    use crate::headers::list_terrain_h::{FEAT_CLOSED, FEAT_FLOOR, FEAT_GRANITE, FEAT_LESS, FEAT_MORE, FEAT_NONE, FEAT_RUBBLE};
+
+    /// A map drawn row by row: `#` wall, `.` floor, `@` the Borg (floor),
+    /// `e` a walk-away monster (a floating eye), `<` `>` staircases, `?`
+    /// never seen, `+` a closed door, `:` rubble. The eye's eight neighbours
+    /// are its reach (`in_walk_away_reach`). Returns the cells and the
+    /// Borg's grid.
+    fn map(rows: &[&str]) -> (usize, usize, Vec<PocketCell>, usize) {
+        let (w, h) = (rows[0].len(), rows.len());
+        let at = |x: usize, y: usize| rows[y].as_bytes()[x];
+        let eyes: Vec<(usize, usize)> =
+            (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == b'e').collect();
+        let mut start = usize::MAX;
+        let mut cells = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let c = at(x, y);
+                let feat = match c {
+                    b'#' => FEAT_GRANITE,
+                    b'<' => FEAT_LESS,
+                    b'>' => FEAT_MORE,
+                    b'?' => FEAT_NONE,
+                    b'+' => FEAT_CLOSED,
+                    b':' => FEAT_RUBBLE,
+                    _ => FEAT_FLOOR,
+                };
+                if c == b'@' {
+                    start = y * w + x;
+                }
+                let walkable = matches!(c, b'.' | b'@' | b'e' | b'<' | b'>' | b'?');
+                let reach = eyes.iter().any(|&(ex, ey)| ex.abs_diff(x) <= 1 && ey.abs_diff(y) <= 1);
+                cells.push(pocket_cell(feat, walkable, reach));
+            }
+        }
+        (w, h, cells, start)
+    }
+
+    fn dead_end(rows: &[&str]) -> Option<(usize, usize)> {
+        let (w, h, cells, start) = map(rows);
+        dead_end_pocket(w, h, &cells, start).map(|(pocket, ways)| (pocket.len(), ways.len()))
+    }
+
+    // Rogue 997402916 at (93,18): the dead end's only open neighbour (94,18)
+    // is diagonal to the floating eye at (95,19); the corridor goes on past
+    // the eye into the unexplored level.
+    const ROGUE: [&str; 5] = [
+        "#######",
+        "##@..??",
+        "####e??",
+        "###...?",
+        "#######",
+    ];
+
+    #[test]
+    fn the_rogues_dead_end_is_one() {
+        assert_eq!(dead_end(&ROGUE), Some((1, 1)), "one grid, one way out, in the eye's reach");
+    }
+
+    #[test]
+    fn a_clean_way_out_is_no_dead_end() {
+        // A staircase, a never-seen grid, a closed door or rubble reachable
+        // without entering the reach: no dead end, the ordinary flows go.
+        for clean in [
+            ["#######", "#<@..??", "####e??", "###...?", "#######"],
+            ["#######", "#?@..??", "####e??", "###...?", "#######"],
+            ["#######", "#+@..??", "####e??", "###...?", "#######"],
+            ["#######", "#:@..??", "####e??", "###...?", "#######"],
+            // a staircase two grids away inside the pocket
+            ["#######", "#.@..??", "#>##e??", "###...?", "#######"],
+        ] {
+            assert_eq!(dead_end(&clean), None, "{clean:?}");
+        }
+        // The pocket goes round the eye's reach to the unexplored level.
+        assert_eq!(dead_end(&["#########", "#.@..????", "#.##e????", "#.###....", "#......??", "#########"]), None);
+        // A staircase or a frontier in the eye's reach is no clean way.
+        assert_eq!(dead_end(&["#######", "##@>.??", "####e??", "###...?", "#######"]), Some((1, 1)));
+        assert_eq!(dead_end(&["#######", "##@?.??", "####e??", "###...?", "#######"]), Some((1, 1)));
+    }
+
+    #[test]
+    fn a_closed_room_or_a_borg_in_reach_is_not_the_case() {
+        // Condition 2: some way out must pass a walk-away monster.
+        assert_eq!(dead_end(&["#####", "#.@.#", "#####"]), None, "walled in, no walk-away monster");
+        // Next to the eye the walk-away step decides (#1147).
+        assert_eq!(dead_end(&["#####", "#.@e#", "#####"]), None);
+    }
+
+    #[test]
+    fn a_larger_pocket_counts_every_way_out() {
+        let rows = [
+            "#########",
+            "#...@.###",
+            "#.....e??",
+            "#########",
+        ];
+        assert_eq!(dead_end(&rows), Some((8, 2)));
+    }
+
+    #[test]
+    fn with_a_missile_the_rule_stays_out() {
+        // Condition 3: borg_attack's estimate from here (any target, any
+        // kind): an attack results with a launcher and ammunition, a throw,
+        // a wand, a spell; none without, or without a line of fire.
+        assert!(dead_end_no_missile(None));
+        assert!(dead_end_no_missile(Some(0)));
+        assert!(!dead_end_no_missile(Some(7)));
+    }
+
+    #[test]
+    fn melee_only_as_the_last_resort() {
+        // Escape items first (Phase Door, Recall, Deep Descent).
+        assert!(!dead_end_melee_allowed(true, true, true));
+        // HP not falling: the Borg is safe out of reach; it waits.
+        assert!(!dead_end_melee_allowed(false, false, true));
+        // Another monster in view (#1125: paralysis lets it hit for free).
+        assert!(!dead_end_melee_allowed(false, true, false));
+        assert!(dead_end_melee_allowed(false, true, true));
+        assert!(!dead_end_hp_falling(None, 20, 34), "no earlier think in the dead end");
+        assert!(!dead_end_hp_falling(Some(20), 20, 34));
+        assert!(!dead_end_hp_falling(Some(20), 25, 34), "rising");
+        assert!(dead_end_hp_falling(Some(20), 19, 34));
+    }
+
+    #[test]
+    fn the_rule_comes_after_the_ordinary_think_and_before_the_twitch() {
+        let src = include_str!("borg_think_dungeon.rs");
+        let attack = src.find(concat!("borg_fight_attack::", "borg_attack(st, false)")).expect("attack");
+        let aim = src.find(concat!("borg_flow_kill_", "aim(st, true)")).expect("aim");
+        let rule = src.find(concat!("walk_away_", "dead_end(st)")).expect("rule");
+        let boost = src.find(concat!("choice!(\"boost_", "bravery_1\")")).expect("boost");
+        let twitch = src.find(concat!("borg_", "twitchy(st)")).expect("twitchy");
+        assert!(attack < rule && aim < rule && rule < boost && boost < twitch);
+        assert_eq!(crate::borg_escape::PhaseSite::WalkAwayDeadEnd.label(), "walk-away dead end");
+    }
+}
+
+#[cfg(test)]
 mod emergency_mushroom_tests {
     use super::*;
 
@@ -10414,6 +10922,281 @@ pub(crate) mod blind_fixture {
             _ => panic!("unknown blind fixture: {case}"),
         }
         println!("#1716 blind fixture passed: {case}");
+        std::process::exit(0);
+    }
+}
+
+/// borg-reborn-rs (#1727): native fixtures for the walk-away dead end, with
+/// the engine's own races, kinds and the shipped profile
+/// (`BORG_TEST_DEAD_END`, `engine/tests/test_dead_end.py`). The Borg stands
+/// at (40,20) in a one-grid pocket of granite; its only way out, (41,20), is
+/// next to a floating eye at (42,20).
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) mod dead_end_fixture {
+    use super::*;
+    use crate::borg_flow_kill::BorgKill;
+    use crate::borg_headers::borg_trait_h::{BI_AMMO_POWER, BI_AMMO_TVAL, BI_FOOD, BI_FRACT, BI_LIGHT, BI_SHOTS};
+    use crate::borg_io::borg_inkey;
+    use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
+    use crate::headers::list_tvals_h::TV_ARROW;
+
+    const SEEN: u16 = 0x08 | crate::borg_cave_view::BORG_VIEW;
+    const START: loc = loc { x: 40, y: 20 };
+    const WAY: loc = loc { x: 41, y: 20 };
+    const EYE: loc = loc { x: 42, y: 20 };
+
+    fn put(st: &mut BorgState, at: loc, feat: u32) {
+        st.cave.grid_mut(at.x, at.y).feat = feat as u8;
+    }
+
+    /// The pocket: granite around (40,20), the way out (41,20) and the eye's
+    /// grid floor, everything in view.
+    fn cave(st: &mut BorgState) {
+        crate::borg_cave::borg_init_cave(st);
+        for y in 1..40 {
+            for x in 1..60 {
+                put(st, loc { x, y }, FEAT_GRANITE);
+            }
+        }
+        for at in [START, WAY, EYE, loc { x: 43, y: 20 }] {
+            put(st, at, FEAT_FLOOR);
+            st.cave.grid_mut(at.x, at.y).info |= SEEN;
+        }
+        st.borg.c = START;
+        st.borg.time.now = 100;
+        st.borg.time.level = 20;
+        st.borg.goal.recalling = 0;
+        st.borg.mon = Default::default();
+        let pack = usize::from(engine::z_info().pack_size);
+        st.items.items[..pack].fill(crate::borg_item::blank_item());
+        let bow = (crate::borg_item::inven_wield() + 1) as usize;
+        let quiver = crate::borg_item::quiver_start() as usize;
+        st.items.items[bow] = crate::borg_item::blank_item();
+        st.items.items[quiver] = crate::borg_item::blank_item();
+        st.borg.has.fill(0);
+        st.danger = Default::default();
+        st.kills.cnt = 0;
+        st.kills.nxt = 1;
+        st.stairs.less.num = 0;
+        st.stairs.more.num = 0;
+        crate::borg_io::borg_flush_keys(st);
+        for (t, v) in [
+            (BI_CURHP, 72),
+            (BI_MAXHP, 72),
+            (BI_CLEVEL, 5),
+            (BI_CDEPTH, 5),
+            (BI_LIGHT, 2),
+            (BI_FOOD, 3),
+            (BI_FRACT, 0),
+            (BI_APHASE, 0),
+            (BI_RECALL, 0),
+            (BI_AMMO_TVAL, 0),
+            (BI_AMMO_POWER, 0),
+            (BI_SHOTS, 0),
+        ] {
+            st.borg.trait_[t as usize] = v;
+        }
+        st.borg.trait_[BI_MAXDEPTH as usize] = 6;
+    }
+
+    fn monster(st: &mut BorgState, name: &[u8], at: loc) -> usize {
+        let r_idx = (1..usize::from(engine::r_max()))
+            .find(|&r| engine::race_name(r) == name)
+            .expect("fixture race exists in the engine");
+        let i = st.kills.nxt as usize;
+        st.kills.kills[i] = BorgKill {
+            r_idx: r_idx as u16,
+            known: true,
+            awake: true,
+            pos: at,
+            speed: 110,
+            moves: 10,
+            power: 11,
+            when: st.borg.time.now,
+            ..BorgKill::BLANK
+        };
+        put(st, at, FEAT_FLOOR);
+        let g = st.cave.grid_mut(at.x, at.y);
+        g.kill = i as u8;
+        g.info |= SEEN;
+        st.kills.nxt += 1;
+        st.kills.cnt += 1;
+        i
+    }
+
+    fn phase_scroll(st: &mut BorgState) {
+        let item = &mut st.items.items[0];
+        item.tval = TV_SCROLL as u8;
+        item.sval = st.item_val.sv_scroll_phase_door as u8;
+        item.iqty = 1;
+        item.aware = true;
+        st.borg.trait_[BI_APHASE as usize] = 1;
+    }
+
+    fn bow(st: &mut BorgState) {
+        let bow = (crate::borg_item::inven_wield() + 1) as usize;
+        let quiver = crate::borg_item::quiver_start() as usize;
+        st.items.items[bow].iqty = 1;
+        let arrow = &mut st.items.items[quiver];
+        arrow.tval = TV_ARROW as u8;
+        arrow.iqty = 20;
+        arrow.value = 1;
+        arrow.dd = 1;
+        arrow.ds = 4;
+        arrow.aware = true;
+        arrow.ident = true;
+        st.borg.trait_[BI_AMMO_TVAL as usize] = TV_ARROW as i32;
+        st.borg.trait_[BI_AMMO_POWER as usize] = 2;
+        st.borg.trait_[BI_SHOTS as usize] = 10;
+    }
+
+    fn take_keys(st: &mut BorgState) -> Vec<u32> {
+        let keys = st.io.queued_keys().to_vec();
+        for _ in &keys {
+            borg_inkey(st, true);
+        }
+        keys
+    }
+
+    fn read_keys(keys: &[u32]) -> bool {
+        keys.contains(&u32::from(b'r'))
+    }
+
+    /// The moves after the targeting keys `*` `p`.
+    fn aim(keys: &[u32]) -> Vec<u8> {
+        let p = keys.iter().position(|&k| k == u32::from(b'p')).expect("the attack targets");
+        keys[p + 1..]
+            .iter()
+            .take_while(|&&k| (u32::from(b'1')..=u32::from(b'9')).contains(&k) && k != u32::from(b'5'))
+            .map(|&k| k as u8)
+            .collect()
+    }
+
+    pub(crate) fn run(st: &mut BorgState, case: &str) -> ! {
+        assert_eq!(p(Param::caution_walk_away_dead_end), 1, "run with the shipped profile");
+        assert_eq!(p(Param::caution_walk_away_immobile), 1, "run with the shipped profile");
+        assert!(st.item_val.sv_scroll_phase_door > 0);
+        match case {
+            // Conditions 1-3 hold: a Phase Door scroll is read, with no enemy
+            // adjacent and the eye out of reach of the Borg.
+            "no-missile" => {
+                cave(st);
+                monster(st, b"floating eye", EYE);
+                assert!(in_walk_away_reach(st, WAY.x, WAY.y));
+                assert!(!in_walk_away_reach(st, START.x, START.y));
+                phase_scroll(st);
+                assert!(walk_away_dead_end(st), "the rule reads Phase Door");
+                let keys = take_keys(st);
+                assert!(read_keys(&keys), "keys {keys:?}");
+            }
+            // With a launcher and arrows the rule stays out, and the ordinary
+            // attack shoots at the eye from out of its reach.
+            "missile" => {
+                cave(st);
+                monster(st, b"floating eye", EYE);
+                phase_scroll(st);
+                bow(st);
+                assert!(!walk_away_dead_end(st), "an attack results: the rule stays out");
+                assert!(take_keys(st).is_empty());
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"66", "shot at the eye: keys {keys:?}");
+                assert_eq!(st.borg.c, START, "from out of its reach");
+                // The next think, a miss without a message: the attack skips
+                // one round (`missed_before`), and the rule still stays out.
+                st.borg.time.now += 1;
+                st.kills.kills[1].when = st.borg.time.now;
+                st.fight_attack.successful_target = -12;
+                assert!(!walk_away_dead_end(st), "a shot pending: the rule stays out");
+                assert!(take_keys(st).is_empty());
+            }
+            // A mobile threat in view with a missile (#736: its danger at
+            // least `attack_mobile_threat_percent` of the HP: a hasted kobold
+            // two grids away, 10 HP):
+            // the attack takes the kobold first; it acts every think, never
+            // standing still. With the kobold gone it shoots the eye.
+            "mobile-threat" => {
+                cave(st);
+                st.borg.trait_[BI_CURHP as usize] = 10;
+                for x in 36..40 {
+                    put(st, loc { x, y: 20 }, FEAT_FLOOR);
+                    st.cave.grid_mut(x, 20).info |= SEEN;
+                }
+                monster(st, b"floating eye", EYE);
+                let kobold = monster(st, b"kobold", loc { x: 38, y: 20 });
+                // Hasted: it reaches the Borg this turn.
+                st.kills.kills[kobold].speed = 130;
+                phase_scroll(st);
+                bow(st);
+                let danger = crate::borg_danger::borg_danger_one_kill(st, START.y, START.x, 1, kobold as i32, true, false);
+                assert!(danger * 100 >= p(Param::attack_mobile_threat_percent) * 10, "the kobold is a threat: danger {danger}");
+                assert!(!walk_away_dead_end(st), "an attack results: the rule stays out");
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"44", "the kobold first: keys {keys:?}");
+                // The arrows hit and killed it: the hit message (borg_update's
+                // `target_worked`) leaves the next shot allowed.
+                crate::borg_flow_kill::borg_delete_kill(st, kobold as i32);
+                st.fight_attack.successful_target = 2;
+                st.borg.time.now += 1;
+                st.kills.kills[1].when = st.borg.time.now;
+                assert!(!walk_away_dead_end(st), "the eye is shot: the rule stays out");
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"66", "then the eye: keys {keys:?}");
+            }
+            // No line of fire (the eye's grid is out of view): an arrow is
+            // no attack, condition 3 holds, Phase Door is read.
+            "no-line-of-fire" => {
+                cave(st);
+                monster(st, b"floating eye", EYE);
+                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                phase_scroll(st);
+                bow(st);
+                assert!(crate::borg_fight_attack::borg_attack_estimate(st).is_none_or(|d| d <= 0));
+                assert!(walk_away_dead_end(st), "the rule reads Phase Door");
+                let keys = take_keys(st);
+                assert!(read_keys(&keys), "keys {keys:?}");
+            }
+            // A staircase in the pocket: no dead end, nothing changes.
+            "clean-way" => {
+                cave(st);
+                monster(st, b"floating eye", EYE);
+                put(st, loc { x: 39, y: 20 }, FEAT_MORE);
+                phase_scroll(st);
+                assert!(!walk_away_dead_end(st), "a way out: the rule stays out");
+                assert!(take_keys(st).is_empty());
+            }
+            // No escape: nothing while the HP holds; with the HP falling and
+            // the eye alone, a step to the way out, then a blow; another
+            // monster in view ends the melee.
+            "melee" => {
+                cave(st);
+                let eye = monster(st, b"floating eye", EYE);
+                assert!(!walk_away_dead_end(st), "the HP holds: no melee");
+                assert!(take_keys(st).is_empty());
+                st.borg.time.now += 10;
+                st.kills.kills[eye].when = st.borg.time.now;
+                st.borg.trait_[BI_CURHP as usize] = 60;
+                assert!(walk_away_dead_end(st), "the HP falls: melee as the last resort");
+                assert_eq!(take_keys(st), vec![u32::from(b'6')], "a step to the way out");
+                st.borg.c = WAY;
+                st.borg.time.now += 10;
+                st.kills.kills[eye].when = st.borg.time.now;
+                assert!(walk_away_dead_end(st), "next to the eye: a blow");
+                assert_eq!(take_keys(st), vec![u32::from(b'+'), u32::from(b'6')]);
+                assert!(dead_end_melee_holds(st, eye), "walk_away_step does not step away");
+                st.borg.time.now += 10;
+                st.kills.kills[eye].when = st.borg.time.now;
+                put(st, loc { x: 41, y: 21 }, FEAT_FLOOR);
+                monster(st, b"kobold", loc { x: 41, y: 21 });
+                assert!(!walk_away_dead_end(st), "another monster: the melee ends");
+                assert!(st.borg.mon.dead_end_melee.is_none());
+                assert!(take_keys(st).is_empty());
+            }
+            _ => panic!("unknown dead-end fixture: {case}"),
+        }
+        println!("#1727 dead-end fixture passed: {case}");
         std::process::exit(0);
     }
 }
