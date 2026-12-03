@@ -1037,6 +1037,16 @@ fn quiver_stack(item: &borg_item) -> QuiverStack {
 /// would spend stacks and free no slot); it is let go only when a stack of it
 /// is no longer in the quiver as it was.
 fn allocation_trim(st: &mut BorgState, slot_value: i64) -> Option<TownAction> {
+    // borg-reborn-rs (#1728): the ammunition kept with no launcher gives way
+    // first, whole, to any purchase the pack has no slot for (it is worth
+    // nothing to the planner: `Model::supplies` gives it no rows). Inscribed
+    // and dropped by `drop_surplus`, so it is not picked up again.
+    if slot_value > 0 && st.think.town_live.allocation_trim.is_empty() {
+        if let Some(drop) = crate::borg_junk::unlaunched_ammo_drop(st, true) {
+            borg_note(st, &format!("# Quiver gives way: unlaunched ammunition (the slot {slot_value})"));
+            return Some(TownAction { code: DROP_SURPLUS, at: [-1, drop.slot as i64, i64::from(drop.quantity), 0] });
+        }
+    }
     if !crate::borg_town_quiver::enabled() { st.think.town_live.allocation_trim.clear(); return None; }
     let start = crate::borg_item::quiver_start() as usize;
     let end = crate::borg_item::quiver_end() as usize;
@@ -1379,7 +1389,8 @@ fn unload_arrival_kit(st: &mut BorgState) -> Option<bool> {
         // before the planner's priced disposals (`junk_shed_unvalued`); the
         // re-review at 44afb883: through the same guarded pick and the same
         // protected supply checks below as any supply drop.
-        let early = crate::borg_junk::unvalued_drop(st);
+        // #1728: the ammunition kept with no launcher goes first of all.
+        let early = crate::borg_junk::unlaunched_ammo_drop(st, false).or_else(|| crate::borg_junk::unvalued_drop(st));
         if early.is_none() {
             if let Some(disposal) = planned_disposal(st) {
                 st.think.town_live.arrival_sale_planned = true;

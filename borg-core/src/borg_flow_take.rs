@@ -664,6 +664,14 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
             continue;
         }
 
+        // borg-reborn-rs (#1728): nor, with no launcher, to a pile the keep
+        // pass would not keep (the dump would only drop it again).
+        if (take.tval == TV_SHOT as i32 || take.tval == TV_ARROW as i32 || take.tval == TV_BOLT as i32)
+            && crate::borg_junk::unlaunched_take_full(st, take.kidx as usize, take.number)
+        {
+            continue;
+        }
+
         /* No need to chase certain things down after a certain amount.
          * Don't chase: Money Other spell books Wrong ammo
          */
