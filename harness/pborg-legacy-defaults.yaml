@@ -264,6 +264,7 @@ borg_param_prepared_dl81_min_speed: 130
 borg_param_prepared_endgame_min_home_or_pack_heals: 10
 borg_param_prepared_endgame_min_total_heals: 30
 borg_param_ranged_readiness_trace: 0
+borg_param_recall_stairs_first: 0
 borg_param_recover_breeder_hunt_hp_percent: 0
 borg_param_recover_mana_rest_full_hp: 0
 borg_param_recover_rest_arms_see_invis: 1

@@ -1345,6 +1345,25 @@ pub(crate) fn commit_weighted_stair_path(
     borg_flow_old(st, why)
 }
 
+/// borg-reborn-rs (#1725): commit a planned stair route as an ordinary flow:
+/// the route's grids carry their steps to the staircase and every other grid
+/// 255, so the later thinks' `borg_flow_old` follow it (no re-plan, unlike a
+/// weighted flight's).
+pub(crate) fn commit_planned_stair_path(st: &mut BorgState, who: &CStr, why: i32, path: &[loc]) -> bool {
+    if path.len() < 2 {
+        return false;
+    }
+    copy_data(&mut st.flow.data_cost, &st.flow.data_hard);
+    for (steps, grid) in path.iter().rev().enumerate() {
+        st.flow.data_cost[grid.y as usize][grid.x as usize] = steps as u8;
+    }
+    if !borg_flow_commit(st, who, why) {
+        return false;
+    }
+    st.borg.flight_to_stairs = true;
+    borg_flow_old(st, why)
+}
+
 /// A note `prefix` + `name` + `' at (y,x)`.
 fn note_at(st: &mut BorgState, prefix: &str, name: &[u8], y: i32, x: i32) {
     let mut msg = prefix.as_bytes().to_vec();
@@ -2304,6 +2323,13 @@ fn borg_flow_old_step(st: &mut BorgState, why: i32) -> bool {
     if !st.flow.stair_scum_loot
         && next.is_some_and(|n| !crate::borg_stair_scum::step_allowed(st, why, n.y, n.x))
     {
+        st.borg.goal.type_0 = 0;
+        return false;
+    }
+
+    // borg-reborn-rs (#1725, review of #1731): the walk taken instead of a
+    // stuck Recall checks each step clean again.
+    if next.is_some_and(|n| !borg_flow_stairs::recall_walk_step_clean(st, why, n)) {
         st.borg.goal.type_0 = 0;
         return false;
     }
