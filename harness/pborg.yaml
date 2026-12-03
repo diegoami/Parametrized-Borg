@@ -1351,6 +1351,11 @@ borg_param_explore_stepable_goals: 1
 # explore_mix_max_radius and C's leash. Shipped 1 (owner, 2026-11-23: "merge
 # it but with all settings on"), up to explore_mix_max_clevel per class.
 borg_param_explore_mixed: 1
+# #1732 (owner, 2026-12-03): 1 = no mixed exploration while stair scum is
+# active; its safe area emptied the mixed walk's targets and the level was
+# left on the first think. Shipped on under RULES 28; not measured.
+# 0 = both at once (the play before).
+borg_param_explore_mixed_not_in_stair_scum: 1
 borg_param_explore_mix_radius: 2
 borg_param_explore_mix_step: 3
 borg_param_explore_mix_sight: 5
@@ -2074,6 +2079,14 @@ borg_param_stairs_descent_gates_without_upstair: 1
 # light and Recall still do). Shipped on under
 # RULES 28; not measured. 0 = the play before #1705.
 borg_param_stairs_bounce_without_upstair: 1
+# #1732 (owner, 2026-12-03, Rogue 997402916): 1 = bored, having decided to
+# go up and standing on an up staircase, the Borg presses < in that think
+# (the walk there costs 0 and queues nothing; caution pressed < only at the
+# next think, if something else ended this one). Not under forced descent
+# nor the DL1 Recall hold, nor when stair scum takes the staircase itself.
+# Shipped on under RULES 28; not measured.
+# 0 = the play before #1732.
+borg_param_stairs_take_up_underfoot: 1
 # #1725 (owner, 2026-12-03: "every time he ends up in the WoR decision, he
 # first check if a stair is reachable and take it?"): 1 = before the Recall of
 # the twitch fallback, the bored "no stairs" Recall and the breeder-level

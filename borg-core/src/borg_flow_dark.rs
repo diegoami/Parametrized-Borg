@@ -1323,7 +1323,52 @@ fn released(st: &BorgState) -> bool {
 /// Not above `explore_mix_max_clevel` (per class), and not on a level where
 /// leaving after the walk failed (`release_after_failed_exit`).
 pub(crate) fn mixed_active(st: &BorgState) -> bool {
-    mixed_active_with(st, c_leash_on, value)
+    mixed_active_with(st, c_leash_on, value) && !stair_scum_holds_mixed(st)
+}
+
+/// borg-reborn-rs (#1732, owner 2026-12-03: "the issue is that we have mixed
+/// exploration and stair scum active at the same time"): with
+/// `explore_mixed_not_in_stair_scum`, no mixed exploration while stair scum
+/// (#1061) is active. Its safe area filters the mixed walk's targets; for a
+/// weak character it rejects every frontier grid (smoke mage-2 on DL1: 3 of
+/// 3, then 18 of 18), so the walk found nothing, marked the level exhausted
+/// on the first think, and `borg_leave_level` left on its own path, not
+/// stair scum's. Stair scum and C's methods explore inside the safe area
+/// then, and stair scum leaves by its own rule (`borg_stair_scum::leave`).
+/// The switch is read first: at 0 nothing else is.
+fn stair_scum_holds_mixed(st: &BorgState) -> bool {
+    value(Param::explore_mixed_not_in_stair_scum) != 0 && crate::borg_stair_scum::active(st)
+}
+
+/// borg-reborn-rs (#1732, review of #1735): is the current route the mixed
+/// walk's, committed before stair scum began (max HP fell below its
+/// threshold mid-route, say)? `borg_flow_old` then drops it.
+pub(crate) fn drops_mixed_route(st: &BorgState) -> bool {
+    let dark = i32::from(st.borg.goal.type_0) == GOAL_DARK;
+    drops_mixed_with(dark, st.flow.mixed_seq, st.flow.commit_seq, || stair_scum_holds_mixed(st))
+}
+
+fn drops_mixed_with(dark: bool, mixed_seq: Option<u32>, commit_seq: u32, held: impl FnOnce() -> bool) -> bool {
+    dark && mixed_seq == Some(commit_seq) && held()
+}
+
+#[cfg(test)]
+mod mixed_stair_scum_tests {
+    #[test]
+    fn shipped_off_in_the_test_defaults() {
+        assert_eq!(crate::params::value(crate::params::Param::explore_mixed_not_in_stair_scum), 0);
+    }
+
+    #[test]
+    fn only_the_mixed_walks_own_route_is_dropped_under_stair_scum() {
+        use super::drops_mixed_with;
+        assert!(drops_mixed_with(true, Some(7), 7, || true), "the mixed route, stair scum holds it");
+        assert!(!drops_mixed_with(true, Some(7), 7, || false), "stair scum does not hold it: continued");
+        assert!(!drops_mixed_with(true, Some(6), 7, || true), "another flow committed since: an ordinary route");
+        assert!(!drops_mixed_with(true, None, 7, || true), "no mixed route this game");
+        assert!(!drops_mixed_with(false, Some(7), 7, || true), "not a dark route");
+        assert!(!drops_mixed_with(false, Some(7), 7, || panic!("probed")), "the cheap checks first");
+    }
 }
 
 fn mixed_active_with(st: &BorgState, leash_on: impl FnOnce(&BorgState) -> bool, value: impl Fn(Param) -> i32) -> bool {
@@ -1500,6 +1545,7 @@ fn borg_flow_dark_mixed(st: &mut BorgState, scum: Option<&Scum>) -> Option<bool>
         Plan::Rings(tries) => run_tries(st, &frame, tries, |t| format!("dark-mix (radius {} of {limit})", t.base)),
     };
     if mix_result(stepped) == MixOutcome::Stepped {
+        st.flow.mixed_seq = Some(st.flow.commit_seq);
         return Some(true);
     }
     // Review of #1117: not an ordinary miss. Nothing within the limit, or

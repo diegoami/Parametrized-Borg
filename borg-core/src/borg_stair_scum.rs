@@ -1059,6 +1059,15 @@ fn leave_order(depth: i32, up_ok: bool, down_ok: bool) -> Vec<bool> {
     order
 }
 
+/// borg-reborn-rs (#1732, review of #1735): would `leave` take an up
+/// staircase underfoot? The mode applies, the Borg is not stranded and has a
+/// route (`Map::of`, `routed`), and up staircases are usable. Then the
+/// bored leave-level take (`stairs_take_up_underfoot`) leaves the staircase
+/// to `leave`, with its same-turn hold.
+pub(crate) fn takes_up_underfoot(st: &mut BorgState) -> bool {
+    flag() && Map::of(st).is_some_and(|m| m.routed && m.up)
+}
+
 /// 4. Nothing left inside the safe area (after the exploration flows): take
 /// a staircase to a new level.
 pub(crate) fn leave(st: &mut BorgState) -> bool {

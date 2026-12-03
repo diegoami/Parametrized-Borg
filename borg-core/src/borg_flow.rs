@@ -130,6 +130,10 @@ pub struct FlowState {
     /// (`flow_commit`): a brave walk is continued only while its own flow is
     /// the current one.
     pub commit_seq: u32,
+    /// borg-reborn-rs (#1732, review of #1735): the flow the mixed walk
+    /// (#1098) committed, its `commit_seq`: dropped once stair scum holds
+    /// the mixed walk (`borg_flow_dark::drops_mixed_route`).
+    pub mixed_seq: Option<u32>,
     /// The current flow was spread with stair-scum loot step constraints.
     pub stair_scum_loot: bool,
     /// borg-reborn-rs (#556): the spread running is a kill flow's
@@ -195,6 +199,7 @@ impl Default for FlowState {
             data_know: Vec::new(),
             data_icky: Vec::new(),
             commit_seq: 0,
+            mixed_seq: None,
             stair_scum_loot: false,
             hunting: false,
             flight_no_danger: false,
@@ -2197,6 +2202,13 @@ pub(crate) fn commit_loop_walk(st: &mut BorgState, kind: BraveStairs) {
 }
 
 pub fn borg_flow_old(st: &mut BorgState, why: i32) -> bool {
+    // borg-reborn-rs (#1732, review of #1735): a mixed route committed before
+    // stair scum began is not continued; ordinary exploration plans again.
+    if why == GOAL_DARK && crate::borg_flow_dark::drops_mixed_route(st) {
+        borg_note(st, "# Dropping the mixed exploration route: stair scum is active (#1732)");
+        st.borg.goal.type_0 = 0;
+        return false;
+    }
     // borg-reborn-rs (#1130): a committed brave stair walk continues with the
     // avoidance it was spread with.
     if why == GOAL_FLEE && i32::from(st.borg.goal.type_0) == GOAL_FLEE {

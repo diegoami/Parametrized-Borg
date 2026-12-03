@@ -9015,6 +9015,7 @@ the ten below).
 | `explore_bfs_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1258` |
 | `explore_c_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1547` |
 | `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1330` |
+| `explore_mixed_not_in_stair_scum` | 0 | flag | 0–1 | `borg_flow_dark.rs:1328` |
 | `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1408` |
 | `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1409` |
 | `explore_mix_sight` | 5 | grids | 0–250 | `borg_flow_dark.rs:1486` |
