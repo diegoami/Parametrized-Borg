@@ -11649,3 +11649,68 @@ non-unique races that can blind.
 | `caution_blind_rod_curing` | 0 | 0 | choice | 0–2 | `borg_caution.rs:308` |
 | `escape_phase_unseen_adjacent` | 0 | 0 | flag | 0–1 | `borg_escape.rs:521` |
 | `escape_phase_unseen_blow_turns` | 20 | 20 | game turns | 1–200 | `borg_escape.rs:525` |
+
+## A staircase before a stuck Recall (#1725)
+
+Owner, 2026-12-03, on the Rogue 997402916 of borg-zoo run 47013395228
+(`4.2.6-reborn-rust-trackp-d6a9412c`): "every time he ends up in the WoR
+decision, he first check if a stair is reachable and take it? A stair in
+either way? If it goes down then the decision to go up immediately should
+also kick." At game turn 11,471 the Rogue stood on the DL1 up staircase it
+had arrived by. The bored stair walk had no step to queue (cost 0), the
+think fell through the bravery boosts and the jumpstart to the twitch
+fallback, which read the last Word of Recall; at the next think "Resting for
+Recall" came before "Take stairs up". The Recall later dropped it on a DL1
+dead end next to a floating eye, which killed it at 14,659.
+
+- `recall_stairs_first`: before the Recall of the twitch fallback
+  ("Recalling (twitchy)"), the bored "Recalling to town (no stairs)" and the
+  breeder-level Recall (#722), with a Recall carried, none counting down and
+  descent not forced (`recall_stairs_gate`), the Borg:
+  1. takes an up staircase underfoot (`<`), or a down one as a #1705 stair
+     bounce (`>`, with `stair_bounce_from` set, so the first think one level
+     below goes back up), when stairs are connected (`gen-util.c:429-436`),
+     it is not hungry, weak or low on food, and `more_refused` does not
+     refuse the bounce (a held sale, light, Recall). Before the bounce it
+     casts the leave-level spells, as #1174's underfoot dive does;
+  2. otherwise, with light, walks to the nearest staircase on its map (an up
+     staircase, or a down one under the bounce's conditions): read from the
+     map, since the jumpstart wipes the stair lists. Owner, 2026-12-03:
+     "within 30 steps, clean path only": the route has at most
+     `recall_stairs_first_max_steps` steps, enters only known grids, none
+     with a known monster on it or next to it, none with danger
+     (`clean_stair_walk`). No fight-through, no flight danger rule. The walk
+     is committed as an ordinary flow, so the next thinks' `borg_flow_old`
+     continue it. After the review of #1731, while that flow is the
+     committed one (`RecallWalk`), each step is checked clean again on the
+     current map, and a monster on or beside the next step ends the walk
+     (`recall_walk_step_clean`). On the staircase, the dungeon think takes
+     it before caution (`recall_walk_arrived`): a down one as a bounce under
+     the same conditions as 1., so a stale `stair_more` cannot take it
+     without the return. The walk is the Borg's only while its goal
+     (`GOAL_BORE`) is still active (re-review of #1731): a goal cancelled
+     before arrival, by poison on the last step for example, drops it;
+  3. otherwise reads Recall as before.
+- The Recalls that are trips home or flights from danger (restock, rising
+  from DL5+, the danger flight, poison, the leash, lightless or confused
+  recovery, the town's Recall down) are unchanged.
+
+Replays (`harness/run.sh` at the run's settings): at 0 the key stream is
+byte for byte the zoo's, death at 14,659; at 1 the Rogue takes the up
+staircase at 11,471 ("# Taking the up staircase underfoot instead of
+Recall (#1725)"), keeps its Recall and lives to the 100,000-turn cap at
+CL7. Unit tests (`borg_flow_stairs::recall_stairs_first_tests`) and the
+engine fixture `RecallStairsFirstTest` (`recall-stairs-first`: up
+underfoot, the bounce, a hungry Borg's 30-step walk continued by the next
+think, 31 steps refused, a corridor beside a floating eye refused, the
+detour around it in the open taken; after the review of #1731, a monster
+coming beside or onto the next step ends the walk, and a walk to a down
+staircase with a stale `stair_more` ends in the full dungeon think with `>`
+as a bounce and the return `<`). Shipped on as a fix (RULES 28), not
+measured (RULES 14); 0 is the earlier play
+(`harness/pborg-legacy-defaults.yaml`).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1068` |
+| `recall_stairs_first_max_steps` | 30 | 30 | steps | 1–249 | `borg_flow_stairs.rs:1092` |
