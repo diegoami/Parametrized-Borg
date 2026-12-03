@@ -11587,7 +11587,7 @@ a world tick (`state.log`).
   on the level. The observed damage is the largest of them (owner, 2026-12-02:
   the peak, not the mean). Heals by spell or activation are not counted, so
   after one the loss reads low.
-- `blind_heal_rounds` (0 = off): `borg_heal`'s first check. Blind, with HP at
+- `blind_heal_rounds` (0 = off; shipped 3): `borg_heal`'s first check. Blind, with HP at
   most this many rounds of the observed damage `d` (owner, 2026-12-02: rounds
   left rather than a share of the maximum HP; 3 for the zoo arm), the Borg
   heals before it cures the blindness. When no carried heal outlasts the next
@@ -11607,7 +11607,7 @@ a world tick (`state.log`).
   sum (review of #1716, finding 4): the confusion and blindness cures and the
   Healing Levels. The other caution and bravery decisions do not; it is a
   blind heal, not a whole blind mode.
-- `caution_blind_rod_curing` (0 = never): the Rod of Curing in the blindness
+- `caution_blind_rod_curing` (0 = never; shipped 1): the Rod of Curing in the blindness
   cure and in Confusion Levels 2 and 5. 1 = before every potion, outside
   `try_in_order`, because the shipped `item_use_consumables_first` would move
   the potions ahead of a device. The rod heals nothing, so at 1 it goes first
@@ -11619,7 +11619,7 @@ a world tick (`state.log`).
   2 = after every option. CURE:BLIND, CUT,
   POISONED, STUN, CONFUSED, time:100 (object.txt). A rod charges once a
   world tick (game-world.c:1080).
-- `escape_phase_unseen_adjacent` (0 = off): an unseen monster's blow
+- `escape_phase_unseen_adjacent` (0 = off; shipped 1): an unseen monster's blow
   (`note_unseen` without `ranged`, recorded as `unseen_blow_turn` and
   `unseen_blow_at`) within `escape_phase_unseen_blow_turns` game turns, on the
   square the Borg still stands on, counts as an awake enemy on an adjacent
@@ -11637,15 +11637,17 @@ Unit tests (`borg_blind`): `the_loss_counts_the_heal_the_borg_used`,
 `only_a_recent_blow_on_this_square_is_adjacent`; after the review of
 #1716: `a_failed_device_heal_is_no_damage`,
 `the_rod_goes_first_only_when_the_borg_survives_without_a_heal` and
-`an_allowed_emergency_heal_prevents_the_escape`. All three switches ship at
-0, so smoke plays as before. Hypotheses, not measured (RULES 14). The worlds
+`an_allowed_emergency_heal_prevents_the_escape`. The three switches shipped
+at 0 in #1716; the owner turned them on (2026-12-03): rounds 3, the rod first,
+the Phase change, with `smoke-borg-rs` re-recorded. Hypotheses, not measured
+(RULES 14); borg-zoo#946 measures them, 0 retains the earlier play. The worlds
 `harness/worlds/blinders-x4.txt` and `blinders-x8.txt` favour the 124
 non-unique races that can blind.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `blind_heal_rounds` | 0 | 0 | rounds | 0–10 | `borg_blind.rs:232` |
+| `blind_heal_rounds` | 3 | 3 | rounds | 0–10 | `borg_blind.rs:232` |
 | `blind_damage_window` | 30 | 30 | game turns | 10–500 | `borg_blind.rs:96` |
-| `caution_blind_rod_curing` | 0 | 0 | choice | 0–2 | `borg_caution.rs:308` |
-| `escape_phase_unseen_adjacent` | 0 | 0 | flag | 0–1 | `borg_escape.rs:521` |
+| `caution_blind_rod_curing` | 1 | 1 | choice | 0–2 | `borg_caution.rs:308` |
+| `escape_phase_unseen_adjacent` | 1 | 1 | flag | 0–1 | `borg_escape.rs:521` |
 | `escape_phase_unseen_blow_turns` | 20 | 20 | game turns | 1–200 | `borg_escape.rs:525` |
