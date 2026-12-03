@@ -61,6 +61,22 @@ impl IoState {
         }
         keys
     }
+
+    /// borg-reborn-rs (#1726, review of 5e81e36a): drop the queued keys
+    /// past the first `len` (the keys one think added) and put back the
+    /// direction a prompt would be answered with.
+    pub(crate) fn unqueue_after(&mut self, len: usize, direction: (keycode_t, bool)) {
+        if self.key_queue.is_empty() { return; }
+        let n = self.key_queue.len();
+        self.key_head = ((self.key_tail as usize + len) % n) as i16;
+        (self.queued_direction, self.confirm_target) = direction;
+    }
+
+    /// borg-reborn-rs (#1726): the direction a prompt would be answered
+    /// with, for `unqueue_after`.
+    pub(crate) fn direction_state(&self) -> (keycode_t, bool) {
+        (self.queued_direction, self.confirm_target)
+    }
 }
 
 #[cfg(test)]

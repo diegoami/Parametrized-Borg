@@ -2958,7 +2958,8 @@ borg_param_vault_dig_max_commands: 10
 borg_param_digger_keep_best: 1
 
 # Open chests whose trap difficulty is within this of its disarming skill.
-# Higher opens riskier chests.
+# Higher opens riskier chests. Read only with
+# borg_param_chest_disarm_engine_chance: 0 (#1726), as the device skill.
 # Impact: set to 14, 0 of 6 test games play differently.
 
 borg_chest_fail_tolerance: 7
@@ -3232,6 +3233,19 @@ borg_param_trap_recover: 1
 borg_param_trap_way_back: 1
 borg_param_trap_leave_level_count: 2
 borg_param_trap_leave_near_count: 0
+
+# #1726: chests. The Priest 514583778 (zoo run 47013395228) tried a
+# LOSE_CON chest nine times on DL1, judged on its device skill against the
+# tolerance 7; every try set the needle off and the stat drain killed it.
+# Judge a known trapped chest by the engine's own disarm chance (the disarm
+# skill for its kinds of trap, less its pval) and try only when a try sets
+# the trap off at most chest_trap_fire_max_percent percent of the time (25:
+# a chance of 50 or more; a hypothesis); a chest refused, or whose trap went
+# off, is given up for the level. Shipped on (RULES 28), not measured.
+# Before: 0, 25 (unread), 0.
+borg_param_chest_disarm_engine_chance: 1
+borg_param_chest_trap_fire_max_percent: 25
+borg_param_chest_give_up_after_trap: 1
 
 # #1151: a worn dullness, sickliness, weakness or clumsiness curse takes its
 # stats (curse.txt) in the Borg's own stats, as in the engine

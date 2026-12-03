@@ -1315,7 +1315,8 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
     /* if afraid, we need to try to dig. We have tried everything else */
     /* digging will at least take an action so maybe give time to not be */
     /* afraid */
-    if afraid(st) {
+    // borg-reborn-rs (#1726): no Alter while confused next to a trapped chest.
+    if afraid(st) && !crate::borg_chest::confused_near_chest(st) {
         borg_keypress(st, key(b'+'));
     }
 

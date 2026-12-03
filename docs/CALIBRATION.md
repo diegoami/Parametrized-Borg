@@ -7788,6 +7788,106 @@ Warrior (31, then 57 HP). Per class with `trap_recover_max_hp__<class>`.
 | `trap_leave_near_count` | 0 | traps | 0–100 | `borg_trap_way.rs:344` |
 | `trap_leave_radius` | 10 | grids | 0–250 | `borg_trap_way.rs:466` |
 
+### Chests: the engine's disarm chance (#1726)
+
+The Priest 514583778 of borg-zoo run 47013395228 (`track-p` `d6a9412c`), a
+CL3 Half-Troll at full HP on DL1, tried to disarm a Small wooden chest nine
+times in a row (game turns 30,540 to 30,620). Every try set off its
+`LOSE_CON` needle (`DAMAGE 1d4`, `DRAIN_STAT:CON`,
+`lib/gamedata/chest_trap.txt:51-57`) and the stat drain killed it, with 6
+Cure Light Wounds, 3 Cure Serious Wounds and 4 Phase Door unused. The
+inherited rule (`step_take`, C's `borg-flow.c:787-789`) read the device skill
+(`BI_DEV - pval >= borg_chest_fail_tolerance`, 7), and nothing stopped it
+after a trap went off.
+
+The engine (`obj-chest.c:659-724`, `do_cmd_disarm_chest`) uses
+`SKILL_DISARM_PHYS` for physical traps, `SKILL_DISARM_MAGIC` for magic ones
+(`magic:1` in chest_trap.txt: only the summoning runes), their average for
+both; divides it by 10 blind or without light, and again confused or
+hallucinating; and takes `diff = skill - pval`, at least 2, as a percent
+chance. A try disarms when `randint0(100) < diff`; failing that, a second
+roll at the same chance is a harmless "You failed to disarm the chest.", and
+otherwise the trap goes off. So a try sets the trap off with probability
+(1 - diff/100)². The chest's pval is the set of its trap bits (locked 1, gas
+2, the needles 4 and 8, summoning 16, paralysis 32, explosion 64), and also
+its difficulty.
+
+- `chest_disarm_engine_chance = 1`: a known trapped chest is judged by that
+  chance, never risky when the player is trap-safe
+  (`player_is_trapsafe`, `obj-chest.c:718-724`).
+  - The chest judged is the one the engine's `D` selects on the grid,
+    `chest_check(CHEST_TRAPPED)` with the engine's own `ignore_item_ok`
+    (`engine::known_trapped_chest`), not the top of the pile.
+  - The skills are the engine's effective ones (`player->state.skills`:
+    the current level, stats, gear and hunger; `BI_DISP` and `BI_DISM`
+    follow the highest level reached and ignore hunger). Darkness is the
+    engine's `no_light`. The kinds of trap come from the engine's
+    `chest_traps` list (`engine::chest_trap_kinds`).
+  - The Borg disarms only when a try sets the trap off at most
+    `chest_trap_fire_max_percent` of the time (25: a chance of 50 or more,
+    as `trap_disarm_min_percent` for floor traps).
+  - A chest refused even without the blind, dark and confused penalties is
+    given up for the level; one refused only for them waits.
+  - The engine's `D` takes a known trapped chest of its grid before a floor
+    trap (`cmd-cave.c:890-891`), so a floor-trap `D` at such a grid is
+    judged the same way and not pressed when refused.
+  - Confused next to a known trapped chest it would not disarm now (over
+    the risk limit, or given up, with either switch), the Borg sends no
+    Alter (`+`) or open: the engine turns three confused commands in four
+    (`player_confuse_dir`) and Alter or open would reach the chest
+    unjudged. Melee and the flow's attack walk into the monster (`;`), a
+    door waits, the twitch and `need_alter` steps drop `+`, and a chest is
+    not opened.
+  - Confused, with either switch on, the Borg sends no chest `D` at all: the
+    engine may turn it onto another chest around the Borg
+    (`cmd-cave.c:902-908`), one given up or over the limit. It waits for the
+    confusion to pass.
+  - Confused next to such a chest and next to a known closed door or floor
+    trap (with no monster on it, which a walk attacks first, and a trap only
+    when not trap-safe, since a trap-safe walk does not disarm), a walk the think queued is replaced by a hold (`,`): the engine
+    may turn the walk onto the door or trap (`cmd-cave.c:1299-1312`), where
+    it becomes an Alter (`1066-1083`) whose own confusion roll may turn it
+    onto the chest (`958-992`). Every other command (a cure, an escape, a
+    missile) is kept (`borg_chest::hold_confused_walk`, after the dungeon
+    think in `borg_think`).
+  - 0 = C's rule on the device skill and `borg_chest_fail_tolerance`.
+- `chest_give_up_after_trap = 1`: "You set off a trap!" (printed only for a
+  chest, `obj-chest.c:720`) gives up the chest it came from for the level:
+  - the chest the Borg's own `D` was noted at (any rule; the engine's
+    choice on that grid), forgotten at the next dungeon think, after the
+    command's messages;
+  - else (a confused command, an Alter, a walk the engine turned into an
+    Alter at a known door or trap, `cmd-cave.c:1079-1083`) every known
+    trapped chest on or next to the Borg's grid, the only grids those
+    commands reach.
+- A chest given up is worth nothing as a take (`borg_new_take` and the take
+  already noted, only when that take is the chest: another object on its
+  grid keeps its value), a goal to take it ends, and `step_take` neither opens nor
+  disarms it (a step onto its grid walks there, as for a refused chest
+  before).
+- A chest is its grid, kind and pval (its traps). An identical chest
+  elsewhere is not given up. A chest a monster carries off is copied by the
+  engine (`mon-move.c:1424-1449`), so it is judged afresh where it is
+  dropped, within the same risk limit.
+- Not covered by the risk check: a confused step the engine turns onto a
+  known door or trap and whose Alter it turns again onto a chest (two
+  confused rolls); its "You set off a trap!" still gives the chest up.
+  Opening a chest with unknown traps (`o`) sets them off without that
+  message and is out of scope.
+
+For the Priest: disarm 25 + 12 × 3 / 10 − 5 = 23 before Dexterity, a needle
+of pval 8: a chance near 15%, the needle going off about 72% of tries. The
+device skill it was judged on was at least 25 − 8 = 17 against 7. Shipped on
+(RULES 28); the play before #1726 is `0`, `25` (unread), `0`. Not measured:
+the threshold is a hypothesis. A chest whose traps are not yet known, and the
+search for them, are unchanged.
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `chest_disarm_engine_chance` | 1 | flag | 0–1 | `borg_chest.rs:167` |
+| `chest_trap_fire_max_percent` | 25 | percent | 0–100 | `borg_chest.rs:238` |
+| `chest_give_up_after_trap` | 1 | flag | 0–1 | `borg_chest.rs:167` |
+
 ## #895: devices as variety (town)
 
 Owner, 2026-11-21 (#863, #895): "we are going to need space for other devices
