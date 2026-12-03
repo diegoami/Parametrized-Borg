@@ -132,5 +132,9 @@ mixed exploration and stair scum active at the same time".
 - Recorded games pinned to 0 because they were recorded with both modes on:
   `test_up_stair_underfoot.py` (the Rogue), `test_stranded_no_upstair.py`
   (seeds 321 and 325), `test_unknown_consumables.py`.
+- After merging `track-p` with #1733 (#1728, the Rogue's pebbles kept and
+  thrown) the Rogue plays another game; `test_up_stair_underfoot.py` also
+  pins `junk_keep_unlaunched_ammo` and `attack_throw_unlaunched_ammo` to 0,
+  the game it was recorded on. Smoke is unchanged by that merge.
 - Left: the zoo should compare the switch at 0 and 1 on weak starts (time on
   DL1, town trips, deaths before CL5). Not measured.

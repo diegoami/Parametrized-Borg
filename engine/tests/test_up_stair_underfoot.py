@@ -40,8 +40,14 @@ class UpStairUnderfootTest(unittest.TestCase):
             env.update(BORG_CORE="borg-rs")
             # #1732: the Rogue's game was recorded with mixed exploration
             # beside stair scum; with explore_mixed_not_in_stair_scum its
-            # early levels (max HP below 28) play another game.
-            pinned = "borg_param_explore_mixed_not_in_stair_scum=0"
+            # early levels (max HP below 28) play another game. #1728 (#1733)
+            # keeps and throws this Rogue's pebbles; the game was recorded
+            # before it.
+            pinned = ";".join([
+                "borg_param_explore_mixed_not_in_stair_scum=0",
+                "borg_param_junk_keep_unlaunched_ammo=0",
+                "borg_param_attack_throw_unlaunched_ammo=0",
+            ])
             env.update(PBORG_SET=f"{pinned};{overrides}" if overrides else pinned)
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(out), "997402916", "7", "6", "11500", "menu"],
