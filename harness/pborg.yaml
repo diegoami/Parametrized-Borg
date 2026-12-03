@@ -1999,6 +1999,27 @@ borg_param_caution_walk_away_unlisted: 1
 # #1147 (review of #1148): cornered next to a walk-away monster and not
 # confused, Phase Door by spell up to this failure rate before a blow.
 borg_param_caution_walk_away_phase_fail: 30
+# #1727 (Rogue 997402916, borg-zoo run 47013395228): 1 = the dark flows'
+# direct paths, the stuck think's monster reset and the twitchy step no
+# longer bypass the walk-away closure above: the direct path neither seeds
+# nor crosses a walk-away reach, the reset keeps the walk-away records, and
+# the twitchy step treats a walk-away reach as a wall. Shipped on under
+# RULES 28; not measured. 0 = the play before #1727.
+borg_param_caution_walk_away_no_bypass: 1
+# #1727 (owner, 2026-12-03; Rogue 997402916 died beside a floating eye in a
+# dead end with a Phase Door unread): 1 = in a dead end (no staircase and
+# nothing to explore reachable without entering a walk-away reach) whose every
+# way out passes a walk-away monster, with no missile (none carried, or no
+# grid of the dead end with a line of fire; with a missile usable from another
+# grid there, it walks to it, never into the reach), the stuck think reads
+# Phase Door (the Phase
+# rule's "no enemy adjacent" and "danger 0" do not veto it, nor a landing
+# check: the Rogue knew no grid around it), then Word of Recall (never Deep
+# Descent: #470 discards it); as soon as neither is left, with no other
+# monster in view, it melees
+# the blocking monster as the last resort. Shipped on under
+# RULES 28; not measured. 0 = the play before #1727.
+borg_param_caution_walk_away_dead_end: 1
 borg_param_caution_remember_never_move: 0
 # #747: Desperate for Stairs (three) stays put for a faster adjacent monster
 # only when its danger is at least this percent of the HP (0 = C: any).

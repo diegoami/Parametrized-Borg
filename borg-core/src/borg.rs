@@ -196,6 +196,11 @@ pub struct Borg {
     /// borg-reborn-rs (#556): the grids where a breeder was last known on
     /// this level, with when (the kill's `when`); cleared on a new level.
     pub breeder_marks: Vec<(crate::headers::z_type_h::loc, BorgTime)>,
+    /// borg-reborn-rs (#1727, review of #1734): the search for a firing grid
+    /// (the level, `time.level`, the blocker's kill index and grid) and the
+    /// dead-end grids with a line of fire from which the attack found no
+    /// shot in it: the walk tries the others. Cleared when the search ends.
+    pub dead_end_no_shot: (Option<(BorgTime, usize, crate::headers::z_type_h::loc)>, Vec<crate::headers::z_type_h::loc>),
     /// borg-reborn-rs (#556): per grid (`y * AUTO_MAX_X + x`), within
     /// `caution_breeder_avoid_radius` of a fresh mark; rebuilt each think,
     /// empty with `caution_breeder_avoid` 0.
@@ -377,6 +382,12 @@ pub struct BorgMonInfo {
     /// no grid out of its reach to step to; in that think a blow at it is
     /// allowed again (the last resort).
     pub walk_away_cornered: Option<BorgTime>,
+    /// borg-reborn-rs (#1727, `caution_walk_away_dead_end`): the level and
+    /// the grid of the walk-away monster the Borg
+    /// melees as the last resort, while the conditions hold.
+    pub dead_end_melee: Option<(BorgTime, loc)>,
+    /// #1727: the level on which the dead end was last noted (once a level).
+    pub dead_end_noted: Option<BorgTime>,
     /// borg-reborn-rs (#1705, `stairs_bounce_without_upstair`): the depth a
     /// stair bounce went down from; one level below it, on the connected up
     /// staircase, the Borg goes straight back up.

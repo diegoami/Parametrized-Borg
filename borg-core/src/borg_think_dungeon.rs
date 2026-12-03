@@ -269,6 +269,9 @@ fn borg_think_dungeon_brave(st: &mut BorgState) -> bool {
 
     /* Attack monsters */
     if crate::borg_fight_attack::borg_attack(st, true) {
+        // borg-reborn-rs (#1727): the fight changed; a dead end's firing
+        // search starts anew.
+        crate::borg_caution::dead_end_fight_changed(st);
         return true;
     }
 
@@ -1193,6 +1196,9 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
 
     /* Attack monsters */
     if crate::borg_fight_attack::borg_attack(st, false) {
+        // borg-reborn-rs (#1727): the fight changed; a dead end's firing
+        // search starts anew.
+        crate::borg_caution::dead_end_fight_changed(st);
         return choice!("borg_attack");
     }
 
@@ -1858,6 +1864,16 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("wait_for_recall");
     }
 
+    // borg-reborn-rs (#1727, `caution_walk_away_dead_end`): nothing above
+    // acted. In a dead end whose every way out passes a walk-away monster,
+    // with no missile: Phase Door, then Word of Recall, and a blow at the
+    // blocking monster only as the last resort (never Deep Descent; before the
+    // bravery boosts and the twitchy step, which walked Rogue 997402916 back
+    // next to a floating eye).
+    if crate::borg_caution::walk_away_dead_end(st) {
+        return choice!("walk_away_dead_end");
+    }
+
     /*** Nothing to do ***/
 
     /* Twitching in town can be fatal.  Really he should not become twitchy
@@ -2030,8 +2046,26 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     st.takes.nxt = 1;
 
     /* No monsters here */
-    st.kills.cnt = 0;
-    st.kills.nxt = 1;
+    // borg-reborn-rs (#1727, `caution_walk_away_no_bypass`): except the
+    // walk-away monsters, whose reach stays closed to the moves below (Rogue
+    // 997402916 forgot a floating eye here every other think and twitched
+    // back next to it). Without one to keep, the reset is C's.
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    let keep: Vec<usize> = (1..n)
+        .filter(|&i| st.kills.kills[i].r_idx != 0 && crate::borg_caution::stuck_reset_keeps(st, usize::from(st.kills.kills[i].r_idx)))
+        .collect();
+    if keep.is_empty() {
+        st.kills.cnt = 0;
+        st.kills.nxt = 1;
+    } else {
+        for i in 1..n {
+            if st.kills.kills[i].r_idx != 0 && !keep.contains(&i) {
+                borg_delete_kill(st, i as i32);
+            }
+        }
+        st.kills.cnt = keep.len() as i16;
+        st.kills.nxt = crate::borg_caution::kills_tail(&st.kills.kills, st.kills.nxt);
+    }
 
     /* Attempt to dig to the center of the dungeon */
     if borg_flow_kill_direct(st, true) {

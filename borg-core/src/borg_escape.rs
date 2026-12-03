@@ -866,6 +866,11 @@ pub(crate) enum PhaseSite {
     /// and not confused; the last try before a blow (`borg_caution.rs`
     /// `walk_away_phase`).
     WalkAwayCornered,
+    /// #1727: `caution_walk_away_dead_end`, in a dead end whose every way out
+    /// passes a walk-away monster, with no missile; out of its reach, the
+    /// first step of the order (`borg_caution.rs` `dead_end_phase`). The
+    /// owner's rule (#584) does not veto it.
+    WalkAwayDeadEnd,
 }
 
 impl PhaseSite {
@@ -892,6 +897,7 @@ impl PhaseSite {
             PhaseSite::FastFragile => "fast-fragile",
             PhaseSite::KillOnSightFloor => "kill-on-sight floor",
             PhaseSite::WalkAwayCornered => "walk-away cornered",
+            PhaseSite::WalkAwayDeadEnd => "walk-away dead end",
         }
     }
 }
@@ -940,7 +946,13 @@ pub(crate) fn phase_door(
     // Shoot N Scoot's own check answers first (re-review of #612): it only
     // passes with a monster next to the Borg, so asking the rule before it
     // made two thirds of the rule's notes on turns with nothing adjacent.
-    let rule = site != PhaseSite::UnseenBump && param(Param::escape_phase_adjacent_rule) != 0 && has_phase(st, site);
+    // #1727 (owner, 2026-12-03): nor the dead-end site, whose Borg is out of
+    // the blocking monster's reach on purpose ("no enemy on an adjacent
+    // square" and "danger 0" do not veto it).
+    let rule = site != PhaseSite::UnseenBump
+        && site != PhaseSite::WalkAwayDeadEnd
+        && param(Param::escape_phase_adjacent_rule) != 0
+        && has_phase(st, site);
     let site_first = matches!(check, PhaseCheck::ShootScoot { .. });
     if rule && !site_first && phase_rule_verdict(st, site, danger) != PhaseVerdict::Phase {
         return false;
@@ -973,6 +985,10 @@ pub(crate) fn phase_door(
     // this grid, already counted the never seen; reuse it, do not redraw,
     // and keep that site's tolerance when it is stricter (#1094).
     let (record, now, at) = (st.borg.phase_unknown_seen, st.borg.time.now, st.borg.c);
+    // borg-reborn-rs (#1727): nor the dead-end site. Arrived by Word of
+    // Recall, Rogue 997402916 had seen none of the landing grids around its
+    // dead end; staying was the certain slow death.
+    let policy = policy && site != PhaseSite::WalkAwayDeadEnd;
     if let Some((n, at_most)) = unknown_gate(check, policy, || gate_count(record, now, at, tolerance, || never_seen_landings(st))) {
         borg_note(st, &format!("# Phase ({}): no, {n} never-seen landing grids of 100 (at most {at_most}) (#1066)", site.label()));
         st.borg.phase_gate_refused = Some(st.borg.time.now);
@@ -1469,16 +1485,16 @@ fn nearest_awake(st: &BorgState) -> Option<i32> {
 /// activation, or the spell at 3% failure or less, `borg_trait.rs`), or,
 /// for #1147's cornered walk-away (re-review of #1148), the spell up to
 /// `caution_walk_away_phase_fail`, the ceiling that site casts with.
-fn has_phase(st: &BorgState, site: PhaseSite) -> bool {
+pub(crate) fn has_phase(st: &BorgState, site: PhaseSite) -> bool {
     phase_available(st.borg.tr(BI_APHASE), site, || {
         borg_spell_legal_fail(st, PHASE_DOOR, param(Param::caution_walk_away_phase_fail))
     })
 }
 
 /// `has_phase` with the spell test given: every site but the cornered
-/// walk-away asks `BI_APHASE` alone, as before.
+/// walk-away and the dead end (#1727) asks `BI_APHASE` alone, as before.
 fn phase_available(aphase: i32, site: PhaseSite, walk_away_spell: impl FnOnce() -> bool) -> bool {
-    aphase > 0 || (site == PhaseSite::WalkAwayCornered && walk_away_spell())
+    aphase > 0 || (matches!(site, PhaseSite::WalkAwayCornered | PhaseSite::WalkAwayDeadEnd) && walk_away_spell())
 }
 
 /// Help determine if PHASE_DOOR seems like a good idea
@@ -1491,7 +1507,10 @@ fn caution_phase(st: &mut BorgState, site: PhaseSite, emergency: i32, turns: i32
 
     // borg-reborn-rs (#539): not while the monster is still distant. With
     // #584's rule on, the rule decides instead (it must not rely on #539).
-    if site != PhaseSite::UnseenBump && param(Param::escape_phase_adjacent_rule) == 0 && phase_is_pointless(st) {
+    if !matches!(site, PhaseSite::UnseenBump | PhaseSite::WalkAwayDeadEnd)
+        && param(Param::escape_phase_adjacent_rule) == 0
+        && phase_is_pointless(st)
+    {
         borg_note(st, &format!("# Phase ({}): no, no monster next to me", site.label()));
         return false;
     }
