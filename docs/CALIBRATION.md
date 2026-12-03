@@ -11714,3 +11714,72 @@ measured (RULES 14); 0 is the earlier play
 |---|---|---|---|---|---|
 | `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1101` |
 | `recall_stairs_first_max_steps` | 30 | 30 | steps | 1–249 | `borg_flow_stairs.rs:1128` |
+
+## Keep ammunition before a launcher is found; drop it first when space is needed (#1728)
+
+Rogue 997402916 (borg-zoo run 47013395228, Track P `d6a9412c`) started with no
+launcher. At turn 6,835 it picked up 19 Rounded Pebbles, and `borg_dump_quiver`
+dropped them on the same think ("Bad ammo in quiver.") and inscribed them
+`borg ignore`: the dump keeps only ammunition whose tval is `BI_AMMO_TVAL`, which
+only a wielded launcher sets (`borg_trait`), so with none every piece of
+ammunition was "bad". At 9,502 it wielded a Sling of Power (x2) (+8,+15) and never
+had a shot for it (2 gold from 5,989 to its death).
+
+- `junk_keep_unlaunched_ammo` (owner, 2026-12-03: keep the ammunition, "but then
+  we would have to make sure that he does dump them first when he still has not
+  found the weapon and he needs the space"): while no launcher is wielded, the
+  quiver dump keeps up to this many shots, arrows and bolts. Uncursed and not
+  known to be negatively enchanted (those go as before), whole stacks (the drop
+  inscribes a whole stack, #1652), the ones that can be thrown first (`THROWING`,
+  object.txt: every shot, "It can be shot with a sling or thrown"), then by
+  quiver position. Every class can wield every launcher (class.txt sets only the
+  starting kit), so no ammunition kind is excluded for a class. 40 = one quiver
+  allocation (constants.txt `carry-cap:quiver-slot-size`, obj-gear.c
+  `pack_slots_used`): 16 lb of pebbles, 8 of arrows.
+- **First to go.** While no launcher is wielded, the kept stacks are dropped
+  before anything else when space is needed, the last kept stack first
+  (`borg_junk::unlaunched_ammo_drop`, through `drop_surplus`, inscribed
+  `borg ignore surplus`, so `pickup_always` does not take it back, #1626):
+  - a full pack in the dungeon: `borg_drop_hole`'s first drop after an empty
+    lantern shell, a stack whose drop frees a pack slot (`quiver_frees_slot`);
+  - weight: `surplus_drop`'s first drop once the load passes the slack
+    (`junk_slow_shed_slack`), so the dungeon's slowed drop and the town's
+    departure trim; in the town's arrival unload, before the unvalued copies and
+    the planner's own disposals; and the legacy slowed drop's first;
+  - a pack slot in town: `allocation_trim` gives the kept stack up first to any
+    purchase the pack has no slot for (`LivePlan::slot_value` is computed while
+    kept stacks exist, not only with `town_quiver_extra_slot_percent` below
+    100).
+  The town planner otherwise never sells, stores or drops a quivered stack (its
+  kit is the pack's, `borg_town_shadow::kit_of`), so the dump was the only path
+  that threw the pebbles away.
+- The take flow (`borg_flow_take`) does not go to more ammunition while no
+  launcher is wielded and the kept copies are at the cap.
+- With a launcher the dump is the one before: its own ammunition under the
+  quiver and missile limits (the kept pebbles become a sling's ordinary
+  ammunition), any other dumped.
+- `attack_throw_unlaunched_ammo` (owner, 2026-12-03: "add it to the possible
+  attacks"): each kept quiver stack is a throw candidate of
+  `borg_attack_aux_object`, beside the surplus weapons (#1200) and the junk
+  potions (#1253), rated as they are: the engine's thrown damage
+  (`ranged_damage`, player-attack.c:554-582, the THROWING multiplier for a
+  shot, none for an arrow or a bolt), the throwing skill's hit chance and
+  `native_throw_range`. A Rounded Pebble does about 3 a hit. The throw keys are
+  `v`, `|` and the quiver digit (ui-object.c: the quiver menu's selections are
+  its digits). The pebbles are not a ranged means for the caution
+  (`ranged_means`): the stair walk and the Recall choices are unchanged.
+
+Unit test: `unlaunched_ammunition_keeps_whole_stacks_throwable_first`
+(`borg_junk`). Native fixtures:
+`CursedSparesTest.test_unlaunched_ammo_is_kept_then_dropped_first` (40 and 0:
+no launcher, a sling, a bow, and a full pack) and
+`JunkConsumablesTest.test_unlaunched_pebbles_are_thrown` (a Warrior with no
+launcher throws a pebble from the quiver at a mouse 5 grids away; with
+`attack_throw_unlaunched_ammo` 0 it does not). Shipped on as a fix (RULES 28),
+not measured (RULES 14). The earlier play is `junk_keep_unlaunched_ammo = 0`
+and `attack_throw_unlaunched_ammo = 0` (harness/pborg-legacy-defaults.yaml).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_keep_unlaunched_ammo` | 0 | 40 | quivered ammunition | 0–400 | `borg_junk.rs:3146` |
+| `attack_throw_unlaunched_ammo` | 0 | 1 | flag | 0–1 | `borg_fight_attack.rs:3434` |
