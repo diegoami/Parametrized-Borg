@@ -2371,6 +2371,7 @@ fn new_level(st: &mut BorgState) {
     b.goal.leaving = false;
     b.breeder_leaving = false; // borg-reborn-rs (#644, re-review of #656)
     b.unseen_turn = 0; // borg-reborn-rs (#697)
+    b.unseen_blow_turn = 0; // borg-reborn-rs (#1713)
     b.unseen_bumps = Default::default(); // borg-reborn-rs (#781): new level
     b.unseen_followed = false;
     // borg-reborn-rs (#831): a new level ends the invisible-attacker mode.

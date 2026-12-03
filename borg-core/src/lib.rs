@@ -137,6 +137,7 @@ mod borg_fast_fragile;
 mod borg_unseen_belief;
 mod borg_trap_way;
 mod borg_level_feeling; // borg-reborn-rs (#1701)
+mod borg_blind; // borg-reborn-rs (#1714, #1713)
 mod borg_lone_target;
 mod borg_leash; // borg-reborn-rs (#1062)
 mod borg_poison; // borg-reborn-rs (#1140)

@@ -37,7 +37,7 @@ MAP = [
     ('angband/src/borg/borg.txt', 'c-reference/borg.txt'),
 ]
 # Files of ours only: never in borg-rs.
-OURS = {'PIN', 'src/config_file.rs', 'src/params.rs', 'src/core_trace.rs', 'src/attack_preference.rs', 'src/scary_list.rs', 'src/borg_lightless.rs', 'src/borg_town_hunt.rs', 'src/borg_cursed.rs', 'src/borg_fast_fragile.rs', 'src/borg_kit.rs', 'src/borg_lone_target.rs', 'src/borg_unseen_belief.rs', 'src/borg_stair_scum.rs', 'src/borg_trap_way.rs', 'src/borg_level_feeling.rs', 'src/borg_leash.rs', 'src/borg_poison.rs', 'src/borg_loop.rs', 'src/borg_ranged.rs', 'src/borg_combat_heal.rs', 'src/borg_healing_restock.rs', 'src/borg_town_home.rs', 'src/borg_town_loadout.rs', 'src/borg_town_recall_loadout.rs'}
+OURS = {'PIN', 'src/config_file.rs', 'src/params.rs', 'src/core_trace.rs', 'src/attack_preference.rs', 'src/scary_list.rs', 'src/borg_lightless.rs', 'src/borg_town_hunt.rs', 'src/borg_cursed.rs', 'src/borg_fast_fragile.rs', 'src/borg_kit.rs', 'src/borg_lone_target.rs', 'src/borg_unseen_belief.rs', 'src/borg_stair_scum.rs', 'src/borg_trap_way.rs', 'src/borg_level_feeling.rs', 'src/borg_blind.rs', 'src/borg_leash.rs', 'src/borg_poison.rs', 'src/borg_loop.rs', 'src/borg_ranged.rs', 'src/borg_combat_heal.rs', 'src/borg_healing_restock.rs', 'src/borg_town_home.rs', 'src/borg_town_loadout.rs', 'src/borg_town_recall_loadout.rs'}
 OURS.add('src/borg_spare_gear.rs')
 OURS.update({'src/borg_town_home_budget.rs', 'src/borg_town_gate_reserve.rs'})  # #1435, #1417
 OURS.add('src/borg_town_carry.rs')  # #1577

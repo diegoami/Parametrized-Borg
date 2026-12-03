@@ -303,6 +303,28 @@ fn borg_true_seeing_cure(st: &mut BorgState) -> bool {
     false
 }
 
+/// borg-reborn-rs (#1712): `caution_blind_rod_curing`.
+pub(crate) fn rod_curing_place() -> i32 {
+    p(Param::caution_blind_rod_curing)
+}
+
+/// borg-reborn-rs (#1712, `caution_blind_rod_curing`): zap the Rod of Curing
+/// (CURE:BLIND, CUT, POISONED, STUN, CONFUSED; time 100, object.txt) when the
+/// setting puts it at `place` (1: before the potions of the blindness and
+/// confusion cures, outside `try_in_order` so `item_use_consumables_first`
+/// cannot move the potions ahead of it; 2: after every option) and it would
+/// fire. 0: never (today's play). At place 1 the rod takes a potion's place,
+/// and a cure potion also heals, so the rod goes first only when the Borg
+/// outlasts the next round without that heal (`danger`, against the HP:
+/// `borg_blind::rod_survives`; review of #1716, finding 2). Also read by
+/// `borg_recover`'s costly blindness and confusion cures.
+pub(crate) fn rod_of_curing(st: &mut BorgState, place: i32, danger: i32) -> bool {
+    rod_curing_place() == place
+        && (place != 1 || crate::borg_blind::rod_survives(crate::borg_blind::rod_danger(st, danger), st.borg.tr(BI_CURHP)))
+        && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)
+        && borg_zap_rod(st, st.item_val.sv_rod_curing)
+}
+
 /// Try healing.
 ///
 /// This function tries to heal the borg before trying to flee.
@@ -313,6 +335,17 @@ fn borg_true_seeing_cure(st: &mut BorgState) -> bool {
 ///
 /// Divides by `BI_MAXHP` like C (0 panics where C would trap).
 fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
+    // borg-reborn-rs (#1714, `blind_heal_rounds`): blind, with at most that
+    // many rounds of the observed damage left, heal (a cure that also cures
+    // the blindness) or escape first.
+    if crate::borg_blind::blind_heal(st) {
+        return true;
+    }
+    // borg-reborn-rs (#1714, review of #1716, finding 4): blind, the rest of
+    // `borg_heal` (its confusion and blindness cures and its Healing Levels)
+    // reads the observed damage, not the fear sum the unseen monsters pin at
+    // `danger_maximum`.
+    let danger = crate::borg_blind::heal_level_danger(st, danger);
     let allow_fail = p(Param::caution_heal_spell_fail);
     let avoidance = |st: &BorgState| i32::from(st.borg.avoidance);
 
@@ -379,6 +412,10 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             borg_note(st, "# Fixing Confusion. Level 1.a");
             return true;
         }
+        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 1, danger) {
+            borg_note(st, "# Fixing Confusion. Level 2 (Rod of Curing, #1712)");
+            return true;
+        }
         if danger < st.borg.tr(BI_CURHP) + csw_heal
             // borg-reborn-rs (#1558): the Potion of Healing before the staffs.
             && try_in_order(st, &[
@@ -396,6 +433,10 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             ])
         {
             borg_note(st, "# Fixing Confusion. Level 2");
+            return true;
+        }
+        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 2, danger) {
+            borg_note(st, "# Fixing Confusion. Level 2 (Rod of Curing, #1712)");
             return true;
         }
 
@@ -425,12 +466,22 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         } else {
             // If I do not have a staff to teleport, take the potion
             // and try to fix the confusion
+            // borg-reborn-rs (#1712, review of #1716, finding 5): the Rod of
+            // Curing first or last, as in Level 2.
+            if rod_of_curing(st, 1, danger) {
+                borg_note(st, "# Fixing Confusion. Level 5 (Rod of Curing, #1712)");
+                return true;
+            }
             if borg_quaff_crit(st, true)
                 || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
                 || (confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
                 || borg_quaff_potion(st, st.item_val.sv_potion_healing)
             {
                 borg_note(st, "# Fixing Confusion. Level 5");
+                return true;
+            }
+            if rod_of_curing(st, 2, danger) {
+                borg_note(st, "# Fixing Confusion. Level 5 (Rod of Curing, #1712)");
                 return true;
             }
         }
@@ -455,6 +506,12 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             && st.borg.tr(BI_CURHP)
                 > st.borg.tr(BI_MAXHP) / p(Param::caution_blind_warrior_hp_divisor)
             && st.borg.tr(BI_ESP) != 0;
+        // borg-reborn-rs (#1712, `caution_blind_rod_curing` 1): the Rod of
+        // Curing (CURE:BLIND, time 100, object.txt) before the potions.
+        if !esp_warrior && rod_of_curing(st, 1, danger) {
+            borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
+            return true;
+        }
         // borg-reborn-rs (#1558, review of #1569): the Potion of Healing heals
         // and cures blindness as the Staff of Healing does, so it is a
         // consumable like the others and comes before the staffs.
@@ -474,6 +531,12 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             ])
         {
             borg_note(st, "# Fixing Blindness.");
+            return true;
+        }
+        // borg-reborn-rs (#1712, `caution_blind_rod_curing` 2): the rod as
+        // the fallback, after every potion and staff.
+        if !esp_warrior && rod_of_curing(st, 2, danger) {
+            borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
             return true;
         }
         // borg-reborn-rs (#1498): the chain ran and had no cure; `borg_caution`
@@ -10232,6 +10295,107 @@ pub(crate) mod horde_fixture {
             }
         }
         println!("#1693 horde fixture passed: {case}");
+        std::process::exit(0);
+    }
+}
+
+/// borg-reborn-rs (re-review of #1716): native fixtures for the blind heal,
+/// run with the engine's own kinds, svals and message parser
+/// (`BORG_TEST_BLIND_HEAL`, `engine/tests/test_blind_heal.py`).
+#[cfg(feature = "test-combat-heal")]
+pub(crate) mod blind_fixture {
+    use super::*;
+    use crate::borg_headers::borg_trait_h::{BI_CDEPTH, BI_CLASS, BI_DEV, BI_ESP, BI_ISBLIND, BI_ISCONFUSED, BI_MAXHP};
+    use crate::borg_messages::borg_parse;
+
+    fn add_item(st: &mut BorgState, slot: usize, tval: u32, sval: i32, pval: i16) {
+        let kind = (1..engine::k_max())
+            .find(|&i| {
+                let kind = engine::kind(i);
+                kind.tval as u32 == tval && i32::from(kind.sval) == sval
+            })
+            .expect("fixture kind is in the engine");
+        let item = &mut st.items.items[slot];
+        item.aware = true;
+        item.ident = true;
+        item.kind = kind as u32;
+        item.tval = tval as u8;
+        item.sval = sval as u8;
+        item.iqty = 1;
+        item.pval = pval;
+        item.value = engine::kind_cost_of(kind);
+        st.borg.has[kind] = 1;
+    }
+
+    fn reset(st: &mut BorgState, hp: i32, maxhp: i32, blind: bool) {
+        let n = usize::from(engine::z_info().pack_size);
+        st.items.items[..n].fill(crate::borg_item::blank_item());
+        st.borg.has.fill(0);
+        st.kills.nxt = 1;
+        st.kills.cnt = 0;
+        st.borg.damage_watch = Default::default();
+        crate::borg_io::borg_flush_keys(st);
+        for (t, v) in [(BI_CDEPTH, 5), (BI_CURHP, hp), (BI_MAXHP, maxhp), (BI_ISBLIND, i32::from(blind)), (BI_ISCONFUSED, 0), (BI_ESP, 0), (BI_DEV, 100), (BI_CLASS, CLASS_WARRIOR)] {
+            st.borg.trait_[t as usize] = v;
+        }
+    }
+
+    pub(crate) fn run(st: &mut BorgState, case: &str) -> ! {
+        let v = st.item_val.clone();
+        let now = engine::game_turn();
+        match case {
+            // P2: a Staff of Healing used through the production path
+            // (`borg_use_staff_fail`, which records the expected heal), then
+            // the engine's failure message (cmd-obj.c:83, :93) through
+            // `borg_parse`, flushed as `borg_inkey` does before the next
+            // think (borg.rs). The next think's loss is the blows only.
+            "device-failure" => {
+                for (line, failed) in [
+                    (&b"You failed to use the staff properly."[..], true),
+                    (b"You failed to use the staff properly.  It hits you.", true),
+                    (b"The staff has no charges left.", true),
+                    (b"You feel much better.", false),
+                ] {
+                    reset(st, 100, 206, false);
+                    add_item(st, 0, TV_STAFF, v.sv_staff_healing, 5);
+                    st.borg.damage_watch.step(now, 5, 100, 206, 30);
+                    assert!(crate::borg_item_use::borg_use_staff_fail(st, v.sv_staff_healing), "the staff is used");
+                    assert_eq!(st.io.queued_keys()[0], u32::from(b'u'));
+                    assert_eq!(st.borg.damage_watch.device_heal, 106, "the 106 HP missing");
+                    borg_parse(st, Some(line));
+                    borg_parse(st, None);
+                    let text = String::from_utf8_lossy(line);
+                    if failed {
+                        assert_eq!(st.borg.damage_watch.device_heal, 0, "{text}");
+                        st.borg.damage_watch.step(now + 10, 5, 90, 206, 30);
+                    } else {
+                        assert_eq!(st.borg.damage_watch.device_heal, 106, "{text}");
+                        st.borg.damage_watch.step(now + 10, 5, 196, 206, 30);
+                    }
+                    assert_eq!(st.borg.damage_watch.peak(), 10, "{text}: the blows, not the heal");
+                }
+            }
+            // P1: the Rod of Curing first, blind, with no loss observed yet:
+            // HP 30 against a danger of 50, `borg_heal` drinks the Cure Light
+            // Wounds (it heals, and cures the blindness), not the rod. With
+            // 5 observed a think (not threatened: 30 HP > 3 rounds of 5) the
+            // rod goes first.
+            "rod-cold-start" => {
+                assert_eq!(p(Param::caution_blind_rod_curing), 1, "run with caution_blind_rod_curing 1");
+                assert!(p(Param::blind_heal_rounds) > 0, "run with blind_heal_rounds on");
+                for (losses, expected) in [(vec![], b'q'), (vec![(now, 0)], b'q'), (vec![(now, 5)], b'z')] {
+                    reset(st, 30, 100, true);
+                    add_item(st, 0, TV_POTION, v.sv_potion_cure_light, 0);
+                    add_item(st, 1, TV_ROD, v.sv_rod_curing, 1);
+                    st.borg.damage_watch.losses = losses.clone();
+                    assert!(super::borg_heal(st, 50), "{losses:?}: borg_heal acts");
+                    let keys = st.io.queued_keys();
+                    assert_eq!(keys[0], u32::from(expected), "{losses:?}: keys {keys:?}");
+                }
+            }
+            _ => panic!("unknown blind fixture: {case}"),
+        }
+        println!("#1716 blind fixture passed: {case}");
         std::process::exit(0);
     }
 }

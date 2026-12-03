@@ -483,6 +483,16 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     // Cure blindness
     // (Waybread cures only poison, so it is not tried here; patch 0134)
+    // borg-reborn-rs (#1712, review of #1716, finding 5): with
+    // `caution_blind_rod_curing` 1 the Rod of Curing comes first here too,
+    // outside `try_in_order`; otherwise it stays last, as written.
+    if st.borg.tr(BI_ISBLIND) != 0
+        && q < param(Param::recover_costly_blind_chance)
+        && recover_rod_of_curing(st)
+    {
+        borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
+        return true;
+    }
     if st.borg.tr(BI_ISBLIND) != 0
         && q < param(Param::recover_costly_blind_chance)
         && try_in_order(st, &[
@@ -501,6 +511,13 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     }
 
     // Cure confusion
+    if st.borg.tr(BI_ISCONFUSED) != 0
+        && q < param(Param::recover_costly_confusion_chance)
+        && recover_rod_of_curing(st)
+    {
+        borg_note(st, "# Fixing Confusion (Rod of Curing, #1712).");
+        return true;
+    }
     if st.borg.tr(BI_ISCONFUSED) != 0
         && q < param(Param::recover_costly_confusion_chance)
         && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)
@@ -857,6 +874,12 @@ fn note_unseen(st: &mut BorgState, ranged: bool) {
     st.borg.unseen_turn = now;
     st.borg.unseen_x = x;
     st.borg.unseen_y = y;
+    // borg-reborn-rs (#1713): a blow, not a projection: the attacker is next
+    // to the Borg.
+    if !ranged {
+        st.borg.unseen_blow_turn = now;
+        st.borg.unseen_blow_at = (x, y);
+    }
     // borg-reborn-rs (#831): the blow is news about where the attacker is:
     // the grids found empty are no longer known to be. A blow after the
     // window lapsed starts a new episode, with its own budgets.
@@ -870,6 +893,16 @@ fn note_unseen(st: &mut BorgState, ranged: bool) {
     if turns > 0 && !st.borg.unseen_mode {
         st.borg.unseen_mode = true;
         borg_note(st, &format!("# Mode: invisible attacker near ({y},{x})"));
+    }
+}
+
+/// borg-reborn-rs (#1712, review of #1716, finding 5): the Rod of Curing
+/// first in the costly blindness and confusion cures, under
+/// `caution_blind_rod_curing` 1; the danger here is measured only then.
+fn recover_rod_of_curing(st: &mut BorgState) -> bool {
+    crate::borg_caution::rod_curing_place() == 1 && {
+        let danger = borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false);
+        crate::borg_caution::rod_of_curing(st, 1, danger)
     }
 }
 
