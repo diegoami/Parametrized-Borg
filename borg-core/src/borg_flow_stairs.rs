@@ -388,7 +388,7 @@ fn commit_and_step(st: &mut BorgState, who: &std::ffi::CStr, why: i32) -> bool {
         st.borg.flee_path_refused = true;
         if !st.borg.flee_path_noted {
             st.borg.flee_path_noted = true;
-            let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+            let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
             let to = who.to_string_lossy();
             borg_io::borg_note(st, &format!("# Stairs not reachable: {} in the way (flight to the {to})", String::from_utf8_lossy(&name)));
         }
@@ -446,7 +446,7 @@ fn weighted_route(
         let taken = matches!(&route, Ok(Some(path)) if path.grids.len() >= 2);
         let entered = plain_grids.iter().skip(1).find_map(|grid| crate::borg_caution::immobile_reach_of(st, grid.y, grid.x));
         if let (true, Some(k)) = (taken, entered) {
-            let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[k].r_idx))).into_owned();
+            let name = String::from_utf8_lossy(crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes()).into_owned();
             borg_io::borg_note(st, &format!("# Stair flight keeps out of the reach of the immobile {name} (#931)"));
         }
     }
@@ -604,7 +604,7 @@ fn weighted_flight(
                 let path_grids: Vec<_> = path.grids.iter().skip(1).map(|grid| (grid.y, grid.x)).collect();
                 let percent = crate::params::value(crate::params::Param::caution_stairs_block_danger_percent);
                 if let Some(k) = stairs_monster_on_path(st, &path_grids, percent, 3, options.ranged_reach) {
-                    let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+                    let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
                     let to = who.to_string_lossy();
                     borg_io::borg_note(st, &format!("# Stairs not reachable: {} ahead, fighting at range (flight to the {to})", String::from_utf8_lossy(&name)));
                     return false;
@@ -622,7 +622,7 @@ fn weighted_flight(
                 if !st.borg.status.desperate {
                     st.borg.flee_path_noted = true;
                 }
-                let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+                let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
                 let to = who.to_string_lossy();
                 borg_io::borg_note(st, &format!("# Stairs not reachable: {} in the way (flight to the {to})", String::from_utf8_lossy(&name)));
             }
@@ -2054,12 +2054,120 @@ fn run_recall_stairs_first_regression(st: &mut BorgState) -> ! {
     std::process::exit(0);
 }
 
+/// #1741: a kill of the placeholder race `r_max - 1` (the core's "player
+/// ghost") blocks the only route to the stairs. The notes of
+/// `weighted_flight` name it through `borg_race_name`; they once asked the
+/// engine for the race's name, which the placeholder does not have, and the
+/// core aborted (`race 624 has no name`, seed 1019921749). In an initialized
+/// engine, on fabricated caves at the shipped settings: the flight returns
+/// false and writes both notes with the label, and `borg_race_name` itself
+/// answers for the dead record, the placeholder and a real race.
+#[cfg(feature = "test-stair-handoff")]
+fn run_placeholder_race_stair_note_regression(st: &mut BorgState) -> ! {
+    use crate::borg_flow_kill::{borg_race_name, BorgKill};
+    use crate::borg_headers::borg_trait_h::BI_MAXHP;
+    use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE, FEAT_LESS};
+
+    let r_max = engine::r_max();
+    let placeholder = (r_max - 1) as u16;
+    assert!(race_has_no_name(r_max - 1), "the placeholder race has no name: the engine would abort");
+
+    // The helper: the dead record, the placeholder, an ordinary race.
+    assert_eq!(borg_race_name(0), c"dead monster");
+    assert_eq!(borg_race_name(i32::from(placeholder)), c"player ghost");
+    assert_eq!(borg_race_name(i32::from(placeholder) + 1), c"player ghost");
+    let eye = (1..r_max - 1).find(|&i| engine::race_name(i) == b"floating eye").expect("floating eye race");
+    assert_eq!(borg_race_name(eye as i32), c"floating eye");
+
+    let start = loc { x: 40, y: 20 };
+    let stairs = loc { x: 46, y: 20 };
+    let notes = || -> Vec<String> {
+        (0..engine::messages_num().min(20)).map(|age| String::from_utf8_lossy(&engine::message_str(age)).into_owned()).collect()
+    };
+    let has = |note: &str| notes().iter().any(|n| n == note);
+    let options = |ranged_reach| WeightedFlightOptions { depth: 250, avoid: false, sneak: false, weight: 0, ranged_reach };
+    let setup = |st: &mut BorgState, corridor: bool, kill_at: loc| {
+        crate::borg_cave::borg_init_cave(st);
+        let wid = i32::from(engine::z_info().dungeon_wid);
+        let hgt = i32::from(engine::z_info().dungeon_hgt);
+        for y in 0..hgt {
+            for x in 0..wid {
+                let floor = !corridor || (y == start.y && (start.x..=stairs.x).contains(&x)) || (y, x) == (kill_at.y, kill_at.x);
+                st.cave.grid_mut(x, y).feat = if floor { FEAT_FLOOR } else { FEAT_GRANITE } as u8;
+            }
+        }
+        st.cave.grid_mut(stairs.x, stairs.y).feat = FEAT_LESS as u8;
+        st.kills.kills.iter_mut().for_each(|k| *k = BorgKill::BLANK);
+        st.kills.kills[1] = BorgKill { r_idx: placeholder, known: true, seen: true, awake: true, pos: kill_at, ..BorgKill::BLANK };
+        st.kills.cnt = 1;
+        st.kills.nxt = 2;
+        st.cave.grid_mut(kill_at.x, kill_at.y).kill = 1;
+        st.danger = Default::default();
+        st.stairs.less.x[0] = stairs.x;
+        st.stairs.less.y[0] = stairs.y;
+        st.stairs.less.num = 1;
+        st.stairs.more.num = 0;
+        st.borg.c = start;
+        st.borg.status.desperate = false;
+        st.borg.flee_path_refused = false;
+        st.borg.flee_path_noted = false;
+        for (t, v) in [(BI_CDEPTH, 2), (BI_CURHP, 58), (BI_MAXHP, 58), (BI_LIGHT, 1)] {
+            st.borg.trait_[t as usize] = v;
+        }
+        borg_io::borg_flush_keys(st);
+    };
+    let danger = |st: &mut BorgState| crate::borg_danger::borg_danger_one_kill(st, start.y, start.x, 1, 1, true, false);
+
+    // 1. The only route runs beside the kill, in an alcove of the corridor:
+    // "in the way".
+    setup(st, true, loc { x: 43, y: 21 });
+    assert!(danger(st) * 100 >= 58 * crate::params::value(crate::params::Param::caution_stairs_block_danger_percent),
+        "the placeholder is a dangerous blocker (danger_ghost_monster)");
+    assert!(!weighted_flight(st, GOAL_FLEE, Some(Which::Less), options(0), None), "the route is refused");
+    assert!(st.borg.flee_path_refused);
+    assert!(has("# Stairs not reachable: player ghost in the way (flight to the up-stairs)"), "{:?}", notes());
+
+    // 2. In the open, two grids off the straight line and ahead of the Borg:
+    // the route is clean, the kill is in range of it: "ahead, fighting at range".
+    setup(st, false, loc { x: 43, y: 22 });
+    assert!(!weighted_flight(st, GOAL_FLEE, Some(Which::Less), options(3), None), "no flight past it");
+    assert!(has("# Stairs not reachable: player ghost ahead, fighting at range (flight to the up-stairs)"), "{:?}", notes());
+
+    // 3. The unweighted flight (`commit_and_step`) names the blocker the same
+    // way: one more note of the case-1 text.
+    let note = "# Stairs not reachable: player ghost in the way (flight to the up-stairs)";
+    let count = || notes().iter().filter(|n| *n == note).count();
+    let before = count();
+    setup(st, true, loc { x: 43, y: 21 });
+    let acted = with_flight_danger_rule(st, GOAL_FLEE, |st| {
+        spread_unweighted_stairs(st, Which::Less, 250, false);
+        assert_eq!(flight_path_blocker(st, GOAL_FLEE), Some(1), "the unweighted probe sees the same blocker");
+        commit_and_step(st, c"up-stairs", GOAL_FLEE)
+    });
+    assert!(!acted, "the unweighted flight is refused too");
+    assert_eq!(count(), before + 1, "{:?}", notes());
+
+    println!("placeholder-race-stair-note passed (#1741)");
+    // This test-only process owns a fabricated Borg observation. End before
+    // its queued keys can be applied to the live engine's unrelated cave.
+    std::process::exit(0);
+}
+
+/// Whether `r_info[r_idx]` has no name (the placeholder past the last race).
+#[cfg(feature = "test-stair-handoff")]
+fn race_has_no_name(r_idx: usize) -> bool {
+    engine::race(r_idx).name.is_null()
+}
+
 /// Run real Borg decisions against a small, fabricated cave in an initialized
 /// engine. Feed the queued movement keys back as the next Borg observations.
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
     if case == "recall-stairs-first" {
         run_recall_stairs_first_regression(st);
+    }
+    if case == "placeholder-race-stair-note" {
+        run_placeholder_race_stair_note_regression(st);
     }
     if case == "stair-scum-loot-routes" {
         crate::borg_stair_scum::run_loot_route_regression(st);

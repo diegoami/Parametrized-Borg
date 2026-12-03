@@ -44,6 +44,7 @@ test_stair_handoff.py StaleKoboldDoorTest
 test_stair_handoff.py GraniteDigLoopTest
 test_stair_handoff.py StairScumLootRoutesTest
 test_stair_handoff.py RecallStairsFirstTest
+test_stair_handoff.py PlaceholderRaceStairNoteTest
 FIXTURES
     exit
 fi
