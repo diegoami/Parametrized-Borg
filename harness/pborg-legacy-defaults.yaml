@@ -74,6 +74,8 @@ borg_param_caution_walk_away_immobile: 0
 borg_param_caution_walk_away_unlisted: 0
 borg_param_caution_winning_fight: 0
 borg_param_cave_light_engine_radius: 0
+borg_param_chest_disarm_engine_chance: 0
+borg_param_chest_give_up_after_trap: 0
 borg_param_danger_haste_counted_once: 0
 borg_param_deal_with_poison: 0
 borg_param_defend_prep_mana_starved: 0

@@ -1012,7 +1012,14 @@ fn borg_attack_aux_thrust(st: &mut BorgState) -> i32 {
     let dir = borg_extract_dir(st.borg.c.y, st.borg.c.x, g.y, g.x);
 
     /* Attack the grid */
-    borg_keypress(st, key(b'+'));
+    // borg-reborn-rs (#1726): confused next to a trapped chest it would not
+    // disarm, walk into the monster (an attack too) rather than Alter, which
+    // the engine may turn onto the chest.
+    if crate::borg_chest::confused_near_chest(st) {
+        borg_keypress(st, key(b';'));
+    } else {
+        borg_keypress(st, key(b'+'));
+    }
     borg_keypress(st, i2d(dir));
 
     /* Success */

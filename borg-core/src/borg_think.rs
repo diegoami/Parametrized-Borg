@@ -349,5 +349,11 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
     }
 
     /* Do something */
-    crate::borg_think_dungeon::borg_think_dungeon(st)
+    // borg-reborn-rs (#1726, review of 5e81e36a): a confused walk the
+    // engine turns into an Alter onto a chest is held (borg_chest).
+    let queued = st.io.queued_keys().len();
+    let direction = st.io.direction_state();
+    let acted = crate::borg_think_dungeon::borg_think_dungeon(st);
+    crate::borg_chest::hold_confused_walk(st, queued, direction);
+    acted
 }

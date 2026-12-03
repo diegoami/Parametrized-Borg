@@ -699,6 +699,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     crate::borg_flow::observe_flight_retreats(st);
     crate::borg_loop::observe(st); // borg-reborn-rs (#1153)
     crate::borg_blind::observe(st); // borg-reborn-rs (#1714)
+    crate::borg_chest::expire(st); // borg-reborn-rs (#1726)
     let mut b_j = -1;
     let lightless = crate::borg_lightless::update(st);
 
