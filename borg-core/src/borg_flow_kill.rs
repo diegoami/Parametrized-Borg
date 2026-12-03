@@ -2994,7 +2994,11 @@ pub fn borg_near_monster_type(st: &mut BorgState, dist: i32) {
     // borg-reborn-rs (#503): breeders make no level scary when the Borg
     // stands and fights them (no easy escape).
     // borg-reborn-rs (#722, lead b): a one-think pause is still a stand here.
-    let breeder_stand = crate::borg_caution::breeder_stand(st) || crate::borg_caution::breeder_stand_paused(st);
+    // borg-reborn-rs (#1740): without caution_breeder_c_flee breeders make no
+    // scary guys.
+    let breeder_stand = !crate::borg_caution::breeder_c_flee_on()
+        || crate::borg_caution::breeder_stand(st)
+        || crate::borg_caution::breeder_stand_paused(st);
     let named = crate::borg_caution::scary_named_monsters();
     // borg-reborn-rs (#530): with caution_scary_stand, the level's scary
     // flag is decided after the scan: flee while the escape is real.

@@ -221,6 +221,13 @@ pub struct Borg {
     /// borg-reborn-rs (#556): the judged thinks in a row on which the breeding
     /// outpaced the kills (`caution_breeder_stoppable_confirm` lose the level).
     pub breeders_behind: i32,
+    /// borg-reborn-rs (#1740): with caution_breeder_rate_leave, the judged
+    /// thinks in a row on which the breeding reached the leave threshold.
+    pub breeders_leave_behind: i32,
+    /// borg-reborn-rs (#1740): the level's `goal.leaving` was set by the
+    /// breeder rate leave (withdrawn when no breeder is known); cleared on a
+    /// new level.
+    pub breeder_rate_leaving: bool,
     /// borg-reborn-rs (#743): a flight to the stairs was refused for a
     /// blocked path on this level (the note is once per level); cleared on a
     /// new level.

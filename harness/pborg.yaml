@@ -2447,19 +2447,23 @@ borg_param_caution_breeder_lost_recall_turns: 500
 borg_param_caution_breeder_stoppable_births_percent: 200
 borg_param_caution_breeder_stoppable_confirm: 5
 
-# How a level is lost to breeders (#1740, owner, 2026-12-03, on Paladin
-# 1285833235: "level lost on breeders maybe should use some normal danger vs
-# power calculation model"; "we need a setting to turn the level lost branch
-# completely off"). 0 = the count above loses the level at once (the play
-# before #1740). 1 = by the Borg's power: the count loses nothing by itself;
-# the level is lost when the breeding outpaces the kills, or when the fight
-# costs more than the Borg can pay (the damage a turn where it stands, over
-# the turns needed to clear the known breeders, times cost_percent, at or
-# above HP plus the healing carried), on confirm judged thinks in a row.
-# 2 = never lost to breeders. The count still limits the hunt below CL10.
-# Not measured.
-borg_param_caution_breeder_lost_mode: 0
-borg_param_caution_breeder_lost_cost_percent: 100
+# Breeders: leave, then flee, by the kills against the births (#1740, owner,
+# 2026-12-03: "they should both compare kill rate with breeding rate, but
+# with different thresholds"). 1 = the stoppable test above decides twice:
+# at the leave threshold (births_percent x 100 / leave_fraction_percent:
+# 400% at 50) an ordinary leave (the kill flow still takes breeders, then
+# the leave block walks to the stairs; withdrawn when no breeder is known);
+# at births_percent (200%) the level is lost and the Borg flees (after the
+# attack, before the kill flows). No level lost by the count, no lost-level
+# Recall hold or timer, and during the leave or flight a breeder on the stair
+# path is judged on its damage alone. 0 = the play before #1740. Not measured.
+borg_param_caution_breeder_rate_leave: 0
+borg_param_caution_breeder_leave_fraction_percent: 50
+# C's breeder flee and scary level (#1740: "a setting to turn C1 / C3 on"):
+# caution's "Fleeing (breeder level)", borg_check_breeders's "Ignoring
+# breeders" leave and flee, and mice and worm masses as scary guys by count,
+# where the stand does not hold. 0 = none of them. 1 = the play before #1740.
+borg_param_caution_breeder_c_flee: 1
 
 
 ### Scary monsters ###

@@ -438,7 +438,7 @@ tests.
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
 | `caution_breeder_danger_damage_only` | 0 | flag | 0–1 | `borg_caution.rs:6561` |
-| `caution_breeder_boost_damage_only` | 0 | flag | 0–1 | `borg_caution.rs:7327` |
+| `caution_breeder_boost_damage_only` | 0 | flag | 0–1 | `borg_caution.rs:7336` |
 
 - `caution_breeder_danger_damage_only` = 1: the stand pause reads
   `borg_danger_damage_only` (#878) at horizon 1, as before. The stand holds
@@ -581,8 +581,8 @@ Hypotheses: no measurement chose a mode or a step count (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_stairs_flight_unknown` | 0 | mode | 0–2 | `borg_caution.rs:8374` |
-| `caution_stairs_flight_unknown_steps` | 5 | steps | 0–100 | `borg_caution.rs:8374` |
+| `caution_stairs_flight_unknown` | 0 | mode | 0–2 | `borg_caution.rs:8382` |
+| `caution_stairs_flight_unknown_steps` | 5 | steps | 0–100 | `borg_caution.rs:8382` |
 
 ## Testing unknown potions when safe (#983)
 
@@ -705,8 +705,8 @@ over-mana cast is blocked before either guard can affect it.
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1243` |
 | `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:4084` |
 | `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3998` |
-| `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:10105` |
-| `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:10105` |
+| `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:10069` |
+| `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:10069` |
 
 1. **Attack on sight, a lone slow monster** (`lone_slow_attack`, new module
    `borg_lone_target.rs`). In `fight_before_flight`, after attack on sight
@@ -1159,8 +1159,8 @@ breeder exit from applying).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_slow_crowd_exit` | 0 | flag | 0–1 | `borg_caution.rs:6293` |
-| `caution_slow_crowd_exit_distance` | 6 | grids | 1–100 | `borg_caution.rs:6293` |
+| `caution_slow_crowd_exit` | 0 | flag | 0–1 | `borg_caution.rs:6295` |
+| `caution_slow_crowd_exit_distance` | 6 | grids | 1–100 | `borg_caution.rs:6326` |
 | `caution_slow_crowd_exit_margin_percent` | 25 | percent | 0–1000 | `borg_caution.rs:6302` |
 
 ## Stair routes after a tactical retreat (#932)
@@ -1203,7 +1203,7 @@ At a positive weight, only unoccupied staircases are eligible targets.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_stairs_flight_threat_weight` | 0 | extra steps at current HP | 0–100 | `borg_caution.rs:8300` |
+| `caution_stairs_flight_threat_weight` | 0 | extra steps at current HP | 0–100 | `borg_caution.rs:8308` |
 
 ## Phase Door first, unseen flavours, food and light (#761)
 
@@ -1495,11 +1495,11 @@ borg-zoo#501, and every switch stays at 0 until it reports.
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `caution_stairs_clean_path` | 0 (shipped 1) | choice | 0–3 | `borg_caution.rs:1202` |
-| `caution_desperate_fast_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:7714` |
+| `caution_desperate_fast_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:7722` |
 | `caution_desperate_ranged_first_reach` | 0 | grids | 0–10 | `borg_caution.rs:1196` |
-| `caution_recall_cure_min_loss_percent` | 0 | percent of max HP | 0–100 | `borg_caution.rs:8206` |
-| `caution_stairs_flight_ignore_danger` | 0 | flag | 0–1 | `borg_caution.rs:7667` |
-| `caution_rising_hold_min_hp_percent` | 0 | percent of max HP | 0–100 | `borg_caution.rs:6971` |
+| `caution_recall_cure_min_loss_percent` | 0 | percent of max HP | 0–100 | `borg_caution.rs:8215` |
+| `caution_stairs_flight_ignore_danger` | 0 | flag | 0–1 | `borg_caution.rs:7675` |
+| `caution_rising_hold_min_hp_percent` | 0 | percent of max HP | 0–100 | `borg_caution.rs:6980` |
 
 ## A clean path for every flight to the stairs (#743)
 
@@ -2395,12 +2395,12 @@ borg-cemetery#73).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_breeder_avoid` | 0 | flag | 0–1 | `borg_caution.rs:6487` |
+| `caution_breeder_avoid` | 0 | flag | 0–1 | `borg_caution.rs:6489` |
 | `caution_breeder_avoid_radius` | 1 | grids | 0–10 | `borg_caution.rs:6490` |
 | `caution_breeder_avoid_turns` | 50 | Borg turns | 1–100000 | `borg_caution.rs:6491` |
-| `caution_breeder_avoid_fight_through` | 1 | flag | 0–1 | `borg_caution.rs:6830` |
-| `caution_breeder_through_turns` | 5 | Borg turns | 0–1000 | `borg_caution.rs:6839` |
-| `caution_breeder_stuck_turns` | 20 | Borg turns | 0–1000 | `borg_caution.rs:6813` |
+| `caution_breeder_avoid_fight_through` | 1 | flag | 0–1 | `borg_caution.rs:6838` |
+| `caution_breeder_through_turns` | 5 | Borg turns | 0–1000 | `borg_caution.rs:6845` |
+| `caution_breeder_stuck_turns` | 20 | Borg turns | 0–1000 | `borg_caution.rs:6821` |
 
 ## Ranged first against immobile attackers (#646)
 
@@ -2544,8 +2544,8 @@ the Borg rested for Recall. Grip came back at 1,791 and bit (13 to 10 HP).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_recall_rest_monster_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:8058` |
-| `caution_recall_rest_monster_distance` | 20 | grids | 1–100 | `borg_caution.rs:8058` |
+| `caution_recall_rest_monster_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:8066` |
+| `caution_recall_rest_monster_distance` | 20 | grids | 1–100 | `borg_caution.rs:8067` |
 
 ## Kill on sight in town: caster walk, wands, a sure preference (#637)
 
@@ -2790,9 +2790,9 @@ measurement.
 |---|---|---|---|---|
 | `recover_rest_reach_stairs` | 0 | steps of flow | 0–250 | `borg_recover.rs:149` |
 | `recover_rest_reach_stairs_memory` | 10 | borg time | 0–1000 | `borg_recover.rs:170` |
-| `caution_stairs_leave_on_monster` | 0 | flag | 0–1 | `borg_caution.rs:7922` |
-| `caution_stairs_leave_danger_percent` | 10 | percent of current HP | 0–1000 | `borg_caution.rs:7921` |
-| `caution_stairs_leave_down` | 1 | flag | 0–1 | `borg_caution.rs:7928` |
+| `caution_stairs_leave_on_monster` | 0 | flag | 0–1 | `borg_caution.rs:7931` |
+| `caution_stairs_leave_danger_percent` | 10 | percent of current HP | 0–1000 | `borg_caution.rs:7930` |
+| `caution_stairs_leave_down` | 1 | flag | 0–1 | `borg_caution.rs:7937` |
 
 ## Ignored town monsters (#618, #621)
 
@@ -3135,8 +3135,8 @@ death is the new `borg.txt`'s, not this change's: it comes from
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_scary_hurt_percent` | 0 | percent of HP | 0–100 | `borg_caution.rs:7105` |
-| `caution_scary_afraid` | 0 | flag | 0–1 | `borg_caution.rs:7105` |
+| `caution_scary_hurt_percent` | 0 | percent of HP | 0–100 | `borg_caution.rs:7113` |
+| `caution_scary_afraid` | 0 | flag | 0–1 | `borg_caution.rs:7113` |
 
 ## Fear cures and the see-invisible clock (#516)
 
@@ -3342,9 +3342,9 @@ up staircase on one level.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_rising_explore_ticks` | 0 (300 until #1357) | Borg ticks (one per think, `borg_think`; restarted on each new level) | 0–100000 | `borg_caution.rs:7624` (0 = off, C's behaviour) |
-| `caution_rising_descend_danger_tenths` | 10 | tenths | 0–1000 | `borg_caution.rs:7631` (danger here above avoidance x value / 10 lets the descent through) |
-| `caution_rising_skip_held_stairs` | 0 | flag | 0–1 | `borg_caution.rs:7647` (1, shipped: exclude down-stair targets held by #483 and cancel a stale route, #1159) |
+| `caution_rising_explore_ticks` | 0 (300 until #1357) | Borg ticks (one per think, `borg_think`; restarted on each new level) | 0–100000 | `borg_caution.rs:7632` (0 = off, C's behaviour) |
+| `caution_rising_descend_danger_tenths` | 10 | tenths | 0–1000 | `borg_caution.rs:7637` (danger here above avoidance x value / 10 lets the descent through) |
+| `caution_rising_skip_held_stairs` | 0 | flag | 0–1 | `borg_caution.rs:7656` (1, shipped: exclude down-stair targets held by #483 and cancel a stale route, #1159) |
 
 ## Cornered mode (#504)
 
@@ -3374,12 +3374,12 @@ Bless spell, a Scroll of Holy Chant or a Scroll of Blessing.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_cornered` | 0 | flag | 0–1 | `borg_caution.rs:7266` (1 = on) |
-| `caution_cornered_danger_tenths` | 10 | tenths | 0–1000 | `borg_caution.rs:7267` |
-| `caution_cornered_radius` | 2 | grids | 0–100 | `borg_caution.rs:7269` |
-| `caution_cornered_big_level_margin` | 0 | levels | 0–100 | `borg_caution.rs:7353` |
-| `caution_cornered_spell_fail` | 25 | percent | 0–100 | `borg_caution.rs:7410` (buff spells only at or below this failure rate) |
-| `caution_breeder_boost_danger_tenths` | 0 | tenths | 0–1000 | `borg_caution.rs:7324` (0 = off; owner: the same boosts in a hard breeder fight) |
+| `caution_cornered` | 0 | flag | 0–1 | `borg_caution.rs:7275` (1 = on) |
+| `caution_cornered_danger_tenths` | 10 | tenths | 0–1000 | `borg_caution.rs:7276` |
+| `caution_cornered_radius` | 2 | grids | 0–100 | `borg_caution.rs:7278` |
+| `caution_cornered_big_level_margin` | 0 | levels | 0–100 | `borg_caution.rs:7361` |
+| `caution_cornered_spell_fail` | 25 | percent | 0–100 | `borg_caution.rs:7419` (buff spells only at or below this failure rate) |
+| `caution_breeder_boost_danger_tenths` | 0 | tenths | 0–1000 | `borg_caution.rs:7332` (0 = off; owner: the same boosts in a hard breeder fight) |
 
 ## Healing by class; no Shovel while poor (#487)
 
@@ -3462,24 +3462,24 @@ death with the list, 4 without), 1.
 | `caution_breeder_easy_escape_steps` | 5 | grids | 0–100 | `borg_caution.rs:5786` |
 | `caution_breeder_stand_radius` | 5 | grids | 0–100 | `borg_caution.rs:6198` |
 | `caution_breeder_hunt_max_count` | 4 | count | 0–1000 | `borg_caution.rs:6548` |
-| `caution_breeder_exit` | 0 | flag | 0–1 | `borg_caution.rs:6230` (#544 B: 1 = only breeders near and outmatched or surrounded, walk to a known chokepoint (corridor or doorway: its passable neighbours form two or more groups) away from every breeder) |
+| `caution_breeder_exit` | 0 | flag | 0–1 | `borg_caution.rs:6232` (#544 B: 1 = only breeders near and outmatched or surrounded, walk to a known chokepoint (corridor or doorway: its passable neighbours form two or more groups) away from every breeder) |
 | `caution_breeder_exit_distance` | 6 | grids | 1–100 | `borg_caution.rs:6233` (#544 B: the exit's distance from every breeder) |
 | `caution_flee_known_down_stairs` | 0 | flag | 0–1 | `borg_caution.rs:1307` (#544 A, narrowed in #548: 1 = fleeing with no up staircase known, a known down staircase, only cornered and within the cost cap below) |
 | `caution_flee_known_down_cornered` | 1 | flag | 0–1 | `borg_caution.rs:1312` (#548: 1 = only cornered: a moving monster adjacent (distance 1; #504 uses `caution_cornered_radius`), no Phase Door, teleport, Teleport Level or escape item in the pack (spells not counted), danger here >= HP or surrounded; 0 = any flight, #545 as merged) |
 | `caution_flee_known_down_max_cost` | 40 | steps of flow | 0–250 | `borg_caution.rs:1313` (#548: the staircase within this many steps of flow, the walk around walls, not the straight-line distance; 0 = any distance) |
-| `caution_jumpstart_keep_stairs` | 0 | flag | 0–1 | `borg_caution.rs:8391` (#548, #544's K: 1 = the stuck jumpstart in `borg_think_dungeon.rs` keeps the known stairs; usually wanted with `caution_flee_known_down_stairs`) |
-| `caution_twitch_avoid_lava` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:6014` (#597: the twitch never steps into lava without fire immunity) |
-| `caution_stair_parked_fallback` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:6021` (#597: a monster on every known staircase no longer hides them from the stair flows) |
-| `caution_stair_scum_threat` | 0 | flag | 0–1 | `borg_caution.rs:6937` (#549: 1 = after fleeing town, no DL1 stair scum while threatened: scary level, danger here, or hurt; the HP condition is the broad one: any injury stops the scum, and the danger limit only adds grids that are dangerous at full HP. A threat also cancels the scum's own `GOAL_TAKE` flow) |
-| `caution_stair_scum_danger` | 0 | danger | 0–10000 | `borg_caution.rs:6938` (#549: the danger here above which the stair scum stops) |
-| `caution_rising_hold_flee_descent` | 0 | flag | 0–1 | `borg_caution.rs:6968` (#557: 1 = while rising in the dungeon, no flight down a staircase unless danger here >= HP: `choose_stairs`, `borg_flow_stair_both`, `borg_flow_stair_more(GOAL_FLEE)`; the held staircase is no easy escape in #530's stand) |
+| `caution_jumpstart_keep_stairs` | 0 | flag | 0–1 | `borg_caution.rs:8399` (#548, #544's K: 1 = the stuck jumpstart in `borg_think_dungeon.rs` keeps the known stairs; usually wanted with `caution_flee_known_down_stairs`) |
+| `caution_twitch_avoid_lava` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:6016` (#597: the twitch never steps into lava without fire immunity) |
+| `caution_stair_parked_fallback` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:6023` (#597: a monster on every known staircase no longer hides them from the stair flows) |
+| `caution_stair_scum_threat` | 0 | flag | 0–1 | `borg_caution.rs:6945` (#549: 1 = after fleeing town, no DL1 stair scum while threatened: scary level, danger here, or hurt; the HP condition is the broad one: any injury stops the scum, and the danger limit only adds grids that are dangerous at full HP. A threat also cancels the scum's own `GOAL_TAKE` flow) |
+| `caution_stair_scum_danger` | 0 | danger | 0–10000 | `borg_caution.rs:6947` (#549: the danger here above which the stair scum stops) |
+| `caution_rising_hold_flee_descent` | 0 | flag | 0–1 | `borg_caution.rs:6976` (#557: 1 = while rising in the dungeon, no flight down a staircase unless danger here >= HP: `choose_stairs`, `borg_flow_stair_both`, `borg_flow_stair_more(GOAL_FLEE)`; the held staircase is no easy escape in #530's stand) |
 | `caution_flee_recall` | 1 (shipped 1; borg-zoo#255) | flag | 0–1 | `borg_caution.rs:5672` (#557: 0 = a flight reads Word of Recall only on a breeder-swamped level or when chased; Recall then is no easy escape in the stand tests) |
 | `caution_flee_recall_breeders` | 5 | monsters | 0–100 | `borg_caution.rs:5708` |
-| `caution_flee_recall_chasers` | 3 | monsters | 0–100 | `borg_caution.rs:5691` |
-| `caution_flee_recall_chase_distance` | 6 | grids | 1–30 | `borg_caution.rs:5692` |
+| `caution_flee_recall_chasers` | 3 | monsters | 0–100 | `borg_caution.rs:5711` |
+| `caution_flee_recall_chase_distance` | 6 | grids | 1–30 | `borg_caution.rs:5694` |
 | `caution_flee_recall_gate_below_depth` | 0 (shipped 1, i.e. off) | dungeon level | 0–127 | `borg_caution.rs:5674` (#557: a ceiling; with `caution_flee_recall` 1, at depths shallower than this a flight's Recall needs the breeder or chaser exception; 2 = DL1 only; 0 or 1 = off) |
-| `caution_flee_recall_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:5683` (#587: where the gate holds a flight's Recall, danger here at this share of HP allows it; 0 = off; inert at the shipped gate) |
-| `caution_scary_named_monsters` | 1 | flag | 0–1 | `borg_caution.rs:7017` (0 = off; read in `borg_flow_kill.rs`, `borg_update.rs`, `borg_messages.rs`) |
+| `caution_flee_recall_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:5685` (#587: where the gate holds a flight's Recall, danger here at this share of HP allows it; 0 = off; inert at the shipped gate) |
+| `caution_scary_named_monsters` | 1 | flag | 0–1 | `borg_caution.rs:7025` (0 = off; read in `borg_flow_kill.rs`, `borg_update.rs`, `borg_messages.rs`) |
 
 ## Flee only while the escape is real (#530)
 
@@ -3515,7 +3515,7 @@ starts on the current build: 1 death against 2, 81 stands.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_scary_stand` | 0 | flag | 0–1 | `borg_caution.rs:5823` (read in `borg_flow_kill.rs`) |
+| `caution_scary_stand` | 0 | flag | 0–1 | `borg_caution.rs:5825` (read in `borg_flow_kill.rs`) |
 
 ### The scary flag stops latching (#515)
 
@@ -3638,7 +3638,7 @@ list help: 1 death against 5); the zoo decides.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `caution_scary_damage_percent` | 0 | percent of max HP | 0–1000 | `borg_caution.rs:7081` (0 = off; read in `borg_flow_kill.rs`) |
+| `caution_scary_damage_percent` | 0 | percent of max HP | 0–1000 | `borg_caution.rs:7089` (0 = off; read in `borg_flow_kill.rs`) |
 
 ## No unknown items (#470)
 
@@ -3938,7 +3938,7 @@ and at each source location. The prefix `caution_` is part of every name.
 | `caution_stair_danger_divisor` | 2 | divisor | 1–100 | `borg_caution.rs:4774` |
 | `caution_breeder_flee_max_level` | 15 | level | 1–51 | `borg_caution.rs:5119` |
 | `caution_desperate_max_level` | 35 | level | 1–51 | `borg_caution.rs:5131` |
-| `caution_retreat_danger_divisor` | 3 | divisor | 1–100 | `borg_caution.rs:8312` |
+| `caution_retreat_danger_divisor` | 3 | divisor | 1–100 | `borg_caution.rs:8320` |
 | `caution_back_danger_tenths` | 4 | tenths | 0–100 | `borg_caution.rs:5277` |
 | `caution_confused_emergency_loss` | 300 | hp | 0–10000 | `borg_caution.rs:5247` |
 | `caution_fear_cure_chance` | 70 | percent | 0–100 | `borg_caution.rs:5392` |
@@ -3961,23 +3961,23 @@ and at each source location. The prefix `caution_` is part of every name.
 | `caution_reserve_unique_loss` | 600 | hp | 0–10000 | `borg_caution.rs:4792` |
 | `caution_reserve_unique_depth` | 85 | depth | 0–127 | `borg_caution.rs:4794` |
 | `caution_recall_danger_multiplier` | 2 | multiplier | 0–20 | `borg_caution.rs:4797` |
-| `caution_stair_danger_max_level` | 49 | level | 1–51 | `borg_caution.rs:7969` |
-| `caution_stair_min_food` | 2 | count | 0–1000 | `borg_caution.rs:7999` |
-| `caution_sell_max_level` | 25 | level | 1–51 | `borg_caution.rs:8007` |
-| `caution_sell_max_gold` | 25000 | gold | 0–1000000 | `borg_caution.rs:8008` |
-| `caution_sell_min_count` | 13 | count | 0–1000 | `borg_caution.rs:8009` |
-| `caution_recall_mana_maxsp` | 60 | sp | 0–10000 | `borg_caution.rs:8166` |
-| `caution_recall_mana_divisor` | 4 | divisor | 1–100 | `borg_caution.rs:8167` |
-| `caution_recall_phase_tolerance` | 50 | percent | 0–100 | `borg_caution.rs:8180` |
-| `caution_recall_phase_horizon` | 1 | turns | 1–100000 | `borg_caution.rs:8181` |
-| `caution_recall_phase_fail` | 30 | percent | 0–100 | `borg_caution.rs:8186` |
-| `caution_recall_portal_fail` | 30 | percent | 0–100 | `borg_caution.rs:8187` |
-| `caution_recall_horde_wait` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:6057` |
+| `caution_stair_danger_max_level` | 49 | level | 1–51 | `borg_caution.rs:7978` |
+| `caution_stair_min_food` | 2 | count | 0–1000 | `borg_caution.rs:8008` |
+| `caution_sell_max_level` | 25 | level | 1–51 | `borg_caution.rs:8016` |
+| `caution_sell_max_gold` | 25000 | gold | 0–1000000 | `borg_caution.rs:8017` |
+| `caution_sell_min_count` | 13 | count | 0–1000 | `borg_caution.rs:8018` |
+| `caution_recall_mana_maxsp` | 60 | sp | 0–10000 | `borg_caution.rs:8175` |
+| `caution_recall_mana_divisor` | 4 | divisor | 1–100 | `borg_caution.rs:8176` |
+| `caution_recall_phase_tolerance` | 50 | percent | 0–100 | `borg_caution.rs:8189` |
+| `caution_recall_phase_horizon` | 1 | turns | 1–100000 | `borg_caution.rs:8190` |
+| `caution_recall_phase_fail` | 30 | percent | 0–100 | `borg_caution.rs:8195` |
+| `caution_recall_portal_fail` | 30 | percent | 0–100 | `borg_caution.rs:8196` |
+| `caution_recall_horde_wait` | 0 (shipped 1) | flag | 0–1 | `borg_caution.rs:6059` |
 | `caution_recall_horde_count` | 7 | monsters | 1–100 | `borg_caution.rs:6069` |
 | `caution_recall_horde_area_hits` | 2 | monsters | 1–100 | `borg_caution.rs:6068` |
 | `caution_recall_horde_radius` | 3 | grids | 1–20 | `borg_caution.rs:6060` |
-| `caution_recall_cure_loss` | 100 | hp | 0–10000 | `borg_caution.rs:8206` |
-| `caution_recall_heal_loss` | 150 | hp | 0–10000 | `borg_caution.rs:8202` |
+| `caution_recall_cure_loss` | 100 | hp | 0–10000 | `borg_caution.rs:8215` |
+| `caution_recall_heal_loss` | 150 | hp | 0–10000 | `borg_caution.rs:8211` |
 | `caution_retreat_danger_horizon` | 1 | turns | 1–10 | `borg_caution.rs:1459` |
 | `caution_back_danger_horizon` | 1 | turns | 1–10 | `borg_caution.rs:1804` |
 | `caution_danger_horizon` | 1 | turns | 1–10 | `borg_caution.rs:4850` |
@@ -6578,10 +6578,10 @@ confirmed directional oil kill. No race, HP, AC or monster index is invented.
 
 | Parameter | Default | Range | Unit | Source | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `caution_unseen_bump_turns` | 0 | 0–100000 | game turns | `borg_caution.rs:9958` | #781: a queued step with unseen melee feedback and no movement marks its destination occupied for this many game turns. All flows refuse it. 0 = off. |
-| `caution_unseen_bump_response` | 0 | 0–1 | flag | `borg_caution.rs:10083` | #781: after ordinary healing, defence, Recall and food, before stair walking, try one carried Detect Invisible scroll under the existing detection danger/darkness gates, bounded directional oil throws with normal fuel reserves, then Phase Door under the emergency landing test. Requires caution_unseen_bump_turns. Counts successful phases toward level escape accounting. 0 = off. |
-| `caution_unseen_bump_heal_hp_percent` | 0 | 0–100 | percent | `borg_caution.rs:10075` | #781: below this HP percentage with a recent adjacent unseen bump, drink CLW, CSW, then CCW after ordinary healing/defence/Recall but before stair walking, even while fleeing. Intentionally ignores danger, including survivable-healing and no-rope-a-doping gates: regional fear does not quantify the unseen blow. Requires caution_unseen_bump_turns; independent of response. 0 = off. |
-| `caution_unseen_bump_throw_tries` | 3 | 0–100 | throws per grid | `borg_caution.rs:10094` | #781: maximum queued oil attempts at one remembered bump grid before trying Phase Door. Cancels also spend an attempt; only one command is queued per response. Expiry or a confirmed kill clears that grid and its budget. 0 = phase after detection; hypothesis, not calibrated. |
+| `caution_unseen_bump_turns` | 0 | 0–100000 | game turns | `borg_caution.rs:9956` | #781: a queued step with unseen melee feedback and no movement marks its destination occupied for this many game turns. All flows refuse it. 0 = off. |
+| `caution_unseen_bump_response` | 0 | 0–1 | flag | `borg_caution.rs:10081` | #781: after ordinary healing, defence, Recall and food, before stair walking, try one carried Detect Invisible scroll under the existing detection danger/darkness gates, bounded directional oil throws with normal fuel reserves, then Phase Door under the emergency landing test. Requires caution_unseen_bump_turns. Counts successful phases toward level escape accounting. 0 = off. |
+| `caution_unseen_bump_heal_hp_percent` | 0 | 0–100 | percent | `borg_caution.rs:10073` | #781: below this HP percentage with a recent adjacent unseen bump, drink CLW, CSW, then CCW after ordinary healing/defence/Recall but before stair walking, even while fleeing. Intentionally ignores danger, including survivable-healing and no-rope-a-doping gates: regional fear does not quantify the unseen blow. Requires caution_unseen_bump_turns; independent of response. 0 = off. |
+| `caution_unseen_bump_throw_tries` | 3 | 0–100 | throws per grid | `borg_caution.rs:10092` | #781: maximum queued oil attempts at one remembered bump grid before trying Phase Door. Cancels also spend an attempt; only one command is queued per response. Expiry or a confirmed kill clears that grid and its budget. 0 = phase after detection; hypothesis, not calibrated. |
 
 Ordinary healing, defence, swaps, Recall handling and emergency food keep
 priority. The bump cure and response follow those checks and precede stair
@@ -6993,7 +6993,7 @@ switches below are off by default, which reproduces today's play.
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:299` |
-| `caution_recall_dl1_hold_up` | 0 | flag | 0–1 | `borg_caution.rs:10366` |
+| `caution_recall_dl1_hold_up` | 0 | flag | 0–1 | `borg_caution.rs:10364` |
 
 ## Town Word of Recall destination (#1281)
 
@@ -9299,9 +9299,9 @@ radius that are faster by the margin reaches that percent of the HP
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `caution_emergency_speed_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:7400` |
-| `caution_emergency_speed_radius` | 2 | grids | 1–20 | `borg_caution.rs:7403` |
-| `caution_emergency_speed_margin` | 5 | speed points | 0–40 | `borg_caution.rs:7404` |
+| `caution_emergency_speed_danger_percent` | 0 | percent of HP | 0–10000 | `borg_caution.rs:7408` |
+| `caution_emergency_speed_radius` | 2 | grids | 1–20 | `borg_caution.rs:7412` |
+| `caution_emergency_speed_margin` | 5 | speed points | 0–40 | `borg_caution.rs:7413` |
 
 ## Retired experiment: no retreat from a faster monster in contact (#916, #1490)
 
@@ -11885,56 +11885,61 @@ and `attack_throw_unlaunched_ammo = 0` (harness/pborg-legacy-defaults.yaml).
 | `junk_keep_unlaunched_ammo` | 0 | 40 | quivered ammunition | 0–400 | `borg_junk.rs:3146` |
 | `attack_throw_unlaunched_ammo` | 0 | 1 | flag | 0–1 | `borg_fight_attack.rs:3461` |
 
-## How a level is lost to breeders: by count, by power, or never (#1740)
+## Breeders: leave, then flee, by the kills against the births (#1740)
 
 Owner, 2026-12-03, on Gnome Paladin 1285833235 of borg-zoo run 47159371704
-(breeders-x8, Track P `6bac5b6f`): "I think the way we declare the level lost
-is wrong ... Level lost on breeders maybe should use some normal danger vs
-power calculation model"; "we need a setting to turn the level lost branch
-completely off".
+(breeders-x8, Track P `6bac5b6f`): "I think the error was creating another
+decision tree"; "they should both compare kill rate with breeding rate, but
+with different thresholds"; the leave "as fleeing, but half or one third
+(configurable)"; "we should have a setting to turn C1 / C3 on". borg-zoo run
+47214350835 (policy 3 against policy 2, borg-zoo#756) found that the
+"kill first" half of `caution_breeder_stoppable` brings experience in
+breeders-x8 (CL5 reached in 4 more and 14 fewer games without it, p = 0.031)
+while the Paladin dies only with it: keep kill first, replace the lost-level
+flight.
 
-At policy 3 or more (`caution_breeder_stoppable` on), `note_breeders_stoppable`
-lost a level as soon as more breeders were known than
-`caution_breeder_hunt_max_count` (the "full" line of #722), before the rate
-model was consulted and whatever the Borg's power. The Paladin lost DL1 with
-8 mice at HP 29/29, failed to reach a staircase 15 steps away, and died before
-its Recall activated; with the count lifted it fought on and lived
-(the issue's counterfactual, one game).
+Before #1740, at policy 3 a level was lost to breeders by the class count
+(`caution_breeder_hunt_max_count`) or by the stoppable test, and a lost level
+ended the stand, so C's breeder flee, `borg_check_breeders`'s leave and flee
+and the breeder scary guys fired (the scary flag starts caution's "Desperate
+for Stairs (three)" walk, before the attack); Recall was held, then forced
+after `caution_breeder_lost_recall_turns`.
 
-- **`caution_breeder_lost_mode`** (mode 0..2, compiled 0):
-  - **0:** the play before #1740: the count loses the level at once, and so
-    does the rate test (the breeding outpacing the kills on
-    `caution_breeder_stoppable_confirm` judged thinks in a row).
-  - **1:** by the Borg's power. The count loses nothing by itself. On a judged
-    think (the attack planner has something to attack) the level fails when
-    the rate test fails, or when the fight is not affordable:
-    `damage x known / (kills - births x births_percent / 100) x
-    cost_percent / 100 >= HP + healing`, where `damage` is the danger where
-    the Borg stands (one turn, averaged) without the fear prices (#878's
-    `borg_danger_damage_only`), and `healing` is the carried Cure Light,
-    Serious and Critical Wounds, Healing, *Healing* and Life, each dose at its
-    HEAL_HP minimum (object.txt: 20, 40, 60, 300, 1200, 5000), at most the
-    max HP; a spell or activation (1000 in the traits) counts as 100 doses.
-    The level is lost after `caution_breeder_stoppable_confirm` failed thinks
-    in a row, as the rate test alone was. The note says which test lost it
-    ("Breeders cannot be stopped" or "Breeders cost more than the Borg can
-    pay", with the numbers).
-  - **2:** never. Nothing sets `breeders_lost`: no lost-level flight, stair
-    search or lost-level Recall. The one-think stand pause (danger here at or
-    above the HP, `breeders_in_danger`) still applies, and the usual caution
-    with it.
-  - In every mode `caution_breeder_hunt_max_count` still limits the hunt below
-    CL10.
-- **`caution_breeder_lost_cost_percent`** (percent, 100): the weight of the
-  fight's cost in mode 1. A hypothesis, not measured.
+- **`caution_breeder_rate_leave`** (flag, compiled and shipped 0). At 1, in
+  `note_breeders_stoppable`, on judged thinks (the attack planner has a
+  target):
+  - **leave**: the births weighed at the leave threshold
+    (`caution_breeder_stoppable_births_percent` x 100 /
+    `caution_breeder_leave_fraction_percent`) reach the kills on
+    `caution_breeder_stoppable_confirm` thinks in a row: `start_leaving`
+    ("# Leaving (breeders: ...)"), owned by the rule
+    (`breeder_rate_leaving`), not set over another leave, and withdrawn when
+    no breeder is known ("# Not leaving: no breeder known any more"). The
+    hunt is untouched: the near kill flow (20 grids) still takes breeders,
+    then the leave block walks to the stairs;
+  - **flee**: the births at `caution_breeder_stoppable_births_percent` reach
+    the kills as long: the level is lost as before, and `start_fleeing`
+    ("# Fleeing (breeders outpace the kills)"): the main think's flee block,
+    after `borg_attack` and before the kill flows;
+  - the count loses no level; no lost-level Recall hold or timer;
+  - during the rate leave or the flight, a breeder on the stair path
+    (`dangerous_path_blocker`, borg_flow_stairs.rs) is judged on its damage
+    alone (`params::damage_only`): a giant white mouse at CL4 is 37 with the
+    fear prices and 4 without.
+- **`caution_breeder_leave_fraction_percent`** (50): 50 leaves at 400%
+  against the flight's 200%, 33 at 606%, 100 with the flight. A hypothesis.
+- **`caution_breeder_c_flee`** (flag, compiled and shipped 1): C1
+  (`borg_check_breeders`'s "Ignoring breeders" leave and flee), C2 (caution's
+  "Fleeing (breeder level)") and C3 (mice and worm masses as scary guys by
+  count). 0 turns all three off whatever the stand says.
 
 Unit tests (`borg_caution::breeder_policy_tests`):
-`a_fight_the_borg_can_pay_for_is_not_lost` (8 mice, 0.6 net kills a turn, 6
-damage a turn: 80 HP, paid by HP 29 and five Cure Light Wounds, not by HP 10
-and none), `the_cost_edges`, `carried_healing_counts_doses`. Not measured
-(RULES 14).
+`the_leave_threshold_is_a_fraction_of_the_flight`,
+`between_the_thresholds_the_borg_leaves_and_does_not_flee`,
+`the_rate_leave_is_withdrawn_only_without_a_flight`. Not measured (RULES 14).
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `caution_breeder_lost_mode` | 0 | 0 | mode | 0–2 | `borg_caution.rs:6555` |
-| `caution_breeder_lost_cost_percent` | 100 | 100 | percent | 1–10000 | `borg_caution.rs:6621` |
+| `caution_breeder_rate_leave` | 0 | 0 | flag | 0–1 | `borg_caution.rs:6563` |
+| `caution_breeder_leave_fraction_percent` | 50 | 50 | percent | 1–100 | `borg_caution.rs:6621` |
+| `caution_breeder_c_flee` | 1 | 1 | flag | 0–1 | `borg_caution.rs:5266` |
