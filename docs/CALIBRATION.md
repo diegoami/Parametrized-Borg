@@ -616,7 +616,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7030` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7062` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -645,7 +645,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7047` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7079` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -704,7 +704,7 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1231` |
 | `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:4031` |
-| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3938` |
+| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3970` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:9434` |
 | `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:9434` |
 
@@ -1549,12 +1549,12 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 | `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2715` |
 | `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2716` |
 | `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2717` |
-| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2711` |
-| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2712` |
-| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2713` |
-| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2714` |
-| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2715` |
-| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2716` |
+| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2718` |
+| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2719` |
+| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2720` |
+| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2721` |
+| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2722` |
+| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2723` |
 
 ## Immobile monsters and blocked stairs (#736)
 
@@ -4660,8 +4660,8 @@ recommended values.
 | `attack_dispel_escape_penalty` | 750 | multiplier | 2787 |
 | `attack_wand_paranoia_chance` | 2 | percent | 2818 |
 | `attack_wand_charge_penalty` | 50 | score | 2831 |
-| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4571` |
-| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4594` |
+| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4603` |
+| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4626` |
 | `attack_rod_paranoia_chance` | 2 | percent | 2854 |
 | `attack_rod_max_failure` | 500 | permille | 2859 |
 | `attack_unknown_device_paranoia_chance` | 2 | percent | 2911 |
@@ -5885,7 +5885,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7321` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7353` |
 
 ## C Borg dive gates (#768)
 
@@ -8638,8 +8638,8 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 | `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2744` |
 | `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2745` |
 | `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2746` |
-| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2740` |
-| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2741` |
+| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2747` |
+| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2748` |
 
 ## Deal with poison (#1140)
 
@@ -9556,7 +9556,7 @@ replays pin it to 0, since it changes their recorded routes.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:2108` |
+| `town_drop_clear_floor` | 1 | flag | 0–1 | `borg_town_live.rs:2119` |
 
 ### Spare lanterns (#1413)
 
@@ -9767,7 +9767,7 @@ hypothesis.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `stairs_descent_gates_without_upstair` | 0 | flag | 0–1 | `borg_flow_stairs.rs:1271` |
+| `stairs_descent_gates_without_upstair` | 0 | flag | 0–1 | `borg_flow_stairs.rs:1277` |
 ## Caution's standing descent and the stale stair flag (#1178)
 
 From the #1173 investigation. `stair_more` is set **before** the descent
@@ -9921,8 +9921,8 @@ identified spares.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3275` |
-| `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
+| `junk_inferior_spares` | 1 | flag | 0–1 | `borg_junk.rs:3580` |
+| `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:68` |
 | `town_gear_home_backups` | 1 | flag | 0–1 | `borg_town_live.rs:274` |
 
 The removal establishes the control for the paired pilot of the #1264
@@ -9953,7 +9953,7 @@ carried or free Home Recall eligible for the reserve.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_exploration_first` | 0 | flag | 0–1 | `borg_junk.rs:60` |
+| `junk_exploration_first` | 0 | flag | 0–1 | `borg_junk.rs:62` |
 
 Track P ships this flag at 1 by owner decision. The compiled default is 0,
 which also serves as the Zoo control.
@@ -10045,7 +10045,7 @@ is still the #1276 cutoff of better options. That policy shipped with 2.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:64` |
+| `junk_gear_alternatives` | 1 | count | 0–3 | `borg_junk.rs:68` |
 
 [Handover](handover/2026-11-27-1310-home-backups.md)
 
@@ -10554,8 +10554,8 @@ the first visit; a visit ends at the first think below the town).
 
 | Parameter | Default | Unit | Range | Read at |
 | --- | --- | --- | --- | --- |
-| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1185` |
-| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1255` |
+| `junk_drop_by_value` | 0 | flag | 0–1 | `borg_junk.rs:1191` |
+| `town_arrival_planned_disposals` | 0 | flag | 0–1 | `borg_town_live.rs:1265` |
 
 [Handover](handover/2026-11-29-1473-arrival-unload-order.md)
 
@@ -10852,7 +10852,7 @@ drop.
 |---|---|---|---|---|---|
 | `town_home_spare_displacement` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:265` |
 | `town_home_melee_spares` | 0 | 0 (was 2) | count | 0–8 | `borg_town_live.rs:260` |
-| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2617` |
+| `town_home_spares_per_slot` | 1 | 1 | pieces | 1–8 | `borg_town_live.rs:2628` |
 
 [Handover](handover/2026-11-30-1586-home-spare-displacement.md)
 
@@ -10935,7 +10935,7 @@ modest slowdown is kept and a heavy overload is still relieved
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:1149` |
+| `junk_slow_shed_percent` | 0 | 100 | percent | 0–1000 | `borg_junk.rs:1155` |
 
 ## The arrival unload does not shed what the visit buys back (#1668)
 
@@ -10962,7 +10962,7 @@ round trip exists, so it was not replayed.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1113` |
+| `town_arrival_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1123` |
 | `junk_town_exact_loss` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1225` |
 
 ## The visit does not buy back what it disposed of (#1673)
@@ -11001,7 +11001,7 @@ the gold at the end of a stretch moved both ways (lower to 622,580, higher to
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1140` |
+| `town_visit_no_buyback` | 0 | 1 | flag | 0–1 | `borg_town_live.rs:1150` |
 | `town_partial_no_slot_cost` | 0 | 1 | flag | 0–1 | `borg_town_utility.rs:381` |
 
 ## Covered reserves are not held for town in the dungeon (#1597)
@@ -11072,7 +11072,7 @@ below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:325` |
-| `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1117` |
+| `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1123` |
 | `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2697` |
 
 [Handover #1667](handover/2026-12-01-1667-loot-room.md)
@@ -11331,7 +11331,7 @@ All three are hypotheses until borg-zoo measures them.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_slow_shed_slack_points` | -1 | 1 | speed points | -1–10 | `borg_junk.rs:1124` |
+| `junk_slow_shed_slack_points` | -1 | 1 | speed points | -1–10 | `borg_junk.rs:1130` |
 | `town_carry_speed_percent` | 10 | 30 | percent of the trip weight | 0–10000 | `borg_town_carry.rs:110` |
 | `town_carry_speed_growth` | 200 | 300 | percent | 100–10000 | `borg_town_carry.rs:102` |
 
@@ -11384,7 +11384,7 @@ as a fix (RULES 28), not measured.
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_shed_unvalued` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1090` |
+| `junk_shed_unvalued` | 0 | 1 | flag | 0–1 | `borg_junk.rs:1096` |
 
 ## Several stacks reach a band together, and spare books are candidates (#1681)
 
@@ -11427,8 +11427,8 @@ No replay died. Unit tests: `light_stacks_reach_a_band_together`
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `junk_shed_group` | 0 | 1 | flag | 0–1 | `borg_junk.rs:992` |
-| `junk_spare_books` | 0 | 1 | flag | 0–1 | `borg_junk.rs:986` |
+| `junk_shed_group` | 0 | 1 | flag | 0–1 | `borg_junk.rs:998` |
+| `junk_spare_books` | 0 | 1 | flag | 0–1 | `borg_junk.rs:992` |
 
 ## A detection device counts as one device, not charges (#1688)
 
@@ -11714,3 +11714,72 @@ measured (RULES 14); 0 is the earlier play
 |---|---|---|---|---|---|
 | `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1068` |
 | `recall_stairs_first_max_steps` | 30 | 30 | steps | 1–249 | `borg_flow_stairs.rs:1092` |
+
+## Keep ammunition before a launcher is found; drop it first when space is needed (#1728)
+
+Rogue 997402916 (borg-zoo run 47013395228, Track P `d6a9412c`) started with no
+launcher. At turn 6,835 it picked up 19 Rounded Pebbles, and `borg_dump_quiver`
+dropped them on the same think ("Bad ammo in quiver.") and inscribed them
+`borg ignore`: the dump keeps only ammunition whose tval is `BI_AMMO_TVAL`, which
+only a wielded launcher sets (`borg_trait`), so with none every piece of
+ammunition was "bad". At 9,502 it wielded a Sling of Power (x2) (+8,+15) and never
+had a shot for it (2 gold from 5,989 to its death).
+
+- `junk_keep_unlaunched_ammo` (owner, 2026-12-03: keep the ammunition, "but then
+  we would have to make sure that he does dump them first when he still has not
+  found the weapon and he needs the space"): while no launcher is wielded, the
+  quiver dump keeps up to this many shots, arrows and bolts. Uncursed and not
+  known to be negatively enchanted (those go as before), whole stacks (the drop
+  inscribes a whole stack, #1652), the ones that can be thrown first (`THROWING`,
+  object.txt: every shot, "It can be shot with a sling or thrown"), then by
+  quiver position. Every class can wield every launcher (class.txt sets only the
+  starting kit), so no ammunition kind is excluded for a class. 40 = one quiver
+  allocation (constants.txt `carry-cap:quiver-slot-size`, obj-gear.c
+  `pack_slots_used`): 16 lb of pebbles, 8 of arrows.
+- **First to go.** While no launcher is wielded, the kept stacks are dropped
+  before anything else when space is needed, the last kept stack first
+  (`borg_junk::unlaunched_ammo_drop`, through `drop_surplus`, inscribed
+  `borg ignore surplus`, so `pickup_always` does not take it back, #1626):
+  - a full pack in the dungeon: `borg_drop_hole`'s first drop after an empty
+    lantern shell, a stack whose drop frees a pack slot (`quiver_frees_slot`);
+  - weight: `surplus_drop`'s first drop once the load passes the slack
+    (`junk_slow_shed_slack`), so the dungeon's slowed drop and the town's
+    departure trim; in the town's arrival unload, before the unvalued copies and
+    the planner's own disposals; and the legacy slowed drop's first;
+  - a pack slot in town: `allocation_trim` gives the kept stack up first to any
+    purchase the pack has no slot for (`LivePlan::slot_value` is computed while
+    kept stacks exist, not only with `town_quiver_extra_slot_percent` below
+    100).
+  The town planner otherwise never sells, stores or drops a quivered stack (its
+  kit is the pack's, `borg_town_shadow::kit_of`), so the dump was the only path
+  that threw the pebbles away.
+- The take flow (`borg_flow_take`) does not go to more ammunition while no
+  launcher is wielded and the kept copies are at the cap.
+- With a launcher the dump is the one before: its own ammunition under the
+  quiver and missile limits (the kept pebbles become a sling's ordinary
+  ammunition), any other dumped.
+- `attack_throw_unlaunched_ammo` (owner, 2026-12-03: "add it to the possible
+  attacks"): each kept quiver stack is a throw candidate of
+  `borg_attack_aux_object`, beside the surplus weapons (#1200) and the junk
+  potions (#1253), rated as they are: the engine's thrown damage
+  (`ranged_damage`, player-attack.c:554-582, the THROWING multiplier for a
+  shot, none for an arrow or a bolt), the throwing skill's hit chance and
+  `native_throw_range`. A Rounded Pebble does about 3 a hit. The throw keys are
+  `v`, `|` and the quiver digit (ui-object.c: the quiver menu's selections are
+  its digits). The pebbles are not a ranged means for the caution
+  (`ranged_means`): the stair walk and the Recall choices are unchanged.
+
+Unit test: `unlaunched_ammunition_keeps_whole_stacks_throwable_first`
+(`borg_junk`). Native fixtures:
+`CursedSparesTest.test_unlaunched_ammo_is_kept_then_dropped_first` (40 and 0:
+no launcher, a sling, a bow, and a full pack) and
+`JunkConsumablesTest.test_unlaunched_pebbles_are_thrown` (a Warrior with no
+launcher throws a pebble from the quiver at a mouse 5 grids away; with
+`attack_throw_unlaunched_ammo` 0 it does not). Shipped on as a fix (RULES 28),
+not measured (RULES 14). The earlier play is `junk_keep_unlaunched_ammo = 0`
+and `attack_throw_unlaunched_ammo = 0` (harness/pborg-legacy-defaults.yaml).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_keep_unlaunched_ammo` | 0 | 40 | quivered ammunition | 0–400 | `borg_junk.rs:3146` |
+| `attack_throw_unlaunched_ammo` | 0 | 1 | flag | 0–1 | `borg_fight_attack.rs:3434` |

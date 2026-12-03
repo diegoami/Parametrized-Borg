@@ -3375,7 +3375,9 @@ fn borg_attack_aux_object(st: &mut BorgState) -> i32 {
         && st.items.items[..usize::from(engine::z_info().pack_size)]
             .iter().any(|item| crate::borg_junk::junk_potion_to_throw(st, item))
         && low_risk_potion_throw(tr(st, BI_CURHP), danger_here(st, 1, true));
-    if surplus || junk_potions {
+    // borg-reborn-rs (#1728): the ammunition kept with no launcher is thrown.
+    let unlaunched = throw_unlaunched(st);
+    if surplus || junk_potions || !unlaunched.is_empty() {
         mark_confused_aim(st);
         return attack_throw_candidates(st, surplus, junk_potions);
     }
@@ -3422,6 +3424,19 @@ fn surplus_weapon(st: &BorgState, slot: i32, item: &borg_item, worn: &borg_item)
 }
 
 /// Engine player-attack.c:do_cmd_throw at 574b618c, in tenths of a pound.
+/// borg-reborn-rs (#1728, owner: "add it to the possible attacks"):
+/// `attack_throw_unlaunched_ammo`, the quiver slots of the ammunition kept
+/// while no launcher is wielded (`borg_junk::kept_unlaunched_ammo`), which the
+/// throw candidates take as objects thrown by hand (`player-attack.c:
+/// do_cmd_throw` takes any object, quiver included). Empty with the switch
+/// off, a launcher wielded or `junk_keep_unlaunched_ammo` 0.
+fn throw_unlaunched(st: &BorgState) -> Vec<usize> {
+    if param(Param::attack_throw_unlaunched_ammo) == 0 {
+        return Vec::new();
+    }
+    crate::borg_junk::kept_unlaunched_ammo(st)
+}
+
 fn native_throw_range(strength: i32, weight: i32) -> i32 {
     ((strength + 20) * 10 / weight.max(10)).min(10)
 }
@@ -3444,15 +3459,20 @@ fn attack_throw_candidates(st: &mut BorgState, surplus: bool, junk_potions: bool
     let mut kills = st.fight_attack.kill_best;
     let worn = st.items.items[inven_wield() as usize];
     st.fight_attack.throwing = true;
-    for k in 0..i32::from(engine::z_info().pack_size) {
+    let unlaunched = throw_unlaunched(st);
+    let pack = 0..i32::from(engine::z_info().pack_size);
+    for k in pack.chain(unlaunched.iter().map(|&slot| slot as i32)) {
         let item = st.items.items[k as usize];
-        let potion = junk_potions && crate::borg_junk::junk_potion_to_throw(st, &item);
-        if !potion && !(surplus && surplus_weapon(st, k, &item, &worn)) {
+        let ammo = unlaunched.contains(&(k as usize));
+        let potion = !ammo && junk_potions && crate::borg_junk::junk_potion_to_throw(st, &item);
+        if !potion && !ammo && !(surplus && surplus_weapon(st, k, &item, &worn)) {
             continue;
         }
         let max = native_throw_range(strength, i32::from(item.weight));
+        // A shot is THROWING (object.txt), an arrow or a bolt is not.
+        let throwing = if ammo { engine::flag_has(&item.flags, OF_THROWING as i32) } else { !potion };
         let per_hit = thrown_damage(i32::from(item.dd), i32::from(item.ds),
-            i32::from(item.to_d), i32::from(item.weight), !potion, false);
+            i32::from(item.to_d), i32::from(item.weight), throwing, false);
         if per_hit <= 0 && !potion {
             continue;
         }
@@ -3485,6 +3505,10 @@ fn attack_throw_candidates(st: &mut BorgState, surplus: bool, junk_potions: bool
     if !simulating(st) {
         if u32::from(item.tval) == TV_POTION {
             borg_note(st, &format!("# Junk potion throw: pack slot {slot}, score {score}."));
+        } else if slot >= quiver_start() {
+            let distance = best.aim.map_or(0, |aim| dist_to(st, aim.x, aim.y));
+            borg_note(st, &format!("# Unlaunched ammo throw: quiver slot {}, distance {distance}/{range}, score {score}.",
+                slot - quiver_start()));
         } else if slot != legacy_slot {
             if let Some(aim) = best.aim {
                 let distance = dist_to(st, aim.x, aim.y);
@@ -3665,9 +3689,18 @@ fn queue_object_throw(st: &mut BorgState, b_k: i32) {
     borg_keypress(st, key(b'v'));
 
     // borg_messages_react switches the native compact throw list to the
-    // pack before the queued slot letter is read.
+    // pack before the queued slot letter is read, unless the next queued
+    // key is the quiver's `|` (#1728).
     /* Use the object */
-    borg_keypress(st, keycode_t::from(engine::all_letters_nohjkl(b_k)));
+    if b_k >= quiver_start() {
+        // borg-reborn-rs (#1728): a quiver object: '|' toggles the item menu
+        // to the quiver, whose selections are its digits
+        // (ui-object.c:item_menu, `m->selections = "0123456789"`).
+        borg_keypress(st, key(b'|'));
+        borg_keypress(st, keycode_t::from(b'0' + (b_k - quiver_start()) as u8));
+    } else {
+        borg_keypress(st, keycode_t::from(engine::all_letters_nohjkl(b_k)));
+    }
 
     /* Use target */
     /* Set our shooting flag */

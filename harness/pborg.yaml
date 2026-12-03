@@ -1248,6 +1248,12 @@ borg_param_attack_throw_surplus: 1
 borg_param_attack_throw_surplus_max_value: 100
 # #1253: use known junk potions as throws in low-risk fights.
 borg_param_attack_throw_junk_potions: 1
+# #1728 (owner, 2026-12-03: "add it to the possible attacks"): the ammunition
+# kept with no launcher (junk_keep_unlaunched_ammo) is a throw candidate, rated
+# with the engine's thrown damage (a Rounded Pebble about 3 a hit). Not a ranged
+# means for the caution. Shipped on with the fix (RULES 28), not measured;
+# 0 = never thrown, the earlier play.
+borg_param_attack_throw_unlaunched_ammo: 1
 
 # Thrown objects at point blank (#870): the divisor of an adjacent, non-unique
 # throw rated with attack_throw_as_melee. 0 = inherit
@@ -2594,6 +2600,14 @@ borg_param_restock_return_route_fallback: 1
 # defect found by tracing the engine (the recorded dump itself landed), shipped
 # on (RULES 28), not measured; 0 = the earlier play.
 borg_param_junk_clear_floor_quiver_makeway: 1
+# #1728 (owner, 2026-12-03): while no launcher is wielded, the quiver dump keeps
+# up to this many shots, arrows and bolts (uncursed, not negatively enchanted,
+# whole stacks, the throwable ones first) instead of dumping them as bad ammo,
+# and they are the first thing dropped (ignored, so not picked up again) when
+# a pack slot or weight is needed. 40 = one quiver allocation. Rogue 997402916
+# dumped 19 pebbles, then found a Sling of Power and had nothing to shoot. A
+# fix, shipped on (RULES 28), not measured; 0 = the dump before #1728.
+borg_param_junk_keep_unlaunched_ammo: 40
 # #1597 (owner, 2026-11-30: "apply the same logic of removing duplicates and
 # leave staples"): the dungeon cleanups no longer hold for town a reserve stack
 # whose every capability another carried stack that can act now also supplies
