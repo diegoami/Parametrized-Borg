@@ -56,6 +56,12 @@ RULES 28.
 - Druid 1954553879 (#1705's case), at the shipped settings: identical keys at
   0 and 1. It never reaches these Recalls.
 - Smoke: 4/4 identical to `smoke-borg-rs`, so no re-record.
+- CI's `test_stranded_no_upstair` (#1711) plays seed 325's Mage to 93,000
+  turns at shipped settings, and expects a bounce at 91,307. At 1 the Mage
+  takes the up staircase underfoot at 59,591 instead of reading Recall, so
+  the game differs from there and that bounce never comes. The test now
+  plays that seed with `recall_stairs_first` 0, the game it was recorded on;
+  its other two cases are unchanged.
 - In this container, the suite and `run.sh` first failed after play, at the
   death export: the sibling `borg-cemetery` was not at `death-tools-pin.txt`.
   `scripts/setup.sh` fixed it. The play itself was unaffected.
