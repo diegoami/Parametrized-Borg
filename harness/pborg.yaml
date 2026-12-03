@@ -2447,6 +2447,20 @@ borg_param_caution_breeder_lost_recall_turns: 500
 borg_param_caution_breeder_stoppable_births_percent: 200
 borg_param_caution_breeder_stoppable_confirm: 5
 
+# How a level is lost to breeders (#1740, owner, 2026-12-03, on Paladin
+# 1285833235: "level lost on breeders maybe should use some normal danger vs
+# power calculation model"; "we need a setting to turn the level lost branch
+# completely off"). 0 = the count above loses the level at once (the play
+# before #1740). 1 = by the Borg's power: the count loses nothing by itself;
+# the level is lost when the breeding outpaces the kills, or when the fight
+# costs more than the Borg can pay (the damage a turn where it stands, over
+# the turns needed to clear the known breeders, times cost_percent, at or
+# above HP plus the healing carried), on confirm judged thinks in a row.
+# 2 = never lost to breeders. The count still limits the hunt below CL10.
+# Not measured.
+borg_param_caution_breeder_lost_mode: 0
+borg_param_caution_breeder_lost_cost_percent: 100
+
 
 ### Scary monsters ###
 

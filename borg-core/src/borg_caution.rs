@@ -33,7 +33,7 @@ use crate::borg_headers::borg_magic_h::{
     PHASE_DOOR, PORTAL, REMOVE_HUNGER, TELEPORT_LEVEL,
 };
 use crate::borg_headers::borg_trait_h::{
-    BI_ACCW, BI_ACUREPOIS, BI_AESCAPE, BI_AEZHEAL, BI_AFUEL, BI_AHEAL, BI_ALIFE, BI_AMISSILES,
+    BI_ACCW, BI_ACLW, BI_ACSW, BI_ACUREPOIS, BI_AESCAPE, BI_AEZHEAL, BI_AFUEL, BI_AHEAL, BI_ALIFE, BI_AMISSILES,
     BI_APHASE, BI_ATELEPORT, BI_ATELEPORTLVL, BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CRSFEAR, BI_CURHP,
     BI_CURSP, BI_DAM_RED, BI_ESP, BI_FOOD, BI_FRACT, BI_GOLD, BI_IFIRE, BI_ISAFRAID, BI_ISBLIND, BI_ISCONFUSED,
     BI_ISCUT, BI_ISFIXCON, BI_ISFIXDEX, BI_ISFIXINT, BI_ISFIXSTR, BI_ISFIXWIS, BI_ISHEAVYSTUN,
@@ -6545,8 +6545,16 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     // kill all the breeders"): with the policy at 3 or more, more breeders
     // known than the class can clear (caution_breeder_hunt_max_count) lose
     // the level at once.
+    // borg-reborn-rs (#1740, owner: "level lost on breeders maybe should use
+    // some normal danger vs power calculation model"; "we need a setting to
+    // turn the level lost branch completely off"): caution_breeder_lost_mode
+    // 1 = the count loses nothing by itself, the rate test below and the
+    // fight's cost against HP and healing decide; 2 = the level is never
+    // lost to breeders.
     let max = p(Param::caution_breeder_hunt_max_count);
-    if breeder_level_full(p(Param::caution_breeder_policy), breeders.len(), max) {
+    let mode = p(Param::caution_breeder_lost_mode);
+    let by_power = mode == 1;
+    if mode == 0 && breeder_level_full(p(Param::caution_breeder_policy), breeders.len(), max) {
         st.borg.breeders_lost = true;
         st.borg.breeders_lost_turn = engine::game_turn();
         borg_note(st, &format!("# Breeders: {} known, more than the {max} this class clears: the level is lost.", breeders.len()));
@@ -6594,25 +6602,95 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
         |st| crate::borg_danger::borg_danger_damage_only(st, st.borg.c.y, st.borg.c.x, 1, true, false),
     );
     st.borg.breeders_in_danger = here >= st.borg.tr(BI_CURHP);
-    let ok = stoppable(births, kills, p(Param::caution_breeder_stoppable_births_percent));
-    // Lost only when the breeding outpaces the kills on
-    // caution_breeder_stoppable_confirm judged thinks in a row.
+    let births_percent = p(Param::caution_breeder_stoppable_births_percent);
+    let rate_ok = stoppable(births, kills, births_percent);
+    // borg-reborn-rs (#1740): with caution_breeder_lost_mode 1, the fight
+    // must also be one the Borg can pay for: the damage a turn where it
+    // stands (one turn, averaged, without the fear prices) over the turns it
+    // needs to clear the known breeders at its net kill rate, against its HP
+    // and the healing it carries. Judged only while the kills outpace the
+    // breeding (otherwise the rate test has already failed).
+    let cost = (by_power && rate_ok).then(|| {
+        let damage = if p(Param::caution_breeder_danger_damage_only) != 0 {
+            here
+        } else {
+            crate::borg_danger::borg_danger_damage_only(st, st.borg.c.y, st.borg.c.x, 1, true, false)
+        };
+        let healing = carried_healing(st);
+        let fight = breeder_fight_cost(breeders.len(), births, kills, births_percent, damage);
+        (damage, fight, healing)
+    });
+    let affordable = cost.map_or(true, |(_, fight, healing)| {
+        breeder_fight_affordable(fight, st.borg.tr(BI_CURHP), healing, p(Param::caution_breeder_lost_cost_percent))
+    });
+    let ok = rate_ok && affordable;
+    // Lost only when a test fails on caution_breeder_stoppable_confirm
+    // judged thinks in a row.
     st.borg.breeders_behind = if ok { 0 } else { st.borg.breeders_behind.saturating_add(1) };
     let ok = ok || st.borg.breeders_behind < p(Param::caution_breeder_stoppable_confirm);
-    if !ok {
+    if !ok && mode != 2 {
         st.borg.breeders_lost = true;
         st.borg.breeders_lost_turn = engine::game_turn();
-        borg_note(
-            st,
-            &format!(
+        let note = match cost {
+            Some((damage, fight, healing)) if !affordable => format!(
+                "# Breeders cost more than the Borg can pay: {} known, {births:.2} births a turn, {kills:.2} kills a turn (best attack {} damage), {:.1} turns to clear at {damage} damage a turn = {fight:.0}, at {}% against HP {} and healing {healing}, {} thinks in a row",
+                breeders.len(),
+                estimate.unwrap_or(0),
+                clear_turns(breeders.len(), births, kills, births_percent),
+                p(Param::caution_breeder_lost_cost_percent),
+                st.borg.tr(BI_CURHP),
+                st.borg.breeders_behind
+            ),
+            _ => format!(
                 "# Breeders cannot be stopped: {} known, {births:.2} births a turn, {kills:.2} kills a turn (best attack {} damage), {} thinks in a row, danger {here}, HP {}",
                 breeders.len(),
                 estimate.unwrap_or(0),
                 st.borg.breeders_behind,
                 st.borg.tr(BI_CURHP)
             ),
-        );
+        };
+        borg_note(st, &note);
     }
+}
+
+/// borg-reborn-rs (#1740): the turns the Borg needs to clear `known`
+/// breeders, killing `kills` a turn while they breed `births` a turn
+/// (weighted by `births_percent`, as `stoppable`); infinite when the
+/// breeding is not outpaced.
+fn clear_turns(known: usize, births: f64, kills: f64, births_percent: i32) -> f64 {
+    let net = kills - births * f64::from(births_percent) / 100.0;
+    if net > 0.0 {
+        known as f64 / net
+    } else {
+        f64::INFINITY
+    }
+}
+
+/// borg-reborn-rs (#1740): the HP the fight against the known breeders is
+/// expected to cost: `damage` a turn over the turns needed to clear them.
+fn breeder_fight_cost(known: usize, births: f64, kills: f64, births_percent: i32, damage: i32) -> f64 {
+    if damage <= 0 {
+        return 0.0;
+    }
+    f64::from(damage) * clear_turns(known, births, kills, births_percent)
+}
+
+/// borg-reborn-rs (#1740): the fight is affordable while its cost, weighted
+/// by `cost_percent`, is below the current HP plus the healing carried.
+fn breeder_fight_affordable(fight: f64, hp: i32, healing: i32, cost_percent: i32) -> bool {
+    fight * f64::from(cost_percent) / 100.0 < f64::from(hp.max(0)) + f64::from(healing.max(0))
+}
+
+/// borg-reborn-rs (#1740): the HP the Borg's carried healing restores, each
+/// dose its HEAL_HP minimum (object.txt; `heal_hp` in borg_blind.rs), at most
+/// the max HP. A spell or an activation counts 1000 doses in the traits (as
+/// C), so it is taken as 100: as good as unlimited for one level's fight.
+fn carried_healing(st: &BorgState) -> i32 {
+    let max = st.borg.tr(BI_MAXHP).max(0);
+    [(BI_ACLW, 20), (BI_ACSW, 40), (BI_ACCW, 60), (BI_AHEAL, 300), (BI_AEZHEAL, 1200), (BI_ALIFE, 5000)]
+        .iter()
+        .map(|&(t, base)| st.borg.tr(t).clamp(0, 100).saturating_mul(base.min(max)))
+        .fold(0_i32, i32::saturating_add)
 }
 
 /// borg-reborn-rs (#722): with the policy at 3 or more, more breeders known
@@ -9765,7 +9843,50 @@ mod ranged_target_tests {
 
 #[cfg(test)]
 mod breeder_policy_tests {
-    use super::{breeder_level_full, lost_recall};
+    use super::{breeder_fight_affordable, breeder_fight_cost, breeder_level_full, carried_healing, clear_turns, lost_recall};
+    use crate::borg_headers::borg_trait_h::{BI_ACCW, BI_ACLW, BI_MAX, BI_MAXHP};
+    use crate::state::BorgState;
+
+    /// #1740: 8 mice known, a Paladin who kills them faster than they breed.
+    /// With HP 29 and five Cure Light Wounds the fight is paid for; with HP
+    /// 10 and no healing it is not.
+    #[test]
+    fn a_fight_the_borg_can_pay_for_is_not_lost() {
+        // 8 mice, 0.1 births a turn weighed at 200%, 0.8 kills a turn: 0.6
+        // net, 13.3 turns; 6 damage a turn (three mice biting 1d3) = 80 HP.
+        let turns = clear_turns(8, 0.1, 0.8, 200);
+        assert!((turns - 8.0 / 0.6).abs() < 1e-9);
+        let fight = breeder_fight_cost(8, 0.1, 0.8, 200, 6);
+        assert!((fight - 80.0).abs() < 1e-9);
+        assert!(breeder_fight_affordable(fight, 29, 5 * 20, 100), "HP 29 and 100 HP of healing");
+        assert!(!breeder_fight_affordable(fight, 10, 0, 100), "HP 10 and no healing");
+        assert!(!breeder_fight_affordable(fight, 29, 5 * 20, 200), "twice the cost in hand");
+    }
+
+    /// #1740: no damage where the Borg stands costs nothing; breeding not
+    /// outpaced is no finite fight (the rate test loses that level).
+    #[test]
+    fn the_cost_edges() {
+        assert_eq!(breeder_fight_cost(8, 0.1, 0.8, 200, 0), 0.0);
+        assert!(!breeder_fight_affordable(0.0, 0, 0, 100), "no HP left pays nothing");
+        assert!(clear_turns(8, 0.5, 0.8, 200).is_infinite());
+        assert!(!breeder_fight_affordable(breeder_fight_cost(8, 0.5, 0.8, 200, 1), 1000, 1000, 100));
+    }
+
+    /// #1740: the healing carried, each dose at its HEAL_HP minimum and at
+    /// most the max HP; a spell's 1000 counts as 100 doses.
+    #[test]
+    fn carried_healing_counts_doses() {
+        let mut st = BorgState::default();
+        st.borg.trait_ = vec![0; BI_MAX as usize];
+        st.borg.trait_[BI_MAXHP as usize] = 29;
+        st.borg.trait_[BI_ACLW as usize] = 5;
+        assert_eq!(carried_healing(&st), 100);
+        st.borg.trait_[BI_ACCW as usize] = 2;
+        assert_eq!(carried_healing(&st), 100 + 2 * 29, "a 60 HP cure heals at most the max HP");
+        st.borg.trait_[BI_ACLW as usize] = 1005;
+        assert_eq!(carried_healing(&st), 100 * 20 + 2 * 29);
+    }
 
     /// #722: the level is full above the class's count, from policy 3.
     #[test]

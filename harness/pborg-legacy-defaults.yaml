@@ -27,6 +27,7 @@ borg_param_buy_recall_from_gold: 0
 borg_param_caution_blind_true_seeing: 0
 borg_param_caution_breeder_boost_danger_tenths: 0
 borg_param_caution_breeder_hunt_max_count: 4
+borg_param_caution_breeder_lost_mode: 0
 borg_param_caution_breeder_policy: -1
 borg_param_caution_combat_heal: 0
 borg_param_caution_combat_heal_min_loss: 20
