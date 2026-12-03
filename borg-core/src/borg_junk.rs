@@ -1735,7 +1735,7 @@ pub(crate) fn check_unlaunched_ammo(st: &mut BorgState) -> ! {
     st.borg.time.level = st.borg.time.now;
     st.items.items.fill(crate::borg_item::blank_item());
     let slot = quiver_start();
-    let mut pebbles = borg_item { tval: TV_SHOT as u8, iqty: 19, weight: 4, aware: true, ident: true,
+    let mut pebbles = borg_item { tval: TV_SHOT as u8, sval: 1, iqty: 19, weight: 4, aware: true, ident: true,
         dd: 1, ds: 2, ..crate::borg_item::blank_item() };
     let bit = (OF_THROWING as i32 - engine::FLAG_START) as usize;
     pebbles.flags[bit / 8] |= 1 << (bit % 8);
