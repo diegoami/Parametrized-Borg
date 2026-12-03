@@ -94,6 +94,15 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
     25,062 it fires the pebbles, and it picks up more. At 34,885 it wields a
     Sling of Power (x2) (+7,+18). Alive at the cap, CL6. None of the "first to
     go" drops fired in this game.
+- **The named case with throwing on** (the second commit; rustc 1.100.1, one
+  game, not a measurement). With `attack_throw_unlaunched_ammo` 0 the game is
+  identical, key for key, to the setting-40 arm above. With 1:
+  - it throws pebbles 42 times, the first at turn 6,956 (a white worm mass at
+    3 grids), and picks the thrown pebbles up again (19 again at 7,006);
+  - at 59,148, arriving in town, the arrival unload drops its 40 pebbles
+    first to shed weight;
+  - it finds no sling in this game, picks up 23 pebbles (+3,+2) later, and is
+    alive at the 100,000-turn cap at CL6.
 - **Native throw test:** `JunkConsumablesTest.test_unlaunched_pebbles_are_thrown`.
   A Warrior with no launcher throws a pebble from quiver slot 0 at a mouse 5
   grids away and has 18 left. With `attack_throw_unlaunched_ammo` 0 it does
