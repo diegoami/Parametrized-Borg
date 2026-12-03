@@ -11,7 +11,7 @@ from pborg_fixture import write_pborg_config
 
 ROOT = Path(__file__).resolve().parents[2]
 GAME = ROOT / "build/rust-test/game/angband"
-CASES = ("no-missile", "missile", "mobile-threat", "no-line-of-fire", "walk-to-fire", "pebbles", "second-angle", "new-blocker", "no-ray", "deep-descent", "stair-melee", "clean-way", "melee")
+CASES = ("no-missile", "missile", "mobile-threat", "no-line-of-fire", "walk-to-fire", "pebbles", "second-angle", "new-blocker", "attack-resets", "no-ray", "deep-descent", "stair-melee", "clean-way", "melee")
 
 
 @unittest.skipUnless(GAME.is_file(), "test-stair-handoff build required")

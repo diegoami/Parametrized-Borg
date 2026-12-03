@@ -269,6 +269,9 @@ fn borg_think_dungeon_brave(st: &mut BorgState) -> bool {
 
     /* Attack monsters */
     if crate::borg_fight_attack::borg_attack(st, true) {
+        // borg-reborn-rs (#1727): the fight changed; a dead end's firing
+        // search starts anew.
+        crate::borg_caution::dead_end_fight_changed(st);
         return true;
     }
 
@@ -1192,6 +1195,9 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
 
     /* Attack monsters */
     if crate::borg_fight_attack::borg_attack(st, false) {
+        // borg-reborn-rs (#1727): the fight changed; a dead end's firing
+        // search starts anew.
+        crate::borg_caution::dead_end_fight_changed(st);
         return choice!("borg_attack");
     }
 

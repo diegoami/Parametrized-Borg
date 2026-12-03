@@ -3584,6 +3584,24 @@ fn dead_end_search_ends(st: &mut BorgState) {
     st.borg.dead_end_no_shot = (None, Vec::new());
 }
 
+/// #1727 (re-review of #1734 at 8ecb58fa): the dungeon think's ordinary
+/// attack acted, and it returns before `walk_away_dead_end` is asked: the
+/// fight changed (a mobile monster that blocked a shot may be gone), so the
+/// firing search ends.
+pub(crate) fn dead_end_fight_changed(st: &mut BorgState) {
+    dead_end_search_ends(st);
+}
+
+/// #1727 (re-review of #1734 at 8ecb58fa): kill record `i` is deleted
+/// (`borg_delete_kill`); if it is the blocker of the firing search, the
+/// search ends: `borg_new_kill` reuses the slot, so a later monster there
+/// must not inherit the grids tried.
+pub(crate) fn dead_end_kill_forgotten(st: &mut BorgState, i: usize) {
+    if st.borg.dead_end_no_shot.0.is_some_and(|(_, blocker, _)| blocker == i) {
+        dead_end_search_ends(st);
+    }
+}
+
 /// #1727: Phase Door out of the dead end, through the one Phase Door
 /// decision as its own site (the teleport block still applies). Neither the
 /// owner's rule (#584: "no enemy on an adjacent square", "danger 0") nor a
@@ -11480,9 +11498,11 @@ pub(crate) mod dead_end_fixture {
                 assert_eq!(aim(&keys), b"66", "at the eye: keys {keys:?}");
             }
             // Re-review of #1734, finding 3: the grids tried belong to one
-            // blocker's search. The nearest firing grid finds no shot at
-            // the first eye; that eye dies and a second takes its place:
-            // the grid is tried again.
+            // blocker's search. Phase Door ends it; a fresh search tries the
+            // nearest grid again; the eye's record is deleted
+            // (`borg_delete_kill`, re-review at 8ecb58fa) and a second eye
+            // takes the same slot (as `borg_new_kill` reuses it): the
+            // search starts anew.
             "new-blocker" => {
                 cave(st);
                 let eye = monster(st, b"floating eye", EYE);
@@ -11491,25 +11511,43 @@ pub(crate) mod dead_end_fixture {
                 st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
                 assert!(walk_away_dead_end(st), "no shot: Phase Door");
                 assert!(read_keys(&take_keys(st)));
-                assert_eq!(st.borg.dead_end_no_shot.1, Vec::<loc>::new(), "the order acted: the search ended");
-                let key = |st: &BorgState| st.borg.dead_end_no_shot.0;
+                assert_eq!(st.borg.dead_end_no_shot, (None, Vec::new()), "the order acted: the search ended");
                 // Phase Door landed back inside: a fresh search tries START.
                 phase_scroll(st);
                 st.borg.time.now += 1;
                 st.kills.kills[eye].when = st.borg.time.now;
                 let _ = dead_end_firing_step(st, &dead_end_here(st).expect("the dead end"));
                 assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "tried for the first eye");
-                let first = key(st);
-                // The first eye dies (its record cleared); a second arrives.
-                st.kills.kills[eye].r_idx = 0;
-                st.cave.grid_mut(EYE.x, EYE.y).kill = 0;
-                let second = monster(st, b"floating eye", EYE);
-                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                let record = st.kills.kills[eye];
+                crate::borg_flow_kill::borg_delete_kill(st, eye as i32);
+                assert_eq!(st.borg.dead_end_no_shot, (None, Vec::new()), "the blocker forgotten: the search ended");
+                // A second eye in the same slot, at the same grid.
+                st.kills.kills[eye] = record;
+                st.cave.grid_mut(EYE.x, EYE.y).kill = eye as u8;
+                st.kills.cnt += 1;
                 let de = dead_end_here(st).expect("the dead end, past the second eye");
-                assert_eq!(de.blocker, second);
+                assert_eq!(de.blocker, eye, "the slot is reused");
                 let _ = dead_end_firing_step(st, &de);
-                assert_ne!(key(st), first, "another blocker: another search");
-                assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "START is tried anew for it");
+                assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "only START, tried anew");
+            }
+            // Re-review of #1734 at 8ecb58fa: the dungeon think's ordinary
+            // attack acts and returns before the rule is asked; the search
+            // ends there.
+            "attack-resets" => {
+                cave(st);
+                let eye = monster(st, b"floating eye", EYE);
+                st.items.items.fill(crate::borg_item::blank_item());
+                bow(st);
+                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                let _ = dead_end_firing_step(st, &dead_end_here(st).expect("the dead end"));
+                assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "tried while the eye is out of view");
+                st.cave.grid_mut(EYE.x, EYE.y).info |= crate::borg_cave_view::BORG_VIEW;
+                st.borg.time.now += 1;
+                st.kills.kills[eye].when = st.borg.time.now;
+                assert!(crate::borg_think_dungeon::borg_think_dungeon(st), "the think acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"66", "the ordinary attack shoots the eye: keys {keys:?}");
+                assert_eq!(st.borg.dead_end_no_shot, (None, Vec::new()), "the attack acted: the search ended");
             }
             // Review of #1734, finding 3: the nearest firing grid (40,20)
             // finds no shot; the walk tries the other angle, (40,22), at

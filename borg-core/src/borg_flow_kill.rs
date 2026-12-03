@@ -562,6 +562,10 @@ pub fn borg_delete_kill(st: &mut BorgState, i: i32) {
         return;
     }
 
+    // borg-reborn-rs (#1727): a dead end's firing search against this
+    // monster ends with its record (the slot can be reused).
+    crate::borg_caution::dead_end_kill_forgotten(st, i);
+
     // Note
     note(
         st,
