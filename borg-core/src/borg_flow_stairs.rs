@@ -1131,9 +1131,15 @@ fn take_stair_instead_of_recall(st: &mut BorgState, down: bool) -> bool {
 }
 
 /// #1725: the walk is still the Borg's: its flow is the committed one, on
-/// the level it was planned on.
+/// the level it was planned on, and its goal (`GOAL_BORE`) is still the
+/// active one. A goal cancelled since (re-review of #1731: poison on the last
+/// step, `borg_update`) changes neither the flow nor the level.
 fn own_recall_walk(st: &BorgState) -> Option<RecallWalk> {
-    st.stairs.recall_walk.filter(|walk| walk.seq == st.flow.commit_seq && walk.level_started == st.borg.time.level)
+    st.stairs.recall_walk.filter(|walk| {
+        walk.seq == st.flow.commit_seq
+            && walk.level_started == st.borg.time.level
+            && i32::from(st.borg.goal.type_0) == crate::borg_think_dungeon::GOAL_BORE
+    })
 }
 
 /// #1725 (review of #1731, finding 1): a step of the walk taken instead of
@@ -1827,7 +1833,8 @@ mod off_stair_handoff_tests {
 /// After the review of #1731: a walk stops when a monster comes onto or
 /// beside its next step; and a walk to a down staircase, with a stale
 /// `stair_more` set, ends in the full dungeon think with `>` as a bounce
-/// (before caution's own descent), whose return is `<`.
+/// (before caution's own descent), whose return is `<`; after the re-review,
+/// a walk whose goal was cancelled before arrival takes no staircase.
 #[cfg(feature = "test-stair-handoff")]
 fn run_recall_stairs_first_regression(st: &mut BorgState) -> ! {
     use crate::borg_flow_kill::BorgKill;
@@ -1985,6 +1992,28 @@ fn run_recall_stairs_first_regression(st: &mut BorgState) -> ! {
     st.borg.stair_more = false;
     let _ = crate::borg_think_dungeon::borg_think_dungeon(st);
     assert_eq!(keys(st), [u32::from(b'<')], "straight back up");
+
+    // 7b (re-review of #1731). The same walk, with its goal cancelled between
+    // the last step and the arrival think (as `borg_update` does on poison):
+    // the arrival is no longer the walk's, and its record is dropped.
+    fill(st, FEAT_FLOOR);
+    st.cave.grid_mut(down.x, down.y).feat = FEAT_MORE as u8;
+    assert!(recall_stairs_first(st), "a clean walk to a down staircase");
+    for _ in 0..2 {
+        borg_io::borg_flush_keys(st);
+        st.borg.c.x += 1;
+        st.borg.time.now += 1;
+        assert!(borg_flow::borg_flow_old(st, GOAL_BORE), "the walk goes on");
+    }
+    borg_io::borg_flush_keys(st);
+    st.borg.c.x += 1;
+    st.borg.time.now += 1;
+    assert_eq!(st.borg.c, down);
+    st.borg.goal.type_0 = 0;
+    assert!(!recall_walk_arrived(st), "a cancelled walk takes no staircase");
+    assert!(keys(st).is_empty());
+    assert_eq!(st.stairs.recall_walk, None, "the record is dropped");
+    assert_eq!(st.borg.mon.stair_bounce_from, None);
 
     println!("recall-stairs-first passed (#1725)");
     // This test-only process owns a fabricated Borg observation. End before

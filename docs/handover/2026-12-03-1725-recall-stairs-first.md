@@ -48,6 +48,13 @@ RULES 28.
   the matching case fails. The fixture now runs at DL2, since the engine's
   level cannot change in the process and the return is checked with the
   bounce recorded one level up.
+- Re-review of #1731 (Codex), one P2, fixed: a goal cancelled between the
+  last step and the arrival think (poison on the last step: `borg_update`
+  clears `goal.type_0`) changed neither the flow nor the level, so the
+  arrival still took the staircase, perhaps casting a leave-level spell
+  before caution's poison cure. The walk is now the Borg's only while
+  `GOAL_BORE` is the active goal, and a cancelled walk's record is dropped.
+  The fixture's case 7b covers it, and it fails without the check.
 - 0 is the earlier play. It is kept in `harness/pborg-legacy-defaults.yaml`.
   The `recall_` prefix maps to `borg_flow_stairs.rs` in the params registry
   test.

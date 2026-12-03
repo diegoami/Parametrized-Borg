@@ -11687,7 +11687,9 @@ dead end next to a floating eye, which killed it at 14,659.
      (`recall_walk_step_clean`). On the staircase, the dungeon think takes
      it before caution (`recall_walk_arrived`): a down one as a bounce under
      the same conditions as 1., so a stale `stair_more` cannot take it
-     without the return;
+     without the return. The walk is the Borg's only while its goal
+     (`GOAL_BORE`) is still active (re-review of #1731): a goal cancelled
+     before arrival, by poison on the last step for example, drops it;
   3. otherwise reads Recall as before.
 - The Recalls that are trips home or flights from danger (restock, rising
   from DL5+, the danger flight, poison, the leash, lightless or confused
