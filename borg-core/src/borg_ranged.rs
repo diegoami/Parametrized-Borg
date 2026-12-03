@@ -295,6 +295,21 @@ impl Need {
     }
 }
 
+/// borg-reborn-rs (#1727): the Borg carries a missile its attack could use:
+/// ammunition for the wielded launcher, a flask of oil beyond the lantern's
+/// reserve, pack ammunition it can throw, a reliable attack wand, staff or
+/// rod, or an attack activation or spell ready now (the coverage model, any
+/// damage). Spare throwing weapons are `carries_surplus_throw`'s.
+pub(crate) fn carries_missile(st: &BorgState) -> bool {
+    let need = Need {
+        target: 0,
+        min_damage: 1,
+        fuel_goal: crate::borg_light::fuel_goal(st, Journey::of(st)),
+    };
+    let coverage = need.coverage(st, None);
+    coverage.finite() > 0 || coverage.spell_ready || coverage.activation_ready > 0
+}
+
 fn damage_floor(depth: i64, levels_per_damage: i32) -> i32 {
     (depth as i32 / levels_per_damage).max(1)
 }
