@@ -616,7 +616,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7063` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7070` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -645,7 +645,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7080` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7087` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -704,7 +704,7 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1231` |
 | `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:4031` |
-| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3971` |
+| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3978` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:9434` |
 | `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:9434` |
 
@@ -1221,8 +1221,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:2292` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2301` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2719` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2719` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2753` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2753` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1614` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2303` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2305` |
@@ -1545,16 +1545,16 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2726` |
-| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2727` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2728` |
-| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2729` |
-| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2730` |
-| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2731` |
-| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2732` |
-| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2733` |
-| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2734` |
-| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2723` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2760` |
+| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2761` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2762` |
+| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2763` |
+| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2764` |
+| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2765` |
+| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2766` |
+| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2767` |
+| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2768` |
+| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2769` |
 
 ## Immobile monsters and blocked stairs (#736)
 
@@ -2119,7 +2119,7 @@ one flask and Grip fled.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3409` |
+| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3418` |
 
 - **`attack_throw_as_melee`** (flag, 0 = C; **shipped 1**, owner 2026-11-20). With 1, `borg_attack_aux_object`
   rates a throw on melee's footing:
@@ -4660,8 +4660,8 @@ recommended values.
 | `attack_dispel_escape_penalty` | 750 | multiplier | 2787 |
 | `attack_wand_paranoia_chance` | 2 | percent | 2818 |
 | `attack_wand_charge_penalty` | 50 | score | 2831 |
-| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4604` |
-| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4627` |
+| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4611` |
+| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4634` |
 | `attack_rod_paranoia_chance` | 2 | percent | 2854 |
 | `attack_rod_max_failure` | 500 | permille | 2859 |
 | `attack_unknown_device_paranoia_chance` | 2 | percent | 2911 |
@@ -5885,7 +5885,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7354` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7361` |
 
 ## C Borg dive gates (#768)
 
@@ -8734,12 +8734,12 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2755` |
-| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2756` |
-| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2757` |
-| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2758` |
-| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2759` |
-| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2760` |
+| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2789` |
+| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2790` |
+| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2791` |
+| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2792` |
+| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2793` |
+| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2794` |
 
 ## Deal with poison (#1140)
 
@@ -9164,7 +9164,7 @@ Checked on the build where the loop reproduces (`433457a4`, with
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2091` |
+| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2130` |
 
 ## A general movement-loop detector (#1153)
 
@@ -11174,7 +11174,7 @@ below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
 |---|---|---|---|---|---|
 | `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:325` |
 | `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1123` |
-| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2709` |
+| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2743` |
 
 [Handover #1667](handover/2026-12-01-1667-loot-room.md)
 
@@ -11883,4 +11883,4 @@ and `attack_throw_unlaunched_ammo = 0` (harness/pborg-legacy-defaults.yaml).
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `junk_keep_unlaunched_ammo` | 0 | 40 | quivered ammunition | 0–400 | `borg_junk.rs:3146` |
-| `attack_throw_unlaunched_ammo` | 0 | 1 | flag | 0–1 | `borg_fight_attack.rs:3434` |
+| `attack_throw_unlaunched_ammo` | 0 | 1 | flag | 0–1 | `borg_fight_attack.rs:3441` |
