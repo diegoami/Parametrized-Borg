@@ -36,9 +36,10 @@
 use crate::borg::BorgTime;
 use crate::borg_flow_take::GOAL_TAKE;
 use crate::borg_headers::borg_trait_h::{BI_ISBLIND, BI_ISCONFUSED, BI_ISIMAGE};
-use crate::borg_io::borg_note;
+use crate::borg_io::{borg_keypress, borg_note, ESCAPE};
 use crate::engine;
 use crate::headers::player_h::{SKILL_DISARM_MAGIC, SKILL_DISARM_PHYS};
+use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
 use crate::params::{value as param, Param};
 use crate::state::BorgState;
@@ -299,23 +300,56 @@ pub(crate) fn floor_disarm_ok(st: &mut BorgState, x: i32, y: i32) -> bool {
 /// (cmd-cave.c:950-992, player_confuse_dir: three times in four). The
 /// callers use a plain step or wait instead (review of e26a9917, P2).
 pub(crate) fn confused_near_chest(st: &mut BorgState) -> bool {
+    let risky = risky_chest_around(st);
+    if risky {
+        borg_note(st, "# Chest: confused next to a trapped chest, no Alter or open");
+    }
+    risky
+}
+
+/// Confused, with either switch on, next to a known trapped chest it would
+/// not disarm now (over the risk limit, or given up).
+fn risky_chest_around(st: &mut BorgState) -> bool {
     if !any_on() || st.borg.tr(BI_ISCONFUSED) == 0 {
         return false;
     }
     let max = param(Param::chest_trap_fire_max_percent);
     let chance = param(Param::chest_disarm_engine_chance) != 0;
-    let near = chests_around(st);
-    let mut risky = false;
-    for c in near {
-        if given_up(st, c) || (chance && !fire_ok(odds(st, c, true).1, max)) {
-            risky = true;
-            break;
-        }
+    chests_around(st)
+        .into_iter()
+        .any(|c| given_up(st, c) || (chance && !fire_ok(odds(st, c, true).1, max)))
+}
+
+/// Whether a command is a walk: its first key past any Escape is `;` or a
+/// direction (the original keys; `5` stays put).
+pub(crate) fn is_walk(keys: &[keycode_t]) -> bool {
+    match keys.iter().find(|&&k| k != ESCAPE) {
+        Some(&k) => k == keycode_t::from(b';') || (k >= keycode_t::from(b'1') && k <= keycode_t::from(b'9') && k != keycode_t::from(b'5')),
+        None => false,
     }
-    if risky {
-        borg_note(st, "# Chest: confused next to a trapped chest, no Alter or open");
+}
+
+/// A walk this think queued, while confused next to a chest it would not
+/// disarm and next to a known door or floor trap, is replaced by a hold
+/// (`,`). The engine may turn the walk onto the door or trap
+/// (cmd-cave.c:1299-1312), where it becomes an Alter (1066-1083) whose own
+/// confusion roll may turn it onto the chest (958-992): a disarm no rule
+/// judged, again and again (review of 5e81e36a, P2). Every other command
+/// (a cure, an escape, a missile) is kept. `queued` is the queue's length
+/// before the think and `direction` the prompt's answer then.
+pub(crate) fn hold_confused_walk(st: &mut BorgState, queued: usize, direction: (keycode_t, bool)) {
+    let keys = st.io.queued_keys();
+    if keys.len() <= queued || !is_walk(&keys[queued..]) || !risky_chest_around(st) {
+        return;
     }
-    risky
+    let c = st.borg.c;
+    let alters = (-1..=1).any(|dy| (-1..=1).any(|dx| (dx, dy) != (0, 0) && engine::walk_alters(c.x + dx, c.y + dy)));
+    if !alters {
+        return;
+    }
+    st.io.unqueue_after(queued, direction);
+    borg_note(st, "# Chest: confused next to a trapped chest and a known door or trap, holding instead of a walk");
+    borg_keypress(st, keycode_t::from(b','));
 }
 
 /// Note the Borg's own `D` at `(x, y)`, from any rule: the chest the
@@ -456,5 +490,17 @@ mod tests {
         c.sync(250);
         assert!(c.given_up.is_empty());
         assert_eq!(c.pending, None);
+    }
+
+    #[test]
+    fn a_walk_is_a_semicolon_or_a_direction() {
+        let k = |b: u8| keycode_t::from(b);
+        assert!(is_walk(&[k(b';'), k(b'4')]), "the walk command");
+        assert!(is_walk(&[ESCAPE, k(b'6')]), "a direction past an Escape");
+        assert!(!is_walk(&[k(b'5')]), "5 stays put");
+        assert!(!is_walk(&[k(b',')]), "a hold");
+        assert!(!is_walk(&[k(b'q'), k(b'a')]), "a potion");
+        assert!(!is_walk(&[k(b'D'), k(b'4')]), "a disarm, guarded elsewhere");
+        assert!(!is_walk(&[ESCAPE]), "nothing");
     }
 }

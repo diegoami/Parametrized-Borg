@@ -7842,6 +7842,13 @@ its difficulty.
     engine may turn it onto another chest around the Borg
     (`cmd-cave.c:902-908`), one given up or over the limit. It waits for the
     confusion to pass.
+  - Confused next to such a chest and next to a known closed door or floor
+    trap, a walk the think queued is replaced by a hold (`,`): the engine
+    may turn the walk onto the door or trap (`cmd-cave.c:1299-1312`), where
+    it becomes an Alter (`1066-1083`) whose own confusion roll may turn it
+    onto the chest (`958-992`). Every other command (a cure, an escape, a
+    missile) is kept (`borg_chest::hold_confused_walk`, after the dungeon
+    think in `borg_think`).
   - 0 = C's rule on the device skill and `borg_chest_fail_tolerance`.
 - `chest_give_up_after_trap = 1`: "You set off a trap!" (printed only for a
   chest, `obj-chest.c:720`) gives up the chest it came from for the level:
@@ -7877,7 +7884,7 @@ search for them, are unchanged.
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
 | `chest_disarm_engine_chance` | 1 | flag | 0–1 | `borg_chest.rs:167` |
-| `chest_trap_fire_max_percent` | 25 | percent | 0–100 | `borg_chest.rs:236` |
+| `chest_trap_fire_max_percent` | 25 | percent | 0–100 | `borg_chest.rs:238` |
 | `chest_give_up_after_trap` | 1 | flag | 0–1 | `borg_chest.rs:167` |
 
 ## #895: devices as variety (town)
