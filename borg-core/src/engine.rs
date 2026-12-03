@@ -3820,6 +3820,45 @@ pub fn chest_trap_kinds(pval: i32) -> (bool, bool) {
     (physical, magic)
 }
 
+/// borg-reborn-rs (#1726, review of 1c603d18): `player->state.skills[s]`,
+/// the effective skill the engine uses (player-calcs.c: the current level,
+/// stats, equipment and hunger).
+pub fn player_skill(s: u32) -> i32 {
+    player_ref().state.skills[s as usize]
+}
+
+/// borg-reborn-rs (#1726, review of 1c603d18): the chest the engine's `D`
+/// at `(x, y)` would disarm, `chest_check(player, grid, CHEST_TRAPPED)`
+/// (obj-chest.c:425-448): the first object of the pile, not ignored, that
+/// is a trapped chest (`pval > 1`) whose traps the player knows
+/// (`known->pval`); its `(kidx, pval)`. The ignore test is
+/// `top_floor_object`'s.
+pub fn known_trapped_chest(x: i32, y: i32) -> Option<(u32, i32)> {
+    use crate::headers::list_tvals_h::TV_CHEST;
+    use crate::headers::object_h::OBJ_NOTICE_IGNORE;
+    // SAFETY: as `top_floor_object`: `cave` is the current level;
+    // square_object checks the bounds; each object of the pile is live and
+    // has a kind; `next` and `known` are NULL or live objects.
+    unsafe {
+        let mut o = headers::cave_h::square_object(headers::cave_h::cave, loc { x, y });
+        while !o.is_null() {
+            let k = (*o).known;
+            let ignored = (!k.is_null() && i32::from((*k).notice) & OBJ_NOTICE_IGNORE as i32 != 0)
+                || (*(*o).kind).ignore != 0;
+            if !ignored
+                && u32::from((*o).tval) == TV_CHEST
+                && (*o).pval > 1
+                && !k.is_null()
+                && (*k).pval != 0
+            {
+                return Some(((*(*o).kind).kidx, i32::from((*o).pval)));
+            }
+            o = (*o).next;
+        }
+    }
+    None
+}
+
 /// `borg_get_top_object(cave, loc(x, y))` (borg-flow-take.c): the first
 /// object of the grid's pile that is neither ignored by the player
 /// (`known->notice & OBJ_NOTICE_IGNORE`) nor of an ignored kind, or `None`.

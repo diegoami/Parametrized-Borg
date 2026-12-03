@@ -1221,8 +1221,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:2292` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2301` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2692` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2692` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2700` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2700` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1614` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2303` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2305` |
@@ -1545,11 +1545,11 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2699` |
-| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2700` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2701` |
-| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2702` |
-| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2703` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2707` |
+| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2708` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2709` |
+| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2710` |
+| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2711` |
 | `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2704` |
 | `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2705` |
 | `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2706` |
@@ -7813,8 +7813,14 @@ otherwise the trap goes off. So a try sets the trap off with probability
 its difficulty.
 
 - `chest_disarm_engine_chance = 1`: a chest known to be trapped is judged
-  by that chance (`BI_DISP`, `BI_DISM` for the skills; the kinds of trap read
-  from the engine's `chest_traps` list, `engine::chest_trap_kinds`). The Borg
+  by that chance. The skills are the engine's effective ones
+  (`player->state.skills`: the current level, stats, gear and hunger;
+  `BI_DISP` and `BI_DISM` follow the highest level reached and ignore
+  hunger), darkness is the engine's `no_light`, and the kinds of trap are
+  read from the engine's `chest_traps` list (`engine::chest_trap_kinds`).
+  The engine's `D` takes a known trapped chest of its grid before a floor
+  trap (`cmd-cave.c:890-891`), so a floor-trap `D` at such a grid is judged
+  the same way and not pressed when refused. The Borg
   disarms only when a try sets the trap off at most
   `chest_trap_fire_max_percent` of the time (25: a chance of 50 or more, as
   `trap_disarm_min_percent` for floor traps). A chest it refuses is given up
@@ -7822,7 +7828,13 @@ its difficulty.
   `borg_chest_fail_tolerance`.
 - `chest_give_up_after_trap = 1`: "You set off a trap!" (printed only for a
   chest, `obj-chest.c:720`) after the Borg's own `D` gives that chest up for
-  the level.
+  the level. Every `D` the Borg presses notes the chest the engine will act
+  on at its grid (`engine::known_trapped_chest`, as `chest_check`); none
+  when confused, since the engine may turn the command elsewhere. The note
+  ends at the next dungeon think, after the command's messages.
+- A chest is told apart by its kind and its pval (its traps): one a
+  monster carries off and drops elsewhere is still given up; another chest
+  where it lay is not, unless it has the same kind and traps.
 - A chest given up is worth nothing as a take (`borg_new_take` and the take
   already noted), a goal to take it ends, and `step_take` neither opens nor
   disarms it (a step onto its grid walks there, as for a refused chest
@@ -7837,9 +7849,9 @@ search for them, are unchanged.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `chest_disarm_engine_chance` | 1 | flag | 0–1 | `borg_chest.rs:112` |
-| `chest_trap_fire_max_percent` | 25 | percent | 0–100 | `borg_chest.rs:161` |
-| `chest_give_up_after_trap` | 1 | flag | 0–1 | `borg_chest.rs:181` |
+| `chest_disarm_engine_chance` | 1 | flag | 0–1 | `borg_chest.rs:147` |
+| `chest_trap_fire_max_percent` | 25 | percent | 0–100 | `borg_chest.rs:200` |
+| `chest_give_up_after_trap` | 1 | flag | 0–1 | `borg_chest.rs:147` |
 
 ## #895: devices as variety (town)
 
@@ -8687,11 +8699,11 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2728` |
-| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2729` |
-| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2730` |
-| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2731` |
-| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2732` |
+| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2736` |
+| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2737` |
+| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2738` |
+| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2739` |
+| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2740` |
 | `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2733` |
 
 ## Deal with poison (#1140)
@@ -9116,7 +9128,7 @@ Checked on the build where the loop reproduces (`433457a4`, with
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2083` |
+| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2091` |
 
 ## A general movement-loop detector (#1153)
 
@@ -11126,7 +11138,7 @@ below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
 |---|---|---|---|---|---|
 | `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:325` |
 | `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1117` |
-| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2682` |
+| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2690` |
 
 [Handover #1667](handover/2026-12-01-1667-loot-room.md)
 

@@ -1502,9 +1502,10 @@ fn step_take(st: &mut BorgState, ag: &BorgGrid, dir: i32, y2: i32, x2: i32) -> b
         /* Traps. Disarm it w/ fail check */
         let pval = i32::from(o.pval());
         let known = o.has_known();
+        let chest = crate::borg_chest::Chest { kidx: o.kind().kidx, pval };
         // borg-reborn-rs (#1726): the engine's disarm chance, and a chest
         // given up for the level (`borg_chest`).
-        let verdict = crate::borg_chest::verdict(st, x2, y2, pval, known);
+        let verdict = crate::borg_chest::verdict(st, x2, y2, chest, known);
         let disarm = match verdict {
             crate::borg_chest::Verdict::Inherited => {
                 pval > 1
@@ -1865,8 +1866,15 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
         }
 
         /* Disarm */
+        // borg-reborn-rs (#1726): the engine's D takes a known trapped chest
+        // of the grid first; judged as `step_take` judges it. Refused, no
+        // step: walking would set the floor trap off.
+        if !crate::borg_chest::floor_disarm_ok(st, x, y) {
+            return false;
+        }
         borg_note(st, "# Disarming a trap");
         crate::borg_trap_way::note_disarm(st, x, y); // borg-reborn-rs (#1067)
+        crate::borg_chest::note_disarm(st, x, y); // borg-reborn-rs (#1726)
         borg_keypress(st, keycode_t::from(b'D'));
         borg_queue_direction(st, i2d(dir));
 
