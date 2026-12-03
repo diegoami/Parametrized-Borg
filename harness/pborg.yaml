@@ -2051,10 +2051,18 @@ borg_param_stairs_bounce_without_upstair: 1
 # go up and standing on an up staircase, the Borg presses < in that think
 # (the walk there costs 0 and queues nothing; caution pressed < only at the
 # next think, if something else ended this one). Not under forced descent
-# nor the DL1 Recall hold, nor while stair scum is active (it takes the
-# staircase itself). Shipped on under RULES 28; not measured.
+# nor the DL1 Recall hold, nor when stair scum takes the staircase itself.
+# Shipped on under RULES 28; not measured.
 # 0 = the play before #1732.
 borg_param_stairs_take_up_underfoot: 1
+# #1725 (owner, 2026-12-03: "every time he ends up in the WoR decision, he
+# first check if a stair is reachable and take it?"): 1 = before the Recall of
+# the twitch fallback, the bored "no stairs" Recall and the breeder-level
+# Recall, the Borg takes a staircase underfoot (down: a #1705 bounce) or walks
+# to one within recall_stairs_first_max_steps steps by a clean route. Shipped
+# on under RULES 28; not measured. 0 = the play before #1725.
+borg_param_recall_stairs_first: 1
+borg_param_recall_stairs_first_max_steps: 30
 
 # #751 (owner on 247597266): with a ranged attack and nothing adjacent, the
 # desperate walk does not start toward a dangerous monster within this many

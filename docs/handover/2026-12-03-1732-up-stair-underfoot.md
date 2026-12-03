@@ -10,16 +10,27 @@ RULES 28. The up counterpart of #1174.
   the bored code has decided to go up (`stair_less`) and the Recalls to town
   have had their turn, a Borg standing on an up staircase presses `<` in
   that think, after the leave-level prep spells (as #1174). The note is
-  "# Taking the up stair underfoot (#1732)". The rule is
-  `borg_flow_stairs::up_underfoot_allowed`. It does not apply:
+  "# Taking the up stair underfoot (#1732)". The take is
+  `borg_think_dungeon_util::take_up_underfoot`, the rule
+  `borg_flow_stairs::up_underfoot_allowed`. It runs after the bored "Going
+  up" decision and after the two upward fallbacks of a failed descent
+  ("Down stairs out of reach", #1098; "No down stair to dive by", #1173). It
+  does not apply:
   - under `OPT_birth_force_descend`;
-  - while `recall_holds_up_stair` holds (the DL1 Recall hold);
-  - while stair scum (#1061) is active (see *Found*).
+  - while `recall_holds_up_stair` holds (the DL1 Recall hold), judged at
+    caution's `caution_danger_horizon`;
+  - when stair scum (#1061) takes the staircase itself
+    (`borg_stair_scum::takes_up_underfoot`: the mode applies, the Borg is not
+    stranded, has a route, and up staircases are usable; see *Found*).
 - 0 is the earlier play, kept in `harness/pborg-legacy-defaults.yaml`.
 - Tests: the rule's unit tests (`borg_flow_stairs::up_underfoot_tests`) and
   `engine/tests/test_up_stair_underfoot.py`, which plays the Rogue to game
   turn 11,500 at 1 (the note at 11,471, then "You enter a maze of up
-  staircases.") and at 0 (no note, "Bored but unable to flow to up stairs.").
+  staircases.") and at 0 with #1725's `recall_stairs_first` 0 (no note,
+  "Bored but unable to flow to up stairs.", then "Recalling (twitchy)");
+  and a phase of the `leave-level-upstairs` fixture (`LeaveLevelUpstairsTest`):
+  on an up staircase with no down stair, the #1173 fallback queues `<` at 1,
+  and nothing at 0 (with `recall_stairs_first` 0).
 
 ## Found
 
@@ -32,7 +43,7 @@ RULES 28. The up counterpart of #1174.
   stair scum active the staircase is now left to it, so the 432 thinks the
   issue counts under stair scum play as before, and the take covers the
   thinks nothing caught. Smoke: 4/4 identical to `smoke-borg-rs`, no
-  re-record.
+  re-record (also after the review fixes and the merge of #1731).
 - Replays with `harness/run.sh` (seed 997402916, race 7, class 6, 100,000
   turns, `exact,menu`):
   - At 0 the Rogue dies to the floating eye at 14,659 with 6,228 keys, as in
@@ -41,13 +52,16 @@ RULES 28. The up counterpart of #1174.
     Recall, and lives to the cap at CL6, max DL1. The take runs three times
     in the game (11,471, 70,241, 73,633).
   - Named cases, not a measurement.
+  - After merging `track-p` with #1731 (`52481052`): at 0 the Rogue now
+    lives to the cap too (CL7, max DL2): #1725's take presses `<` at the end
+    of the same think instead of the Recall. At 1 this take comes first, at
+    the "Going up" decision, and the game is the one above (CL6, max DL1).
 - CI's `test_stranded_no_upstair` (#1711) plays seed 325's Mage to 93,000
   turns at shipped settings and expects a bounce at 91,307. At 1 the Mage
   takes the up staircase underfoot at 59,591, so the game differs from
   there and that bounce never comes. The test now plays that seed with
-  `stairs_take_up_underfoot` 0, the game it was recorded on. #1731 changes
-  the same line for its own switch (the same think, 59,591): whichever
-  merges second sets both switches to 0 there.
+  `stairs_take_up_underfoot` and `recall_stairs_first` both 0 (#1731 had
+  set its own), the game it was recorded on.
 - The note carries #1732. The issue's text gave "(#1725)", which is the
   number of the other issue; its PR (#1731) has its own note, "# Taking the
   up staircase underfoot instead of Recall (#1725)".
@@ -60,9 +74,19 @@ RULES 28. The up counterpart of #1174.
   "nothing reachable left within radius" sends it up on arrival. That
   alternation was there before (caution pressed `<` one think later); the
   take does not add or remove it. #604 is the nearest open issue.
-- #1731 (#1725) touches the same files and the same game. The two are
-  independent in code. With both merged, this take comes first at 11,471
-  (the bored code runs before the twitch fallback), so #1731's replay of
-  this Rogue at its switch on will show this note there, not its own.
+- #1731 (#1725) is merged into `track-p` and into this branch. The two
+  switches overlap on this Rogue: either takes the staircase at 11,471,
+  this one earlier in the think.
+
+## Review of #1735 (Codex, GPT-6, on `cddfc2ea`)
+
+- P2, a stranded stair scum: fixed. The take now defers to stair scum only
+  when `borg_stair_scum::leave` would take the staircase (not stranded, a
+  route, up staircases usable), not whenever the mode is active.
+- P2, the two upward fallbacks: fixed, with the fixture phase above.
+- P3, the danger horizon for the Recall hold: fixed, caution's
+  `caution_danger_horizon`.
+- The Rogue test's switch-off case pins `recall_stairs_first` 0 and checks
+  that the think reads Recall, as the review suggested.
 - Owner's decision: whether stair scum should also take the staircase in
   the same think. It would drop its same-turn hold, so it is not done here.

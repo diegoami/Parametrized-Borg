@@ -27,6 +27,11 @@ think that chose it, which is another game from there on, with no bounce at
 The games are long, so a different rustc can play another game from the same
 seed (borg-zoo#942), as for the smoke references; the failure message then
 says so.
+
+Seed 325's game is played with `recall_stairs_first` 0 (#1725): at 1 the
+Mage takes the up staircase it stands on at game turn 59,591 instead of
+reading Word of Recall, which is another game from there on, with no bounce
+at 91,307. That switch is not what this case tests.
 """
 
 import os
@@ -94,8 +99,9 @@ class StrandedNoUpstairTest(unittest.TestCase):
                          "no new staircase between: the route came back")
 
     def test_stranded_until_an_up_staircase_is_known_then_leashed_again(self):
-        # #1732: the game this case was recorded on (see the module docstring).
-        lines = self.play(325, 0, 1, 93000, overrides="borg_param_stairs_take_up_underfoot=0")
+        # #1725, #1732: the game this case was recorded on (see the module docstring).
+        lines = self.play(325, 0, 1, 93000, overrides="borg_param_recall_stairs_first=0;"
+                          "borg_param_stairs_take_up_underfoot=0")
         hint = HINT
         dropped = [i for i, line in enumerate(lines) if line.endswith(DROPPED)]
         self.assertTrue(dropped, "no stranded flow was dropped on being leashed again" + hint)

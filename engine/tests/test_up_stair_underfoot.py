@@ -57,11 +57,17 @@ class UpStairUnderfootTest(unittest.TestCase):
         self.assertIn("You enter a maze of up staircases.", lines[t + 1], "the next key is <")
 
     def test_switch_off_is_the_earlier_play(self):
-        lines = self.play("borg_param_stairs_take_up_underfoot=0")
+        """At 0, and with #1725's `recall_stairs_first` 0 (which would take
+        the same staircase before the Recall), the zoo's game: the walk fails
+        and the think reads Word of Recall (review of #1735)."""
+        lines = self.play("borg_param_stairs_take_up_underfoot=0;borg_param_recall_stairs_first=0")
         self.assertFalse([line for line in lines if TAKEN in line])
         decided = [i for i, line in enumerate(lines) if line.endswith(DECIDED) and line.split()[1] == TURN]
         self.assertTrue(decided, "no decision to go up at game turn 11,471" + HINT)
-        self.assertIn("# Bored but unable to flow to up stairs.", "\n".join(lines[decided[-1]:decided[-1] + 4]))
+        d = decided[-1]
+        after = [line for line in lines[d:] if line.split()[0] == lines[d].split()[0]]
+        self.assertIn("# Bored but unable to flow to up stairs.", "\n".join(after))
+        self.assertIn("# Recalling (twitchy)", "\n".join(after), "the think reads Recall")
 
 
 if __name__ == "__main__":
