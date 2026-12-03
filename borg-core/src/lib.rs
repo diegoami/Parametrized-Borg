@@ -136,6 +136,7 @@ pub mod scary_list;
 mod borg_fast_fragile;
 mod borg_unseen_belief;
 mod borg_trap_way;
+mod borg_chest; // borg-reborn-rs (#1726)
 mod borg_level_feeling; // borg-reborn-rs (#1701)
 mod borg_blind; // borg-reborn-rs (#1714, #1713)
 mod borg_lone_target;

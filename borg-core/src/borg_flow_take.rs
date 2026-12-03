@@ -31,7 +31,7 @@ use crate::borg_headers::borg_trait_h::{
 use crate::headers::list_mon_race_flags_h::{RF_KILL_ITEM, RF_TAKE_ITEM};
 use crate::headers::list_terrain_h::FEAT_FLOOR;
 use crate::headers::list_tvals_h::{
-    TV_ARROW, TV_BOLT, TV_GOLD, TV_SCROLL, TV_SHOT,
+    TV_ARROW, TV_BOLT, TV_CHEST, TV_GOLD, TV_SCROLL, TV_SHOT,
 };
 use crate::state::BorgState;
 use crate::{borg_flow, borg_flow_misc, borg_io, engine};
@@ -286,6 +286,9 @@ fn borg_new_take(st: &mut BorgState, kind: &engine::ObjectKind, y: i32, x: i32) 
     if o.note().is_some_and(|s| s.starts_with(b"borg ignore")) {
         take.value = -10;
     }
+    // borg-reborn-rs (#1726): a chest given up on this level (read below,
+    // where `st` is free).
+    let chest = kind.tval == TV_CHEST as i32;
 
     // borg-reborn-rs (#1667): the copies the player saw, for the carry cost of
     // taking them (review of efb36e1: player memory, not the live pile).
@@ -294,6 +297,9 @@ fn borg_new_take(st: &mut BorgState, kind: &engine::ObjectKind, y: i32, x: i32) 
 
     /* Save the index */
     st.cave.grid_mut(x, y).take = n as u8;
+    if chest && crate::borg_chest::given_up(st, x, y) {
+        st.takes.takes[n as usize].value = -10;
+    }
 
     /* Note */
     note(

@@ -3788,6 +3788,38 @@ impl FloorObject<'_> {
     }
 }
 
+/// borg-reborn-rs (#1726): the kinds of trap a chest whose pval is `pval`
+/// holds, `(physical, magic)`, as `do_cmd_disarm_chest` reads them
+/// (obj-chest.c:666-675): each trap of the `chest_traps` list
+/// (chest_trap.txt) whose pval bit is set, magic when its `magic` flag is.
+/// Both are false for a pval of 1 or less (no trap, or disarmed).
+pub fn chest_trap_kinds(pval: i32) -> (bool, bool) {
+    extern "C" {
+        static mut chest_traps: *mut crate::headers::object_h::chest_trap;
+    }
+    let (mut physical, mut magic) = (false, false);
+    if pval <= 1 {
+        return (physical, magic);
+    }
+    // SAFETY: `chest_traps` is the engine's list, built from chest_trap.txt
+    // at start-up and never changed during a game; each `next` is NULL or a
+    // live entry. Plain reads on the engine thread.
+    unsafe {
+        let mut t = core::ptr::addr_of!(chest_traps).read();
+        while !t.is_null() {
+            if (*t).pval & pval != 0 {
+                if (*t).magic {
+                    magic = true;
+                } else {
+                    physical = true;
+                }
+            }
+            t = (*t).next;
+        }
+    }
+    (physical, magic)
+}
+
 /// `borg_get_top_object(cave, loc(x, y))` (borg-flow-take.c): the first
 /// object of the grid's pile that is neither ignored by the player
 /// (`known->notice & OBJ_NOTICE_IGNORE`) nor of an ignored kind, or `None`.

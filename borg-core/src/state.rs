@@ -52,6 +52,8 @@ pub struct BorgState {
     pub loops: crate::borg_loop::LoopState,
     /// borg-reborn-rs (#1067): traps set off on this level, the way back they cut.
     pub trap_way: crate::borg_trap_way::TrapWayState,
+    /// borg-reborn-rs (#1726): the chests given up on this level.
+    pub chest: crate::borg_chest::ChestState,
     /// borg-reborn-rs (#1061): the stair_scum mode's doors and walks on this level.
     pub stair_scum: crate::borg_stair_scum::StairScumState,
     /// borg-reborn-rs (#1062): the leash's arrival grid, jumps and walk back.

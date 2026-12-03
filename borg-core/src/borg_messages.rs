@@ -649,6 +649,8 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
     crate::borg_blind::device_message(st, msg);
     // borg-reborn-rs (#1067): a trap was set off (`trap_recover` and friends).
     crate::borg_trap_way::note_message(st, msg);
+    // borg-reborn-rs (#1726): a chest's trap went off under the Borg's `D`.
+    crate::borg_chest::note_message(st, msg);
     // borg-reborn-rs (#831): the answer to a blind attack on an unseen attacker.
     if let Some(note) = crate::borg_recover::unseen_mode_message(st, msg) {
         borg_note(st, note);

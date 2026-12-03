@@ -1501,11 +1501,22 @@ fn step_take(st: &mut BorgState, ag: &BorgGrid, dir: i32, y2: i32, x2: i32) -> b
 
         /* Traps. Disarm it w/ fail check */
         let pval = i32::from(o.pval());
-        if pval > 1
-            && o.has_known()
-            && st.borg.tr(BI_DEV) - pval >= st.core.cfg[BORG_CHEST_FAIL_TOLERANCE as usize]
-        {
+        let known = o.has_known();
+        // borg-reborn-rs (#1726): the engine's disarm chance, and a chest
+        // given up for the level (`borg_chest`).
+        let verdict = crate::borg_chest::verdict(st, x2, y2, pval, known);
+        let disarm = match verdict {
+            crate::borg_chest::Verdict::Inherited => {
+                pval > 1
+                    && known
+                    && st.borg.tr(BI_DEV) - pval >= st.core.cfg[BORG_CHEST_FAIL_TOLERANCE as usize]
+            }
+            crate::borg_chest::Verdict::Disarm => true,
+            crate::borg_chest::Verdict::Leave => false,
+        };
+        if disarm {
             note_at(st, "# Disarming a '", name, i32::from(take.y), i32::from(take.x));
+            crate::borg_chest::note_disarm(st, x2, y2);
 
             /* Open it */
             borg_keypress(st, keycode_t::from(b'D'));
@@ -1514,7 +1525,7 @@ fn step_take(st: &mut BorgState, ag: &BorgGrid, dir: i32, y2: i32, x2: i32) -> b
         }
 
         /* No trap, or unknown trap that passed above checks - Open it */
-        if pval < 0 || !o.has_known() {
+        if verdict != crate::borg_chest::Verdict::Leave && (pval < 0 || !known) {
             note_at(st, "# Opening a '", name, i32::from(take.y), i32::from(take.x));
 
             /* Open it */

@@ -42,6 +42,7 @@ OURS.add('src/borg_spare_gear.rs')
 OURS.update({'src/borg_town_home_budget.rs', 'src/borg_town_gate_reserve.rs'})  # #1435, #1417
 OURS.add('src/borg_town_carry.rs')  # #1577
 OURS.add('src/borg_town_quiver.rs')  # #1652
+OURS.add('src/borg_chest.rs')  # #1726
 # borg-rs files that carry our changes (marked `borg-reborn-rs (#2xx)`, or
 # the package rename and lints table in Cargo.toml).
 HOOKED = {
