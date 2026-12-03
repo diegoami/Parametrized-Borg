@@ -262,6 +262,12 @@ pub(crate) fn verdict(st: &mut BorgState, top: Chest) -> Verdict {
     if given_up(st, top) || target.is_some_and(|c| given_up(st, c)) {
         return Verdict::Leave;
     }
+    // Confused, the engine may turn the D onto another chest around the
+    // Borg, one given up or over the limit (cmd-cave.c:902-908; review of
+    // 0384ebec, P2): no chest D until the confusion passes.
+    if st.borg.tr(BI_ISCONFUSED) != 0 {
+        return Verdict::NoDisarm;
+    }
     if param(Param::chest_disarm_engine_chance) == 0 {
         return Verdict::Inherited;
     }

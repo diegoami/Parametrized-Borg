@@ -7838,6 +7838,10 @@ its difficulty.
     unjudged. Melee and the flow's attack walk into the monster (`;`), a
     door waits, the twitch and `need_alter` steps drop `+`, and a chest is
     not opened.
+  - Confused, with either switch on, the Borg sends no chest `D` at all: the
+    engine may turn it onto another chest around the Borg
+    (`cmd-cave.c:902-908`), one given up or over the limit. It waits for the
+    confusion to pass.
   - 0 = C's rule on the device skill and `borg_chest_fail_tolerance`.
 - `chest_give_up_after_trap = 1`: "You set off a trap!" (printed only for a
   chest, `obj-chest.c:720`) gives up the chest it came from for the level:
