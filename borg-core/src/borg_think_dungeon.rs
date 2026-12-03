@@ -561,6 +561,10 @@ fn borg_check_bounciness(st: &mut BorgState) -> bool {
 fn borg_check_breeders(st: &mut BorgState) -> bool {
     // borg-reborn-rs (#722): a level lost to breeders, searched long enough
     // for stairs: Recall.
+    // borg-reborn-rs (#1725): a staircase first (`recall_stairs_first`).
+    if crate::borg_caution::breeder_recall_due(st) && crate::borg_flow_stairs::recall_stairs_first(st) {
+        return true;
+    }
     if crate::borg_caution::breeder_recall_due(st) && crate::borg_escape::borg_recall(st) {
         borg_note(st, "# Leaving a level lost to breeders (recall): no stairs reached in time.");
         return true;
@@ -1989,6 +1993,12 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
             borg_note(st, "# Teleport (twitchy)");
             return choice!("twitch_teleport");
         }
+    }
+
+    // borg-reborn-rs (#1725): a staircase underfoot or a clean walk to one
+    // before the Recall (`recall_stairs_first`).
+    if st.borg.tr(BI_CDEPTH) != 0 && crate::borg_flow_stairs::recall_stairs_first(st) {
+        return choice!("recall_stairs_first");
     }
 
     /* Recall to town */
