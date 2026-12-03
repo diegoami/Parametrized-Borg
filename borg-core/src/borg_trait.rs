@@ -2882,6 +2882,8 @@ pub fn borg_notice_player(st: &mut BorgState) {
     if b.goal.recalling != 0 && p.word_recall == 0 {
         b.goal.recalling = 0;
     }
+    // borg-reborn-rs (#1727): the same for a delayed Deep Descent.
+    b.goal.deep_descent = p.deep_descent != 0;
     if !b.temp.prot_from_evil && timed(TMD_PROTEVIL) != 0 {
         b.temp.prot_from_evil = timed(TMD_PROTEVIL) != 0;
     }

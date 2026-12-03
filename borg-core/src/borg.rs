@@ -196,6 +196,10 @@ pub struct Borg {
     /// borg-reborn-rs (#556): the grids where a breeder was last known on
     /// this level, with when (the kill's `when`); cleared on a new level.
     pub breeder_marks: Vec<(crate::headers::z_type_h::loc, BorgTime)>,
+    /// borg-reborn-rs (#1727, review of #1734): the level (`time.level`) and
+    /// the dead-end grids with a line of fire from which the attack found
+    /// no shot: the walk to a firing grid tries the others.
+    pub dead_end_no_shot: (BorgTime, Vec<crate::headers::z_type_h::loc>),
     /// borg-reborn-rs (#556): per grid (`y * AUTO_MAX_X + x`), within
     /// `caution_breeder_avoid_radius` of a fresh mark; rebuilt each think,
     /// empty with `caution_breeder_avoid` 0.
@@ -326,6 +330,9 @@ pub struct BorgGoal {
     pub waiting: bool,
     pub recalling: i32,
     pub descending: i32,
+    /// borg-reborn-rs (#1727): a Deep Descent read is counting down (the
+    /// status line's "Descent", read like `recalling`).
+    pub deep_descent: bool,
     pub shop: i16,
     pub ware: i16,
     pub item: i16,

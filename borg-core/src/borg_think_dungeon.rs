@@ -735,8 +735,9 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("borg_destroy_floor");
     }
 
-    // borg-reborn-rs (#470): no Scroll of Deep Descent is kept.
-    if !lightless && crate::borg_junk::borg_discard_deep_descent(st) {
+    // borg-reborn-rs (#470): no Scroll of Deep Descent is kept, except in a
+    // walk-away dead end, whose escapes it is among (#1727).
+    if !lightless && !crate::borg_caution::dead_end_keeps_descent(st) && crate::borg_junk::borg_discard_deep_descent(st) {
         return choice!("borg_discard_deep_descent");
     }
 

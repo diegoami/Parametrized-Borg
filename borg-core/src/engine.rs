@@ -4618,6 +4618,10 @@ pub struct PlayerNotice {
     pub max_depth: i16,
     pub au: i32,
     pub word_recall: i16,
+    /// borg-reborn-rs (#1727): `player->deep_descent`, the delayed Deep
+    /// Descent's countdown (`effect_handler_DEEP_DESCENT`; the status line's
+    /// "Descent", `ui-display.c:prt_descent`).
+    pub deep_descent: i16,
     pub chp: i16,
     pub mhp: i16,
     pub csp: i16,
@@ -4649,6 +4653,7 @@ pub fn player_notice() -> PlayerNotice {
         max_depth: p.max_depth,
         au: p.au,
         word_recall: p.word_recall,
+        deep_descent: p.deep_descent,
         chp: p.chp,
         mhp: p.mhp,
         csp: p.csp,
