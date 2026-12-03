@@ -735,9 +735,8 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("borg_destroy_floor");
     }
 
-    // borg-reborn-rs (#470): no Scroll of Deep Descent is kept, except in a
-    // walk-away dead end, whose escapes it is among (#1727).
-    if !lightless && !crate::borg_caution::dead_end_keeps_descent(st) && crate::borg_junk::borg_discard_deep_descent(st) {
+    // borg-reborn-rs (#470): no Scroll of Deep Descent is kept.
+    if !lightless && crate::borg_junk::borg_discard_deep_descent(st) {
         return choice!("borg_discard_deep_descent");
     }
 
@@ -1860,8 +1859,8 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
 
     // borg-reborn-rs (#1727, `caution_walk_away_dead_end`): nothing above
     // acted. In a dead end whose every way out passes a walk-away monster,
-    // with no missile: Phase Door, then Word of Recall or Deep Descent, and a
-    // blow at the blocking monster only as the last resort (before the
+    // with no missile: Phase Door, then Word of Recall, and a blow at the
+    // blocking monster only as the last resort (never Deep Descent; before the
     // bravery boosts and the twitchy step, which walked Rogue 997402916 back
     // next to a floating eye).
     if crate::borg_caution::walk_away_dead_end(st) {

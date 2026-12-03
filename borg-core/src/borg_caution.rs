@@ -56,7 +56,7 @@ use crate::headers::list_mon_race_flags_h::{RF_MULTIPLY, RF_NEVER_MOVE, RF_NO_CO
 use crate::headers::list_options_h::OPT_birth_force_descend;
 use crate::headers::list_player_timed_h::{TMD_ATT_CONF, TMD_OPP_ACID};
 use crate::headers::list_terrain_h::{FEAT_CLOSED, FEAT_LAVA, FEAT_LESS, FEAT_MORE, FEAT_NONE, FEAT_RUBBLE};
-use crate::headers::list_tvals_h::{TV_MUSHROOM, TV_POTION, TV_ROD, TV_SCROLL, TV_STAFF};
+use crate::headers::list_tvals_h::{TV_MUSHROOM, TV_POTION, TV_ROD, TV_STAFF};
 use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
 use crate::params::{value as p, Param};
@@ -3348,7 +3348,7 @@ fn dead_end_no_missile(carries: bool, firing_step: bool) -> bool {
 
 /// #1727, the order's third step (owner, 2026-12-03: "as soon as escapes run
 /// out"): the blow at the blocking monster, only with no escape item left
-/// (Phase Door, Word of Recall, Deep Descent) and no other monster in view.
+/// (Phase Door, Word of Recall) and no other monster in view.
 fn dead_end_melee_allowed(escapes_left: bool, alone: bool) -> bool {
     !escapes_left && alone
 }
@@ -3404,28 +3404,14 @@ fn dead_end_here(st: &BorgState) -> Option<DeadEnd> {
 
 /// #1727: an escape is left: Phase Door (`has_phase` as the dead-end site
 /// counts it, the spell up to `caution_walk_away_phase_fail`), Word of
-/// Recall, a Deep Descent scroll, or a Recall or Deep Descent already read
-/// and counting down (review of #1734, finding 1: reading the last scroll
-/// does not unlock the melee while it is pending).
+/// Recall, or a Recall already read and counting down (review of #1734,
+/// finding 1: reading the last scroll does not unlock the melee while it is
+/// pending). Never Deep Descent (owner, 2026-12-03: "a death sentence"):
+/// #470 discards it, and the rule neither reads nor counts it.
 fn dead_end_escapes_left(st: &BorgState) -> bool {
     crate::borg_escape::has_phase(st, crate::borg_escape::PhaseSite::WalkAwayDeadEnd)
         || st.borg.tr(BI_RECALL) > 0
-        || dead_end_has_descent(st)
         || st.borg.goal.recalling != 0
-        || st.borg.goal.deep_descent
-}
-
-/// #1727: a Scroll of Deep Descent the Borg knows is in the pack.
-fn dead_end_has_descent(st: &BorgState) -> bool {
-    borg_slot(st, TV_SCROLL as i32, st.item_val.sv_scroll_deep_descent) >= 0
-}
-
-/// #1727 (review of #1734, finding 1): #470 discards every Scroll of Deep
-/// Descent (`borg_discard_deep_descent`) before the dead-end rule is asked;
-/// while the Borg stands in a walk-away dead end the rule's order uses it,
-/// so it is kept. Out of the dead end the discard goes on.
-pub(crate) fn dead_end_keeps_descent(st: &BorgState) -> bool {
-    dead_end_on(st) && dead_end_has_descent(st) && dead_end_here(st).is_some()
 }
 
 /// #1727: no monster but `target` was seen in this think.
@@ -3608,7 +3594,8 @@ fn dead_end_phase(st: &mut BorgState) -> bool {
 /// through the dead end to a grid with a line of fire (`dead_end_firing_step`).
 /// Otherwise the order of #1125's walk-away rule: Phase Door
 /// (`dead_end_phase`; if it lands back inside, the next think tries again
-/// while scrolls last), Word of Recall, Deep Descent; and with none of them
+/// while scrolls last), then Word of Recall, never Deep Descent (owner,
+/// 2026-12-03); and with neither
 /// left and no other monster in view, a blow at the monster that blocks the
 /// way out, re-checked every think (`dead_end_melee_target`). The dungeon
 /// think asks it once its ordinary actions found nothing, before the bravery
@@ -3665,12 +3652,6 @@ pub(crate) fn walk_away_dead_end(st: &mut BorgState) -> bool {
     }
     if crate::borg_escape::borg_recall(st) {
         borg_note(st, &format!("# Dead end past the {name}: Word of Recall (#1727)"));
-        return true;
-    }
-    // A descent already counting down is not read again: a second read
-    // restarts the countdown (`effect_handler_DEEP_DESCENT`).
-    if !st.borg.goal.deep_descent && borg_read_scroll(st, st.item_val.sv_scroll_deep_descent) {
-        borg_note(st, &format!("# Dead end past the {name}: Deep Descent (#1727)"));
         return true;
     }
     let escapes = dead_end_escapes_left(st);
@@ -10667,7 +10648,7 @@ mod dead_end_tests {
 
     #[test]
     fn melee_only_as_the_last_resort() {
-        // Escape items first (Phase Door, Recall, Deep Descent).
+        // Escape items first (Phase Door, Recall; never Deep Descent).
         assert!(!dead_end_melee_allowed(true, true));
         // Another monster in view (#1125: paralysis lets it hit for free).
         assert!(!dead_end_melee_allowed(false, false));
@@ -11071,7 +11052,7 @@ pub(crate) mod dead_end_fixture {
     use crate::borg_headers::borg_trait_h::{BI_AMMO_POWER, BI_AMMO_TVAL, BI_FOOD, BI_FRACT, BI_LIGHT, BI_SHOTS};
     use crate::borg_io::borg_inkey;
     use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
-    use crate::headers::list_tvals_h::TV_ARROW;
+    use crate::headers::list_tvals_h::{TV_ARROW, TV_SCROLL};
 
     const SEEN: u16 = 0x08 | crate::borg_cave_view::BORG_VIEW;
     const START: loc = loc { x: 40, y: 20 };
@@ -11360,10 +11341,10 @@ pub(crate) mod dead_end_fixture {
                 let keys = take_keys(st);
                 assert_eq!(aim(&keys), b"66", "shot at the eye: keys {keys:?}");
             }
-            // Review of #1734, finding 1: a Scroll of Deep Descent, the only
-            // escape, through the dungeon think: #470's discard keeps it in
-            // the dead end and the rule reads it. Counting down, it is not
-            // read again and no melee starts.
+            // Owner, 2026-12-03: Deep Descent is a death sentence. Through
+            // the dungeon think, a Scroll of Deep Descent, the only item, is
+            // discarded (#470), never read, and it is no escape: with it in
+            // the pack the melee is the last resort.
             "deep-descent" => {
                 cave(st);
                 let eye = monster(st, b"floating eye", EYE);
@@ -11373,19 +11354,15 @@ pub(crate) mod dead_end_fixture {
                 // the scroll asks for an action.
                 st.items.items.fill(crate::borg_item::blank_item());
                 scroll(st, 0, sval);
-                assert!(dead_end_keeps_descent(st));
+                assert!(!dead_end_escapes_left(st), "Deep Descent is no escape");
                 assert!(crate::borg_think_dungeon::borg_think_dungeon(st), "the think acts");
                 let keys = take_keys(st);
-                assert!(!keys.contains(&u32::from(b'k')), "not discarded: keys {keys:?}");
-                assert!(read_keys(&keys), "Deep Descent is read: keys {keys:?}");
-                st.items.items[0] = crate::borg_item::blank_item();
-                st.borg.goal.deep_descent = true;
+                assert!(keys.contains(&u32::from(b'k')), "discarded: keys {keys:?}");
+                assert!(!read_keys(&keys), "never read: keys {keys:?}");
                 st.borg.time.now += 1;
                 st.kills.kills[eye].when = st.borg.time.now;
-                assert!(dead_end_escapes_left(st), "the countdown is an escape");
-                assert!(!walk_away_dead_end(st), "counting down: nothing more");
-                assert!(take_keys(st).is_empty());
-                assert!(st.borg.mon.dead_end_melee.is_none(), "no melee while it counts down");
+                assert!(walk_away_dead_end(st), "no escape left: melee as the last resort");
+                assert_eq!(take_keys(st), vec![u32::from(b'6')], "a step to the way out, no read");
             }
             // Review of #1734, finding 2: the melee approach lands on a
             // staircase in the eye's reach (down: the Borg has been deeper);

@@ -81,12 +81,13 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
      neither #584's rule, nor a landing check, nor #1066's never-seen gate
      vetoes it, as in C's twitch phase. A landing back inside is tried again
      at the next think, while scrolls last.
-   - Word of Recall, then Deep Descent. #470's discard keeps a Scroll of Deep
-     Descent while the Borg stands in such a dead end
-     (`dead_end_keeps_descent`), so the order can read it. A Recall or a
-     Deep Descent counting down counts as an escape, so no melee starts
-     while it is pending, and a pending descent is not read again
-     (`goal.deep_descent`, from `player->deep_descent`; finding 1).
+   - Word of Recall. A Recall counting down counts as an escape, so no
+     melee starts while it is pending (finding 1).
+   - **Never Deep Descent** (owner, 2026-12-03, after the review: "deep
+     descent is a dead sentence, this does not change, discard it again").
+     #470's discard runs as on `track-p`, and the rule neither reads a
+     Scroll of Deep Descent nor counts one as an escape. The review's
+     finding 1 asked for the opposite; the owner decided against it.
    - Melee as the last resort, as soon as no escape item is left (owner,
      2026-12-03: no wait for the HP to fall), with no other monster seen this
      think. It steps through the pocket to a way
@@ -128,8 +129,8 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
     shoots from there.
   - `no-ray`: rubble on the way out blocks every ray; with a bow, Phase Door.
   - `deep-descent`: through `borg_think_dungeon`, a Scroll of Deep Descent,
-    the only escape, is kept and read; counting down, nothing more is read
-    and no melee starts.
+    the only item, is discarded (#470), never read, and is no escape; the
+    next think starts the melee.
   - `stair-melee`: the melee approach lands on a down staircase in the
     eye's reach; the walk-away step takes it ('>').
   - `clean-way`: a staircase in the pocket; nothing changes.
@@ -165,6 +166,80 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
     The Necromancer's key stream is still identical with both switches set
     to 0.
 
+## Pseudocode and settings
+
+Each think, `borg_think_dungeon` runs the ordinary actions first (attack,
+flows, waiting for a Recall). #470's discard of Deep Descent runs early in
+the same think. Then, before the bravery boosts and the twitchy step:
+
+```
+walk_away_dead_end():
+  if not caution_walk_away_immobile or depth == 0 or not caution_walk_away_dead_end:
+      return no
+  if a melee was committed:                      # dead_end_melee_target
+      if same level, the monster still at its grid, no other monster seen
+         this think, and no escape left:
+          return melee_step(monster)
+      else: end the melee, note it
+  pocket = flood fill from the Borg over the grids in no walk-away reach
+  if pocket holds a staircase, never-seen grid, closed door or rubble: return no
+  ways = reach grids next to the pocket that lead on: from them, reach grids
+         (the monster's own included) get to an exit or a floor off the pocket
+  if no ways, or the Borg stands in a reach (walk_away_step decides): return no
+  blocker = the walk-away monster next to the first way
+  if a ranged attack is pending, or an attack results from here:
+      note once; return no                       # the ordinary attack shoots
+  carries = a missile (launcher ammo, spare oil, throwables, attack device,
+            ready activation or spell) or a spare throwing weapon
+            (attack_throw_surplus)
+  if carries:
+      grids = pocket grids with a line of fire to the blocker, in range,
+              not tried this level (a grid the Borg stood on with a line of
+              fire and still no attack is marked tried)
+      if grids: step toward the nearest to the blocker, through the
+                pocket only; return yes
+  note once: "Dead end ... no missile" / "no grid with a line of fire"
+  if Phase Door (activation, scroll, or the spell at fail <= caution_walk_away_phase_fail),
+     with no landing check, no never-seen gate, no #584 veto: return yes
+  if no Recall counting down and Word of Recall (rod, activation, spell at
+     fail <= escape_recall_fail, scroll): return yes
+  # Deep Descent: never read, never an escape (#470 discards it)
+  if no Phase Door, no Recall, no Recall counting down, and no other monster
+     seen this think:
+      commit the melee on the blocker; return melee_step(blocker)
+  return no                                      # e.g. Recall counting down
+
+melee_step(m):
+  next to m: '+' and the direction (a blow; the think is cornered)
+  else: one step through the pocket toward a way out next to m
+
+walk_away_step (next to a walk-away monster, #1147), in order:
+  staircase underfoot: take it
+  committed melee holds: stay (cornered, the blow is allowed)
+  otherwise: step out of the reach, or #1147's cornered Phase Door
+```
+
+`caution_walk_away_no_bypass` (local to three moves):
+
+```
+borg_flow_direct (dark-1/dark-2): no path to, or through, a walk-away reach grid
+borg_twitchy: the random step skips reach grids; its all-walls scan counts
+              them as walls (with no other square it rests)
+stuck think's "No monsters here" reset: keeps walk-away monsters' records,
+              clears the rest (with none to keep, C's reset)
+```
+
+| Setting | Shipped (`pborg.yaml`) | Legacy | Role here |
+|---|---|---|---|
+| `caution_walk_away_dead_end` | 1 | 0 | the rule (new) |
+| `caution_walk_away_no_bypass` | 1 | 0 | the bypass fixes (new) |
+| `caution_walk_away_immobile` | 1 | 0 | prerequisite: walk-away monsters and their closed reach (#1147) |
+| `caution_walk_away_unlisted` | 1 | 0 | a never-moving monster on no list is walk-away too (#1703) |
+| `caution_walk_away_phase_fail` | 30 (default) | 30 | the Phase Door spell's fail ceiling |
+| `escape_recall_fail` | 60 (default) | 60 | the Word of Recall spell's fail ceiling |
+| `attack_throw_surplus` | 1 | 0 | a spare throwing weapon counts as a missile |
+| `recall_stairs_first` | 1 | 0 | #1725: with it, the Rogue's game never comes to the dead end |
+
 ## Left, and for the owner
 
 - **Not measured** (RULES 14). After the merge, a zoo comparison on eyes-x8,
@@ -177,6 +252,8 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
     With one, the Rogue's Phase was refused: it knew no grid around it.
   - The last-resort melee starts as soon as the escapes run out, not after
     the HP falls.
+  - After the review: Deep Descent stays discarded, never read and never an
+    escape ("a dead sentence").
 - Junk potions `attack_throw_junk_potions` would throw do not count as a
   missile.
 - `walk_away_step`'s cornered Phase site (#1147) keeps its landing check.

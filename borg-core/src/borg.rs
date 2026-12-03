@@ -330,9 +330,6 @@ pub struct BorgGoal {
     pub waiting: bool,
     pub recalling: i32,
     pub descending: i32,
-    /// borg-reborn-rs (#1727): a Deep Descent read is counting down (the
-    /// status line's "Descent", read like `recalling`).
-    pub deep_descent: bool,
     pub shop: i16,
     pub ware: i16,
     pub item: i16,
