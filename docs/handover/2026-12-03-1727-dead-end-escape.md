@@ -46,10 +46,27 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
    - the grids the Borg reaches without entering a walk-away reach hold no
      staircase, never-seen grid, closed door or rubble (`dead_end_pocket`);
    - every way out passes a walk-away monster;
-   - no attack results from where it stands (`borg_attack_estimate`). A
-     ranged attack just used and not yet resolved (`successful_target < 0`)
-     counts as an attack, so the rule does not read Phase Door in the round a
-     miss skips (`missed_before`).
+   - no missile (owner, 2026-12-03, in the session: "carries none, or can't
+     shoot from anywhere"):
+     - With an attack from where it stands (`borg_attack_estimate`), the
+       ordinary attack has already shot and the rule stays out. A ranged
+       attack just used and not yet resolved (`successful_target < 0`)
+       counts as an attack, so the rule does not read Phase Door in the round
+       a miss skips (`missed_before`).
+     - With no attack from here but a missile carried
+       (`borg_ranged::carries_missile`: the ranged coverage model at any
+       damage, that is ammunition for the launcher, oil beyond the lantern's
+       reserve, throwable pack ammunition, a reliable attack device, a ready
+       activation or spell; plus `carries_surplus_throw`, a spare throwing
+       weapon `attack_throw_surplus` would throw), the Borg walks
+       (`dead_end_firing_step`, owner: "walk to a firing square") toward the
+       grid of the dead end with a line of fire to the blocking monster
+       that is nearest it. The walk keeps to the dead end's grids, which are
+       out of every walk-away reach, so it never comes next to the monster.
+     - Only when no grid of the dead end has a line of fire, or the Borg
+       already stands as near as any of them and still cannot shoot (the
+       monster out of view, a stale record, a scary level), is the missile
+       unusable and the order below applies.
 
    It runs once the dungeon think's ordinary actions found nothing, before the
    bravery boosts and the twitchy step. Then, in order:
@@ -58,9 +75,9 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
      vetoes it, as in C's twitch phase. A landing back inside is tried again
      at the next think, while scrolls last.
    - Word of Recall, then Deep Descent.
-   - Melee only as the last resort: no escape item left, HP falling (lower
-     than at the last think in the same dead end, and below the maximum), and
-     no other monster seen this think. It steps through the pocket to a way
+   - Melee as the last resort, as soon as no escape item is left (owner,
+     2026-12-03: no wait for the HP to fall), with no other monster seen this
+     think. It steps through the pocket to a way
      out next to the monster, then strikes ('+' and a direction). It is
      re-checked every think, and ends if another monster appears, an escape
      comes back, or the level changes. `walk_away_step` does not step away
@@ -71,8 +88,9 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
 - Unit tests (`dead_end_tests`, borg_caution.rs): the Rogue's map is a dead
   end with one way out; a clean way out (staircase, never-seen grid, closed door, rubble) is
   none; a closed room and a Borg standing in the reach are none; a larger
-  pocket counts every way out; with a missile the rule stays out; melee only
-  as the last resort; the rule sits after the ordinary think and before the
+  pocket counts every way out; condition 3 (an attack from here, a missile
+  carried with or without a grid to shoot from); melee only as the last
+  resort; the rule sits after the ordinary think and before the
   twitch. 1345 borg-core tests pass.
 - Engine fixtures (`BORG_TEST_DEAD_END`, `engine/tests/test_dead_end.py`, in
   `test-engine.sh --fixtures`), on the shipped profile and the engine's own
@@ -84,11 +102,16 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
   - `mobile-threat`: a hasted kobold in view, a threat by #736's test. The
     attack shoots the kobold first, acting every think. With the kobold dead,
     it shoots the eye.
-  - `no-line-of-fire`: with arrows and the eye out of view, there is no
-    attack, so condition 3 holds and Phase Door is read.
+  - `no-line-of-fire`: with arrows, standing on the dead end's firing grid
+    nearest the eye, the eye out of view: the missile is unusable, so
+    condition 3 holds and Phase Door is read.
+  - `walk-to-fire`: round a corner with no line of fire. Without a missile,
+    Phase Door at once. With a bow, one step a think toward (40,20), each
+    landing grid asserted out of the eye's reach and no Phase Door on the
+    way; there the rule stays out and the attack shoots the eye.
   - `clean-way`: a staircase in the pocket; nothing changes.
-  - `melee`: with the HP holding, nothing. With the HP falling, a step to the
-    way out, then a blow. A second monster ends the melee.
+  - `melee`: no missile, no escape: a step to the way out at once, then a
+    blow. A second monster ends the melee.
 - PR #1167's eye fixtures of #1139/#1150 (unmerged), run locally on this
   branch on `pborg.yaml`, both switches on and off: all 8 cases pass in both
   arms. They are not committed here; they stay #1167's.
@@ -113,14 +136,14 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
 - **Not measured** (RULES 14). After the merge, a zoo comparison on eyes-x8,
   `caution_walk_away_dead_end` and `caution_walk_away_no_bypass` on against
   off. It does not gate; it is to be filed as a zoo request.
-- Owner decisions taken here, to confirm:
+- Owner decisions (2026-12-03, in the session, after the first version):
+  - Condition 3 is "carries no missile, or no grid of the dead end can
+    shoot"; with a missile and a firing grid, walk there.
   - The dead-end Phase Door has no landing check and no never-seen gate.
     With one, the Rogue's Phase was refused: it knew no grid around it.
-  - "HP falling" is the HP lower than at the previous think in the same dead
-    end. A paralysed Borg loses HP between its thinks, so the melee starts
-    within one gaze cycle of the first blow taken.
-  - Condition 3 asks what attack results from where the Borg stands. A
-    firing grid more than two steps away is not looked for;
-    `borg_flow_kill_aim` already moves up to two squares to line up a shot.
+  - The last-resort melee starts as soon as the escapes run out, not after
+    the HP falls.
+- Junk potions `attack_throw_junk_potions` would throw do not count as a
+  missile.
 - `walk_away_step`'s cornered Phase site (#1147) keeps its landing check.
   Only the dead-end site drops it.
