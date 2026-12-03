@@ -54,16 +54,21 @@ ci/run.sh bash -c 'harness/suite.sh smoke harness/out/smoke && harness/diff --su
 ci/run.sh            # a shell in the container
 ```
 
-`ci/run.sh` mounts the checkout at `/work` and runs as the calling user.
-It uses CI's own image, `ghcr.io/diegoami/borg-reborn-rs-ci:<tag>` (the tag
-is `ci/image-tag.sh`, the hash of `ci/Dockerfile`), and builds it from
-`ci/Dockerfile` when it cannot pull it (`CI_IMAGE_BUILD=1` always builds).
-`build/`, `target/` and `harness/out/` are the checkout's: the container
-rebuilds what the host built and the reverse. For a clean reproduction, as
-CI starts from a clean checkout, use a fresh worktree:
+`ci/run.sh` mounts the checkout at its own path and runs as the calling
+user. It uses CI's own image, `ghcr.io/diegoami/borg-reborn-rs-ci:<tag>`
+(the tag is `ci/image-tag.sh`, the hash of `ci/Dockerfile`): the local one
+when there is one, pulled when ghcr.io has it, built from `ci/Dockerfile`
+otherwise. `CI_IMAGE_BUILD=1` always builds it, even over an existing one;
+`CI_IMAGE=<name>` runs another image (a local test build). `build/`,
+`target/` and `harness/out/` are the checkout's: the container rebuilds
+what the host built and the reverse. For a clean reproduction, as CI
+starts from a clean checkout, use a fresh worktree; `ci/run.sh` also
+mounts the repository's git directory, at its own path, so that git (and
+`harness/identity.sh`, which `harness/build.sh` calls) works in it:
 
 ```sh
 git worktree add .worktrees/ci HEAD
+.worktrees/ci/ci/run.sh harness/build.sh
 ```
 
 ## How CI uses it

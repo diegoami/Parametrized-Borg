@@ -39,12 +39,26 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # learns clang's own headers, without which the Windows layouts lack
 # stdbool.h; the MinGW-w64 headers), the harness and its checks (python3,
 # git, curl, xz, bc, gawk as on the runner image, ...).
+#
+# The snapshot is served over HTTPS only, and the base image has no CA
+# certificates: they come first, from the image's own archive (HTTP, the
+# packages checked by the archive's signatures) at the release pocket's
+# versions, which never change, so the step is the same on every build.
+# Certificate verification stays on; the snapshot step then installs its
+# own ca-certificates and openssl over them.
+ARG BOOTSTRAP_CA_CERTIFICATES=20240203
+ARG BOOTSTRAP_OPENSSL=3.0.13-0ubuntu3
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends \
+      "ca-certificates=${BOOTSTRAP_CA_CERTIFICATES}" "openssl=${BOOTSTRAP_OPENSSL}" \
+ && rm -rf /var/lib/apt/lists/*
 RUN apt-get update -qq --snapshot "${APT_SNAPSHOT}" \
  && apt-get install -y -qq --no-install-recommends --snapshot "${APT_SNAPSHOT}" \
+      ca-certificates openssl \
       "gcc-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "g++-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "cpp-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" libc6-dev binutils make cmake pkg-config \
       libx11-dev libssl-dev libncurses-dev \
       libclang-dev clang mingw-w64-x86-64-dev \
-      python3 git curl ca-certificates xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux bc gawk \
+      python3 git curl xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux bc gawk \
  && for t in gcc g++ cpp; do ln -sf "/usr/bin/$t-${GCC_MAJOR}" "/usr/local/bin/$t"; done \
  && ln -sf /usr/local/bin/gcc /usr/local/bin/cc \
  && ln -sf /usr/local/bin/g++ /usr/local/bin/c++ \

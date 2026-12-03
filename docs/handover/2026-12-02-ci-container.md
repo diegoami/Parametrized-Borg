@@ -71,3 +71,15 @@ the CI part; the release part is checked at the next release.
   owner makes the package public (otherwise it builds the image locally).
 - Windows packages build with MSYS2's own Rust, which ignores
   `rust-toolchain.toml`; macOS follows it through rustup.
+
+### Review fixes (PR #1717, review of bb2c4135)
+
+- The image did not build on GitHub: the snapshot is HTTPS only and the
+  base image has no CA certificates (my local check had injected a CA,
+  which hid it). `ca-certificates` and `openssl` now come first from the
+  image's own archive (HTTP, signature-checked) at the release pocket's
+  versions, which never change; verification stays on.
+- `ci/run.sh` mounts the checkout at its own path and, in a linked
+  worktree, the repository's git directory too (git, and so
+  `harness/identity.sh`, failed in one before); `CI_IMAGE_BUILD=1` now
+  rebuilds over an existing image; `CI_IMAGE` runs a local test image.
