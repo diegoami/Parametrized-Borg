@@ -154,6 +154,9 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
   the 20 that joined are kept. The estimate now plays that partial combine.
   The unit case and the native fixture take 21 pebbles; with 40 pebbles kept,
   a pile of 5 is still passed (no copy of it would be kept).
+- **Rerun after the take-flow fixes** (rustc 1.100.1): smoke 4/4 identical
+  to `smoke-borg-rs` on a build from `e6a7d9c4`; the 21 targeted native tests
+  and both engine test sets pass on `aa2965f3`.
 - **After merging `track-p` (#1725) and the review fixes** (rustc 1.100.1,
   built from `f4773682`): CI's cargo checks pass (1,343 borg-core tests), smoke
   4/4 identical to `smoke-borg-rs` (not re-recorded), and both engine test sets
