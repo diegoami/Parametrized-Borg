@@ -656,6 +656,16 @@ fn take_select(st: &mut BorgState, viewable: bool, nearness: i32, deferred: &mut
             continue;
         }
 
+        // borg-reborn-rs (#1728): nor, with no launcher, once the ammunition
+        // kept for one is at its cap (the dump would only drop the new pile).
+        if (take.tval == TV_SHOT as i32 || take.tval == TV_ARROW as i32 || take.tval == TV_BOLT as i32)
+            && st.borg.tr(BI_AMMO_TVAL) <= 0
+            && crate::borg_junk::unlaunched_ammo_cap() > 0
+            && crate::borg_junk::kept_unlaunched_copies(st) >= crate::borg_junk::unlaunched_ammo_cap()
+        {
+            continue;
+        }
+
         /* No need to chase certain things down after a certain amount.
          * Don't chase: Money Other spell books Wrong ammo
          */

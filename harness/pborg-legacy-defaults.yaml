@@ -131,6 +131,7 @@ borg_param_junk_exploration_first: 0
 borg_param_junk_harmful_ignore_off_shop: 0
 borg_param_junk_keep_restock_potions: 0
 borg_param_junk_keep_return_supplies: 0
+borg_param_junk_keep_unlaunched_ammo: 0
 borg_param_junk_release_covered_reserves: 0
 borg_param_junk_shed_group: 0
 borg_param_junk_shed_unvalued: 0
