@@ -1502,10 +1502,10 @@ fn step_take(st: &mut BorgState, ag: &BorgGrid, dir: i32, y2: i32, x2: i32) -> b
         /* Traps. Disarm it w/ fail check */
         let pval = i32::from(o.pval());
         let known = o.has_known();
-        let chest = crate::borg_chest::Chest { kidx: o.kind().kidx, pval };
-        // borg-reborn-rs (#1726): the engine's disarm chance, and a chest
-        // given up for the level (`borg_chest`).
-        let verdict = crate::borg_chest::verdict(st, x2, y2, chest, known);
+        let chest = crate::borg_chest::Chest { grid: loc { x: x2, y: y2 }, kidx: o.kind().kidx, pval };
+        // borg-reborn-rs (#1726): the engine's disarm chance for the chest
+        // its D selects, and a chest given up for the level (`borg_chest`).
+        let verdict = crate::borg_chest::verdict(st, chest);
         let disarm = match verdict {
             crate::borg_chest::Verdict::Inherited => {
                 pval > 1
@@ -1513,7 +1513,7 @@ fn step_take(st: &mut BorgState, ag: &BorgGrid, dir: i32, y2: i32, x2: i32) -> b
                     && st.borg.tr(BI_DEV) - pval >= st.core.cfg[BORG_CHEST_FAIL_TOLERANCE as usize]
             }
             crate::borg_chest::Verdict::Disarm => true,
-            crate::borg_chest::Verdict::Leave => false,
+            crate::borg_chest::Verdict::NoDisarm | crate::borg_chest::Verdict::Leave => false,
         };
         if disarm {
             note_at(st, "# Disarming a '", name, i32::from(take.y), i32::from(take.x));
@@ -1526,7 +1526,12 @@ fn step_take(st: &mut BorgState, ag: &BorgGrid, dir: i32, y2: i32, x2: i32) -> b
         }
 
         /* No trap, or unknown trap that passed above checks - Open it */
-        if verdict != crate::borg_chest::Verdict::Leave && (pval < 0 || !known) {
+        // borg-reborn-rs (#1726): confused, an open may be turned onto a
+        // trapped chest next to the Borg.
+        if verdict != crate::borg_chest::Verdict::Leave
+            && (pval < 0 || !known)
+            && !crate::borg_chest::confused_near_chest(st)
+        {
             note_at(st, "# Opening a '", name, i32::from(take.y), i32::from(take.x));
 
             /* Open it */
@@ -1669,6 +1674,11 @@ fn step_closed_door(st: &mut BorgState, dir: i32) -> bool {
     }
 
     /* Open */
+    // borg-reborn-rs (#1726): confused, an Alter or an open may be turned
+    // onto a trapped chest next to the Borg; the door waits.
+    if crate::borg_chest::confused_near_chest(st) {
+        return false;
+    }
     if st.borg.status.need_alter {
         borg_keypress(st, keycode_t::from(b'+'));
         st.borg.status.need_alter = false;
@@ -1806,6 +1816,10 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
         if st.borg.status.no_alter {
             borg_keypress(st, keycode_t::from(b';'));
             st.borg.status.no_alter = false;
+        } else if crate::borg_chest::confused_near_chest(st) {
+            // borg-reborn-rs (#1726): confused, an Alter may be turned onto a
+            // trapped chest; a walk into the monster attacks it as well.
+            borg_keypress(st, keycode_t::from(b';'));
         } else {
             crate::borg_update::note_alter_door_attack(st, loc { x, y }, ag.kill);
             borg_keypress(st, keycode_t::from(b'+'));
@@ -1992,7 +2006,8 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
     }
 
     /* Walk in that direction */
-    if st.borg.status.need_alter {
+    // borg-reborn-rs (#1726): confused, no Alter next to a trapped chest.
+    if st.borg.status.need_alter && !crate::borg_chest::confused_near_chest(st) {
         borg_keypress(st, keycode_t::from(b'+'));
         st.borg.status.need_alter = false;
     }

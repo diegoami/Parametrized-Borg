@@ -27,7 +27,11 @@
 //! the Borg's own `D` is given up for the level. A chest given up is worth
 //! nothing as a take (`borg_new_take`) and `step_take` neither opens nor
 //! disarms it; a floor-trap `D` that the engine would turn on it is not
-//! pressed. A chest is told apart by its kind and its traps (`Chest`).
+//! pressed. A chest is told apart by its grid, kind and traps (`Chest`).
+//! The chest judged is the one the engine's `D` selects on the grid; the
+//! skills are the engine's effective ones; a trap-safe player risks
+//! nothing; a refusal only for blindness, darkness or confusion is not a
+//! give-up; confused next to a refused chest, no Alter or open is sent.
 
 use crate::borg::BorgTime;
 use crate::borg_flow_take::GOAL_TAKE;
@@ -44,13 +48,14 @@ use crate::state::BorgState;
 /// (cmd-cave.c:844).
 const SET_OFF: &[u8] = b"You set off a trap!";
 
-/// A chest as the Borg tells chests apart on a level: its kind and its
-/// pval, the set of its traps. A chest a monster carries away and drops
-/// elsewhere is the same chest; another chest dropped where it lay is not,
-/// unless it is of the same kind with the same traps (review of 1c603d18,
-/// P3).
+/// A chest as the Borg tells chests apart on a level: its grid, its kind
+/// and its pval, the set of its traps (review of e26a9917, P3: one chest,
+/// not every chest alike). The engine copies an object a monster picks up
+/// (mon-move.c:1424-1449), so nothing follows a chest it carries off: that
+/// chest is judged afresh where it is dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Chest {
+    pub grid: loc,
     pub kidx: u32,
     pub pval: i32,
 }
@@ -61,19 +66,21 @@ pub struct ChestState {
     level: Option<BorgTime>,
     /// The chests given up on this level.
     given_up: Vec<Chest>,
-    /// The chest the engine's `D` of the Borg's last command acts on, and
-    /// its grid, until the next dungeon think (`expire`).
-    pending: Option<(Chest, loc)>,
+    /// The chest the engine's `D` of the Borg's last command acts on, until
+    /// the next dungeon think (`expire`).
+    pending: Option<Chest>,
 }
 
 /// What `step_take` does with a chest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
-    /// The inherited rule decides (the switches are off, or the chest is
-    /// not known to be trapped).
+    /// The inherited rule decides (`chest_disarm_engine_chance` is off).
     Inherited,
     /// Disarm it (`D`).
     Disarm,
+    /// No `D`: the engine's `D` has no known trapped chest here; the
+    /// inherited rule may still open a chest without known traps.
+    NoDisarm,
     /// Leave it: neither open nor disarm.
     Leave,
 }
@@ -104,16 +111,20 @@ pub(crate) fn disarm_chance(skill: i32, pval: i32, blind_or_dark: bool, confused
 }
 
 /// The chance, in hundredths of a percent, that one try at `diff` sets the
-/// trap off: both rolls of obj-chest.c:706-717 fail, (1 - diff/100)².
-pub(crate) fn fire_per_10000(diff: i32) -> i32 {
+/// trap off: both rolls of obj-chest.c:706-717 fail, (1 - diff/100)²; 0
+/// when the player is trap-safe (obj-chest.c:718-724, review of e26a9917).
+pub(crate) fn fire_per_10000(diff: i32, trapsafe: bool) -> i32 {
+    if trapsafe {
+        return 0;
+    }
     let miss = (100 - diff).clamp(0, 100);
     miss * miss
 }
 
-/// Whether a try at `diff` sets the trap off at most `max_percent` percent
-/// of the time.
-pub(crate) fn disarm_ok(diff: i32, max_percent: i32) -> bool {
-    fire_per_10000(diff) <= max_percent * 100
+/// Whether a try that sets the trap off `fire` hundredths of a percent of
+/// the time is within `max_percent`.
+pub(crate) fn fire_ok(fire: i32, max_percent: i32) -> bool {
+    fire <= max_percent * 100
 }
 
 impl ChestState {
@@ -129,12 +140,21 @@ impl ChestState {
         }
     }
 
-    /// The result of the last command: "You set off a trap!" under it
-    /// gives its chest up; `None` when no chest was resolved for it.
-    fn set_off(&mut self) -> Option<(Chest, loc)> {
-        let p = self.pending.take()?;
-        self.give_up(p.0);
-        Some(p)
+    /// The chests "You set off a trap!" gives up: the one the last command
+    /// was noted at (`note_disarm`), else every known trapped chest the
+    /// engine's commands could reach (`around`: the Borg's grid and its
+    /// neighbours), since a confused `D`, an Alter (`+`, or a walk into a
+    /// known door or trap, cmd-cave.c:1079-1083) may turn to any of them
+    /// (review of e26a9917, P2).
+    fn set_off(&mut self, around: &[Chest]) -> Vec<Chest> {
+        let hit = match self.pending.take() {
+            Some(c) => vec![c],
+            None => around.to_vec(),
+        };
+        for &c in &hit {
+            self.give_up(c);
+        }
+        hit
     }
 }
 
@@ -147,6 +167,25 @@ fn any_on() -> bool {
     param(Param::chest_disarm_engine_chance) != 0 || param(Param::chest_give_up_after_trap) != 0
 }
 
+/// The chest the engine's `D` at `(x, y)` acts on (`chest_check`).
+pub(crate) fn chest_at(x: i32, y: i32) -> Option<Chest> {
+    engine::known_trapped_chest(x, y).map(|(kidx, pval)| Chest { grid: loc { x, y }, kidx, pval })
+}
+
+/// The known trapped chests on the Borg's grid and its neighbours.
+fn chests_around(st: &BorgState) -> Vec<Chest> {
+    let c = st.borg.c;
+    let mut v = Vec::new();
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if let Some(ch) = chest_at(c.x + dx, c.y + dy) {
+                v.push(ch);
+            }
+        }
+    }
+    v
+}
+
 /// Whether `chest` was given up on this level.
 pub(crate) fn given_up(st: &mut BorgState, chest: Chest) -> bool {
     if !any_on() {
@@ -156,9 +195,10 @@ pub(crate) fn given_up(st: &mut BorgState, chest: Chest) -> bool {
     st.chest.given_up.contains(&chest)
 }
 
-/// The take at `(x, y)`, the given-up chest's grid, is worth nothing and a
-/// goal to take it ends.
-fn drop_take(st: &mut BorgState, x: i32, y: i32, why: &str) {
+/// The take on the given-up chest's grid is worth nothing and a goal to
+/// take it ends.
+fn drop_take(st: &mut BorgState, chest: Chest, why: &str) {
+    let (x, y) = (chest.grid.x, chest.grid.y);
     let t = usize::from(st.cave.grid(x, y).take);
     if t != 0 && st.takes.takes[t].kidx != 0 {
         st.takes.takes[t].value = -10;
@@ -169,91 +209,128 @@ fn drop_take(st: &mut BorgState, x: i32, y: i32, why: &str) {
     borg_note(st, &format!("# Chest: giving up the chest at ({y},{x}): {why}"));
 }
 
-/// The engine's chance and the trap-off probability for `chest` now: the
-/// effective disarm skills (`player->state.skills`, which follow the
-/// current level, stats, gear and hunger), blindness or the engine's own
-/// `no_light`, confusion or hallucination (review of 1c603d18, P2).
-fn chance_now(st: &BorgState, chest: Chest) -> (i32, i32) {
+/// The engine's chance for `chest` and the trap-off probability: the
+/// effective disarm skills (`player->state.skills`: the current level,
+/// stats, gear and hunger), trap safety, and with `now` the penalties of
+/// blindness or the engine's own `no_light`, confusion or hallucination.
+fn odds(st: &BorgState, chest: Chest, now: bool) -> (i32, i32) {
     let (physical, magic) = engine::chest_trap_kinds(chest.pval);
     let disp = engine::player_skill(SKILL_DISARM_PHYS);
     let dism = engine::player_skill(SKILL_DISARM_MAGIC);
     let skill = chest_skill(disp, dism, physical, magic);
     let b = &st.borg;
-    let dark = b.tr(BI_ISBLIND) != 0 || engine::no_light();
-    let confused = b.tr(BI_ISCONFUSED) != 0 || b.tr(BI_ISIMAGE) != 0;
+    let dark = now && (b.tr(BI_ISBLIND) != 0 || engine::no_light());
+    let confused = now && (b.tr(BI_ISCONFUSED) != 0 || b.tr(BI_ISIMAGE) != 0);
     let diff = disarm_chance(skill, chest.pval, dark, confused);
-    (diff, fire_per_10000(diff))
+    (diff, fire_per_10000(diff, engine::player_is_trapsafe()))
 }
 
-/// The verdict on `chest` at `(x, y)`, whose traps are known (`known`).
-pub(crate) fn verdict(st: &mut BorgState, x: i32, y: i32, chest: Chest, known: bool) -> Verdict {
+fn odds_text(diff: i32, fire: i32) -> String {
+    format!("disarm chance {diff}%, the trap goes off {}.{:02}% of tries", fire / 100, fire % 100)
+}
+
+/// Judge `chest` for a `D` now. Refused, it is given up for the level only
+/// when it would be refused without the passing penalties (blind, dark,
+/// confused, hallucinating): those wear off.
+fn judge(st: &mut BorgState, chest: Chest) -> bool {
+    let max = param(Param::chest_trap_fire_max_percent);
+    let (diff, fire) = odds(st, chest, true);
+    if fire_ok(fire, max) {
+        borg_note(st, &format!("# Chest: {} (at most {max}%)", odds_text(diff, fire)));
+        return true;
+    }
+    let (_, fire_whole) = odds(st, chest, false);
+    if fire_ok(fire_whole, max) {
+        let (x, y) = (chest.grid.x, chest.grid.y);
+        borg_note(st, &format!("# Chest: not now at ({y},{x}): {} (more than {max}%)", odds_text(diff, fire)));
+    } else {
+        st.chest.give_up(chest);
+        drop_take(st, chest, &format!("{} (more than {max}%)", odds_text(diff, fire)));
+    }
+    false
+}
+
+/// `step_take`'s verdict on the chest on top of the pile at `top.grid`.
+/// The engine's `D` acts on its own choice of chest there (`chest_at`,
+/// review of e26a9917, P2), which is the one judged.
+pub(crate) fn verdict(st: &mut BorgState, top: Chest) -> Verdict {
     if !any_on() {
         return Verdict::Inherited;
     }
-    if given_up(st, chest) {
+    let target = chest_at(top.grid.x, top.grid.y);
+    if given_up(st, top) || target.is_some_and(|c| given_up(st, c)) {
         return Verdict::Leave;
     }
-    if param(Param::chest_disarm_engine_chance) == 0 || chest.pval <= 1 || !known {
+    if param(Param::chest_disarm_engine_chance) == 0 {
         return Verdict::Inherited;
     }
-    let (diff, fire) = chance_now(st, chest);
-    let max = param(Param::chest_trap_fire_max_percent);
-    let odds = format!("disarm chance {diff}%, the trap goes off {}.{:02}% of tries", fire / 100, fire % 100);
-    if disarm_ok(diff, max) {
-        borg_note(st, &format!("# Chest: {odds} (at most {max}%)"));
-        return Verdict::Disarm;
+    match target {
+        Some(c) if judge(st, c) => Verdict::Disarm,
+        Some(_) => Verdict::Leave,
+        None => Verdict::NoDisarm,
     }
-    st.chest.give_up(chest);
-    drop_take(st, x, y, &format!("{odds} (more than {max}%)"));
-    Verdict::Leave
 }
 
 /// Whether a floor-trap `D` at `(x, y)` may go ahead: the engine's `D`
 /// acts on a known trapped chest of that grid first (cmd-cave.c:890-891),
-/// so the chest is judged as `step_take` judges it (review of 1c603d18,
-/// P2).
+/// so the chest is judged as `step_take` judges it.
 pub(crate) fn floor_disarm_ok(st: &mut BorgState, x: i32, y: i32) -> bool {
     if !any_on() {
         return true;
     }
-    match engine::known_trapped_chest(x, y) {
-        Some((kidx, pval)) => verdict(st, x, y, Chest { kidx, pval }, true) != Verdict::Leave,
-        None => true,
+    match chest_at(x, y) {
+        Some(c) if given_up(st, c) => false,
+        Some(c) if param(Param::chest_disarm_engine_chance) != 0 => judge(st, c),
+        _ => true,
     }
+}
+
+/// With `chest_disarm_engine_chance`, whether the Borg is confused next to
+/// (or on) a known trapped chest it would not disarm now: an Alter (`+`) or
+/// an open may then be turned onto it unjudged (cmd-cave.c:950-992,
+/// player_confuse_dir: three times in four). The callers use a plain step
+/// or wait instead (review of e26a9917, P2).
+pub(crate) fn confused_near_chest(st: &mut BorgState) -> bool {
+    if param(Param::chest_disarm_engine_chance) == 0 || st.borg.tr(BI_ISCONFUSED) == 0 {
+        return false;
+    }
+    let max = param(Param::chest_trap_fire_max_percent);
+    let near = chests_around(st);
+    let risky = near.iter().any(|&c| !fire_ok(odds(st, c, true).1, max));
+    if risky {
+        borg_note(st, "# Chest: confused next to a trapped chest, no Alter or open");
+    }
+    risky
 }
 
 /// Note the Borg's own `D` at `(x, y)`, from any rule: the chest the
 /// engine will act on there, if any, is the one "You set off a trap!"
-/// then names. Confused, the engine may turn the command to another grid
-/// (`player_confuse_dir`, cmd-cave.c:902-908), so nothing is noted.
+/// then names. Confused, the engine may turn the command, so nothing is
+/// noted and the message falls back on every chest around (`set_off`).
 pub(crate) fn note_disarm(st: &mut BorgState, x: i32, y: i32) {
     if param(Param::chest_give_up_after_trap) == 0 {
         return;
     }
     sync_level(st);
-    st.chest.pending = if st.borg.tr(BI_ISCONFUSED) != 0 {
-        None
-    } else {
-        engine::known_trapped_chest(x, y).map(|(kidx, pval)| (Chest { kidx, pval }, loc { x, y }))
-    };
+    st.chest.pending = if st.borg.tr(BI_ISCONFUSED) != 0 { None } else { chest_at(x, y) };
 }
 
 /// The command noted by `note_disarm` is over: its messages were read
-/// before this think (review of 1c603d18, P2). Called first in each
-/// dungeon think.
+/// before this think. Called first in each dungeon think.
 pub(crate) fn expire(st: &mut BorgState) {
     st.chest.pending = None;
 }
 
-/// A message: "You set off a trap!" under the Borg's own `D` gives that
-/// chest up (`chest_give_up_after_trap`).
+/// A message: "You set off a trap!" gives up the chest it came from
+/// (`chest_give_up_after_trap`), whichever command reached it.
 pub(crate) fn note_message(st: &mut BorgState, msg: &[u8]) {
     if param(Param::chest_give_up_after_trap) == 0 || msg != SET_OFF {
         return;
     }
     sync_level(st);
-    if let Some((_, g)) = st.chest.set_off() {
-        drop_take(st, g.x, g.y, "its trap went off");
+    let around = chests_around(st);
+    for c in st.chest.set_off(&around) {
+        drop_take(st, c, "its trap went off");
     }
 }
 
@@ -285,11 +362,18 @@ mod tests {
 
     #[test]
     fn a_try_sets_the_trap_off_when_both_rolls_fail() {
-        assert_eq!(fire_per_10000(2), 9604);
-        assert_eq!(fire_per_10000(20), 6400);
-        assert_eq!(fire_per_10000(50), 2500);
-        assert_eq!(fire_per_10000(100), 0);
-        assert_eq!(fire_per_10000(150), 0);
+        assert_eq!(fire_per_10000(2, false), 9604);
+        assert_eq!(fire_per_10000(20, false), 6400);
+        assert_eq!(fire_per_10000(50, false), 2500);
+        assert_eq!(fire_per_10000(100, false), 0);
+        assert_eq!(fire_per_10000(150, false), 0);
+    }
+
+    #[test]
+    fn a_trap_safe_player_risks_nothing() {
+        // obj-chest.c:718-724: trap-safe, a failed try sets nothing off.
+        assert_eq!(fire_per_10000(2, true), 0);
+        assert!(fire_ok(fire_per_10000(2, true), 0));
     }
 
     #[test]
@@ -300,55 +384,60 @@ mod tests {
         // 30 + 10*3/10 - 8 = 25 before INT, less the pval, 17 >= 7.
         let diff = disarm_chance(chest_skill(23, 23, true, false), 8, false, false);
         assert_eq!(diff, 15);
-        assert!(!disarm_ok(diff, 25));
+        assert!(!fire_ok(fire_per_10000(diff, false), 25));
         // At the shipped 25% the chance must be at least 50.
-        assert!(disarm_ok(50, 25));
-        assert!(!disarm_ok(49, 25));
+        assert!(fire_ok(fire_per_10000(50, false), 25));
+        assert!(!fire_ok(fire_per_10000(49, false), 25));
         // 100 allows every try; 0 only a certain disarm.
-        assert!(disarm_ok(2, 100));
-        assert!(!disarm_ok(99, 0));
-        assert!(disarm_ok(100, 0));
+        assert!(fire_ok(fire_per_10000(2, false), 100));
+        assert!(!fire_ok(fire_per_10000(99, false), 0));
+        assert!(fire_ok(fire_per_10000(100, false), 0));
+    }
+
+    fn chest(x: i32, y: i32, pval: i32) -> Chest {
+        Chest { grid: loc { x, y }, kidx: 7, pval }
     }
 
     #[test]
     fn a_trap_set_off_gives_up_the_chest_of_that_command_only() {
-        let needle = Chest { kidx: 7, pval: 8 };
+        let needle = chest(82, 29, 8);
+        let twin = chest(84, 29, 8);
         let mut c = ChestState::default();
         c.sync(100);
-        // No D resolved to a chest (a floor trap, or confused): nothing.
-        assert_eq!(c.set_off(), None);
-        assert!(c.given_up.is_empty());
-        // The D at the chest: its trap went off.
-        c.pending = Some((needle, loc { x: 82, y: 29 }));
-        assert_eq!(c.set_off(), Some((needle, loc { x: 82, y: 29 })));
+        // The D at the chest: its trap went off; a twin next to it is not
+        // given up (review of e26a9917, P3).
+        c.pending = Some(needle);
+        assert_eq!(c.set_off(&[needle, twin]), vec![needle]);
         assert_eq!(c.given_up, vec![needle]);
-        // Consumed: a second message names no chest.
-        assert_eq!(c.set_off(), None);
-        // A D that disarmed or harmlessly failed leaves nothing behind once
-        // the next think expires it (`expire`).
-        c.pending = Some((Chest { kidx: 7, pval: 2 }, loc { x: 1, y: 1 }));
-        c.pending = None;
-        assert_eq!(c.set_off(), None);
-        assert_eq!(c.given_up, vec![needle]);
+        assert!(!c.given_up.contains(&twin));
+        // Consumed: with no command noted (confused D, Alter), every
+        // chest around is a candidate.
+        assert_eq!(c.set_off(&[twin]), vec![twin]);
+        assert_eq!(c.given_up, vec![needle, twin]);
+        // Nothing around and nothing noted: nothing.
+        assert_eq!(c.set_off(&[]), vec![]);
     }
 
     #[test]
-    fn a_chest_is_its_kind_and_traps_and_a_new_level_forgets_it() {
-        let needle = Chest { kidx: 7, pval: 8 };
+    fn a_chest_is_its_grid_kind_and_traps_and_a_new_level_forgets_it() {
+        let needle = chest(82, 29, 8);
         let mut c = ChestState::default();
         c.sync(100);
         c.give_up(needle);
         c.give_up(needle);
         assert_eq!(c.given_up.len(), 1);
-        // Carried away and dropped elsewhere: still given up, wherever it lies.
-        assert!(c.given_up.contains(&Chest { kidx: 7, pval: 8 }));
+        // Two identical chests: only the one given up.
+        assert!(!c.given_up.contains(&chest(84, 29, 8)));
+        // The same chest carried off and dropped elsewhere is judged
+        // afresh (the engine copies it, mon-move.c:1424-1449).
+        assert!(!c.given_up.contains(&chest(10, 10, 8)));
         // Another chest where it lay: other traps, or another kind.
-        assert!(!c.given_up.contains(&Chest { kidx: 7, pval: 2 }));
-        assert!(!c.given_up.contains(&Chest { kidx: 9, pval: 8 }));
+        assert!(!c.given_up.contains(&chest(82, 29, 2)));
+        assert!(!c.given_up.contains(&Chest { kidx: 9, ..needle }));
         // The same level keeps it; a new one starts afresh.
         c.sync(100);
         assert_eq!(c.given_up.len(), 1);
-        c.pending = Some((needle, loc { x: 1, y: 1 }));
+        c.pending = Some(needle);
         c.sync(250);
         assert!(c.given_up.is_empty());
         assert_eq!(c.pending, None);

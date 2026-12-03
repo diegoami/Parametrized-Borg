@@ -3827,25 +3827,29 @@ pub fn player_skill(s: u32) -> i32 {
     player_ref().state.skills[s as usize]
 }
 
-/// borg-reborn-rs (#1726, review of 1c603d18): the chest the engine's `D`
-/// at `(x, y)` would disarm, `chest_check(player, grid, CHEST_TRAPPED)`
-/// (obj-chest.c:425-448): the first object of the pile, not ignored, that
-/// is a trapped chest (`pval > 1`) whose traps the player knows
-/// (`known->pval`); its `(kidx, pval)`. The ignore test is
-/// `top_floor_object`'s.
+/// borg-reborn-rs (#1726, reviews of 1c603d18 and e26a9917): the chest the
+/// engine's `D` (and Alter) at `(x, y)` acts on,
+/// `chest_check(player, grid, CHEST_TRAPPED)` (obj-chest.c:425-448): the
+/// first object of the pile that `ignore_item_ok` keeps and that is a
+/// trapped chest (`pval > 1`) whose traps the player knows
+/// (`known->pval`); its `(kidx, pval)`.
 pub fn known_trapped_chest(x: i32, y: i32) -> Option<(u32, i32)> {
     use crate::headers::list_tvals_h::TV_CHEST;
-    use crate::headers::object_h::OBJ_NOTICE_IGNORE;
-    // SAFETY: as `top_floor_object`: `cave` is the current level;
+    extern "C" {
+        fn ignore_item_ok(
+            p: *const crate::headers::player_h::player,
+            obj: *const crate::headers::object_h::object,
+        ) -> bool;
+    }
+    // SAFETY: `cave` is the current level and `player` is set up;
     // square_object checks the bounds; each object of the pile is live and
-    // has a kind; `next` and `known` are NULL or live objects.
+    // has a kind; `next` and `known` are NULL or live objects;
+    // ignore_item_ok only reads them.
     unsafe {
         let mut o = headers::cave_h::square_object(headers::cave_h::cave, loc { x, y });
         while !o.is_null() {
             let k = (*o).known;
-            let ignored = (!k.is_null() && i32::from((*k).notice) & OBJ_NOTICE_IGNORE as i32 != 0)
-                || (*(*o).kind).ignore != 0;
-            if !ignored
+            if !ignore_item_ok(crate::headers::player_h::player, o)
                 && u32::from((*o).tval) == TV_CHEST
                 && (*o).pval > 1
                 && !k.is_null()
@@ -3857,6 +3861,18 @@ pub fn known_trapped_chest(x: i32, y: i32) -> Option<(u32, i32)> {
         }
     }
     None
+}
+
+/// borg-reborn-rs (#1726, review of e26a9917): `player_is_trapsafe(player)`
+/// (player-util.c:1073-1078): a chest's trap does not go off
+/// (obj-chest.c:718-724).
+pub fn player_is_trapsafe() -> bool {
+    extern "C" {
+        #[link_name = "player_is_trapsafe"]
+        fn c_player_is_trapsafe(p: *const crate::headers::player_h::player) -> bool;
+    }
+    // SAFETY: `player` is set up; the callee only reads it.
+    unsafe { c_player_is_trapsafe(crate::headers::player_h::player) }
 }
 
 /// `borg_get_top_object(cave, loc(x, y))` (borg-flow-take.c): the first
