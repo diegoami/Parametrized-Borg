@@ -1113,14 +1113,16 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
         }
 
         /* Cannot find any stairs */
-        if st.borg.goal.rising
-            && !healing
-            && bored
-            && borg_timer(st, st.borg.time.level) >= 1000
-            && borg_recall(st)
-        {
-            borg_note(st, "# Recalling to town (no stairs)");
-            return true;
+        if st.borg.goal.rising && !healing && bored && borg_timer(st, st.borg.time.level) >= 1000 {
+            // borg-reborn-rs (#1725): a staircase underfoot or a clean walk
+            // to one before the Recall (`recall_stairs_first`).
+            if crate::borg_flow_stairs::recall_stairs_first(st) {
+                return true;
+            }
+            if borg_recall(st) {
+                borg_note(st, "# Recalling to town (no stairs)");
+                return true;
+            }
         }
 
         /* No up stairs found. do down then back up */
