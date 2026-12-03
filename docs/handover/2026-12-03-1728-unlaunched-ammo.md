@@ -39,6 +39,9 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
   decreasing tval, then increasing sval). Unknown enchantment counts as none.
   So a pile that comes first may displace kept arrows (the dump then takes
   them), and a pile that does not fit beside the kept throwables is passed.
+  Past one quiver stack (40, `object_mergeable`), the pile fills the matching
+  stack and the rest starts a stack of its own (`object_absorb_partial`). The
+  walk is worth it when any copy of the pile lands in a kept stack.
 - **Thrown** (`attack_throw_unlaunched_ammo`, shipped 1; owner, 2026-12-03:
   "add it to the possible attacks"). Each kept quiver stack is a throw
   candidate of `borg_attack_aux_object`, beside the surplus weapons and the
@@ -145,6 +148,12 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
   case and the native fixture cover the reviewer's example: with 20 arrows and
   20 pebbles, 25 Iron Shots are passed and 15 are taken. This rule also
   applies below the cap: a pile too big to keep is no longer walked to.
+- **Third Codex re-review, at `bb08b351`, one finding (P3), fixed:** the
+  estimate treated 20 kept pebbles plus a pile of 21 as one stack of 41 and
+  passed the pile. The engine fills the stack to 40 and leaves 1 apart, so
+  the 20 that joined are kept. The estimate now plays that partial combine.
+  The unit case and the native fixture take 21 pebbles; with 40 pebbles kept,
+  a pile of 5 is still passed (no copy of it would be kept).
 - **After merging `track-p` (#1725) and the review fixes** (rustc 1.100.1,
   built from `f4773682`): CI's cargo checks pass (1,343 borg-core tests), smoke
   4/4 identical to `smoke-borg-rs` (not re-recorded), and both engine test sets
