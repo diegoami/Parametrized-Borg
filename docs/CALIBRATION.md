@@ -1221,8 +1221,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:2292` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2301` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2741` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2741` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2753` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2753` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1614` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2303` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2305` |
@@ -1545,16 +1545,16 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2748` |
-| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2749` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2750` |
-| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2751` |
-| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2752` |
-| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2753` |
-| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2754` |
-| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2755` |
-| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2756` |
-| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2757` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2760` |
+| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2761` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2762` |
+| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2763` |
+| `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2764` |
+| `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2765` |
+| `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2766` |
+| `flow_leash_take_near_max_level` | 10 | level | 0–51 | `borg_flow.rs:2767` |
+| `flow_leash_take_nearness` | 5 | steps | 0–250 | `borg_flow.rs:2768` |
+| `flow_leash_take_max_level` | 20 | level | 0–51 | `borg_flow.rs:2769` |
 
 ## Immobile monsters and blocked stairs (#736)
 
@@ -2119,7 +2119,7 @@ one flask and Grip fled.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3416` |
+| `attack_throw_surplus_max_value` | 100 | gold | 0–100000 | `borg_fight_attack.rs:3418` |
 
 - **`attack_throw_as_melee`** (flag, 0 = C; **shipped 1**, owner 2026-11-20). With 1, `borg_attack_aux_object`
   rates a throw on melee's footing:
@@ -7008,7 +7008,7 @@ decision with a constructed kit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1262` |
+| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1310` |
 
 ## The Borg's own light radius (#877)
 
@@ -8734,12 +8734,12 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2777` |
-| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2778` |
-| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2779` |
-| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2780` |
-| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2781` |
-| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2782` |
+| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2789` |
+| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2790` |
+| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2791` |
+| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2792` |
+| `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2793` |
+| `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2794` |
 
 ## Deal with poison (#1140)
 
@@ -9013,19 +9013,20 @@ the ten below).
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
 | `explore_bfs_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1258` |
-| `explore_c_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1535` |
-| `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1318` |
-| `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1396` |
-| `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1397` |
-| `explore_mix_sight` | 5 | grids | 0–250 | `borg_flow_dark.rs:1474` |
-| `explore_mix_speed_ratio` | 2 | ratio | 2–10 | `borg_flow_dark.rs:1476` |
-| `explore_mix_contact_damage` | 5 | hp per turn | 1–1000 | `borg_flow_dark.rs:1469` |
-| `explore_mix_max_radius` | 30 | steps | 1–250 | `borg_flow_dark.rs:1398` |
-| `explore_mix_max_clevel` | 50 | level | 1–50 | `borg_flow_dark.rs:1322` |
-| `explore_mix_depth_adjusted_level` | 0 | flag | 0–1 | `borg_flow_dark.rs:1329` |
-| `explore_mix_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1396` |
-| `explore_mix_step_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1397` |
-| `explore_mix_max_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1398` |
+| `explore_c_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1581` |
+| `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1363` |
+| `explore_mixed_not_in_stair_scum` | 0 | flag | 0–1 | `borg_flow_dark.rs:1328` |
+| `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1441` |
+| `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1442` |
+| `explore_mix_sight` | 5 | grids | 0–250 | `borg_flow_dark.rs:1519` |
+| `explore_mix_speed_ratio` | 2 | ratio | 2–10 | `borg_flow_dark.rs:1521` |
+| `explore_mix_contact_damage` | 5 | hp per turn | 1–1000 | `borg_flow_dark.rs:1523` |
+| `explore_mix_max_radius` | 30 | steps | 1–250 | `borg_flow_dark.rs:1443` |
+| `explore_mix_max_clevel` | 50 | level | 1–50 | `borg_flow_dark.rs:1367` |
+| `explore_mix_depth_adjusted_level` | 0 | flag | 0–1 | `borg_flow_dark.rs:1374` |
+| `explore_mix_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1441` |
+| `explore_mix_step_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1442` |
+| `explore_mix_max_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1443` |
 
 ## An overweight Mage's torches, cursed spares and stat curse (#1151)
 
@@ -9163,7 +9164,7 @@ Checked on the build where the loop reproduces (`433457a4`, with
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2125` |
+| `flow_brave_walk_commit` | 0 | flag | 0–1 | `borg_flow.rs:2130` |
 
 ## A general movement-loop detector (#1153)
 
@@ -9867,7 +9868,7 @@ hypothesis.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `stairs_descent_gates_without_upstair` | 0 | flag | 0–1 | `borg_flow_stairs.rs:1277` |
+| `stairs_descent_gates_without_upstair` | 0 | flag | 0–1 | `borg_flow_stairs.rs:1303` |
 ## Caution's standing descent and the stale stair flag (#1178)
 
 From the #1173 investigation. `stair_more` is set **before** the descent
@@ -11173,7 +11174,7 @@ below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
 |---|---|---|---|---|---|
 | `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:325` |
 | `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1123` |
-| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2731` |
+| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2743` |
 
 [Handover #1667](handover/2026-12-01-1667-loot-room.md)
 
@@ -11812,8 +11813,8 @@ measured (RULES 14); 0 is the earlier play
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1068` |
-| `recall_stairs_first_max_steps` | 30 | 30 | steps | 1–249 | `borg_flow_stairs.rs:1092` |
+| `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1101` |
+| `recall_stairs_first_max_steps` | 30 | 30 | steps | 1–249 | `borg_flow_stairs.rs:1128` |
 
 ## Keep ammunition before a launcher is found; drop it first when space is needed (#1728)
 

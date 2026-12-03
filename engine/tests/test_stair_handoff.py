@@ -372,7 +372,7 @@ class LeaveLevelUpstairsTest(unittest.TestCase):
     before the exhausted branch could allow the fallback to up stairs.
     """
 
-    def run_case(self, case):
+    def run_case(self, case, extra=()):
         with tempfile.TemporaryDirectory(prefix="leave-level-upstairs-") as directory:
             paths = {kind: Path(directory) / kind for kind in ("user", "save", "archive", "panic", "scores")}
             for path in paths.values():
@@ -403,7 +403,7 @@ class LeaveLevelUpstairsTest(unittest.TestCase):
                 # a birth-level character passes the clevel gate only with the margin
                 ("prepared_clevel_depth_margin", 7),
             ]
-            for key, value in pinned:
+            for key, value in [*pinned, *extra]:
                 name = f"borg_param_{key}"
                 config, changed = re.subn(fr"^{name}: .*$", f"{name}: {value}", config, flags=re.M)
                 if changed == 0:
@@ -430,6 +430,13 @@ class LeaveLevelUpstairsTest(unittest.TestCase):
 
     def test_exhausted_dive_falls_back_to_a_reachable_up_stair(self):
         self.run_case("leave-level-upstairs")
+
+    def test_without_the_up_stair_underfoot_take(self):
+        """#1732 (review of #1735): at stairs_take_up_underfoot 0 the
+        fallback on an up staircase queues no `<` in that think. #1725's
+        recall_stairs_first is 0 too: at 1 it takes the same staircase
+        instead of the twitch Recall, at the end of the stuck think."""
+        self.run_case("leave-level-upstairs", [("stairs_take_up_underfoot", 0), ("recall_stairs_first", 0)])
 
 
 @unittest.skipUnless(TEST_GAME.is_file(), "test-stair-handoff build required")

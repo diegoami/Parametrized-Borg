@@ -44,6 +44,9 @@ class UnknownConsumablesTest(unittest.TestCase):
                 BORG_PARAM_TOWN_STAPLE_PHASE__WARRIOR="10",
                 BORG_PARAM_ITEM_USE_IDLE="0",
                 BORG_PARAM_EXPLORE_MIX_DEPTH_ADJUSTED_LEVEL="0",
+                # #1732: the replay was recorded with mixed exploration
+                # running beside stair scum.
+                BORG_PARAM_EXPLORE_MIXED_NOT_IN_STAIR_SCUM="0",
                 BORG_PARAM_PREPARED_DL2_MIN_HP="30",
                 BORG_PARAM_PREPARED_DL2_MIN_CLEVEL__WARRIOR="0",
                 BORG_PARAM_PREPARED_DL34_MIN_HP__WARRIOR="50",

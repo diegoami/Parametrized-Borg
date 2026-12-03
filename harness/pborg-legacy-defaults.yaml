@@ -105,6 +105,7 @@ borg_param_explore_mix_radius_dp: 0
 borg_param_explore_mix_step: 2
 borg_param_explore_mix_step_dp: 0
 borg_param_explore_mixed: 0
+borg_param_explore_mixed_not_in_stair_scum: 0
 borg_param_explore_stair_exit_stranded: 0
 borg_param_explore_stepable_goals: 0
 borg_param_fast_fragile_count_dot: 0
@@ -300,6 +301,7 @@ borg_param_stair_scum_max_hp: 25
 borg_param_stair_scum_slack_steps: 0
 borg_param_stairs_bounce_without_upstair: 0
 borg_param_stairs_descent_gates_without_upstair: 0
+borg_param_stairs_take_up_underfoot: 0
 borg_param_swap_digger_tunnel: 0
 borg_param_town_arrival_no_buyback: 0
 borg_param_town_arrival_planned_disposals: 0
