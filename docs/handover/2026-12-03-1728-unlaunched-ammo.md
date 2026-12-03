@@ -134,8 +134,11 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
     arrows go first. The town's allocation trim reads the same function;
   - take flow: the native fixture checks that 40 kept arrows do not stop a
     walk to pebbles, and that 40 kept pebbles stop both kinds.
-- **After merging `track-p` (#1725):** the full checks again, smoke, and both
-  engine test sets; see the PR for the results.
+- **After merging `track-p` (#1725) and the review fixes** (rustc 1.100.1,
+  built from `f4773682`): CI's cargo checks pass (1,343 borg-core tests), smoke
+  4/4 identical to `smoke-borg-rs` (not re-recorded), and both engine test sets
+  pass (`.github/scripts/test-engine.sh`, 9; `--fixtures`, 11). The
+  `test-cursed-spares` and `test-junk-consumables` suites pass (21).
 - **Not checked:** the town hooks (the arrival unload and the allocation trim)
   have no native case; they reuse `drop_surplus` and the existing
   `DROP_SURPLUS` action.
