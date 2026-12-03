@@ -35,6 +35,23 @@ The config is `key = value` lines (`#` starts a comment):
                             `favour`; not together with the breeder_*
                             settings
 
+  trap_favour = a, b         traps (#1711: "a world where teleport traps are
+                            more frequent"), named exactly by trap.txt's
+                            description (`name:strange rune:teleport rune`
+                            is "teleport rune"; case does not matter):
+                            every other trap the level generator may place
+                            (`appear:` rarity above 0) gets its rarity times
+                            trap_favour_weight (`trap.c` `pick_trap`: weight
+                            100 / rarity, integer division), so the named
+                            traps are about that much likelier against the
+                            rest (weight 8: 100 -> 12 and 50 -> 6, 8.3
+                            times; review of #1715); the number of traps
+                            on a level and their depths are unchanged; a
+                            name that matches no generated trap is refused
+  trap_favour_weight = N    the weight for `trap_favour`, at least 2; each
+                            needs the other. Independent of the monster
+                            settings
+
 A rarity above 100 would never be generated (100 / rarity is 0), so a
 weight that pushes one past it is refused.
 """
@@ -46,7 +63,7 @@ import sys
 from pathlib import Path
 
 KEYS = {'breeder_weight', 'breeder_depth_shift', 'breeders_only', 'breeders_except', 'repro_max',
-        'favour', 'favour_weight'}
+        'favour', 'favour_weight', 'trap_favour', 'trap_favour_weight'}
 DIRS = ('gamedata', 'customize', 'help', 'screens')
 
 
@@ -159,6 +176,51 @@ def transform_monsters(text, cfg, max_depth):
     return ''.join(out), favoured, others
 
 
+def trap_name(head):
+    """trap.txt's `name:SHORT:DESCRIPTION` line: the description, lower case."""
+    return head[5:].strip().split(':')[-1].strip().lower()
+
+
+def wants_traps(cfg):
+    return 'trap_favour' in cfg or 'trap_favour_weight' in cfg
+
+
+def transform_traps(text, cfg):
+    """trap.txt with `trap_favour` applied, the favoured traps and the count
+    of other generated traps that were made rarer."""
+    named = names(cfg.get('trap_favour', ''))
+    if not named:
+        raise SystemExit('make-world: trap_favour names no trap')
+    if 'trap_favour_weight' not in cfg:
+        raise SystemExit('make-world: trap_favour needs trap_favour_weight (at least 2)')
+    weight = number(cfg, 'trap_favour_weight', 2, 2)
+    favoured, others, out = [], 0, []
+    for rec in records(text):
+        head = rec[0]
+        if not head.startswith('name:'):
+            out.extend(rec)
+            continue
+        name = trap_name(head)
+        new = []
+        for line in rec:
+            if line.startswith('appear:'):
+                rarity, rest = line[7:].split(':', 1)
+                r = int(rarity)
+                if r > 0 and name in named:
+                    favoured.append(name)
+                elif r > 0:
+                    if r * weight > 100:
+                        raise SystemExit(f'make-world: trap {name}: rarity {r} x {weight} > 100 would never be generated')
+                    line = f'appear:{r * weight}:{rest}'
+                    others += 1
+            new.append(line)
+        out.extend(new)
+    missing = [n for n in named if n not in favoured]
+    if missing:
+        raise SystemExit(f'make-world: trap_favour names no generated trap: {", ".join(missing)}')
+    return ''.join(out), favoured, others
+
+
 def transform_constants(text, cfg):
     if 'repro_max' not in cfg:
         return text
@@ -212,6 +274,10 @@ def main(argv=None):
     (gd / 'constants.txt').write_text(transform_constants(constants, cfg))
     kind = 'races' if 'favour' in cfg else 'breeders'
     print(f'world: {len(favoured)} {kind} favoured ({", ".join(favoured)}); {others} other races', file=sys.stderr)
+    if wants_traps(cfg):
+        traps, tfav, tothers = transform_traps((gd / 'trap.txt').read_text(), cfg)
+        (gd / 'trap.txt').write_text(traps)
+        print(f'world: {len(tfav)} traps favoured ({", ".join(tfav)}); {tothers} other traps', file=sys.stderr)
     print(gamedata_sha256(gd))
 
 
