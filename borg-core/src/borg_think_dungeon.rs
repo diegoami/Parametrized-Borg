@@ -977,6 +977,13 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1725, review of #1731): on the staircase a walk taken
+    // instead of a stuck Recall went to, take it before caution's own stair
+    // takes (a down one as a #1705 bounce).
+    if crate::borg_flow_stairs::recall_walk_arrived(st) {
+        return choice!("recall_stairs_arrival");
+    }
+
     /* Keep borg on a suitable level */
     if st.stairs.less.num != 0 && st.borg.tr(BI_CLEVEL) < 10 && !st.borg.goal.less && {
         let d = st.borg.tr(BI_CDEPTH);

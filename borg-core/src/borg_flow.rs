@@ -2293,6 +2293,13 @@ fn borg_flow_old_step(st: &mut BorgState, why: i32) -> bool {
         return false;
     }
 
+    // borg-reborn-rs (#1725, review of #1731): the walk taken instead of a
+    // stuck Recall checks each step clean again.
+    if next.is_some_and(|n| !borg_flow_stairs::recall_walk_step_clean(st, why, n)) {
+        st.borg.goal.type_0 = 0;
+        return false;
+    }
+
     /* Try it */
     if let Some(loc { x, y }) = next {
         let steps = i32::from(st.flow.data_flow[st.borg.c.y as usize][st.borg.c.x as usize]);

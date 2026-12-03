@@ -1254,7 +1254,10 @@ class RecallStairsFirstTest(unittest.TestCase):
     underfoot, takes a down one as a #1705 bounce, walks a hungry Borg on a
     down staircase to an up staircase 30 steps away (continued by the next
     think), and leaves the Recall to the caller for a staircase 31 steps
-    away or one reached only beside a known monster.
+    away or one reached only beside a known monster. After the review of
+    #1731: a walk stops when a monster comes onto or beside its next step,
+    and a walk to a down staircase ends, in the full dungeon think, in `>` as
+    a bounce (even with a stale `stair_more`) and the return `<`.
     """
 
     def test_shipped_settings(self):
@@ -1271,7 +1274,7 @@ class RecallStairsFirstTest(unittest.TestCase):
             env.update(BORG_CORE="borg-rs", BORG_CORE_TRACE="off", BORG_TEST_STAIR_HANDOFF="recall-stairs-first")
             result = subprocess.run(
                 [str(TEST_GAME), "-mborgh", "-n", *(f"-d{kind}={path}" for kind, path in paths.items()),
-                 "--", "-seed", "101", "-race", "0", "-class", "0", "-menu-letters", "-start-depth", "1", "-keys", "250"],
+                 "--", "-seed", "101", "-race", "0", "-class", "0", "-menu-letters", "-start-depth", "2", "-keys", "250"],
                 cwd=TEST_GAME.parent, env=env, capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

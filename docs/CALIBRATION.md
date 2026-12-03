@@ -1221,8 +1221,8 @@ moved to borg-zoo, so the arms below are a request, not a recommendation.
 |---|---|---|---|---|
 | `town_phase_reserve` | 0 (off) | count | 0–10 | `borg_town_capability.rs:2292` |
 | `town_phase_reserve_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2301` |
-| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2700` |
-| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2700` |
+| `flow_take_phase_short_below` | 0 (off) | count | 0–20 | `borg_flow.rs:2707` |
+| `flow_take_phase_first` | 0 (off) | flag | 0–1 | `borg_flow.rs:2707` |
 | `town_unseen_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:1614` |
 | `town_food_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2303` |
 | `town_light_percent` | 100 | percent | 0–10000 | `borg_town_capability.rs:2305` |
@@ -1545,10 +1545,10 @@ by level) is dropped; the zoo found it neutral (borg-zoo#475).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2707` |
-| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2708` |
-| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2709` |
-| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2710` |
+| `flow_leash_per_level` | 3 | steps per level | 0–100 | `borg_flow.rs:2714` |
+| `flow_leash_base` | 9 | steps | 0–250 | `borg_flow.rs:2715` |
+| `flow_leash_unbounded` | 250 | steps | 0–250 | `borg_flow.rs:2716` |
+| `flow_leash_pickup_max_level` | 20 | level | 0–51 | `borg_flow.rs:2717` |
 | `flow_leash_depth_margin` | 5 | levels | 0–127 | `borg_flow.rs:2711` |
 | `flow_leash_twitch_after` | 21 | twitches | 0–1000 | `borg_flow.rs:2712` |
 | `flow_leash_stairs_max_level` | 20 | level | 0–51 | `borg_flow.rs:2713` |
@@ -8634,10 +8634,10 @@ local, a lead only, RULES 14; keys.log sha256 prefixes):
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2736` |
-| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2737` |
-| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2738` |
-| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2739` |
+| `flow_leash_any_stair` | 0 | flag | 0–1 | `borg_flow.rs:2743` |
+| `flow_leash_unknown_stair_steps` | 0 | steps | 0–250 | `borg_flow.rs:2744` |
+| `flow_leash_teleported_recall` | 0 | flag | 0–1 | `borg_flow.rs:2745` |
+| `flow_leash_recall_max_level` | 5 | level | 0–51 | `borg_flow.rs:2746` |
 | `flow_leash_recall_steps` | 30 | steps | 0–250 | `borg_flow.rs:2740` |
 | `flow_leash_recall_min_jump` | 12 | grids | 2–250 | `borg_flow.rs:2741` |
 
@@ -9767,7 +9767,7 @@ hypothesis.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `stairs_descent_gates_without_upstair` | 0 | flag | 0–1 | `borg_flow_stairs.rs:1182` |
+| `stairs_descent_gates_without_upstair` | 0 | flag | 0–1 | `borg_flow_stairs.rs:1271` |
 ## Caution's standing descent and the stale stair flag (#1178)
 
 From the #1173 investigation. `stair_more` is set **before** the descent
@@ -11073,7 +11073,7 @@ below 4. Shipped as fixes (RULES 28), hypotheses until #1666 measures them.
 |---|---|---|---|---|---|
 | `town_carry_loot_room` | 0 | 50 | percent of a speed band | 0–1000 | `borg_town_carry.rs:325` |
 | `junk_slow_shed_slack` | 0 | 40 | percent of the departure load | 0–1000 | `borg_junk.rs:1117` |
-| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2690` |
+| `flow_take_carry_cost` | 0 | 1 | flag | 0–1 | `borg_flow.rs:2697` |
 
 [Handover #1667](handover/2026-12-01-1667-loot-room.md)
 
@@ -11681,7 +11681,13 @@ dead end next to a floating eye, which killed it at 14,659.
      with a known monster on it or next to it, none with danger
      (`clean_stair_walk`). No fight-through, no flight danger rule. The walk
      is committed as an ordinary flow, so the next thinks' `borg_flow_old`
-     continue it; on arrival the next stuck think takes the staircase by 1.;
+     continue it. After the review of #1731, while that flow is the
+     committed one (`RecallWalk`), each step is checked clean again on the
+     current map, and a monster on or beside the next step ends the walk
+     (`recall_walk_step_clean`). On the staircase, the dungeon think takes
+     it before caution (`recall_walk_arrived`): a down one as a bounce under
+     the same conditions as 1., so a stale `stair_more` cannot take it
+     without the return;
   3. otherwise reads Recall as before.
 - The Recalls that are trips home or flights from danger (restock, rising
   from DL5+, the danger flight, poison, the leash, lightless or confused
@@ -11695,11 +11701,14 @@ CL7. Unit tests (`borg_flow_stairs::recall_stairs_first_tests`) and the
 engine fixture `RecallStairsFirstTest` (`recall-stairs-first`: up
 underfoot, the bounce, a hungry Borg's 30-step walk continued by the next
 think, 31 steps refused, a corridor beside a floating eye refused, the
-detour around it in the open taken). Shipped on as a fix (RULES 28), not
+detour around it in the open taken; after the review of #1731, a monster
+coming beside or onto the next step ends the walk, and a walk to a down
+staircase with a stale `stair_more` ends in the full dungeon think with `>`
+as a bounce and the return `<`). Shipped on as a fix (RULES 28), not
 measured (RULES 14); 0 is the earlier play
 (`harness/pborg-legacy-defaults.yaml`).
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1052` |
+| `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1068` |
 | `recall_stairs_first_max_steps` | 30 | 30 | steps | 1–249 | `borg_flow_stairs.rs:1092` |

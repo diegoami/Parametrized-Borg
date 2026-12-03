@@ -30,6 +30,24 @@ RULES 28.
   4. If none of these applies, it reads Recall as before.
 - The other Recalls are unchanged: trips home, flights from danger, the
   leash, recoveries and the town's Recall down.
+- Review of #1731 (Codex, GPT-6; owner-requested), two P2 findings, both
+  fixed:
+  1. The walk's steps were checked only when planned. Now, while the walk's
+     flow is the committed one (`RecallWalk`: target, level, flow
+     `commit_seq`), `borg_flow_old` checks each next step clean again
+     (`recall_walk_step_clean`). A monster on or beside it ends the walk,
+     with a note, and the next stuck think decides again.
+  2. Arrival depended on a stuck Recall branch being reached again, and
+     caution could take `>` first from a stale `stair_more`, with no return.
+     Now the dungeon think, before caution, takes the staircase the walk
+     went to (`recall_walk_arrived`). A down staircase is taken as a bounce,
+     under the same conditions as underfoot.
+  The fixture gained both cases (a monster beside, then onto, the next step;
+  a 3-step walk to a down staircase with a stale `stair_more`, through the
+  full dungeon think, to `>` and the return `<`). With either fix disabled,
+  the matching case fails. The fixture now runs at DL2, since the engine's
+  level cannot change in the process and the return is checked with the
+  bounce recorded one level up.
 - 0 is the earlier play. It is kept in `harness/pborg-legacy-defaults.yaml`.
   The `recall_` prefix maps to `borg_flow_stairs.rs` in the params registry
   test.
@@ -71,6 +89,8 @@ RULES 28.
 - Not measured (RULES 14). The zoo should count the Recalls read at these
   three sites, and the staircases taken instead, at 0 and 1.
 - The walk branch has run only in the fixture, never in a recorded game.
+  After the review fixes, the Rogue replay, smoke and #1711's test give the
+  same results as before.
 - A clean route means danger 0 on every grid, which is strict. A ranged
   monster in view can refuse every walk, and the Borg then reads Recall as
   before.
