@@ -88,5 +88,14 @@ RULES 28. The up counterpart of #1174.
   `caution_danger_horizon`.
 - The Rogue test's switch-off case pins `recall_stairs_first` 0 and checks
   that the think reads Recall, as the review suggested.
+
+## Re-review of #1735 (Codex, GPT-6, on `043cd0f6`)
+
+- P3, the stair-scum probe ran before the switch: fixed. The switch, the
+  decision to go up, the staircase underfoot and forced descent are checked
+  first; the Recall hold's danger estimate and then the stair-scum probe
+  only after. On the previous build the Rogue's game at 0 had the same keys
+  but 446 thinks with one more preparedness check in `trace-core.jsonl`
+  (the probe's map); now the switch at 0 reads nothing.
 - Owner's decision: whether stair scum should also take the staircase in
   the same think. It would drop its same-turn hold, so it is not done here.

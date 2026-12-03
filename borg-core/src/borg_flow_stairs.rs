@@ -1041,16 +1041,22 @@ fn stair_bounce_rule(on: bool, connected: bool, forced: bool, depth: i32, down_k
 /// A staircase stair scum (#1061) takes itself (`borg_stair_scum::leave`,
 /// later in the same think, with its hold on a second same-turn return to
 /// town) is left to it; when stair scum cannot take it (stranded, no route)
-/// the take applies (review of #1735).
-pub(crate) fn up_underfoot_allowed(st: &mut BorgState, on_less: bool, recall_hold: bool) -> bool {
-    up_underfoot_rule(
-        crate::params::value(crate::params::Param::stairs_take_up_underfoot) != 0,
-        st.borg.stair_less,
-        on_less,
-        engine::player_opt(crate::headers::list_options_h::OPT_birth_force_descend),
-        recall_hold,
-        crate::borg_stair_scum::takes_up_underfoot(st),
-    )
+/// the take applies (review of #1735). The Recall hold (a danger estimate)
+/// and the stair-scum probe (its map, with a live preparedness check that
+/// the decision trace records) are evaluated only once the switch and the
+/// cheap gates pass, so the switch at 0 reads nothing (re-review of #1735).
+pub(crate) fn up_underfoot_allowed(
+    st: &mut BorgState, on_less: bool, recall_hold: impl FnOnce(&mut BorgState) -> bool,
+) -> bool {
+    let on = crate::params::value(crate::params::Param::stairs_take_up_underfoot) != 0;
+    let forced = engine::player_opt(crate::headers::list_options_h::OPT_birth_force_descend);
+    if !up_underfoot_rule(on, st.borg.stair_less, on_less, forced, false, false) {
+        return false;
+    }
+    if recall_hold(st) {
+        return false;
+    }
+    !crate::borg_stair_scum::takes_up_underfoot(st)
 }
 
 /// `up_underfoot_allowed` with its inputs given: the switch, the decision

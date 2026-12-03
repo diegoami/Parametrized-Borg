@@ -1284,9 +1284,11 @@ fn take_up_underfoot(st: &mut BorgState) -> bool {
     if !on_less {
         return false;
     }
-    let horizon = crate::params::value(crate::params::Param::caution_danger_horizon);
-    let here = crate::borg_danger::borg_danger(st, st.borg.c.y, st.borg.c.x, horizon, true, false);
-    let hold = crate::borg_caution::recall_holds_up_stair(st, here);
+    let hold = |st: &mut BorgState| {
+        let horizon = crate::params::value(crate::params::Param::caution_danger_horizon);
+        let here = crate::borg_danger::borg_danger(st, st.borg.c.y, st.borg.c.x, horizon, true, false);
+        crate::borg_caution::recall_holds_up_stair(st, here)
+    };
     if !crate::borg_flow_stairs::up_underfoot_allowed(st, on_less, hold) {
         return false;
     }

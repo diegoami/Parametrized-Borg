@@ -11712,5 +11712,5 @@ measured (RULES 14); 0 is the earlier play
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
-| `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1094` |
-| `recall_stairs_first_max_steps` | 30 | 30 | steps | 1–249 | `borg_flow_stairs.rs:1092` |
+| `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1101` |
+| `recall_stairs_first_max_steps` | 30 | 30 | steps | 1–249 | `borg_flow_stairs.rs:1128` |
