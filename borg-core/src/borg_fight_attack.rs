@@ -3413,6 +3413,13 @@ pub(crate) fn carries_surplus_throw(st: &BorgState) -> bool {
     })
 }
 
+/// borg-reborn-rs (#1727, re-review of #1734, finding 2): the quiver holds
+/// ammunition the throw candidates take with no launcher wielded
+/// (`throw_unlaunched`, #1728).
+pub(crate) fn carries_unlaunched_throw(st: &BorgState) -> bool {
+    !throw_unlaunched(st).is_empty()
+}
+
 /// #1200: Only a fully known plain weapon dominated by the equipped weapon
 /// can be spent. Preserve combat bonuses, blows, protection and swap roles.
 fn surplus_weapon(st: &BorgState, slot: i32, item: &borg_item, worn: &borg_item) -> bool {

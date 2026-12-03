@@ -49,7 +49,9 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
    - every way out passes a walk-away monster, and leads on: from it, the
      reach grids (the monster's own included) reach an exit or a floor grid
      off the pocket (`leads_on`). A sealed alcove such as `#@.e##` is no dead
-     end (review of #1734, finding 4);
+     end (review of #1734, finding 4). A staircase, never-seen grid, closed
+     door or rubble inside the reach is a way on in itself, so `#@<e##` is
+     one (re-review, finding 1);
    - no missile (owner, 2026-12-03, in the session: "carries none, or can't
      shoot from anywhere"):
      - With an attack from where it stands (`borg_attack_estimate`), the
@@ -62,15 +64,21 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
        damage, that is ammunition for the launcher, oil beyond the lantern's
        reserve, throwable pack ammunition, a reliable attack device, a ready
        activation or spell; plus `carries_surplus_throw`, a spare throwing
-       weapon `attack_throw_surplus` would throw), the Borg walks
+       weapon `attack_throw_surplus` would throw, and
+       `carries_unlaunched_throw`, #1728's quivered ammunition thrown by hand
+       with no launcher: re-review, finding 2), the Borg walks
        (`dead_end_firing_step`, owner: "walk to a firing square") toward the
        grid of the dead end with a line of fire to the blocking monster
        that is nearest it. The walk keeps to the dead end's grids, which are
        out of every walk-away reach, so it never comes next to the monster.
      - A firing grid where the attack still finds no shot (the monster out
-       of view, a stale record, a scary level) is remembered for the level
+       of view, a stale record, a scary level) is remembered
        (`dead_end_no_shot`), and the walk tries the others, ties included
-       (finding 3).
+       (finding 3). It is remembered for one search only: this level, this
+       blocker at its grid; the search ends, and the grids are forgotten,
+       when an attack results, when the order acts (Phase Door, Recall,
+       melee), or when the Borg is no longer in a dead end (re-review,
+       finding 3).
      - Only when no grid of the dead end has a line of fire, or every one
        has been tried, is the missile unusable and the order below
        applies.
@@ -106,7 +114,7 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
   carried with or without a grid to shoot from); melee only as the last
   resort; the rule sits after the ordinary think and before the
   twitch; a sealed alcove is none (`a_sealed_alcove_is_not_the_case`).
-  1350 borg-core tests pass.
+  1351 borg-core tests pass (after merging #1728).
 - Engine fixtures (`BORG_TEST_DEAD_END`, `engine/tests/test_dead_end.py`, in
   `test-engine.sh --fixtures`), on the shipped profile and the engine's own
   races and kinds:
@@ -128,6 +136,12 @@ Two commits, each behind its own switch, shipped on (RULES 28), legacy 0.
     the other angle at the same distance, never in the eye's reach, and
     shoots from there.
   - `no-ray`: rubble on the way out blocks every ray; with a bow, Phase Door.
+  - `pebbles`: Rounded Pebbles in the quiver, no launcher (#1728): no ranged
+    coverage, yet the Borg walks round the corner to the firing grid, never
+    into the reach, and throws at the eye.
+  - `new-blocker`: the grids tried end with the Phase Door read; a fresh
+    search tries the nearest grid again; when the eye dies and a second
+    takes its place, the search starts anew for it.
   - `deep-descent`: through `borg_think_dungeon`, a Scroll of Deep Descent,
     the only item, is discarded (#470), never read, and is no escape; the
     next think starts the melee.
@@ -183,19 +197,23 @@ walk_away_dead_end():
       else: end the melee, note it
   pocket = flood fill from the Borg over the grids in no walk-away reach
   if pocket holds a staircase, never-seen grid, closed door or rubble: return no
-  ways = reach grids next to the pocket that lead on: from them, reach grids
-         (the monster's own included) get to an exit or a floor off the pocket
+  ways = reach grids next to the pocket that lead on: a staircase, unseen
+         grid, door or rubble in the reach, or reach grids (the monster's own
+         included) that get to an exit or a floor off the pocket
   if no ways, or the Borg stands in a reach (walk_away_step decides): return no
   blocker = the walk-away monster next to the first way
   if a ranged attack is pending, or an attack results from here:
       note once; return no                       # the ordinary attack shoots
   carries = a missile (launcher ammo, spare oil, throwables, attack device,
-            ready activation or spell) or a spare throwing weapon
-            (attack_throw_surplus)
+            ready activation or spell), a spare throwing weapon
+            (attack_throw_surplus), or quivered ammunition thrown with no
+            launcher (attack_throw_unlaunched_ammo, #1728)
   if carries:
       grids = pocket grids with a line of fire to the blocker, in range,
-              not tried this level (a grid the Borg stood on with a line of
-              fire and still no attack is marked tried)
+              not tried in this search (a grid the Borg stood on with a line
+              of fire and still no attack is marked tried; the search is
+              this level and this blocker, and ends when an attack results,
+              the order acts, or the dead end is gone)
       if grids: step toward the nearest to the blocker, through the
                 pocket only; return yes
   note once: "Dead end ... no missile" / "no grid with a line of fire"
@@ -238,6 +256,7 @@ stuck think's "No monsters here" reset: keeps walk-away monsters' records,
 | `caution_walk_away_phase_fail` | 30 (default) | 30 | the Phase Door spell's fail ceiling |
 | `escape_recall_fail` | 60 (default) | 60 | the Word of Recall spell's fail ceiling |
 | `attack_throw_surplus` | 1 | 0 | a spare throwing weapon counts as a missile |
+| `attack_throw_unlaunched_ammo` | 1 | 0 | #1728: quivered ammunition thrown with no launcher counts as a missile |
 | `recall_stairs_first` | 1 | 0 | #1725: with it, the Rogue's game never comes to the dead end |
 
 ## Left, and for the owner

@@ -3225,9 +3225,12 @@ enum PocketCell {
     /// A way on that passes no walk-away monster: a staircase, a grid never
     /// seen (a frontier to explore), a closed door or rubble.
     Exit,
-    /// A grid in a walk-away monster's reach the Borg could walk on, or does
-    /// not know.
+    /// A floor grid in a walk-away monster's reach.
     Reach,
+    /// A grid in a walk-away monster's reach that is itself a way on: a
+    /// staircase, a grid never seen, a closed door or rubble (re-review of
+    /// #1734, finding 1: a staircase next to the eye can be the only exit).
+    ReachExit,
 }
 
 /// #1727: the cell of a grid with terrain `feat`, `walkable` (a floor grid
@@ -3238,7 +3241,13 @@ fn pocket_cell(feat: u32, walkable: bool, in_reach: bool) -> PocketCell {
     let opening = feat == FEAT_CLOSED || feat == FEAT_RUBBLE;
     let stair = feat == FEAT_LESS || feat == FEAT_MORE;
     if in_reach {
-        if unknown || walkable || opening { PocketCell::Reach } else { PocketCell::Wall }
+        if unknown || stair || opening {
+            PocketCell::ReachExit
+        } else if walkable {
+            PocketCell::Reach
+        } else {
+            PocketCell::Wall
+        }
     } else if unknown || stair || opening {
         PocketCell::Exit
     } else if walkable {
@@ -3284,7 +3293,7 @@ fn dead_end_pocket(w: usize, h: usize, cells: &[PocketCell], start: usize) -> Op
                     seen[n] = true;
                     pocket.push(n);
                 }
-                PocketCell::Reach if !seen[n] => {
+                PocketCell::Reach | PocketCell::ReachExit if !seen[n] => {
                     seen[n] = true;
                     ways.push(n);
                 }
@@ -3299,8 +3308,12 @@ fn dead_end_pocket(w: usize, h: usize, cells: &[PocketCell], start: usize) -> Op
 /// #1727 (review of #1734, finding 4): from Reach grid `way`, Reach grids
 /// (the monster's own grid among them: killing it opens a corridor it
 /// fills) lead to an Exit or to a Floor grid off the pocket (`pocket`
-/// marks the pocket's grids and the ways already met).
+/// marks the pocket's grids and the ways already met). A ReachExit, the way
+/// itself included, is a way on (re-review, finding 1).
 fn leads_on(w: usize, h: usize, cells: &[PocketCell], pocket: &[bool], way: usize) -> bool {
+    if cells[way] == PocketCell::ReachExit {
+        return true;
+    }
     let mut seen = vec![false; w * h];
     let mut queue = vec![way];
     seen[way] = true;
@@ -3313,7 +3326,7 @@ fn leads_on(w: usize, h: usize, cells: &[PocketCell], pocket: &[bool], way: usiz
             }
             let n = ny as usize * w + nx as usize;
             match cells[n] {
-                PocketCell::Exit => return true,
+                PocketCell::Exit | PocketCell::ReachExit => return true,
                 PocketCell::Floor if !pocket[n] => return true,
                 PocketCell::Reach if !seen[n] => {
                     seen[n] = true;
@@ -3525,9 +3538,13 @@ fn dead_end_firing_step(st: &mut BorgState, de: &DeadEnd) -> Option<usize> {
         let d = engine::distance(loc { x, y }, at);
         (d <= range && crate::borg_projection::borg_los_projectable(st, y, x, at.y, at.x)).then_some(d)
     };
-    let level = st.borg.time.level;
-    if st.borg.dead_end_no_shot.0 != level {
-        st.borg.dead_end_no_shot = (level, Vec::new());
+    // The grids tried belong to this search: this level, this blocker at
+    // this grid (re-review of #1734, finding 3). They are cleared when an
+    // attack results, when the order acts, and when the Borg is no longer in
+    // a dead end (`walk_away_dead_end`).
+    let key = (st.borg.time.level, de.blocker, at);
+    if st.borg.dead_end_no_shot.0 != Some(key) {
+        st.borg.dead_end_no_shot = (Some(key), Vec::new());
     }
     let here = st.borg.c.y as usize * w + st.borg.c.x as usize;
     // No attack resulted here: if it has a line of fire, it is tried.
@@ -3557,6 +3574,14 @@ fn dead_end_firing_step(st: &mut BorgState, de: &DeadEnd) -> Option<usize> {
         })
         .min()
         .map(|(_, i)| i)
+}
+
+/// #1727 (re-review of #1734, finding 3): the search for a firing grid
+/// ends; the grids it tried are forgotten, so a later search (after a
+/// Phase Door landing back inside, a Recall read, an attack, another
+/// blocker) tries every grid again.
+fn dead_end_search_ends(st: &mut BorgState) {
+    st.borg.dead_end_no_shot = (None, Vec::new());
 }
 
 /// #1727: Phase Door out of the dead end, through the one Phase Door
@@ -3613,6 +3638,7 @@ pub(crate) fn walk_away_dead_end(st: &mut BorgState) -> bool {
     }
     let level = st.borg.time.level;
     let Some(de) = dead_end_here(st) else {
+        dead_end_search_ends(st);
         return false;
     };
     let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[de.blocker].r_idx))).into_owned();
@@ -3622,13 +3648,16 @@ pub(crate) fn walk_away_dead_end(st: &mut BorgState) -> bool {
     // missile: the ordinary attack decides.
     let shot_pending = st.fight_attack.successful_target < 0;
     if shot_pending || !dead_end_no_attack_here(crate::borg_fight_attack::borg_attack_estimate(st)) {
+        dead_end_search_ends(st);
         if st.borg.mon.dead_end_noted != Some(level) {
             st.borg.mon.dead_end_noted = Some(level);
             borg_note(st, &format!("# Dead end past the {name}: an attack results from here, the ordinary attack decides (#1727)"));
         }
         return false;
     }
-    let carries = crate::borg_ranged::carries_missile(st) || crate::borg_fight_attack::carries_surplus_throw(st);
+    let carries = crate::borg_ranged::carries_missile(st)
+        || crate::borg_fight_attack::carries_surplus_throw(st)
+        || crate::borg_fight_attack::carries_unlaunched_throw(st);
     let step = if carries { dead_end_firing_step(st, &de) } else { None };
     if !dead_end_no_missile(carries, step.is_some()) {
         let i = step.expect("a firing step");
@@ -3647,16 +3676,19 @@ pub(crate) fn walk_away_dead_end(st: &mut BorgState) -> bool {
         ));
     }
     if dead_end_phase(st) {
+        dead_end_search_ends(st);
         borg_note(st, &format!("# Dead end past the {name}: Phase Door (#1727)"));
         return true;
     }
     if crate::borg_escape::borg_recall(st) {
+        dead_end_search_ends(st);
         borg_note(st, &format!("# Dead end past the {name}: Word of Recall (#1727)"));
         return true;
     }
     let escapes = dead_end_escapes_left(st);
     let alone = dead_end_alone(st, de.blocker);
     if dead_end_melee_allowed(escapes, alone) {
+        dead_end_search_ends(st);
         st.borg.mon.dead_end_melee = Some((level, st.kills.kills[de.blocker].pos));
         borg_note(st, &format!("# Dead end past the {name}: no escape left, no other monster in view: melee as the last resort (#1727, #1125)"));
         return dead_end_melee_step(st, de.blocker);
@@ -10599,6 +10631,12 @@ mod dead_end_tests {
         // Review of #1734, finding 4: the grid next to the eye leads only
         // to walls and the eye: nothing lies past it, no way out.
         assert_eq!(dead_end(&["######", "#@.e##", "######"]), None);
+        // Re-review of #1734, finding 1: a staircase next to the eye is a
+        // way on in itself, the only one here; so are a never-seen grid, a
+        // closed door and rubble there.
+        for way in ["#@<e##", "#@>e##", "#@?e##", "#@+e##", "#@:e##"] {
+            assert_eq!(dead_end(&["######", way, "######"]), Some((1, 1)), "{way}");
+        }
         // The corridor goes on past the eye (through its grid, as the eye
         // fills it): one way out.
         assert_eq!(dead_end(&["#######", "#@.e.??", "#######"]), Some((1, 1)));
@@ -11052,7 +11090,8 @@ pub(crate) mod dead_end_fixture {
     use crate::borg_headers::borg_trait_h::{BI_AMMO_POWER, BI_AMMO_TVAL, BI_FOOD, BI_FRACT, BI_LIGHT, BI_SHOTS};
     use crate::borg_io::borg_inkey;
     use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
-    use crate::headers::list_tvals_h::{TV_ARROW, TV_SCROLL};
+    use crate::headers::list_object_flags_h::OF_THROWING;
+    use crate::headers::list_tvals_h::{TV_ARROW, TV_SCROLL, TV_SHOT};
 
     const SEEN: u16 = 0x08 | crate::borg_cave_view::BORG_VIEW;
     const START: loc = loc { x: 40, y: 20 };
@@ -11169,6 +11208,28 @@ pub(crate) mod dead_end_fixture {
         st.borg.trait_[BI_AMMO_TVAL as usize] = TV_ARROW as i32;
         st.borg.trait_[BI_AMMO_POWER as usize] = 2;
         st.borg.trait_[BI_SHOTS as usize] = 10;
+    }
+
+    /// #1728's kept ammunition: Rounded Pebbles in the quiver, no launcher
+    /// wielded, thrown by hand (`attack_throw_unlaunched_ammo`).
+    fn pebbles(st: &mut BorgState) {
+        let kind = (1..engine::k_max())
+            .find(|&i| engine::kind(i).tval as u32 == TV_SHOT && engine::flag_has(&engine::kind(i).flags, OF_THROWING as i32))
+            .expect("a throwing shot kind in the engine");
+        let k = engine::kind(kind);
+        let pebble = &mut st.items.items[crate::borg_item::quiver_start() as usize];
+        pebble.kind = kind as u32;
+        pebble.tval = TV_SHOT as u8;
+        pebble.sval = k.sval as u8;
+        pebble.flags = k.flags;
+        pebble.iqty = 19;
+        pebble.weight = 4;
+        pebble.value = 1;
+        pebble.dd = 1;
+        pebble.ds = 2;
+        pebble.aware = true;
+        pebble.ident = true;
+        st.borg.trait_[BI_AMMO_TVAL as usize] = 0;
     }
 
     fn scroll(st: &mut BorgState, slot: usize, sval: i32) {
@@ -11378,6 +11439,77 @@ pub(crate) mod dead_end_fixture {
                 st.kills.kills[eye].when = st.borg.time.now;
                 assert!(walk_away_step(st), "the staircase first");
                 assert_eq!(take_keys(st), vec![u32::from(b'>')]);
+            }
+            // Re-review of #1734, finding 2: #1728's quivered pebbles, no
+            // launcher, round the corner: no missile by the ranged coverage,
+            // yet the attack throws them, so the Borg walks to the firing
+            // grid, never into the reach, and throws.
+            "pebbles" => {
+                cave(st);
+                for at in [loc { x: 36, y: 20 }, loc { x: 37, y: 20 }, loc { x: 38, y: 20 }, loc { x: 39, y: 20 }, loc { x: 36, y: 21 }, loc { x: 36, y: 22 }] {
+                    put(st, at, FEAT_FLOOR);
+                    st.cave.grid_mut(at.x, at.y).info |= SEEN;
+                }
+                let eye = monster(st, b"floating eye", EYE);
+                phase_scroll(st);
+                pebbles(st);
+                st.borg.c = loc { x: 36, y: 22 };
+                assert!(!crate::borg_ranged::carries_missile(st), "no launcher: no ranged coverage");
+                assert!(crate::borg_fight_attack::carries_unlaunched_throw(st), "kept pebbles to throw");
+                let mut steps = 0;
+                while st.borg.c != (loc { x: 40, y: 20 }) {
+                    steps += 1;
+                    assert!(steps <= 6, "the walk ends");
+                    st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                    assert!(walk_away_dead_end(st), "a step toward a firing grid, at {:?}", st.borg.c);
+                    let keys = take_keys(st);
+                    assert_eq!(keys.len(), 1, "one step: {keys:?}");
+                    assert!(!read_keys(&keys), "no Phase Door while a firing grid is ahead");
+                    let d = keys[0] as i32 - i32::from(b'0');
+                    st.borg.c.x += (d - 1) % 3 - 1;
+                    st.borg.c.y += if d >= 7 { -1 } else if d >= 4 { 0 } else { 1 };
+                    assert!(!in_walk_away_reach(st, st.borg.c.x, st.borg.c.y), "never next to the eye: {:?}", st.borg.c);
+                    st.borg.time.now += 1;
+                    st.kills.kills[eye].when = st.borg.time.now;
+                }
+                st.cave.grid_mut(EYE.x, EYE.y).info |= crate::borg_cave_view::BORG_VIEW;
+                assert!(!walk_away_dead_end(st), "an attack results: the rule stays out");
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert!(keys.contains(&u32::from(b'v')), "a throw: keys {keys:?}");
+                assert_eq!(aim(&keys), b"66", "at the eye: keys {keys:?}");
+            }
+            // Re-review of #1734, finding 3: the grids tried belong to one
+            // blocker's search. The nearest firing grid finds no shot at
+            // the first eye; that eye dies and a second takes its place:
+            // the grid is tried again.
+            "new-blocker" => {
+                cave(st);
+                let eye = monster(st, b"floating eye", EYE);
+                phase_scroll(st);
+                bow(st);
+                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                assert!(walk_away_dead_end(st), "no shot: Phase Door");
+                assert!(read_keys(&take_keys(st)));
+                assert_eq!(st.borg.dead_end_no_shot.1, Vec::<loc>::new(), "the order acted: the search ended");
+                let key = |st: &BorgState| st.borg.dead_end_no_shot.0;
+                // Phase Door landed back inside: a fresh search tries START.
+                phase_scroll(st);
+                st.borg.time.now += 1;
+                st.kills.kills[eye].when = st.borg.time.now;
+                let _ = dead_end_firing_step(st, &dead_end_here(st).expect("the dead end"));
+                assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "tried for the first eye");
+                let first = key(st);
+                // The first eye dies (its record cleared); a second arrives.
+                st.kills.kills[eye].r_idx = 0;
+                st.cave.grid_mut(EYE.x, EYE.y).kill = 0;
+                let second = monster(st, b"floating eye", EYE);
+                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                let de = dead_end_here(st).expect("the dead end, past the second eye");
+                assert_eq!(de.blocker, second);
+                let _ = dead_end_firing_step(st, &de);
+                assert_ne!(key(st), first, "another blocker: another search");
+                assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "START is tried anew for it");
             }
             // Review of #1734, finding 3: the nearest firing grid (40,20)
             // finds no shot; the walk tries the other angle, (40,22), at
