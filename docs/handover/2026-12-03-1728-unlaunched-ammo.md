@@ -19,7 +19,10 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
   inscribed `borg ignore surplus`, so it is not picked up again, #1626). The
   last kept stack goes first:
   - **dungeon, full pack:** `borg_drop_hole`, right after an empty lantern
-    shell. It takes only a stack whose drop frees a slot (`quiver_frees_slot`);
+    shell. It takes a stack whose drop frees a slot (`quiver_frees_slot`).
+    When kept stacks free one only together (19 pebbles and 12 arrows in one
+    allocation), the last kept stack goes first and the next thinks drop the
+    rest (`unlaunched_slot_drop`, review of #1733);
   - **dungeon, weight:** `surplus_drop` once the load is past the slack. That
     covers the slowed drop and the town's departure trim. The legacy slowed
     drop also takes it first;
@@ -29,7 +32,9 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
     purchase that has no slot. `LivePlan::slot_value` is now computed while
     kept stacks exist.
 - **Take flow:** it does not go to more ammunition while the kept copies are
-  at the cap.
+  at the cap, unless the pile comes first in the keep order: a throwable pile
+  while a kept stack is not throwable (`unlaunched_take_full`, review of
+  #1733). The dump then takes what the pile displaces.
 - **Thrown** (`attack_throw_unlaunched_ammo`, shipped 1; owner, 2026-12-03:
   "add it to the possible attacks"). Each kept quiver stack is a throw
   candidate of `borg_attack_aux_object`, beside the surplus weapons and the
@@ -38,7 +43,10 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
     Rounded Pebble does about 3 a hit;
   - the throwing skill's hit chance and the native range.
 
-  The throw keys are `v`, `|` and the quiver digit. The pebbles are not a
+  The throw keys are `v`, `|` and the quiver digit. The throw prompt's
+  reaction (`borg_messages_react`) no longer answers `/` when the next queued
+  key is `|`. With nothing in the pack or the equipment, `/` rang the bell
+  (`ui-object.c:963-975`), which flushed the throw (review of #1733). The pebbles are not a
   ranged means for the caution (`ranged_means`), so the stair-walk and Recall
   choices are unchanged.
 - **With a launcher:** the dump is unchanged. The pebbles become a sling's
@@ -115,6 +123,19 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
   settings at 0, as `PINNED_TOWN_SETTINGS` already does for later changes.
   With rustc 1.100.1 (CI's), CI's two engine test sets both pass locally:
   `.github/scripts/test-engine.sh` and `--fixtures`.
+- **Review of #1733 (Codex), three findings, all fixed:**
+  - throw prompt: `test_unlaunched_pebbles_are_thrown_with_nothing_else_carried`
+    (a Warrior with no equipment and an empty pack, 19 pebbles in the quiver).
+    It fails on the build before the fix (the bell, then a second throw) and
+    passes after;
+  - shared allocation: a unit case in
+    `unlaunched_ammunition_keeps_whole_stacks_throwable_first`, and the
+    native fixture's full pack with 19 pebbles and 12 arrows, where the
+    arrows go first. The town's allocation trim reads the same function;
+  - take flow: the native fixture checks that 40 kept arrows do not stop a
+    walk to pebbles, and that 40 kept pebbles stop both kinds.
+- **After merging `track-p` (#1725):** the full checks again, smoke, and both
+  engine test sets; see the PR for the results.
 - **Not checked:** the town hooks (the arrival unload and the allocation trim)
   have no native case; they reuse `drop_surplus` and the existing
   `DROP_SURPLUS` action.
