@@ -31,10 +31,14 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
   - **town, a pack slot:** `allocation_trim` gives the stack up first to a
     purchase that has no slot. `LivePlan::slot_value` is now computed while
     kept stacks exist.
-- **Take flow:** it does not go to more ammunition while the kept copies are
-  at the cap, unless the pile comes first in the keep order: a throwable pile
-  while a kept stack is not throwable (`unlaunched_take_full`, review of
-  #1733). The dump then takes what the pile displaces.
+- **Take flow:** with no launcher, it does not go to a pile of ammunition
+  that the keep pass would not keep once picked up (`unlaunched_take_full`,
+  reviews of #1733). `unlaunched_pile_kept` plays the pickup with the pile's
+  seen count. The pile joins a plain stack of its kind, or else takes its
+  place in the engine's quiver order (`player-calcs.c:earlier_object`:
+  decreasing tval, then increasing sval). Unknown enchantment counts as none.
+  So a pile that comes first may displace kept arrows (the dump then takes
+  them), and a pile that does not fit beside the kept throwables is passed.
 - **Thrown** (`attack_throw_unlaunched_ammo`, shipped 1; owner, 2026-12-03:
   "add it to the possible attacks"). Each kept quiver stack is a throw
   candidate of `borg_attack_aux_object`, beside the surplus weapons and the
@@ -134,6 +138,13 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
     arrows go first. The town's allocation trim reads the same function;
   - take flow: the native fixture checks that 40 kept arrows do not stop a
     walk to pebbles, and that 40 kept pebbles stop both kinds.
+- **Second Codex re-review, at `89318d35`, one finding (P3), fixed:** at the
+  cap, any throwable pile was admitted while a kept stack was not
+  throwable. Behind 20 kept pebbles, 25 Iron Shots do not fit, so the dump
+  dropped them whole. The take flow now plays the pickup (above). A unit
+  case and the native fixture cover the reviewer's example: with 20 arrows and
+  20 pebbles, 25 Iron Shots are passed and 15 are taken. This rule also
+  applies below the cap: a pile too big to keep is no longer walked to.
 - **After merging `track-p` (#1725) and the review fixes** (rustc 1.100.1,
   built from `f4773682`): CI's cargo checks pass (1,343 borg-core tests), smoke
   4/4 identical to `smoke-borg-rs` (not re-recorded), and both engine test sets

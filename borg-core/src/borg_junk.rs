@@ -1812,18 +1812,31 @@ pub(crate) fn check_unlaunched_ammo(st: &mut BorgState) -> ! {
         assert_eq!(st.io.queued_keys(), keys, "a shared allocation: the arrows go first");
         borg_flush(st);
 
-        // #1728 review: the take flow at the cap. 40 kept arrows do not stop
-        // a walk to pebbles, which come first in the keep order; 40 kept
-        // pebbles stop both.
+        // #1728 reviews: the take flow plays the pickup. 40 kept arrows do
+        // not stop a walk to 19 pebbles, which come first in the keep order;
+        // 40 kept pebbles stop both.
         let pebble = crate::borg_item_val::borg_lookup_kind(st, TV_SHOT as i32, 1) as usize;
+        let iron = crate::borg_item_val::borg_lookup_kind(st, TV_SHOT as i32, 2) as usize;
         let arrow = crate::borg_item_val::borg_lookup_kind(st, TV_ARROW as i32, 1) as usize;
-        assert!(pebble > 0 && arrow > 0);
-        st.items.items[slot as usize] = borg_item { iqty: 40, ..st.items.items[slot as usize + 1] };
+        assert!(pebble > 0 && iron > 0 && arrow > 0);
+        let arrows = st.items.items[slot as usize + 1];
+        st.items.items[slot as usize] = borg_item { iqty: 40, ..arrows };
         st.items.items[slot as usize + 1] = crate::borg_item::blank_item();
-        assert!(!unlaunched_take_full(st, pebble), "40 kept arrows: the pebbles still go first");
-        assert!(unlaunched_take_full(st, arrow), "40 kept arrows: no more arrows");
+        assert!(!unlaunched_take_full(st, pebble, 19), "40 kept arrows: the pebbles still go first");
+        assert!(unlaunched_take_full(st, arrow, 5), "40 kept arrows: no more arrows");
         st.items.items[slot as usize] = borg_item { iqty: 40, ..pebbles };
-        assert!(unlaunched_take_full(st, pebble) && unlaunched_take_full(st, arrow), "40 kept pebbles: neither");
+        assert!(unlaunched_take_full(st, iron, 19) && unlaunched_take_full(st, arrow, 5), "40 kept pebbles: neither");
+        // 20 arrows and 20 pebbles (the engine's order): 25 Iron Shots do not
+        // fit beside the pebbles and would be dropped whole; 15 do, and
+        // displace the arrows.
+        st.items.items[slot as usize] = borg_item { iqty: 20, ..arrows };
+        st.items.items[slot as usize + 1] = borg_item { iqty: 20, ..pebbles };
+        assert_eq!(kept_unlaunched_ammo(st), vec![slot as usize + 1, slot as usize]);
+        assert!(unlaunched_take_full(st, iron, 25), "25 Iron Shots would not be kept");
+        assert!(!unlaunched_take_full(st, iron, 15), "15 Iron Shots would be kept");
+        // More pebbles join the kept stack while it stays within the cap.
+        assert!(!unlaunched_take_full(st, pebble, 20));
+        assert!(unlaunched_take_full(st, pebble, 21));
     }
     println!("#1728 unlaunched ammo passed: {cap}");
     std::process::exit(0);
@@ -3177,21 +3190,42 @@ pub(crate) fn kept_unlaunched_ammo(st: &BorgState) -> Vec<usize> {
 }
 
 /// borg-reborn-rs (#1728): whether the take flow passes a floor pile of
-/// ammunition of kind `kidx` with no launcher wielded: the kept copies are at
-/// the cap, and the pile would not come before a kept stack in the keep order
-/// (#1728 review: a `THROWING` pile displaces kept arrows or bolts, which the
-/// dump then takes; `unlaunched_keep`).
-pub(crate) fn unlaunched_take_full(st: &BorgState, kidx: usize) -> bool {
+/// `number` copies of ammunition of kind `kidx` with no launcher wielded:
+/// picked up, the keep pass would not keep it, so the dump would only drop it
+/// again (#1728 reviews: a pile that comes first in the keep order may still
+/// displace kept arrows or bolts; one that does not fit beside the kept
+/// throwables is dropped whole). `unlaunched_pile_kept` plays the pickup.
+pub(crate) fn unlaunched_take_full(st: &BorgState, kidx: usize, number: u8) -> bool {
     let cap = unlaunched_ammo_cap();
     if cap == 0 || st.borg.tr(BI_AMMO_TVAL) > 0 {
         return false;
     }
-    let kept = kept_unlaunched_ammo(st);
-    let copies: i32 = kept.iter().map(|&slot| i32::from(st.items.items[slot].iqty)).sum();
-    let throwing = |flags: &[u8]| engine::flag_has(flags, OF_THROWING as i32);
-    copies >= cap
-        && !(throwing(&engine::kind(kidx).flags)
-            && kept.iter().any(|&slot| !throwing(&st.items.items[slot].flags)))
+    let Some(quiver) = st.items.items.get(quiver_start() as usize..quiver_end() as usize) else { return false };
+    let kind = engine::kind(kidx);
+    let pile = borg_item { tval: kind.tval as u8, sval: kind.sval as u8, iqty: number.max(1), flags: kind.flags,
+        aware: true, ..crate::borg_item::blank_item() };
+    !unlaunched_pile_kept(quiver, pile, cap)
+}
+
+/// borg-reborn-rs (#1728 review): whether `pile`, picked up into `quiver`,
+/// is among the stacks `unlaunched_keep` keeps. Unknown enchantment is taken
+/// as none: the pile joins a plain stack of its kind (`object_similar`), or
+/// else takes its place in the engine's quiver order with no launcher
+/// (`player-calcs.c:earlier_object`: decreasing tval, then increasing sval,
+/// after the stacks it ties with).
+fn unlaunched_pile_kept(quiver: &[borg_item], pile: borg_item, cap: i32) -> bool {
+    let mut held: Vec<borg_item> = quiver.iter().filter(|item| item.iqty > 0).cloned().collect();
+    let plain = |item: &borg_item| item.to_h == 0 && item.to_d == 0 && !item.cursed;
+    let at = if let Some(i) = held.iter().position(|item| item.tval == pile.tval && item.sval == pile.sval && plain(item)) {
+        held[i].iqty = held[i].iqty.saturating_add(pile.iqty);
+        i
+    } else {
+        let i = held.iter().position(|item| item.tval < pile.tval || (item.tval == pile.tval && item.sval > pile.sval))
+            .unwrap_or(held.len());
+        held.insert(i, pile);
+        i
+    };
+    unlaunched_keep(&held, cap).contains(&at)
 }
 
 /// borg-reborn-rs (#1728, owner: "make sure that he does dump them first when
@@ -3753,6 +3787,21 @@ mod quiver_slot_tests {
         // Kept stacks that together free no slot are not dropped for one.
         let none = [ammo(TV_SHOT, 5), bent_bolts];
         assert_eq!(unlaunched_slot_drop(&none, &unlaunched_keep(&none, 40), 40, 5), None);
+
+        // #1728 re-review: the take flow plays the pickup in the engine's
+        // quiver order (decreasing tval, increasing sval).
+        let shot = |sval: u8, qty: u8| borg_item { sval, ..ammo(TV_SHOT, qty) };
+        let quiver = [ammo(TV_ARROW, 20), shot(1, 20)];
+        assert!(!unlaunched_pile_kept(&quiver, shot(2, 25), 40), "25 Iron Shots after 20 pebbles pass 40");
+        assert!(unlaunched_pile_kept(&quiver, shot(2, 15), 40), "15 fit, and displace the arrows");
+        assert!(unlaunched_pile_kept(&quiver, shot(1, 20), 40), "joins the pebbles: 40");
+        assert!(!unlaunched_pile_kept(&quiver, shot(1, 21), 40));
+        assert!(!unlaunched_pile_kept(&quiver, ammo(TV_ARROW, 1), 40), "the arrows are not kept now");
+        assert!(unlaunched_pile_kept(&[], ammo(TV_BOLT, 40), 40));
+        assert!(!unlaunched_pile_kept(&[], ammo(TV_BOLT, 41), 40));
+        // An Iron Shot pile before a Mithril Shot stack in the keep order.
+        let mithril = [shot(3, 30)];
+        assert!(unlaunched_pile_kept(&mithril, shot(2, 20), 40), "comes first, displaces the mithril shots");
     }
 }
 
