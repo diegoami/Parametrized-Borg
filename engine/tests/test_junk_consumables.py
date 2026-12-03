@@ -35,6 +35,7 @@ CONTEMPLATION = (26, 19)
 NIMBLENESS = (26, 20)
 SECOND_SIGHT = (29, 1)
 EXPERIENCE = (26, 7)
+ROUNDED_PEBBLE = (2, 1)
 STAR_ENLIGHTENMENT = (26, 23)
 
 
@@ -118,6 +119,22 @@ class JunkConsumablesTest(unittest.TestCase):
         self.assertIn(ord("v"), frames[0]["keys"])
         self.assertIn("Throwing painful object 'Potion of Slime Mold Juice'", messages)
         self.assertIn("You have no more Potions of Slime Mold Juice", messages)
+
+    def test_unlaunched_pebbles_are_thrown(self):
+        # #1728: the Warrior kit wields no launcher; 19 Rounded Pebbles go to
+        # the quiver, are kept (junk_keep_unlaunched_ammo) and thrown from it.
+        kit = [(ROUNDED_PEBBLE, 19, True, 0)]
+        messages, frames = self.launch(kit, distance=5, params={"attack_throw_unlaunched_ammo": 1})
+        self.assertIn(ord("v"), frames[0]["keys"])
+        self.assertIn(ord("|"), frames[0]["keys"])
+        self.assertIn("# Unlaunched ammo throw: quiver slot 0", messages)
+        self.assertIn("Throwing painful object 'Rounded Pebbles", messages)
+        self.assertIn("You have 18 Rounded Pebbles", messages)
+        self.assertNotIn("Bad ammo in quiver", messages)
+
+        messages, frames = self.launch(kit, distance=5, params={"attack_throw_unlaunched_ammo": 0})
+        self.assertNotIn("Unlaunched ammo throw", messages)
+        self.assertNotIn("You have 18 Rounded Pebbles", messages)
 
     def test_stronger_melee_attack_wins(self):
         messages, frames = self.launch([(BLINDNESS, 1, True, 0)], distance=1)

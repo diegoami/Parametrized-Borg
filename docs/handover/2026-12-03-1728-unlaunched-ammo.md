@@ -30,10 +30,21 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
     kept stacks exist.
 - **Take flow:** it does not go to more ammunition while the kept copies are
   at the cap.
+- **Thrown** (`attack_throw_unlaunched_ammo`, shipped 1; owner, 2026-12-03:
+  "add it to the possible attacks"). Each kept quiver stack is a throw
+  candidate of `borg_attack_aux_object`, beside the surplus weapons and the
+  junk potions, and is rated the same way:
+  - the engine's thrown damage, with the THROWING multiplier for a shot. A
+    Rounded Pebble does about 3 a hit;
+  - the throwing skill's hit chance and the native range.
+
+  The throw keys are `v`, `|` and the quiver digit. The pebbles are not a
+  ranged means for the caution (`ranged_means`), so the stair-walk and Recall
+  choices are unchanged.
 - **With a launcher:** the dump is unchanged. The pebbles become a sling's
   ordinary ammunition; any other ammunition is dumped as before.
-- Setting row in `params.rs`, `harness/pborg.yaml` (40),
-  `harness/pborg-legacy-defaults.yaml` (0), and docs/CALIBRATION.md, "Keep
+- Setting rows in `params.rs`, `harness/pborg.yaml` (40 and 1),
+  `harness/pborg-legacy-defaults.yaml` (0 and 0), and docs/CALIBRATION.md, "Keep
   ammunition before a launcher is found".
 
 ## Found
@@ -83,6 +94,10 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
     25,062 it fires the pebbles, and it picks up more. At 34,885 it wields a
     Sling of Power (x2) (+7,+18). Alive at the cap, CL6. None of the "first to
     go" drops fired in this game.
+- **Native throw test:** `JunkConsumablesTest.test_unlaunched_pebbles_are_thrown`.
+  A Warrior with no launcher throws a pebble from quiver slot 0 at a mouse 5
+  grids away and has 18 left. With `attack_throw_unlaunched_ammo` 0 it does
+  not throw. The rest of the junk-consumables suite (16 tests) still passes.
 - **Not checked:** the town hooks (the arrival unload and the allocation trim)
   have no native case; they reuse `drop_surplus` and the existing
   `DROP_SURPLUS` action.
@@ -93,7 +108,6 @@ not found the weapon and he needs the space". Based on `track-p` at `d6a9412c`.
 - The cap counts whole stacks. A single stack larger than the cap is dumped
   whole. A quiver slot holds at most 40, so this never happens at the shipped
   value.
-- **For the owner:** the kept ammunition is never thrown. The throw attack
-  (`borg_fight_attack`) scans the pack slots only, and quivered shots are not
-  in the pack. Throwing pebbles before a sling is found would be a new
-  capability (P9), not part of this fix. Should it be filed?
+- **For the owner:** thrown pebbles do not count as a ranged means for the
+  caution. Counting them would change the stair walk and the Recall choices on
+  a 3-damage missile. Say if you want them counted.

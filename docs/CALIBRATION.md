@@ -616,7 +616,7 @@ and confused a swing reaches it 11/32 of the time (`player_confuse_dir`).
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7030` |
+| `attack_kill_on_sight_min_hp_percent` | 0 | percent | 0–100 | `borg_fight_attack.rs:7062` |
 
 ## The cure the kill-on-sight floor counted (#1064)
 
@@ -645,7 +645,7 @@ confused until it died, two steps from the stairs.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7047` |
+| `attack_kill_on_sight_floor_cure` | 0 | flag | 0–1 | `borg_fight_attack.rs:7079` |
 
 ## A lone slow monster, danger without fear, the reserve spell's faint (#878)
 
@@ -704,7 +704,7 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
 | `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1231` |
 | `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:4031` |
-| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3938` |
+| `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3970` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:9434` |
 | `caution_unseen_bump_phase_min_danger` | 0 | danger | 0–100000 | `borg_caution.rs:9434` |
 
@@ -4660,8 +4660,8 @@ recommended values.
 | `attack_dispel_escape_penalty` | 750 | multiplier | 2787 |
 | `attack_wand_paranoia_chance` | 2 | percent | 2818 |
 | `attack_wand_charge_penalty` | 50 | score | 2831 |
-| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4571` |
-| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4594` |
+| `attack_dragons_breath_wand` | 0 | flag | 0–1 | `borg_fight_attack.rs:4603` |
+| `attack_dispel_undead_scroll` | 0 | flag | 0–1 | `borg_fight_attack.rs:4626` |
 | `attack_rod_paranoia_chance` | 2 | percent | 2854 |
 | `attack_rod_max_failure` | 500 | permille | 2859 |
 | `attack_unknown_device_paranoia_chance` | 2 | percent | 2911 |
@@ -5885,7 +5885,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7321` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7353` |
 
 ## C Borg dive gates (#768)
 
@@ -11693,14 +11693,28 @@ had a shot for it (2 gold from 5,989 to its death).
 - With a launcher the dump is the one before: its own ammunition under the
   quiver and missile limits (the kept pebbles become a sling's ordinary
   ammunition), any other dumped.
+- `attack_throw_unlaunched_ammo` (owner, 2026-12-03: "add it to the possible
+  attacks"): each kept quiver stack is a throw candidate of
+  `borg_attack_aux_object`, beside the surplus weapons (#1200) and the junk
+  potions (#1253), rated as they are: the engine's thrown damage
+  (`ranged_damage`, player-attack.c:554-582, the THROWING multiplier for a
+  shot, none for an arrow or a bolt), the throwing skill's hit chance and
+  `native_throw_range`. A Rounded Pebble does about 3 a hit. The throw keys are
+  `v`, `|` and the quiver digit (ui-object.c: the quiver menu's selections are
+  its digits). The pebbles are not a ranged means for the caution
+  (`ranged_means`): the stair walk and the Recall choices are unchanged.
 
 Unit test: `unlaunched_ammunition_keeps_whole_stacks_throwable_first`
-(`borg_junk`). Native fixture:
+(`borg_junk`). Native fixtures:
 `CursedSparesTest.test_unlaunched_ammo_is_kept_then_dropped_first` (40 and 0:
-no launcher, a sling, a bow, and a full pack). Shipped on as a fix (RULES 28),
+no launcher, a sling, a bow, and a full pack) and
+`JunkConsumablesTest.test_unlaunched_pebbles_are_thrown` (a Warrior with no
+launcher throws a pebble from the quiver at a mouse 5 grids away; with
+`attack_throw_unlaunched_ammo` 0 it does not). Shipped on as a fix (RULES 28),
 not measured (RULES 14). The earlier play is `junk_keep_unlaunched_ammo = 0`
-(harness/pborg-legacy-defaults.yaml).
+and `attack_throw_unlaunched_ammo = 0` (harness/pborg-legacy-defaults.yaml).
 
 | Parameter | Default | Shipped | Unit | Range | Read at |
 |---|---|---|---|---|---|
 | `junk_keep_unlaunched_ammo` | 0 | 40 | quivered ammunition | 0–400 | `borg_junk.rs:3096` |
+| `attack_throw_unlaunched_ammo` | 0 | 1 | flag | 0–1 | `borg_fight_attack.rs:3434` |
