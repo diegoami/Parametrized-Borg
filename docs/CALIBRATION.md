@@ -9427,12 +9427,13 @@ one step of the walk); otherwise it stands and fights, as today. Not counted:
 unseen monsters (the half-orc's two unseen cats), the monster's real path (its
 distance is the king's move, a lower bound on its walk). Each decision writes a
 note with the chance. Both parameters are hypotheses; none is measured
-(RULES 14), and `fast_fragile_stairs_hp` ships 0. Needs
+(RULES 14). `fast_fragile_stairs_hp` is compiled 0 and **shipped 25** (owner,
+2026-12-04: "the HP limit must be 25"). Needs
 `fast_fragile_policy = 1`.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `fast_fragile_stairs_hp` | 0 | HP | 0–1000 | `borg_fast_fragile.rs:637` |
+| `fast_fragile_stairs_hp` | 25 | HP | 0–1000 | `borg_fast_fragile.rs:637` |
 | `fast_fragile_stairs_safe_percent` | 90 | percent | 1–100 | `borg_fast_fragile.rs:646` |
 
 ## The speed flag and the end of haste (#941)

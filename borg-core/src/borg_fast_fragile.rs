@@ -1057,11 +1057,11 @@ mod tests_1745 {
     }
 
     #[test]
-    fn the_check_ships_off() {
+    fn the_check_ships_at_25_hp() {
         let spec = crate::params::SPECS.iter().find(|s| s.name == "fast_fragile_stairs_hp").unwrap();
-        assert_eq!((spec.default, spec.min, spec.max), (0, 0, 1000));
+        assert_eq!((spec.default, spec.min, spec.max, spec.legacy_default), (25, 0, 1000, 0));
         let shipped = include_str!("../../harness/pborg.yaml");
-        assert!(shipped.lines().any(|l| l.trim() == "borg_param_fast_fragile_stairs_hp: 0"));
+        assert!(shipped.lines().any(|l| l.trim() == "borg_param_fast_fragile_stairs_hp: 25"));
         let margin = crate::params::SPECS.iter().find(|s| s.name == "fast_fragile_stairs_safe_percent").unwrap();
         assert_eq!((margin.default, margin.min, margin.max), (90, 1, 100));
     }

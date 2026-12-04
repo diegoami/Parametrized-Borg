@@ -2,8 +2,8 @@
 
 Branch `task/1745-fast-fragile-stairs` from `track-p` at `608b670a` (pushed as
 `claude/gallant-hamilton-a5ntd8`). The check is behind
-`fast_fragile_stairs_hp`, compiled and shipped **0** (today's play); nothing
-about it is measured (RULES 14).
+`fast_fragile_stairs_hp`, compiled **0** (today's play) and **shipped 25** (owner: "the HP limit must be
+25"); nothing about it is measured (RULES 14), so it is a hypothesis.
 
 ### What was built
 
