@@ -205,10 +205,10 @@ with a **Needs** line linking the issues it depends on. The issue body is
 the task's specification. This file keeps the milestones, their exit
 criteria and the method; it no longer lists tasks.
 
-- [M1 tasks](https://github.com/diegoami/borg-reborn-rs/milestone/1): #3 (T1.0, source refresh) to #11 (T1.8)
-- [E tasks](https://github.com/diegoami/borg-reborn-rs/milestone/8): #71 (TE.1) to #79 (TE.9), from docs/SPEC.md §10
-- [M2 tasks](https://github.com/diegoami/borg-reborn-rs/milestone/2): #12 to #16 (all done)
-- [M3 tasks](https://github.com/diegoami/borg-reborn-rs/milestone/3): #17 to #24 (#24 breaks M4–M7 into tasks)
+- [M1 tasks](https://github.com/diegoami/Parametrized-Borg/milestone/1): #3 (T1.0, source refresh) to #11 (T1.8)
+- [E tasks](https://github.com/diegoami/Parametrized-Borg/milestone/8): #71 (TE.1) to #79 (TE.9), from docs/SPEC.md §10
+- [M2 tasks](https://github.com/diegoami/Parametrized-Borg/milestone/2): #12 to #16 (all done)
+- [M3 tasks](https://github.com/diegoami/Parametrized-Borg/milestone/3): #17 to #24 (#24 breaks M4–M7 into tasks)
 
 ```sh
 gh issue list --milestone "E. Our own integration" --state open
@@ -268,7 +268,7 @@ track-p→main review. R4 consumes the exact accepted pin in its own carry
 ## P5: validation reproducibility and evidence receipts (2026-11-18)
 
 **Done: owner accepted the P5 milestone review and explicitly delegated
-[#626](https://github.com/diegoami/borg-reborn-rs/pull/626), promoted to main
+[#626](https://github.com/diegoami/Parametrized-Borg/pull/626), promoted to main
 at `324697eda0c74ac0f462cfa78053d66dc97b66dc`.** Task #374/#579 integrated
 at `f357404e`, #375/#608 at `7e3ea58f`, and review fixes #629/#630 at
 `9e0402d4`, after green CI and owner review disposition. The final milestone

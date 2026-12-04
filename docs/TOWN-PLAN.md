@@ -13,7 +13,7 @@ a reference to copy from, recorded in docs/PROVENANCE.md, never a dependency.*
 
 The Borg buys five hand-written reserves (Ration, Torch, CLW, Phase Door,
 Recall) and uses a short list of item kinds by hand-written rules. The zoo's
-arm A (borg-reborn-rs#128, #183) shows where that leads: 86% survive,
+arm A (Parametrized-Borg#128, #183) shows where that leads: 86% survive,
 0% reach DL5 in any class, mean level 1.3. More rules, one at a time, each
 tuned on 45 runs, is not the way out (owner, 2026-11-13). borg-rs replaced
 the same kind of rules with:

@@ -1,10 +1,12 @@
 <!-- Cemetery ownership: normal death dossiers now live in diegoami/borg-cemetery. -->
 
-# borg-reborn-rs
+# Parametrized-Borg
 
-[Angband](https://github.com/angband/angband) with a **Borg**: a
-computer player that plays the game for you while you watch. The Borg is
-written in Rust. The engine revision is recorded in [engine/UPSTREAM](engine/UPSTREAM).
+Parametrized-Borg is a Rust automatic player for [Angband](https://github.com/angband/angband). The project makes
+as many gameplay decisions configurable as possible. We test combinations
+of thresholds, weights, and class-specific settings in repeatable runs to
+find configurations that improve survivability and play across a full run. The engine revision is
+recorded in [engine/UPSTREAM](engine/UPSTREAM).
 
 **To play**, build the game from this branch using the steps below, then follow
 the [play guide](docs/user/GUIDE.md) for commands, settings and saves.
@@ -13,7 +15,7 @@ for the development setup, tests, and review process.
 
 ## Get the game
 
-Check [Releases](https://github.com/diegoami/borg-reborn-rs/releases) for
+Check [Releases](https://github.com/diegoami/Parametrized-Borg/releases) for
 published downloads. If a package is available, follow its `PLAYING.txt`
 for that version's requirements and controls. The instructions below build
 the version on `track-p`.
@@ -24,8 +26,8 @@ Track P carries a byte-for-byte copy of Angband at the commit recorded in
 [engine/UPSTREAM](engine/UPSTREAM). For a regular source build, the following checkout includes the engine:
 
 ```sh
-git clone --config core.autocrlf=false --branch track-p https://github.com/diegoami/borg-reborn-rs.git
-cd borg-reborn-rs
+git clone --config core.autocrlf=false --branch track-p https://github.com/diegoami/Parametrized-Borg.git
+cd Parametrized-Borg
 ```
 
 Continue with the build steps for your platform. If you want an independent
@@ -39,8 +41,8 @@ run these commands in Bash or PowerShell. The sparse checkout makes room
 under `engine/angband/` for the upstream clone.
 
 ```sh
-git clone --config core.autocrlf=false --sparse --branch track-p https://github.com/diegoami/borg-reborn-rs.git
-cd borg-reborn-rs
+git clone --config core.autocrlf=false --sparse --branch track-p https://github.com/diegoami/Parametrized-Borg.git
+cd Parametrized-Borg
 git sparse-checkout set --no-cone '/*' '!/engine/angband/'
 git clone --config core.autocrlf=false --no-checkout https://github.com/angband/angband.git engine/angband
 ```

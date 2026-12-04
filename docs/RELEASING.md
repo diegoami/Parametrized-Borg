@@ -16,10 +16,10 @@ optional and must be enabled explicitly when dispatching the workflow.
 
 | file | what |
 | --- | --- |
-| `borg-reborn-rs-V-linux-x86_64.tar.gz` | `angband` (X11, curses and headless frontends), `angband-headless` (headless only, no X11 library), upstream's `lib/`, PBorg’s settings (`lib/user/pborg.yaml` and its scary list, with a reference copy in `borg/`), CBorg’s `lib/user/borg.txt`, `PLAYING.txt`, `README.md`, the HTML Angband manual, `docs/GUIDE.md`, `LICENSES/`, each binary's `BUILD_ID` and `RELEASE.txt` (commit, upstream commit, borg-rs pin, settings hash), `SHA256SUMS` of every file |
-| `borg-reborn-rs-V-macos-arm64.tar.gz` | only with the `macos` input: as Linux's, with one `angband` (curses and headless frontends; OpenSSL linked in, the system's curses) |
-| `borg-reborn-rs-V-windows-x86_64.zip` | as Linux's, with one static `angband.exe` (curses and headless frontends, OpenSSL and ncurses linked in) |
-| `borg-reborn-rs-V-src.tar.gz` | the committed tree at the release commit plus `cargo-vendor/` (the crates of `Cargo.lock`, each with its licence) and `.cargo/config.toml`, so it builds offline; `SOURCE.txt` says how |
+| `Parametrized-Borg-V-linux-x86_64.tar.gz` | `angband` (X11, curses and headless frontends), `angband-headless` (headless only, no X11 library), upstream's `lib/`, PBorg’s settings (`lib/user/pborg.yaml` and its scary list, with a reference copy in `borg/`), CBorg’s `lib/user/borg.txt`, `PLAYING.txt`, `README.md`, the HTML Angband manual, `docs/GUIDE.md`, `LICENSES/`, each binary's `BUILD_ID` and `RELEASE.txt` (commit, upstream commit, borg-rs pin, settings hash), `SHA256SUMS` of every file |
+| `Parametrized-Borg-V-macos-arm64.tar.gz` | only with the `macos` input: as Linux's, with one `angband` (curses and headless frontends; OpenSSL linked in, the system's curses) |
+| `Parametrized-Borg-V-windows-x86_64.zip` | as Linux's, with one static `angband.exe` (curses and headless frontends, OpenSSL and ncurses linked in) |
+| `Parametrized-Borg-V-src.tar.gz` | the committed tree at the release commit plus `cargo-vendor/` (the crates of `Cargo.lock`, each with its licence) and `.cargo/config.toml`, so it builds offline; `SOURCE.txt` says how |
 | `SHA256SUMS.txt` | every archive's checksum |
 
 The binaries are not stripped: their SHA-256 is the one their `BUILD_ID`

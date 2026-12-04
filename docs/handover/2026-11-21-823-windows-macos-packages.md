@@ -9,7 +9,7 @@ issues such as windows and mac."
   `windows` jobs beside `linux`, and two new inputs: `since` (where the
   notes' handover list starts) and `release` (off: build and check the three
   packages without a draft). Build-only run
-  [44926762215](https://github.com/diegoami/borg-reborn-rs/actions/runs/44926762215)
+  [44926762215](https://github.com/diegoami/Parametrized-Borg/actions/runs/44926762215)
   passed every job: Linux 36.9 MB, macOS 26.8 MB, Windows 31 MB, source
   62.2 MB.
 - **Windows (x86-64)**: MSYS2's UCRT64 toolchain, as upstream's own Windows
@@ -115,5 +115,5 @@ played a package on a real Windows or Mac.
   - Windows refuses `-checkpoint-*` at startup, not at the first capture.
   - Finding 6, `fopen "wx"` ignored on Windows, predates this PR: #858.
 - The build-only release run at `4c5ad03e`
-  ([44941895805](https://github.com/diegoami/borg-reborn-rs/actions/runs/44941895805))
+  ([44941895805](https://github.com/diegoami/Parametrized-Borg/actions/runs/44941895805))
   passed every job.

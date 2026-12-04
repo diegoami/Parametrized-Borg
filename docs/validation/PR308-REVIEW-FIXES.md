@@ -1,6 +1,6 @@
 # PR #308 review disposition
 
-Review: https://github.com/diegoami/borg-reborn-rs/pull/308#issuecomment-6899904146
+Review: https://github.com/diegoami/Parametrized-Borg/pull/308#issuecomment-6899904146
 Reviewed head: `19f2025bb7e2f0a41481e20bc3a072897170ca28`.
 Reviewer: Claude Opus 5.5 (Anthropic); implementation: OpenAI Codex family.
 This is a task-level experimental POC review, not milestone acceptance.
@@ -42,7 +42,7 @@ chooses/runs any additional reviewer; no reviewer was launched by this work.
 
 ## Re-review of 0030b101
 
-Report: https://github.com/diegoami/borg-reborn-rs/pull/308#issuecomment-6901041092
+Report: https://github.com/diegoami/Parametrized-Borg/pull/308#issuecomment-6901041092
 Reviewer: Claude Opus 5.5 (Anthropic), reviewing the exact implementation pin.
 The reviewer accepts the POC on its own and independently confirms its parser,
 initialization, evidence preservation and green CI. No GUI or long-run test
