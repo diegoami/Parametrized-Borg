@@ -50,13 +50,19 @@ else: today's play
 - No unit test of the decision: it reads the engine's kill list and the stair
   scum map, which the engine-free tests cannot build; the replays cover it.
 - Zoo arm (RULES 20): `stair_scum` ships on, so the change is in every run of
-  a character under its threshold that meets a crow or wild cat. A Ranger-only
-  comparison needs a switch; there is none (the owner asked for none).
+  a character under its threshold that meets a crow or wild cat. The switch
+  `fast_fragile_stairs` (0 or 1) gives the arms inside one build, and
+  `borg_param_fast_fragile_stairs__ranger` limits an arm to the Ranger
+  (borg-zoo#973).
 - Unseen monsters are not counted: the half-orc's first two cats clawed it
   before they were seen.
 
 ### For the owner
 
-- Running comes before Phase Door and the cure rules of the fast-fragile
-  branch when a route exists. Say if a Phase Door at the staircase's distance
-  should come first.
+- Running comes before Phase Door and before the heal-floor and cornered cures
+  of the fast-fragile branch when a route exists. A cut or poison that kills
+  before the next action is cured first (#926, review of #1747). Say if a
+  Phase Door at the staircase's distance should come first.
+- The run is decided before the attack planner: a race the character's list
+  names triggers it without a focused attack (a melee-only Borg runs too); a
+  stats-marked monster still needs the attack's numbers (review of #1747).

@@ -9401,7 +9401,7 @@ isolated contact arm (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:719` |
+| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:736` |
 
 ## Stairs before the attack with stair scum on (#1745)
 
@@ -9416,10 +9416,13 @@ The owner's rule: "if stair scum is on, we run to the stairs". Stair scum
 (`stair_scum`, `stair_scum_max_hp`) applies to a character whose max HP is
 below its threshold and keeps it within a short walk of a staircase. While it
 applies and a marked monster is awake in view,
-`borg_fast_fragile::stairs_instead` runs before the attack: the stair command
-underfoot, else one step of the walk to the nearest staircase it would take
+`borg_fast_fragile::stairs_instead` runs at the head of attack on sight, before
+the attack planner: a cut or poison that kills before the next action is cured
+first (#926), then the stair command underfoot, else one step of the walk to the nearest staircase it would take
 (`Map::of`: known trap-free floor, no closed door, no monster's grid). With no
-known route it plays as today. It estimates no danger of the walk. `fast_fragile_stairs` (compiled 0,
+known route it plays as today. A race the character's list names counts
+without a focused attack (a melee-only Borg runs too); a stats-marked monster
+needs the attack's numbers. It estimates no danger of the walk. `fast_fragile_stairs` (compiled 0,
 **shipped 1**) is its switch; the rule itself follows `stair_scum` and
 `stair_scum_max_hp`. Not counted:
 unseen monsters (the half-orc's two unseen cats). Each decision writes a note.
@@ -9427,7 +9430,7 @@ Not measured (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `fast_fragile_stairs` | 1 | flag | 0–1 | `borg_fast_fragile.rs:579` |
+| `fast_fragile_stairs` | 1 | flag | 0–1 | `borg_fast_fragile.rs:586` |
 
 ## The speed flag and the end of haste (#941)
 
