@@ -33,3 +33,14 @@ design is in [2026-12-02-ci-container.md](2026-12-02-ci-container.md).
   `main`'s narrower versions; `main`'s CI does not need them.
 - rust-cache computes its key on the runner, with the runner's rustup
   following `rust-toolchain.toml` (1.100.0, the container's).
+
+## Review fixes (Codex review on #1746)
+
+- The ccache key (`.github/actions/ccache`) named the runner's `cc --version`
+  and `ImageOS`, not the compiler that builds: it now names the CI image
+  (`ci/image-tag.sh`, the Dockerfile's hash), so a new image starts a new
+  cache entry instead of restoring an exact hit and never saving.
+- `ci/run.sh` passes stdin to the container always (`-i`) and allocates a
+  TTY only when stdin and stdout are terminals: `ci/run.sh python3 - <
+  script.py` runs the script (checked locally). main gets it with the next
+  `track-p` promotion.
