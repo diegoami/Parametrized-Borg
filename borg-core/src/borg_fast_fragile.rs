@@ -573,20 +573,20 @@ fn awake_marked_in_view(st: &mut BorgState) -> bool {
     })
 }
 
-/// #1745 (`fast_fragile_stairs`; owner: "if stair scum is on, we run to the stairs"): stair scum is
-/// the mode of a character whose max HP is below its threshold
-/// (`stair_scum_max_hp`, per class), which keeps the Borg within a short walk
-/// of a staircase. When it applies and a fast-fragile monster is awake in
-/// view, the Borg runs for the nearest staircase it would take instead of
-/// attacking: the stair command underfoot, else one step of the walk. No known
-/// route: today's play. #842's policy attacked on sight and a staircase two
+/// #1745 (`fast_fragile_stairs`; owner: run for the stairs, tied to stair
+/// scum's leash and not to max HP): a fast-fragile monster is awake in view
+/// underground, not stranded, and the Borg stands inside stair scum's safe area
+/// (the leash: its walk back survives a monster first seen there). It runs for
+/// the nearest staircase it would take instead of attacking: the stair command
+/// underfoot, else one step of the walk. No known route, or outside the safe
+/// area: today's play. #842's policy attacked on sight and a staircase two
 /// steps off was no alternative (Gnome Ranger 1756050355, Half-Orc Ranger
 /// 413321922). `true` when the turn was spent on the run.
 pub(crate) fn stairs_instead(st: &mut BorgState) -> bool {
     if param(Param::fast_fragile_stairs) == 0 {
         return false;
     }
-    let Some(map) = crate::borg_stair_scum::Map::of(st) else { return false };
+    let Some(map) = crate::borg_stair_scum::Map::for_run(st) else { return false };
     if !awake_marked_in_view(st) {
         return false;
     }
@@ -596,7 +596,7 @@ pub(crate) fn stairs_instead(st: &mut BorgState) -> bool {
     // may lose (borg-zoo#973, Half-Troll Blackguard 1484503304: 7 steps, dead
     // one short): today's play.
     if !map.borg_in_leash(st) {
-        borg_note(st, &format!("# Fast-fragile: stair scum is on, the stairs are {steps} steps off, outside its safe area: no run (#1745)"));
+        borg_note(st, &format!("# Fast-fragile: the stairs are {steps} steps off, outside stair scum's leash: no run (#1745)"));
         return false;
     }
     // The lethal cut or poison first (#926), then the run, ahead of Phase Door.
@@ -604,7 +604,7 @@ pub(crate) fn stairs_instead(st: &mut BorgState) -> bool {
         return true;
     }
     borg_note(st, &format!(
-        "# Fast-fragile: stair scum is on, HP {}/{}, stairs {steps} steps off: running to the stairs (#1745)",
+        "# Fast-fragile: HP {}/{}, stairs {steps} steps off, inside stair scum's leash: running to the stairs (#1745)",
         st.borg.tr(BI_CURHP), st.borg.tr(BI_MAXHP)));
     if steps == 0 {
         return match stair_key_here(st) {

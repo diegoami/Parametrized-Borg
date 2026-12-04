@@ -7,13 +7,14 @@ Branch `task/1745-fast-fragile-stairs` from `track-p` at `608b670a` (pushed as
 
 "If stair scum is on, we run to the stairs" (owner, 2026-12-04, after a first
 version with an HP parameter, a survival model and a fight comparison, all
-removed). Stair scum applies to a character whose max HP is below
-`stair_scum_max_hp` (per class) and keeps it near a staircase. In
-`attack_on_sight`, before the fast-fragile attack:
+removed), then tied to stair scum's leash, not to max HP (owner, after the
+zoo's first read). Stair scum keeps a character within a safe walk of a
+staircase (its safe area, the leash). In `attack_on_sight`, at its head:
 
 ```
-if stair scum applies (Map::of: on, below the max-HP threshold, no detection,
-                       not stranded), the Borg is inside its safe area (the leash)
+if underground and not stranded (Map::for_run: stair scum's map, without its
+                       switch, max-HP threshold and detection rule),
+   the Borg is inside its safe area (the leash)
    and a fast-fragile monster is awake and in view:
     route = steps to the nearest staircase the Borg would take (stair scum's map)
     if no route:            today's play (attack, Phase Door rules)
@@ -27,7 +28,7 @@ else: today's play
   taken straight to the next grid, not through a flow: the flow's commit refused
   it with a cat adjacent (Half-Orc Ranger 413321922, turn 7,678).
 - One switch, `fast_fragile_stairs` (compiled 0, shipped 1); the rule itself
-  follows `stair_scum` (shipped 1) and `stair_scum_max_hp` (28, per class). It
+  follows stair scum's safe area, not its switch or its max-HP threshold. It
   estimates no danger of the walk. The switch exists so that the seeded engine
   tests that pin old games can play them (CI's `engine-reborn`:
   `test_stranded_no_upstair.py`, seeds 321 and 325, the Rogue diverged at game
@@ -51,8 +52,10 @@ Both Ranger deaths saved; the 200-Ranger block neutral (1 death rescued, 0 new);
 one new death in the small tier: Half-Troll Blackguard 1484503304, a wild cat at
 turn 721, HP 21/21, the stairs 7 steps off, dead at turn 780 one step short. The
 run now also needs the Borg to stand inside stair scum's safe area, its leash
-(`Map::borg_in_leash`); no new parameter, no HP condition of the rule's own
-(owner: "stair scum active, stair scum leash, as those rangers"). Replayed here,
+(`Map::borg_in_leash`); no new parameter. The run is tied to the leash, not to max HP: `Map::for_run`
+builds stair scum's map without its switch, its max-HP threshold and its
+detection rule (owner: "I want the condition tied to stair scum leeway, not max
+HP"). Replayed here,
 the Blackguard is outside the area at 7 steps, fights and kills the cat at turn
 741; both Rangers still run. The zoo has not measured this head.
 
@@ -60,8 +63,9 @@ the Blackguard is outside the area at 7 steps, fights and kills the cat at turn
 
 - No unit test of the decision: it reads the engine's kill list and the stair
   scum map, which the engine-free tests cannot build; the replays cover it.
-- Zoo arm (RULES 20): `stair_scum` ships on, so the change is in every run of
-  a character under its threshold that meets a crow or wild cat. The switch
+- Zoo arm (RULES 20): the leash (the safe area) grows with HP, class and level,
+  so the change reaches any character that meets a crow or wild cat inside it,
+  not only those under `stair_scum_max_hp`. The switch
   `fast_fragile_stairs` (0 or 1) gives the arms inside one build, and
   `borg_param_fast_fragile_stairs__ranger` limits an arm to the Ranger
   (borg-zoo#973).
@@ -69,6 +73,9 @@ the Blackguard is outside the area at 7 steps, fights and kills the cat at turn
   before they were seen.
 
 ### For the owner
+
+- With the max-HP gate gone, a stronger character has a larger safe area and runs
+  from a cat across it. Not measured; the zoo's per-class read shows it.
 
 - Running comes before Phase Door and before the heal-floor and cornered cures
   of the fast-fragile branch when a route exists. A cut or poison that kills

@@ -8547,7 +8547,7 @@ engine's light, every step checked, the unplaced door sound).
 | `stair_scum` | 0 | flag | 0–1 | `borg_stair_scum.rs:159` |
 | `stair_scum_max_hp` | 25 | HP | 1–1000 | `borg_stair_scum.rs:166` |
 | `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:166` |
-| `stair_scum_speed_ratio` | 2 | actions per player action | 1–10 | `borg_stair_scum.rs:559` |
+| `stair_scum_speed_ratio` | 2 | actions per player action | 1–10 | `borg_stair_scum.rs:583` |
 | `stair_scum_contact_damage` | 4 | HP per attack | 1–1000 | `borg_stair_scum.rs:563` |
 | `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:570` |
 | `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:571` |
@@ -9403,7 +9403,7 @@ isolated contact arm (RULES 14).
 |---|---:|---|---|---|
 | `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:744` |
 
-## Stairs before the attack with stair scum on (#1745)
+## Stairs before the attack, within stair scum's leash (#1745)
 
 At CL1 a Ranger has 13 to 15 HP; a wild cat (`monster.txt`: speed 120, two
 claws 1d3) can do about 12 in one player turn. #842's policy attacks a
@@ -9412,25 +9412,28 @@ staircase *underfoot*; a staircase two steps away was no alternative, though
 stair scum had walked the Borg out assuming it would walk back (Gnome Ranger
 1756050355, turn 1,728; Half-Orc Ranger 413321922, turn 7,695; borg-zoo#756).
 
-The owner's rule: "if stair scum is on, we run to the stairs". Stair scum
-(`stair_scum`, `stair_scum_max_hp`) applies to a character whose max HP is
-below its threshold and keeps it within a short walk of a staircase. While it
-applies, the Borg stands inside its safe area and a marked monster is awake in
-view,
+The owner's rule: run for the stairs, tied to **stair scum's leash** (the leeway
+of its safe area), not to max HP. First version (2026-12-04): "if stair scum is
+on, we run to the stairs", gated by stair scum's max-HP threshold
+(`stair_scum_max_hp`); the zoo's first read (borg-zoo#973, head `75de2ad6`)
+found a Half-Troll Blackguard (1484503304, 21/21 HP) that ran 7 steps from a
+wild cat and died one step short.
+
 `borg_fast_fragile::stairs_instead` runs at the head of attack on sight, before
-the attack planner: a cut or poison that kills before the next action is cured
-first (#926), then the stair command underfoot, else one step of the walk to the nearest staircase it would take
-(`Map::of`: known trap-free floor, no closed door, no monster's grid). With no
-known route, or with the Borg outside the safe area (stair scum's leash; the mode
-is itself walking it back there), it plays as today: the zoo's first head ran
-Half-Troll Blackguard 1484503304 from a wild cat 7 steps off and lost it one
-step short (borg-zoo#973). A race the character's list names counts
-without a focused attack (a melee-only Borg runs too); a stats-marked monster
-needs the attack's numbers. It estimates no danger of the walk. `fast_fragile_stairs` (compiled 0,
-**shipped 1**) is its switch; the rule itself follows `stair_scum` and
-`stair_scum_max_hp`. Not counted:
-unseen monsters (the half-orc's two unseen cats). Each decision writes a note.
-Not measured (RULES 14).
+the attack planner. A marked monster awake in view, underground, the Borg not
+stranded (teleported), a route to the nearest staircase it would take
+(`Map::for_run`: stair scum's walk map, known trap-free floor, no closed door,
+no monster's grid) and the Borg standing inside the safe area (`borg_in_leash`:
+the walk back survives a monster first seen here): a cut or poison that kills
+before the next action is cured first (#926), then the stair command underfoot,
+else one step of the walk. No route, or outside the safe area: today's play. The
+map is stair scum's, without its switch, its max-HP threshold and its detection
+rule, so the leash is the leeway stair scum measures (it grows with HP, class
+and level). A race the character's list names counts without a focused attack
+(a melee-only Borg runs too); a stats-marked monster needs the attack's numbers.
+It estimates no danger of the walk. `fast_fragile_stairs` (compiled 0,
+**shipped 1**) is the switch. Not counted: unseen monsters (the half-orc's two
+unseen cats). Each decision writes a note. Not measured (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|

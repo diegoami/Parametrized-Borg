@@ -534,6 +534,18 @@ pub(crate) struct Map {
 
 impl Map {
     /// The map while the mode applies; `None` otherwise (no restriction).
+    /// #1745: the map for the run to the stairs. Not the mode's switch, its
+    /// max-HP threshold or its detection rule (owner: the run is tied to the
+    /// leash, the safe area's leeway, not to max HP): underground, and not
+    /// stranded, as the mode itself.
+    pub(crate) fn for_run(st: &mut BorgState) -> Option<Map> {
+        if st.borg.tr(BI_CDEPTH) <= 0 || crate::borg_leash::stranded(st) {
+            return None;
+        }
+        let (up, down) = usable_kinds(st);
+        Some(Map::measure(st, up, down))
+    }
+
     pub(crate) fn of(st: &mut BorgState) -> Option<Map> {
         // borg-reborn-rs (`explore_stair_exit_stranded`): teleported, or the up
         // staircases unreachable: the safe area is a leash like the others, and
