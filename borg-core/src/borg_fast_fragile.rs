@@ -575,25 +575,6 @@ pub(crate) struct Threat {
     pub ratio: i32,
     /// The damage of one of its actions, `action[d]` = P(d HP).
     pub action: Vec<f64>,
-    /// The Borg turns of its best attack until this monster is dead, counted
-    /// from now: the monsters before it in the kill order included.
-    pub dead_after: i32,
-}
-
-/// #1745: the attacks a monster lands while the Borg stands and fights for
-/// `turns` of its own actions: the same model as `attacks_on_retreat` (it may
-/// act `ratio - 1` times before the Borg's first action and `ratio` times
-/// after each, each action closing a grid or striking when adjacent), without
-/// the Borg's steps. The kill comes on the last of the `turns`, so nothing
-/// acts after it.
-pub(crate) fn attacks_in_fight(turns: i32, gap: i32, ratio: i32) -> i32 {
-    let ratio = ratio.max(1);
-    let mut gap = gap.max(1);
-    let mut hits = 0;
-    for _ in 0..(ratio - 1) + (turns.max(1) - 1) * ratio {
-        if gap > 1 { gap -= 1; } else { hits += 1; }
-    }
-    hits
 }
 
 /// P(damage <= `hp`): the Borg lives (death is below 0 HP, player-util.c:228).
@@ -614,47 +595,26 @@ pub(crate) fn walk_survival(threats: &[Threat], steps: i32, hp: i32) -> f64 {
     survival(&pmf, hp)
 }
 
-/// #1745: the chance of surviving the fight that kills them all (target
-/// first), each landing `attacks_in_fight` actions until it is dead.
-pub(crate) fn fight_survival(threats: &[Threat], hp: i32) -> f64 {
-    let pmf = threats.iter().fold(vec![1.0], |acc, t| {
-        let n = attacks_in_fight(t.dead_after, t.gap, t.ratio);
-        convolve(&acc, &repeat(&t.action, n.max(0) as u32))
-    });
-    survival(&pmf, hp)
+/// #1745: run when the walk survives with the margin (`safe_percent`).
+pub(crate) fn walk_wanted(p_walk: f64, safe_percent: i32) -> bool {
+    p_walk * 100.0 + 1e-9 >= f64::from(safe_percent)
 }
 
-/// #1745: take the walk when it survives with the margin (`safe_percent`) and
-/// no worse than the fight does: in contact the walk lands free attacks, and
-/// killing the monster may be the safer way out. `last_resort` (after Phase
-/// Door had its turn, `escape_instead`): the walk only has to beat the fight,
-/// whatever the margin, since the attack is all that is left.
-pub(crate) fn walk_wanted(p_walk: f64, p_fight: f64, safe_percent: i32, last_resort: bool) -> bool {
-    if last_resort {
-        return p_walk > p_fight + 1e-9;
-    }
-    p_walk * 100.0 + 1e-9 >= f64::from(safe_percent) && p_walk + 1e-9 >= p_fight
-}
-
-/// #1745: the marked monsters awake and in view, the target first, then the
-/// nearest first, as the stairs check weighs them.
-fn threats(st: &mut BorgState, target: usize) -> Vec<Threat> {
-    let mut found: Vec<(usize, i32, Facts)> = Vec::new();
+/// #1745: the marked monsters awake and in view, as the walk weighs them.
+fn threats(st: &mut BorgState) -> Vec<Threat> {
+    let mut found: Vec<(usize, i32)> = Vec::new();
     for j in 1..st.kills.nxt.max(0) as usize {
         let kill = st.kills.kills[j];
         if kill.r_idx == 0 || !kill.awake || !viewed(st, j) { continue; }
-        if let Some((_, f, _)) = classify(st, j) {
-            found.push((j, engine::distance(st.borg.c, kill.pos).max(1), f));
+        if classify(st, j).is_some() {
+            found.push((j, engine::distance(st.borg.c, kill.pos).max(1)));
         }
     }
-    found.sort_by_key(|&(j, d, _)| (j != target, d, j));
-    let mut dead_after = 0;
     found
         .into_iter()
-        .map(|(j, gap, f)| {
+        .map(|(j, gap)| {
             let (action, ratio) = monster_action(st, j);
-            dead_after += (f.need_hp / f.per_turn.max(0.001)).ceil().clamp(1.0, 50.0) as i32;
-            Threat { gap, ratio: (ratio.round() as i32).max(1), action, dead_after }
+            Threat { gap, ratio: (ratio.round() as i32).max(1), action }
         })
         .collect()
 }
@@ -664,34 +624,31 @@ pub(crate) fn stairs_check_applies(cur_hp: i32, limit: i32) -> bool {
     limit > 0 && cur_hp < limit
 }
 
-/// #1745 (`fast_fragile_stairs_hp`, 0 = off): with HP below that many, a known staircase the walk to which survives (with the margin
-/// `fast_fragile_stairs_safe_percent`, and no worse than the fight) is taken
-/// before the attack: the stair command underfoot, else one step of the walk.
-/// A wild cat does about 12 in one turn at CL1 (13 to 15 HP); #842's policy
-/// attacked on sight and the staircase two steps off was no alternative
-/// (Gnome Ranger 1756050355, Half-Orc Ranger 413321922). `true` when the
-/// turn was spent on it; `false` leaves today's play.
-pub(crate) fn stairs_instead(st: &mut BorgState, target: usize, f: &Facts, last_resort: bool) -> bool {
+/// #1745 (`fast_fragile_stairs_hp`, 0 = off): with HP below that many, check
+/// whether the Borg can run: a known staircase whose walk survives (with the
+/// margin `fast_fragile_stairs_safe_percent`) is taken before the attack, the
+/// stair command underfoot or one step of the walk. Otherwise it stands and
+/// fights, as today. A wild cat does about 12 in one turn at CL1 (13 to 15
+/// HP); #842's policy attacked on sight and the staircase two steps off was
+/// no alternative (Gnome Ranger 1756050355, Half-Orc Ranger 413321922).
+/// `true` when the turn was spent on the run.
+pub(crate) fn stairs_instead(st: &mut BorgState, f: &Facts) -> bool {
     let max_hp = st.borg.tr(BI_MAXHP);
     if !stairs_check_applies(f.cur_hp, param(Param::fast_fragile_stairs_hp)) {
         return false;
     }
-    let threats = threats(st, target);
+    let threats = threats(st);
     if threats.is_empty() {
         return false;
     }
     let Some((map, steps)) = crate::borg_stair_scum::route_to_stairs(st) else { return false };
-    let (p_walk, p_fight) = (walk_survival(&threats, steps, f.cur_hp), fight_survival(&threats, f.cur_hp));
-    let take = walk_wanted(p_walk, p_fight, param(Param::fast_fragile_stairs_safe_percent), last_resort);
-    if take || !last_resort {
-        borg_note(st, &format!(
-            "# Fast-fragile: HP {}/{max_hp} below {}, stairs {steps} steps off, {} awake marked: the walk survives {:.0}%, the fight {:.0}% (margin {}%{}): {} (#1745)",
-            f.cur_hp, param(Param::fast_fragile_stairs_hp), threats.len(), p_walk * 100.0, p_fight * 100.0,
-            param(Param::fast_fragile_stairs_safe_percent),
-            if last_resort { ", no escape left" } else { "" },
-            if take { "the stairs" } else { "the attack" }));
-    }
-    if !take {
+    let p_walk = walk_survival(&threats, steps, f.cur_hp);
+    let run = walk_wanted(p_walk, param(Param::fast_fragile_stairs_safe_percent));
+    borg_note(st, &format!(
+        "# Fast-fragile: HP {}/{max_hp} below {}, stairs {steps} steps off, {} awake marked: the walk survives {:.0}% (needs {}%): {} (#1745)",
+        f.cur_hp, param(Param::fast_fragile_stairs_hp), threats.len(), p_walk * 100.0,
+        param(Param::fast_fragile_stairs_safe_percent), if run { "running" } else { "standing to fight" }));
+    if !run {
         return false;
     }
     if steps == 0 {
@@ -1044,8 +1001,8 @@ mod tests_1745 {
         convolve(&claw, &claw)
     }
 
-    fn cat(gap: i32, dead_after: i32) -> Threat {
-        Threat { gap, ratio: 2, action: cat_action(), dead_after }
+    fn cat(gap: i32) -> Threat {
+        Threat { gap, ratio: 2, action: cat_action() }
     }
 
     #[test]
@@ -1058,76 +1015,38 @@ mod tests_1745 {
         assert_eq!(survival(&pmf, -1), 0.0, "below 0 HP is dead");
     }
 
-    #[test]
-    fn a_fight_lands_the_attacks_of_the_turns_it_lasts() {
-        // Adjacent, one kill turn: only the action a faster monster takes first.
-        assert_eq!(attacks_in_fight(1, 1, 2), 1);
-        assert_eq!(attacks_in_fight(2, 1, 2), 3);
-        // Six grids off: five of its actions close the gap before any lands.
-        assert_eq!(attacks_in_fight(2, 6, 2), 0);
-        assert_eq!(attacks_in_fight(4, 6, 2), 2);
-        // A monster of the Borg's speed acts after it: no attack in a one-turn kill.
-        assert_eq!(attacks_in_fight(1, 1, 1), 0);
-    }
-
     /// Gnome Ranger 1756050355, turn 1,728: HP 13, the cat first seen 6 grids
-    /// away, the up staircase 2 steps off. The walk is clear: no attack lands.
+    /// away, the up staircase 2 steps off. No attack lands on the walk: run.
     #[test]
-    fn the_cat_seen_at_six_grids_with_stairs_two_steps_off_is_the_walk() {
-        let threats = [cat(6, 2)];
-        let (p_walk, p_fight) = (walk_survival(&threats, 2, 13), fight_survival(&threats, 13));
+    fn the_cat_seen_at_six_grids_with_stairs_two_steps_off_is_a_run() {
+        let p_walk = walk_survival(&[cat(6)], 2, 13);
         assert!((p_walk - 1.0).abs() < 1e-9, "{p_walk}");
-        assert!(p_fight > 0.99, "{p_fight}");
-        assert!(walk_wanted(p_walk, p_fight, 90, false));
+        assert!(walk_wanted(p_walk, 90));
     }
 
     /// The same cat adjacent at HP 10 of 13 with the stairs 2 steps off: the
-    /// walk gives it three free actions (the second step opens a grid each
-    /// time), the fight the same three before the kill: neither survives a
-    /// margin of 90%, so the Borg does not walk (today's play).
+    /// walk gives it three free actions, 10 HP do not survive them at 90%:
+    /// stand and fight (today's play).
     #[test]
-    fn the_adjacent_cat_at_hp_ten_is_not_a_walk() {
-        let threats = [cat(1, 2)];
-        let p_walk = walk_survival(&threats, 2, 10);
-        let p_fight = fight_survival(&threats, 10);
+    fn the_adjacent_cat_at_hp_ten_two_steps_off_is_not_a_run() {
+        let p_walk = walk_survival(&[cat(1)], 2, 10);
         assert!(p_walk < 0.9, "{p_walk}");
-        assert!(!walk_wanted(p_walk, p_fight, 90, false));
-        // The fight that kills in one turn is far safer than the walk.
-        let quick = [cat(1, 1)];
-        assert!(fight_survival(&quick, 10) > p_walk + 0.2);
-        assert!(!walk_wanted(p_walk, fight_survival(&quick, 10), 10, false), "no worse than the fight");
+        assert!(!walk_wanted(p_walk, 90));
     }
 
-    /// One step from the staircase at HP 12 the cat's two free actions cannot
-    /// kill (at most 6 each), while the fight's three could: the walk.
+    /// One step from the staircase at HP 12 the cat's two free actions
+    /// cannot kill (at most 6 each): run.
     #[test]
-    fn one_step_off_in_contact_is_the_walk_when_it_cannot_kill() {
-        let threats = [cat(1, 2)];
-        let (p_walk, p_fight) = (walk_survival(&threats, 1, 12), fight_survival(&threats, 12));
+    fn one_step_off_in_contact_is_a_run_when_it_cannot_kill() {
+        let p_walk = walk_survival(&[cat(1)], 1, 12);
         assert!((p_walk - 1.0).abs() < 1e-9, "{p_walk}");
-        assert!(p_fight < 1.0, "{p_fight}");
-        assert!(walk_wanted(p_walk, p_fight, 90, false));
+        assert!(walk_wanted(p_walk, 90));
     }
 
-    /// Two cats: the second dies after the first, so it acts longer in the fight;
-    /// on the walk each lands its own attacks.
     #[test]
     fn every_marked_monster_adds_its_attacks() {
-        let one = [cat(1, 2)];
-        let two = [cat(1, 2), cat(2, 4)];
-        assert!(walk_survival(&two, 2, 15) < walk_survival(&one, 2, 15));
-        assert!(fight_survival(&two, 15) < fight_survival(&one, 15));
+        assert!(walk_survival(&[cat(1), cat(2)], 2, 15) < walk_survival(&[cat(1)], 2, 15));
         assert_eq!(walk_survival(&[], 5, 3), 1.0, "nothing awake: nothing to walk from");
-    }
-
-    /// Last resort (Phase Door did not act): the walk only has to beat the
-    /// fight, the margin aside; at a tie, or worse, the attack.
-    #[test]
-    fn the_last_resort_takes_the_better_of_two_bad_chances() {
-        assert!(walk_wanted(0.42, 0.0, 90, true), "Half-Orc Ranger 413321922: 42% against 0%");
-        assert!(!walk_wanted(0.42, 0.0, 90, false), "below the margin first");
-        assert!(!walk_wanted(0.38, 0.38, 90, true), "a tie: the attack");
-        assert!(!walk_wanted(0.30, 0.38, 90, true));
     }
 
     #[test]

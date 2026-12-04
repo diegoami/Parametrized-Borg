@@ -6643,7 +6643,7 @@ them.
 | `fast_fragile_by_stats` | 0 | flag | 0–1 | `borg_fast_fragile.rs:340` |
 | `fast_fragile_no_heal` | 0 | flag | 0–2 | `borg_fast_fragile.rs:548` |
 | `fast_fragile_escape_percent` | 100 | percent of HP | 0–1000 | `borg_fast_fragile.rs:550` |
-| `fast_fragile_phase_landing` | 0 | flag | 0–1 | `borg_fast_fragile.rs:732` |
+| `fast_fragile_phase_landing` | 0 | flag | 0–1 | `borg_fast_fragile.rs:702` |
 | `fast_fragile_speed_margin` | 5 | speed points | 1–40 | `borg_fast_fragile.rs:353` |
 | `fast_fragile_kill_turns` | 2 | turns | 1–10 | `borg_fast_fragile.rs:348` |
 | `fast_fragile_damage_percent` | 25 | percent of HP | 1–1000 | `borg_fast_fragile.rs:349` |
@@ -9401,7 +9401,7 @@ isolated contact arm (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:824` |
+| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:781` |
 
 ## Stairs before the attack at low HP (#1745)
 
@@ -9412,31 +9412,28 @@ staircase *underfoot*; a staircase two steps away was no alternative, though
 stair scum had walked the Borg out assuming it would walk back (Gnome Ranger
 1756050355, turn 1,728; Half-Orc Ranger 413321922, turn 7,695; borg-zoo#756).
 
-With the current HP below `fast_fragile_stairs_hp` (absolute HP), with a marked
-monster awake in view, `borg_fast_fragile::stairs_instead` runs before the
-attack. It measures the walk to the nearest staircase the Borg would take on
-stair scum's map (`borg_stair_scum::route_to_stairs`) and prices it with
+With the current HP below `fast_fragile_stairs_hp` (an absolute HP, not a share
+of the maximum) and a marked monster awake in view,
+`borg_fast_fragile::stairs_instead` runs before the attack: the Borg checks
+whether it can run. It measures the walk to the nearest staircase it would take
+on stair scum's map (`borg_stair_scum::route_to_stairs`) and prices it with
 stair scum's arithmetic: each marked monster lands
 `attacks_on_retreat(steps, distance, ratio)` actions (ratio: its energy over
 the Borg's, rounded to the nearest), but each action's damage is a distribution
 (`blow_pmf`: hit chance and dice) rather than a flat
-`stair_scum_contact_damage`. The fight is priced the same way
-(`attacks_in_fight`: the actions each monster lands until the Borg's best
-attack has killed it, target first). The walk is taken when the chance of
-surviving it is at least `fast_fragile_stairs_safe_percent` and no lower than
-the fight's: out of contact both chances are usually near 1 and the walk wins;
-in contact the walk gives free attacks and the fight can be the safer way out,
-and then play is today's. Not counted: unseen monsters (the half-orc's two
-unseen cats), the monster's path (its distance is the king's move, a lower
-bound on its walk), a miss of the Borg's own attack (the expected damage
-decides how many turns the kill takes). Each decision writes a note with both
-chances. Both parameters are hypotheses; none is measured (RULES 14), and
-`fast_fragile_stairs_hp` ships 0. Needs `fast_fragile_policy = 1`.
+`stair_scum_contact_damage`. When the chance of surviving the walk is at least
+`fast_fragile_stairs_safe_percent` it runs (the stair command underfoot, else
+one step of the walk); otherwise it stands and fights, as today. Not counted:
+unseen monsters (the half-orc's two unseen cats), the monster's real path (its
+distance is the king's move, a lower bound on its walk). Each decision writes a
+note with the chance. Both parameters are hypotheses; none is measured
+(RULES 14), and `fast_fragile_stairs_hp` ships 0. Needs
+`fast_fragile_policy = 1`.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `fast_fragile_stairs_hp` | 0 | HP | 0–1000 | `borg_fast_fragile.rs:676` |
-| `fast_fragile_stairs_safe_percent` | 90 | percent | 1–100 | `borg_fast_fragile.rs:676` |
+| `fast_fragile_stairs_hp` | 0 | HP | 0–1000 | `borg_fast_fragile.rs:637` |
+| `fast_fragile_stairs_safe_percent` | 90 | percent | 1–100 | `borg_fast_fragile.rs:646` |
 
 ## The speed flag and the end of haste (#941)
 

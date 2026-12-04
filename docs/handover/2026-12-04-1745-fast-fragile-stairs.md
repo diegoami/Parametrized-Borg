@@ -18,24 +18,22 @@ about it is measured (RULES 14).
   `attacks_on_retreat` (now `pub(crate)`). The flat
   `stair_scum_contact_damage` is replaced by the fast-fragile damage
   distribution: `monster_action` (split out of `monster_pmf`, same numbers),
-  `blow_pmf`, `repeat`, summed over every awake marked monster.
-- The fight is priced the same way (`attacks_in_fight`: the actions each
-  monster lands until the Borg's best attack has killed it, target first, from
-  `need_hp / per_turn`).
-- Decision (`walk_wanted`): take the walk when its survival chance is at least
-  `fast_fragile_stairs_safe_percent` (90) **and** no lower than the fight's.
-  Out of contact both are near 1 and the walk wins (the issue's clear case);
-  in contact the walk's free attacks lose to a quick kill, or fail the margin,
-  and play is today's. Every decision writes a note with both chances.
-- Parameters, `harness/pborg.yaml` (both off or inert at 0), CALIBRATION.md
-  section "Stairs before the attack at low HP (#1745)".
+  `blow_pmf`, `repeat`, summed over every awake marked monster. The step is
+  taken straight (`borg_play_step`), not through a flow: the flow's commit
+  refused it with a cat adjacent (Half-Orc Ranger 413321922, turn 7,678).
+- Rule (owner's wording): below the HP limit, evaluate running; run when the
+  chance of surviving the walk is at least `fast_fragile_stairs_safe_percent`
+  (90), otherwise stand and fight (today's play, Phase Door rule included).
+  An earlier version also weighed the fight and had a last-resort tier; the
+  owner asked for the simple rule and both were removed.
+- Parameters, `harness/pborg.yaml` (off at 0), CALIBRATION.md section
+  "Stairs before the attack at low HP (#1745)".
 
 ### Checked
 
 - Unit tests (`tests_1745`): the gnome (cat 6 grids off, stairs 2 steps off:
-  walk), the half-orc case as the adjacent cat at HP 10/13 with stairs 2 steps
-  off (not a walk by the 90% margin, nor better than a quick kill), one step
-  off in contact (walk), two cats, `survival` at HP 0 and below, and that the
+  walk), the adjacent cat at HP 10/13 with stairs 2 steps off (not a run at the
+  90% margin), one step off in contact (run), two cats, `survival` at HP 0 and below, and that the
   switch ships 0.
 - CI's commands: `cargo fmt --check -p borg-reborn-rs`, `cargo clippy
   --workspace --all-targets -- -D warnings`, `cargo test --workspace --exclude
@@ -59,8 +57,5 @@ about it is measured (RULES 14).
 - The threshold is an absolute HP (owner's wording), not a percent of max HP:
   the check runs with HP below it. The gnome saw the cat at HP 13 and the
   half-orc was hit at 15, so a value of 14 to 16 reaches both at first sight.
-- Beyond the issue, the check compares the walk with the fight and has a
-  last-resort tier (after Phase Door, the walk is taken when it beats the
-  fight, margin aside); say if "run when it can" should not weigh the fight.
 - Interaction with #926's heal floor and the #1194 cure fix: the stairs come
   before the attack, `escape_instead` and the cure after; no change to them.
