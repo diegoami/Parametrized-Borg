@@ -586,10 +586,12 @@ pub(crate) fn stairs_instead(st: &mut BorgState) -> bool {
     if param(Param::fast_fragile_stairs) == 0 {
         return false;
     }
-    let Some(map) = crate::borg_stair_scum::Map::for_run(st) else { return false };
+    // The threat first (review of #1747, P3): the stair map is several scans and
+    // flood fills, and most turns have no marked monster in view.
     if !awake_marked_in_view(st) {
         return false;
     }
+    let Some(map) = crate::borg_stair_scum::Map::for_run(st) else { return false };
     let Some(steps) = map.route_steps(st) else { return false };
     // Inside stair scum's leash (its safe area) only: outside it the mode is
     // itself walking the Borg back, and a cat that meets it there is a chase it

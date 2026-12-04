@@ -692,6 +692,18 @@ impl Map {
         }))
     }
 
+    /// #1745 (review of #1747, P2): the step home that stays inside the safe
+    /// area when one of the nearest neighbours does, so the next think still
+    /// finds the Borg inside the leash; else `step_home`'s step.
+    fn step_home_in_leash(&self, st: &BorgState) -> Option<(i32, i32)> {
+        let (y, x) = (st.borg.c.y, st.borg.c.x);
+        next_home_in_area(self.at(&self.dist, y, x), DIRS.iter().map(|&(dy, dx)| {
+            let (ny, nx) = (y + dy, x + dx);
+            let open = inside(ny, nx) && walkable(st, ny, nx);
+            ((ny, nx), if open { self.at(&self.dist, ny, nx) } else { FAR }, self.in_area(ny, nx))
+        }))
+    }
+
     /// A breadth-first exploration target (`borg_flow_dark_breadth_first`):
     /// in the safe area, or anything while there is no route.
     pub(crate) fn admits_target(&self, st: &BorgState, y: i32, x: i32) -> bool {
@@ -722,7 +734,7 @@ impl Map {
 /// walk is decided afresh every think, and the flow's commit refused it with
 /// a cat at the Borg's heels (Half-Orc Ranger 413321922, turn 7,678).
 pub(crate) fn walk_one_step(st: &mut BorgState, map: &Map) -> bool {
-    let Some((y, x)) = map.step_home(st) else {
+    let Some((y, x)) = map.step_home_in_leash(st) else {
         borg_note(st, "# Fast-fragile: no step home (#1745)");
         return false;
     };
@@ -967,6 +979,15 @@ fn next_home(here: u16, neighbours: impl Iterator<Item = ((i32, i32), u16)>) -> 
         }
     }
     best.map(|(grid, _)| grid)
+}
+
+/// `next_home` over the neighbours inside the safe area (pure; #1745): of two
+/// equally near neighbours, the dark one outside the area is not the step; with
+/// none inside, `next_home` over all of them.
+fn next_home_in_area(here: u16, neighbours: impl Iterator<Item = ((i32, i32), u16, bool)>) -> Option<(i32, i32)> {
+    let all: Vec<((i32, i32), u16, bool)> = neighbours.collect();
+    next_home(here, all.iter().filter(|n| n.2).map(|&(g, d, _)| (g, d)))
+        .or_else(|| next_home(here, all.iter().map(|&(g, d, _)| (g, d))))
 }
 
 /// One step of the walk back onto the nearest usable staircase, over the
@@ -1523,6 +1544,25 @@ mod tests {
         assert_eq!(next_home(3, [((4, 7), FAR)].into_iter()), None, "only the door: no step");
         assert_eq!(next_home(1, [((5, 5), 0), ((4, 5), 0)].into_iter()), Some((5, 5)), "a tie: the first");
         assert_eq!(next_home(2, [((5, 6), 2)].into_iter()), None, "not nearer");
+    }
+
+    /// Review of #1747, P2: at a junction of two equally short branches, a lit
+    /// square inside the leash and a dark one outside it, the fast-fragile run
+    /// takes the one inside, so the next think still finds the Borg inside.
+    #[test]
+    fn the_run_keeps_inside_the_leash_at_a_junction() {
+        // The Borg 3 from the staircase; two neighbours at 2: the first in DIRS
+        // order lies outside the area, the second inside; a third at 4.
+        let n = [((4, 5), 2u16, false), ((5, 6), 2, true), ((5, 8), 4, true)];
+        assert_eq!(next_home(3, n.iter().map(|&(g, d, _)| (g, d))), Some((4, 5)), "step_home alone takes the first");
+        assert_eq!(next_home_in_area(3, n.into_iter()), Some((5, 6)), "the run takes the one inside");
+        // None inside: step_home's step.
+        let out = [((4, 5), 2u16, false), ((5, 6), 2, false)];
+        assert_eq!(next_home_in_area(3, out.into_iter()), Some((4, 5)));
+        // An inside neighbour that is not nearer is no step; the nearer outside one is.
+        let far_in = [((4, 5), 2u16, false), ((5, 6), 3, true)];
+        assert_eq!(next_home_in_area(3, far_in.into_iter()), Some((4, 5)));
+        assert_eq!(next_home_in_area(3, [].into_iter()), None);
     }
 
     /// Re-review of #1090 at `9276b75a`, P1: a monster in the three-step

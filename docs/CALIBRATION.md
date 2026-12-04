@@ -6643,7 +6643,7 @@ them.
 | `fast_fragile_by_stats` | 0 | flag | 0–1 | `borg_fast_fragile.rs:340` |
 | `fast_fragile_no_heal` | 0 | flag | 0–2 | `borg_fast_fragile.rs:540` |
 | `fast_fragile_escape_percent` | 100 | percent of HP | 0–1000 | `borg_fast_fragile.rs:542` |
-| `fast_fragile_phase_landing` | 0 | flag | 0–1 | `borg_fast_fragile.rs:640` |
+| `fast_fragile_phase_landing` | 0 | flag | 0–1 | `borg_fast_fragile.rs:667` |
 | `fast_fragile_speed_margin` | 5 | speed points | 1–40 | `borg_fast_fragile.rs:353` |
 | `fast_fragile_kill_turns` | 2 | turns | 1–10 | `borg_fast_fragile.rs:348` |
 | `fast_fragile_damage_percent` | 25 | percent of HP | 1–1000 | `borg_fast_fragile.rs:349` |
@@ -8552,7 +8552,7 @@ engine's light, every step checked, the unplaced door sound).
 | `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:570` |
 | `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:571` |
 | `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:573` |
-| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:992` |
+| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:1035` |
 
 **When.** In the dungeon, max HP below `stair_scum_max_hp` (the class's value)
 plus `stair_scum_max_hp_race_delta` (the race's: the race suffix `__<race>`
@@ -9401,7 +9401,7 @@ isolated contact arm (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:744` |
+| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:746` |
 
 ## Stairs before the attack, within stair scum's leash (#1745)
 

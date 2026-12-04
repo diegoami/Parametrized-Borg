@@ -33,6 +33,10 @@ else: today's play
   tests that pin old games can play them (CI's `engine-reborn`:
   `test_stranded_no_upstair.py`, seeds 321 and 325, the Rogue diverged at game
   turn 17,517) and so that the zoo can run the arm inside one build.
+- Review of #1747 at `9674c04a` (Codex): the walk keeps inside the safe area at
+  a junction (`next_home_in_area`: of equally near neighbours the one inside the
+  leash, else `step_home`'s; a test), and the threat check comes before the
+  stair map is built (P2, P3).
 - CALIBRATION.md section "Stairs before the attack with stair scum on (#1745)".
 
 ### Checked
