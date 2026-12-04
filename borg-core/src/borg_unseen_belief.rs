@@ -229,7 +229,7 @@ pub(crate) fn confirm_attack(st: &mut BorgState) {
             st,
             &format!(
                 "# Unseen target (#879): {} believed at ({},{}), seen {} turns ago, belief {}%",
-                engine::race_name(usize::from(target.race)).iter().map(|&c| c as char).collect::<String>(),
+                crate::borg_flow_kill::borg_race_name(i32::from(target.race)).to_bytes().iter().map(|&c| c as char).collect::<String>(),
                 target.pos.y,
                 target.pos.x,
                 target.age,
@@ -243,7 +243,7 @@ pub(crate) fn confirm_attack(st: &mut BorgState) {
             st,
             &format!(
                 "# Unseen target (#889): an unseen death after the only believed target, {} at ({},{}): no more shots this sighting",
-                engine::race_name(usize::from(target.race)).iter().map(|&c| c as char).collect::<String>(),
+                crate::borg_flow_kill::borg_race_name(i32::from(target.race)).to_bytes().iter().map(|&c| c as char).collect::<String>(),
                 target.pos.y,
                 target.pos.x
             ),
@@ -347,7 +347,7 @@ pub(crate) fn light_reveal(st: &mut BorgState) -> bool {
         st,
         &format!(
             "# Unseen target (#889): Light Room at {} believed at ({},{})",
-            engine::race_name(usize::from(kill.r_idx)).iter().map(|&c| c as char).collect::<String>(),
+            crate::borg_flow_kill::borg_race_name(i32::from(kill.r_idx)).to_bytes().iter().map(|&c| c as char).collect::<String>(),
             kill.pos.y,
             kill.pos.x
         ),

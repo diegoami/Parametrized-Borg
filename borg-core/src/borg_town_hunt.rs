@@ -219,7 +219,7 @@ fn hunt_target(st: &mut BorgState, i: usize, danger: i32) -> Hunt {
             in_contact(turns + if d > 1 && fallback > 0.0 { 1.0 } else { 0.0 })
         })
     });
-    let name = String::from_utf8_lossy(engine::race_name(usize::from(kill.r_idx)));
+    let name = String::from_utf8_lossy(crate::borg_flow_kill::borg_race_name(i32::from(kill.r_idx)).to_bytes());
     if let Some(attack) = attack {
         if perform_focused_attack(st, i, attack) {
             borg_note(

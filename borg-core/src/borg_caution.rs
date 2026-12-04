@@ -1202,7 +1202,7 @@ fn desperate_flow_with_route_guard(
     if p(Param::caution_stairs_clean_path) != 0 && weight == 0 {
         let percent = p(Param::caution_stairs_block_danger_percent);
         if let Some(k) = crate::borg_flow_stairs::stair_path_blocker(st, up, percent) {
-            let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+            let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
             borg_note(st, &format!("# Stairs not reachable: {} in the way ({})", String::from_utf8_lossy(&name), why.trim_start_matches("# ")));
             return false;
         }
@@ -1222,7 +1222,7 @@ fn desperate_flow_with_route_guard(
     if weight == 0 && ranged_reach > 0 {
         let percent = p(Param::caution_stairs_block_danger_percent);
         if let Some(k) = crate::borg_flow_stairs::stair_path_ahead(st, up, percent, reach) {
-            let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+            let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
             borg_note(st, &format!("# Stairs not reachable: {} ahead, fighting at range ({})", String::from_utf8_lossy(&name), why.trim_start_matches("# ")));
             return false;
         }

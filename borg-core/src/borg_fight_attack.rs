@@ -7304,7 +7304,7 @@ pub(crate) fn attack_on_sight(st: &mut BorgState) -> bool {
                     continue;
                 }
                 borg_note(st, &format!("# Attack on sight: {} (fast-fragile), {} HP, attack {} (#842)",
-                    String::from_utf8_lossy(engine::race_name(usize::from(kill.r_idx))), kill.power, attack.kind));
+                    String::from_utf8_lossy(crate::borg_flow_kill::borg_race_name(i32::from(kill.r_idx)).to_bytes()), kill.power, attack.kind));
                 if perform_focused_attack(st, i, attack) { return true; }
                 continue;
             }

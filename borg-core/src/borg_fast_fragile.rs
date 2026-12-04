@@ -307,7 +307,7 @@ pub(crate) fn describe(st: &BorgState, i: usize, source: Source, f: &Facts) -> S
     format!(
         "# Fast-fragile ({}): {} (speed {:+} vs {:+}, {:.0} HP vs {:.1} per turn, {:.1} damage/turn = {}% of HP {}, {} others in view) (#842)",
         if source == Source::Named { "named" } else { "stats" },
-        String::from_utf8_lossy(engine::race_name(usize::from(kill.r_idx))),
+        String::from_utf8_lossy(crate::borg_flow_kill::borg_race_name(i32::from(kill.r_idx)).to_bytes()),
         f.speed_over + borg_speed, borg_speed, f.need_hp, f.per_turn, f.incoming,
         if f.cur_hp > 0 { (f.incoming * 100.0 / f64::from(f.cur_hp)).round() as i32 } else { 0 },
         f.cur_hp, f.others,
