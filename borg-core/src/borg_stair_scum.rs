@@ -702,8 +702,8 @@ impl Map {
     /// area's own grids (the walk map's `dist` crosses any walkable grid, an
     /// outside one too, and its shortcut would leave the area), with the safety
     /// test applied to that walk and to the staircase it reaches, not to the
-    /// shortcut's: the distance field and the Borg's steps in it, or the reason
-    /// there is no run.
+    /// shortcut's: the distance field to that one staircase and the Borg's steps
+    /// in it, or the reason there is no run.
     pub(crate) fn leash_walk(&self, st: &BorgState) -> Result<(Vec<u16>, i32), &'static str> {
         let (dist, from) = distances_from(&self.stairs, |y, x| self.in_area(y, x));
         let (y, x) = (st.borg.c.y, st.borg.c.x);
@@ -718,7 +718,13 @@ impl Map {
         if !retreat_ok(steps, self.slack, self.sight(st, y, x), self.ratio, self.hp, self.per_attack, i32::from(front)) {
             return Err("the walk inside stair scum's leash fails its own safety test");
         }
-        Ok((dist, steps))
+        // The steps go toward the staircase that passed the test: with two
+        // equally near, the all-staircase field's ties would send the first
+        // step to the other one (review of #1747, P2).
+        let Some(&stair) = self.stairs.get(usize::from(self.at(&from, y, x))) else {
+            return Err("no staircase for the walk inside stair scum's leash");
+        };
+        Ok((distances(&[stair], |y, x| self.in_area(y, x)), steps))
     }
 
     /// A breadth-first exploration target (`borg_flow_dark_breadth_first`):
@@ -1602,6 +1608,31 @@ mod tests {
     fn the_run_tests_the_walk_it_takes() {
         assert!(retreat_ok(10, 0, 5, 2, 1000, 4, 20), "the shortcut passes");
         assert!(!retreat_ok(14, 0, 5, 2, 1000, 4, 20), "the walk through the area is cut off");
+    }
+
+    /// Review of #1747, P2: with two equally near staircases the all-staircase
+    /// field credits the Borg's grid to the first source, and its ties send the
+    /// first step to the other staircase (the first neighbour in `DIRS` order).
+    /// The run walks the field of the one staircase that passed the test.
+    #[test]
+    fn the_run_steps_toward_the_staircase_it_tested() {
+        // A corridor on row 5; stairs two steps east and two west of the Borg;
+        // east is the first source.
+        let corridor = |y: i32, x: i32| y == 5 && (1..12).contains(&x);
+        let (east, west, borg) = ((5, 8), (5, 4), (5, 6));
+        let stairs = [east, west];
+        let (all, from) = distances_from(&stairs, corridor);
+        assert_eq!(all[index(borg.0, borg.1)], 2);
+        assert_eq!(from[index(borg.0, borg.1)], 0, "the east staircase is the tested one");
+        let step = |dist: &Vec<u16>| {
+            next_home(dist[index(borg.0, borg.1)], DIRS.iter().map(|&(dy, dx)| {
+                let (ny, nx) = (borg.0 + dy, borg.1 + dx);
+                ((ny, nx), if inside(ny, nx) { dist[index(ny, nx)] } else { FAR })
+            }))
+        };
+        assert_eq!(step(&all), Some((5, 5)), "the all-staircase field's tie goes west");
+        let east_only = distances(&[east], corridor);
+        assert_eq!(step(&east_only), Some((5, 7)), "the tested staircase's field goes east");
     }
 
     /// Re-review of #1090 at `9276b75a`, P1: a monster in the three-step

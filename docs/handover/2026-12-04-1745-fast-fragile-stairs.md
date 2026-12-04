@@ -41,7 +41,10 @@ else: today's play
   dark shortcut and a lit detour); and stair scum's own safety test
   (`retreat_ok`) is applied to that walk and to the staircase it reaches, not
   to the shortcut's (P2; a test: a frontier 20 from the stairs passes the
-  10-step shortcut and cuts off the 14-step walk). The "outside the leash" note
+  10-step shortcut and cuts off the 14-step walk). The steps go toward the one staircase that
+  passed the test (`leash_walk` returns that staircase's own distance field):
+  with two equally near, the all-staircase field's ties would send the first
+  step to the other (P2; a corridor test). The "outside the leash" note
   keeps the shortcut's steps, for the zoo's match.
 - CALIBRATION.md section "Stairs before the attack with stair scum on (#1745)".
 
