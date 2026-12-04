@@ -25,12 +25,11 @@ play) asking that GCC and Rust be the same everywhere.
   `rustc` on PATH are not the pinned ones. CI runs it in the container
   (`rust`, `engine`); the release's `linux` job on its runner, so a runner
   image that moves its GCC stops the release.
-- `ci.yml`: a job `image` tags the image with the hash of `ci/Dockerfile`
-  (`ci/image-tag.sh`), builds and pushes it to ghcr.io only when that tag
-  does not exist; `rust`, `engine` and `recorder` run in it (`container:`).
-  The rust-toolchain, apt-install and bindgen-cache steps are gone. Steps
-  keep the runner's default shell (`bash -e`, no pipefail). In a container
-  `runner.temp` is the host's path, so artifact paths use `CI_TEMP`.
+- `ci.yml`: every job builds the image from the Actions cache (job `image`
+  fills it) and runs its steps in it through `ci/gha-shell.sh`; no
+  registry (see the Codex review fixes below; the first version pushed to
+  ghcr.io). The rust-toolchain, apt-install and bindgen-cache steps are
+  gone. Steps keep the runner's default shell (`bash -e`, no pipefail).
 - `ci/run.sh` runs any command locally in the same image; `ci/README.md`
   says how to reproduce CI and how to move a pin (GCC and Rust only
   together with the zoo).
@@ -55,9 +54,8 @@ session's proxy; the same packages, GCC at the pinned exact version):
 
 Not checked locally: the rest of the engine job (fixtures from
 borg-cemetery, reconcile-deaths, the rerun, the zoo contract) and the
-recorder job; and on GitHub: the ghcr.io push and pull, the container
-credentials, the `CI_TEMP` artifact paths and rustup following
-`rust-toolchain.toml` on the release's runner. The first PR run checks
+recorder job; and rustup following `rust-toolchain.toml` on the release's
+runner. The PR's CI runs check
 the CI part; the release part is checked at the next release.
 
 ### What is left, and owner decisions
