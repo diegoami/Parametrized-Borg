@@ -7,8 +7,11 @@ was rewritten and this replaces it.
 
 ## Done
 
-Three settings. Every compiled and shipped value is the play before #1740
-(smoke 4/4 identical, no re-record).
+Three settings. They first shipped at the play before #1740 (smoke 4/4
+identical, no re-record). On 2026-12-04 the owner shipped them ("let us use
+them and switch off those that become moot"): `caution_breeder_rate_leave` 1,
+`caution_breeder_c_flee` 0, and `caution_flee_recall_breeders` 0 (see *Shipped*
+below).
 
 - `caution_breeder_rate_leave` (0). At 1, with `caution_breeder_stoppable` on
   (policy 3+), the stoppable test (expected births against the kills of the
@@ -32,6 +35,29 @@ Three settings. Every compiled and shipped value is the play before #1740
   `c_named_scary` and in the scary list's breeder entries, which read the
   same stand flag). 0 turns all three off.
 
+## Shipped (2026-12-04)
+
+- `caution_breeder_rate_leave` 1 and `caution_breeder_c_flee` 0, compiled and
+  in `harness/pborg.yaml`.
+- `caution_flee_recall_breeders` (O3, #557) 0: the owner called it
+  redundant. With `caution_flee_recall` 1 and
+  `caution_flee_recall_gate_below_depth` 1, both shipped, every caller goes
+  through `recall_allowed_with`, which never asks the breeder exception, so
+  0 changes no play.
+- Moot, left as they are because they have no off value of their own:
+  `caution_breeder_lost_recall_turns` (0 would mean Recall at once) and
+  `caution_breeder_flee_max_level` (read only by C2). The scary list's breeder
+  entries read `caution_breeder_c_flee`, so they are off with it.
+- The three keep their old values as their engine-free test defaults (`; 0`,
+  `; 1`, `; 5`) and in `harness/pborg-legacy-defaults.yaml`
+  (`BORG_CORE_OVERRIDES=off`), as `historical_profile_preserves_the_engine_free_defaults`
+  requires.
+- `scripts/rerecord-smoke-borg-rs.sh` on the commit: the smoke games are 4/4
+  identical to `smoke-borg-rs` (no breeder decision in them), so nothing was
+  re-recorded.
+- Zoo pilot requested: borg-zoo#966 (filed before this change; its `ship`
+  arm is today's old play, its `half` arm the new shipped values).
+
 ## Found
 
 - **Why the Paladin died.** On a lost level, C3's scary flag started caution's
@@ -44,7 +70,8 @@ Three settings. Every compiled and shipped value is the play before #1740
   `note_breeders_stoppable`'s early return broke the release test link: the
   settings fold to their compiled defaults there, and
   `with_the_switches_off_nothing_changes` calls the function. The withdraw is
-  therefore gated on the switch.
+  therefore gated on the switch, and the switch's engine-free test default
+  stays 0.
 - **Replays** with `harness/run.sh` (breeders-x8, 100,000 turns, `exact,menu`).
   "New" means `rate_leave` 1 and `c_flee` 0:
 
@@ -66,12 +93,10 @@ Three settings. Every compiled and shipped value is the play before #1740
 
 ## Left, and for the owner
 
-- **Which values ship** (RULES 28 would ship a fix on). And a zoo pilot:
-  shipped against `rate_leave` 1 with `c_flee` 0, normal world and
-  breeders-x8, fraction 50 and 33.
-- **The rate is judged only on thinks with something to attack.** A Borg
-  walking between scattered breeders is not judged, so neither threshold can
-  fail there.
+- **Read borg-zoo#966** and choose the fraction (50 or 33). The new values are
+  shipped as a hypothesis until then (RULES 14).
+- **The rate is judged only on thinks with something to attack.** The owner
+  is not worried about scattered breeders (2026-12-04); not an open item.
 - **#644's no-rest leave** is kept, as decided.
-- **O3** (`caution_flee_recall_breeders`) is redundant at the shipped
-  `caution_flee_recall` 1. Not changed here.
+- The review of #1742 is in progress; no merge before the owner says it is
+  done.

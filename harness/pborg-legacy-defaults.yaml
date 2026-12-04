@@ -37,6 +37,7 @@ borg_param_caution_confused_cure_before_walk: 0
 borg_param_caution_cornered: 0
 borg_param_caution_cornered_throw_first: 0
 borg_param_caution_desperate_fast_danger_percent: 0
+borg_param_caution_flee_recall_breeders: 5
 borg_param_caution_flee_recall_gate_below_depth: 0
 borg_param_caution_flee_stairs_before_recall: 0
 borg_param_caution_heal_when_outmatched: 0
