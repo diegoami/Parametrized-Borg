@@ -23,7 +23,9 @@ borg_param_attack_throw_junk_potions: 0
 borg_param_attack_throw_point_blank_divisor: 0
 borg_param_attack_throw_surplus: 0
 borg_param_attack_throw_unlaunched_ammo: 0
+borg_param_blind_heal_rounds: 0
 borg_param_buy_recall_from_gold: 0
+borg_param_caution_blind_rod_curing: 0
 borg_param_caution_blind_true_seeing: 0
 borg_param_caution_breeder_boost_danger_tenths: 0
 borg_param_caution_breeder_c_flee: 1
@@ -94,6 +96,7 @@ borg_param_escape_phase_lost_damage_only: 0
 borg_param_escape_phase_lost_test: 1
 borg_param_escape_phase_newcomer_wait: 0
 borg_param_escape_phase_unknown_scary: 0
+borg_param_escape_phase_unseen_adjacent: 0
 borg_param_escape_teleport_block: 0
 borg_param_explore_bfs_food_percent: 100
 borg_param_explore_bfs_hp_per_level: 0

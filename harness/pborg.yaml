@@ -3344,12 +3344,13 @@ borg_param_caution_blind_true_seeing: 1
 # activation when no heal outlasts the next round. caution_blind_rod_curing:
 # zap the Rod of Curing for blindness or confusion first (1) or last (2).
 # escape_phase_unseen_adjacent: an unseen monster's blow on this square counts
-# as an enemy next to the Borg for the Phase rule. All off (today's play); the
-# zoo arm tries rounds 3, the rod first and the Phase change. Not measured.
-borg_param_blind_heal_rounds: 0
+# as an enemy next to the Borg for the Phase rule. Shipped on (owner,
+# 2026-12-03, after the reviews of #1716): rounds 3, the rod first and the
+# Phase change; 0 retains the earlier play. Not yet measured (borg-zoo#946).
+borg_param_blind_heal_rounds: 3
 borg_param_blind_damage_window: 30
-borg_param_caution_blind_rod_curing: 0
-borg_param_escape_phase_unseen_adjacent: 0
+borg_param_caution_blind_rod_curing: 1
+borg_param_escape_phase_unseen_adjacent: 1
 borg_param_escape_phase_unseen_blow_turns: 20
 
 # #1507-#1510 (owner, 2026-11-29: "set them to one"): use for the attack and
