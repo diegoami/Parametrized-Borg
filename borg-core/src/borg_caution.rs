@@ -5261,7 +5261,9 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
 
     // Prevent breeder explosions when low level
     // borg-reborn-rs (#503): not without an easy escape: stand and fight.
+    // borg-reborn-rs (#1740): only with caution_breeder_c_flee.
     if st.borg.near.breeder
+        && p(Param::caution_breeder_c_flee) != 0
         && st.borg.tr(BI_CLEVEL) < p(Param::caution_breeder_flee_max_level)
         && !breeder_stand(st)
         // borg-reborn-rs (#722, lead b): not from a one-think pause.
@@ -6521,6 +6523,17 @@ pub(crate) fn note_breeders(st: &mut BorgState) {
 /// fleeing as breeders leave its view. Draws no random numbers.
 pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     st.borg.breeders_in_danger = false;
+    // borg-reborn-rs (#1740, owner: "make borgs feel like leaving the level
+    // when there are breeders unless they get rid of them"): the breeder
+    // rate leave is withdrawn once no breeder is known.
+    if p(Param::caution_breeder_rate_leave) != 0 && st.borg.breeder_rate_leaving && st.borg.mon.breeders == 0 {
+        st.borg.breeder_rate_leaving = false;
+        st.borg.breeders_leave_behind = 0;
+        if withdraw_rate_leave(st.borg.goal.leaving, st.borg.goal.fleeing || st.borg.goal.fleeing_to_town) {
+            st.borg.goal.leaving = false;
+            borg_note(st, "# Not leaving: no breeder known any more (#1740).");
+        }
+    }
     if p(Param::caution_breeder_stoppable) == 0 || st.borg.mon.breeders == 0 || st.borg.tr(BI_CDEPTH) == 0 {
         return;
     }
@@ -6545,8 +6558,11 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     // kill all the breeders"): with the policy at 3 or more, more breeders
     // known than the class can clear (caution_breeder_hunt_max_count) lose
     // the level at once.
+    // borg-reborn-rs (#1740): with caution_breeder_rate_leave the count
+    // loses nothing; the kills against the births decide (below).
+    let rate_leave = p(Param::caution_breeder_rate_leave) != 0;
     let max = p(Param::caution_breeder_hunt_max_count);
-    if breeder_level_full(p(Param::caution_breeder_policy), breeders.len(), max) {
+    if !rate_leave && breeder_level_full(p(Param::caution_breeder_policy), breeders.len(), max) {
         st.borg.breeders_lost = true;
         st.borg.breeders_lost_turn = engine::game_turn();
         borg_note(st, &format!("# Breeders: {} known, more than the {max} this class clears: the level is lost.", breeders.len()));
@@ -6594,7 +6610,34 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
         |st| crate::borg_danger::borg_danger_damage_only(st, st.borg.c.y, st.borg.c.x, 1, true, false),
     );
     st.borg.breeders_in_danger = here >= st.borg.tr(BI_CURHP);
-    let ok = stoppable(births, kills, p(Param::caution_breeder_stoppable_births_percent));
+    let flee_percent = p(Param::caution_breeder_stoppable_births_percent);
+    // borg-reborn-rs (#1740, owner: "they should both compare kill rate with
+    // breeding rate, but with different thresholds"; the leave "as fleeing,
+    // but half or one third (configurable)"): the same test at the leave
+    // threshold starts an ordinary leave (`goal.leaving`, no flight). The
+    // kill flow still takes breeders, nearer ones first; the leave block
+    // follows it in the think.
+    if rate_leave {
+        let leave_percent = leave_births_percent(flee_percent, p(Param::caution_breeder_leave_fraction_percent));
+        let leave_ok = stoppable(births, kills, leave_percent);
+        st.borg.breeders_leave_behind = if leave_ok { 0 } else { st.borg.breeders_leave_behind.saturating_add(1) };
+        if !leave_ok
+            && st.borg.breeders_leave_behind >= p(Param::caution_breeder_stoppable_confirm)
+            && !st.borg.breeder_rate_leaving
+            && !st.borg.goal.leaving
+        {
+            st.borg.breeder_rate_leaving = true;
+            start_leaving(
+                st,
+                &format!(
+                    "# Leaving (breeders: {} known, {births:.2} births a turn at {leave_percent}%, {kills:.2} kills a turn, {} thinks in a row) (#1740)",
+                    breeders.len(),
+                    st.borg.breeders_leave_behind
+                ),
+            );
+        }
+    }
+    let ok = stoppable(births, kills, flee_percent);
     // Lost only when the breeding outpaces the kills on
     // caution_breeder_stoppable_confirm judged thinks in a row.
     st.borg.breeders_behind = if ok { 0 } else { st.borg.breeders_behind.saturating_add(1) };
@@ -6612,7 +6655,47 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
                 st.borg.tr(BI_CURHP)
             ),
         );
+        // borg-reborn-rs (#1740): the flight is the ordinary one: fleeing,
+        // not the scary level (caution_breeder_c_flee) nor the lost-level
+        // Recall timer.
+        if rate_leave {
+            start_fleeing(st, "# Fleeing (breeders outpace the kills) (#1740)");
+        }
     }
+}
+
+/// borg-reborn-rs (#1740): the births weight of the leave threshold: the
+/// flee threshold's (`flee_percent`) divided by `fraction_percent` / 100, so
+/// at 50 the Borg leaves once the breeding reaches half the level that makes
+/// it flee.
+fn leave_births_percent(flee_percent: i32, fraction_percent: i32) -> i32 {
+    let fraction = fraction_percent.clamp(1, 100);
+    flee_percent.saturating_mul(100) / fraction
+}
+
+/// borg-reborn-rs (#1740): the rate leave is withdrawn only while it is a
+/// leave, not a flight.
+fn withdraw_rate_leave(leaving: bool, fleeing: bool) -> bool {
+    leaving && !fleeing
+}
+
+/// borg-reborn-rs (#1740): during the breeder rate leave or flight, a breeder
+/// on the stair path is judged on its damage, without the fear prices (a
+/// giant white mouse: 37 with them, 4 without, at CL4).
+pub(crate) fn breeder_walk_damage_only(st: &BorgState, k: usize) -> bool {
+    p(Param::caution_breeder_rate_leave) != 0
+        && (st.borg.breeder_rate_leaving || st.borg.breeders_lost)
+        && {
+            let r = usize::from(st.kills.kills[k].r_idx);
+            r != 0 && engine::race_flag_has(r, RF_MULTIPLY)
+        }
+}
+
+/// borg-reborn-rs (#1740): C's breeder flee and scary level (the level
+/// caution's breeder flee, `borg_check_breeders`'s, and the breeder scary
+/// guys) apply.
+pub(crate) fn breeder_c_flee_on() -> bool {
+    p(Param::caution_breeder_c_flee) != 0
 }
 
 /// borg-reborn-rs (#722): with the policy at 3 or more, more breeders known
@@ -6633,7 +6716,9 @@ fn lost_recall(policy: i32, lost: bool, lost_turn: i32, now: i32, turns: i32) ->
 /// borg-reborn-rs (#722): Recall is held on a level lost to breeders until
 /// the search for stairs has had its turns.
 pub(crate) fn breeder_recall_held(st: &BorgState) -> bool {
-    lost_recall(
+    // borg-reborn-rs (#1740): no hold and no timer with the rate leave.
+    p(Param::caution_breeder_rate_leave) == 0
+        && lost_recall(
         p(Param::caution_breeder_policy),
         st.borg.breeders_lost,
         st.borg.breeders_lost_turn,
@@ -6648,6 +6733,7 @@ pub(crate) fn breeder_recall_held(st: &BorgState) -> bool {
 /// search for stairs has had `caution_breeder_lost_recall_turns`.
 pub(crate) fn breeder_recall_due(st: &BorgState) -> bool {
     st.borg.tr(BI_CDEPTH) > 0
+        && p(Param::caution_breeder_rate_leave) == 0
         && lost_recall(
             p(Param::caution_breeder_policy),
             st.borg.breeders_lost,
@@ -9765,7 +9851,39 @@ mod ranged_target_tests {
 
 #[cfg(test)]
 mod breeder_policy_tests {
-    use super::{breeder_level_full, lost_recall};
+    use super::{breeder_level_full, leave_births_percent, lost_recall, stoppable, withdraw_rate_leave};
+
+    /// #1740: the leave threshold is the flight's divided by the fraction.
+    #[test]
+    fn the_leave_threshold_is_a_fraction_of_the_flight() {
+        assert_eq!(leave_births_percent(200, 50), 400, "half");
+        assert_eq!(leave_births_percent(200, 33), 606, "a third");
+        assert_eq!(leave_births_percent(200, 100), 200, "leave and flee at once");
+        assert_eq!(leave_births_percent(200, 0), 20_000, "clamped to 1");
+    }
+
+    /// #1740: a colony the Borg still outkills twice over, but not four
+    /// times, makes it leave and not flee; one that outbreeds that makes it
+    /// do both.
+    #[test]
+    fn between_the_thresholds_the_borg_leaves_and_does_not_flee() {
+        let leave = leave_births_percent(200, 50);
+        // 0.3 births, 1.0 kills a turn: 0.6 < 1.0 (no flight), 1.2 >= 1.0 (leave).
+        assert!(stoppable(0.3, 1.0, 200));
+        assert!(!stoppable(0.3, 1.0, leave));
+        // 0.1 births: neither.
+        assert!(stoppable(0.1, 1.0, 200) && stoppable(0.1, 1.0, leave));
+        // 0.6 births: both.
+        assert!(!stoppable(0.6, 1.0, 200) && !stoppable(0.6, 1.0, leave));
+    }
+
+    /// #1740: the rate leave is withdrawn only while it is not a flight.
+    #[test]
+    fn the_rate_leave_is_withdrawn_only_without_a_flight() {
+        assert!(withdraw_rate_leave(true, false));
+        assert!(!withdraw_rate_leave(true, true), "fleeing stays");
+        assert!(!withdraw_rate_leave(false, false), "nothing to withdraw");
+    }
 
     /// #722: the level is full above the class's count, from policy 3.
     #[test]

@@ -900,7 +900,10 @@ borg_param_caution_flee_stairs_before_recall: 1
 # 0.
 
 borg_param_caution_flee_recall: 1
-borg_param_caution_flee_recall_breeders: 5
+# Shipped 0 (owner, 2026-12-04, #1740: redundant). With caution_flee_recall
+# 1 and caution_flee_recall_gate_below_depth 1 it is never asked: 0 changes
+# no play.
+borg_param_caution_flee_recall_breeders: 0
 borg_param_caution_flee_recall_chasers: 3
 borg_param_caution_flee_recall_chase_distance: 6
 
@@ -2431,6 +2434,8 @@ borg_param_caution_breeder_stuck_turns: 20
 # Impact: see CALIBRATION (#722).
 
 borg_param_caution_breeder_policy: 3
+# Moot with caution_breeder_rate_leave 1 (shipped, #1740): no lost-level
+# Recall hold or timer. It has no off value of its own (0 = Recall at once).
 borg_param_caution_breeder_lost_recall_turns: 500
 
 # Kill breeders first (#556, owner): stand and hunt breeders while the
@@ -2446,6 +2451,30 @@ borg_param_caution_breeder_lost_recall_turns: 500
 
 borg_param_caution_breeder_stoppable_births_percent: 200
 borg_param_caution_breeder_stoppable_confirm: 5
+
+# Breeders: leave, then flee, by the kills against the births (#1740, owner,
+# 2026-12-03: "they should both compare kill rate with breeding rate, but
+# with different thresholds"). 1 = the stoppable test above decides twice:
+# at the leave threshold (births_percent x 100 / leave_fraction_percent:
+# 400% at 50) an ordinary leave (the kill flow still takes breeders, then
+# the leave block walks to the stairs; withdrawn when no breeder is known);
+# at births_percent (200%) the level is lost and the Borg flees (after the
+# attack, before the kill flows). No level lost by the count, no lost-level
+# Recall hold or timer, and during the leave or flight a breeder on the stair
+# path is judged on its damage alone. 0 = the play before #1740.
+# Shipped 1 (owner, 2026-12-04: "let us use them and switch off those that
+# become moot"). Replays in breeders-x8: Paladin 1285833235 and Druid
+# 1169386844 live where they died; a hypothesis until borg-zoo#966 is read.
+borg_param_caution_breeder_rate_leave: 1
+borg_param_caution_breeder_leave_fraction_percent: 50
+# C's breeder flee and scary level (#1740: "a setting to turn C1 / C3 on"):
+# caution's "Fleeing (breeder level)", borg_check_breeders's "Ignoring
+# breeders" leave and flee, and mice and worm masses as scary guys by count,
+# where the stand does not hold. 0 = none of them. 1 = the play before #1740.
+# Shipped 0 with rate_leave 1 (owner, 2026-12-04). It also turns off the
+# breeder entries of the scary list and makes caution_breeder_flee_max_level
+# moot.
+borg_param_caution_breeder_c_flee: 0
 
 
 ### Scary monsters ###

@@ -581,7 +581,9 @@ fn borg_check_breeders(st: &mut BorgState) -> bool {
 
     /* Caution from breeders */
     // borg-reborn-rs (#503): not without an easy escape: stand and fight.
-    if (i32::from(st.borg.mon.breeders) >= (st.borg.tr(BI_CLEVEL) + 2).min(5))
+    // borg-reborn-rs (#1740): only with caution_breeder_c_flee.
+    if crate::borg_caution::breeder_c_flee_on()
+        && (i32::from(st.borg.mon.breeders) >= (st.borg.tr(BI_CLEVEL) + 2).min(5))
         && (st.borg.tr(BI_RECALL) <= 0 || st.borg.tr(BI_CLEVEL) < 35)
         && !crate::borg_caution::breeder_stand(st)
         // borg-reborn-rs (#722, lead b): not from a one-think pause.

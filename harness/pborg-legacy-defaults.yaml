@@ -26,8 +26,10 @@ borg_param_attack_throw_unlaunched_ammo: 0
 borg_param_buy_recall_from_gold: 0
 borg_param_caution_blind_true_seeing: 0
 borg_param_caution_breeder_boost_danger_tenths: 0
+borg_param_caution_breeder_c_flee: 1
 borg_param_caution_breeder_hunt_max_count: 4
 borg_param_caution_breeder_policy: -1
+borg_param_caution_breeder_rate_leave: 0
 borg_param_caution_combat_heal: 0
 borg_param_caution_combat_heal_min_loss: 20
 borg_param_caution_confused_clw_cure: 0
@@ -35,6 +37,7 @@ borg_param_caution_confused_cure_before_walk: 0
 borg_param_caution_cornered: 0
 borg_param_caution_cornered_throw_first: 0
 borg_param_caution_desperate_fast_danger_percent: 0
+borg_param_caution_flee_recall_breeders: 5
 borg_param_caution_flee_recall_gate_below_depth: 0
 borg_param_caution_flee_stairs_before_recall: 0
 borg_param_caution_heal_when_outmatched: 0

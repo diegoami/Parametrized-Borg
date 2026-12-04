@@ -941,7 +941,13 @@ fn first_blocker<C>(
 
 fn dangerous_path_blocker(st: &mut BorgState, k: usize, hp: i32, percent: i32) -> bool {
     let (cy, cx) = (st.borg.c.y, st.borg.c.x);
-    let danger = crate::borg_danger::borg_danger_one_kill(st, cy, cx, 1, k as i32, true, false);
+    // borg-reborn-rs (#1740): a breeder during the breeder rate leave or
+    // flight, on its damage alone.
+    let danger = if crate::borg_caution::breeder_walk_damage_only(st, k) {
+        crate::params::damage_only(|| crate::borg_danger::borg_danger_one_kill(st, cy, cx, 1, k as i32, true, false))
+    } else {
+        crate::borg_danger::borg_danger_one_kill(st, cy, cx, 1, k as i32, true, false)
+    };
     danger * 100 >= hp * percent
 }
 
