@@ -558,22 +558,99 @@ pub(crate) fn yield_to_cure(st: &mut BorgState, target: usize, f: &Facts) -> Opt
         .then_some("# Cornered by a fast-fragile attacker: no escape, the kill is more than one turn off; the cure decides (#842)")
 }
 
+/// #1745: a marked monster is awake and in view. A race the character's list
+/// names counts without an attack to hit it with (a melee-only Borg has no
+/// `focused_attack` and no less reason to run); the stats mark needs the
+/// attack's numbers, so it goes through `classify`.
+fn awake_marked_in_view(st: &mut BorgState) -> bool {
+    (1..st.kills.nxt.max(0) as usize).any(|j| {
+        let kill = st.kills.kills[j];
+        kill.r_idx != 0
+            && kill.awake
+            && viewed(st, j)
+            && (attack_on_sight_reason(st, usize::from(kill.r_idx)) == Some(REASON)
+                || classify(st, j).is_some())
+    })
+}
+
+/// #1745 (`fast_fragile_stairs`; owner: run for the stairs, tied to stair
+/// scum's leash and not to max HP): a fast-fragile monster is awake in view
+/// underground, not stranded, and the Borg stands inside stair scum's safe area
+/// (the leash: its walk back survives a monster first seen there). It runs for
+/// the nearest staircase it would take instead of attacking: the stair command
+/// underfoot, else one step of the walk. No known route, or outside the safe
+/// area: today's play. #842's policy attacked on sight and a staircase two
+/// steps off was no alternative (Gnome Ranger 1756050355, Half-Orc Ranger
+/// 413321922). `true` when the turn was spent on the run.
+pub(crate) fn stairs_instead(st: &mut BorgState) -> bool {
+    if param(Param::fast_fragile_stairs) == 0 {
+        return false;
+    }
+    // The threat first (review of #1747, P3): the stair map is several scans and
+    // flood fills, and most turns have no marked monster in view.
+    if !awake_marked_in_view(st) {
+        return false;
+    }
+    let Some(map) = crate::borg_stair_scum::Map::for_run(st) else { return false };
+    let Some(shortcut) = map.route_steps(st) else { return false };
+    // Inside stair scum's leash (its safe area) only: outside it the mode is
+    // itself walking the Borg back, and a cat that meets it there is a chase it
+    // may lose (borg-zoo#973, Half-Troll Blackguard 1484503304: 7 steps, dead
+    // one short): today's play.
+    if !map.borg_in_leash(st) {
+        borg_note(st, &format!("# Fast-fragile: the stairs are {shortcut} steps off, outside stair scum's leash: no run (#1745)"));
+        return false;
+    }
+    // The walk is measured over the safe area's own grids, so each step keeps
+    // the Borg inside the leash, and it is the walk that passes stair scum's
+    // safety test (review of #1747, P2).
+    let (leash, steps) = match map.leash_walk(st) {
+        Ok(walk) => walk,
+        Err(why) => {
+            borg_note(st, &format!("# Fast-fragile: {why}: no run (#1745)"));
+            return false;
+        }
+    };
+    // The lethal cut or poison first (#926), then the run, ahead of Phase Door.
+    if cure_lethal_dot(st, st.borg.tr(BI_CURHP)) {
+        return true;
+    }
+    borg_note(st, &format!(
+        "# Fast-fragile: HP {}/{}, stairs {steps} steps off, inside stair scum's leash: running to the stairs (#1745)",
+        st.borg.tr(BI_CURHP), st.borg.tr(BI_MAXHP)));
+    if steps == 0 {
+        return match stair_key_here(st) {
+            Some(key) => { borg_keypress(st, keycode_t::from(key)); true }
+            None => false,
+        };
+    }
+    crate::borg_stair_scum::walk_one_step(st, &map, &leash)
+}
+
+/// #926: the Borg's own cut and poison kill it before its next action
+/// wherever it stands; the potion that stops them comes before the attack,
+/// Phase Door and the stairs (review of #1002: the one that stops this
+/// damage, not any cure; review of #1747: before the run too). `true` when
+/// the turn was spent on the potion.
+fn cure_lethal_dot(st: &mut BorgState, cur_hp: i32) -> bool {
+    if !dot_kills(st, cur_hp) {
+        return false;
+    }
+    let Some((cure, sval)) = own_dot_cure(st) else { return false };
+    if !crate::borg_item_use::borg_quaff_potion(st, sval) {
+        return false;
+    }
+    let (per_tick, ticks) = own_dot_parts(st);
+    borg_note(st, &format!("# Fast-fragile: its own cut and poison ({ticks} world ticks of {per_tick} HP before its next action) take it below 0 from HP {cur_hp}: {} instead of the attack, the stairs or Phase Door (#1028)", cure.name()));
+    true
+}
+
 /// Alternative to the attack (owner, #842): when the next turn kills the Borg
 /// and the kill needs more than one more turn, only Phase Door or a
 /// staircase underfoot. `true` when the turn was spent on one of them.
 pub(crate) fn escape_instead(st: &mut BorgState, target: usize, f: &Facts) -> bool {
-    // #926: the Borg's own cut and poison kill it before its next action
-    // wherever it stands; the potion that stops them comes before the
-    // attack, Phase Door and the stairs (review of #1002: the one that stops
-    // this damage, not any cure).
-    if dot_kills(st, f.cur_hp) {
-        if let Some((cure, sval)) = own_dot_cure(st) {
-            if crate::borg_item_use::borg_quaff_potion(st, sval) {
-                let (per_tick, ticks) = own_dot_parts(st);
-                borg_note(st, &format!("# Fast-fragile: its own cut and poison ({ticks} world ticks of {per_tick} HP before its next action) take it below 0 from HP {}: {} instead of the attack or Phase Door (#1028)", f.cur_hp, cure.name()));
-                return true;
-            }
-        }
+    if cure_lethal_dot(st, f.cur_hp) {
+        return true;
     }
     let incoming = next_turn_damage(st, target, f);
     if !escape_wanted(incoming, f.cur_hp, f.need_hp, f.per_turn, param(Param::fast_fragile_escape_percent)) {

@@ -2542,6 +2542,13 @@ borg_param_fast_fragile_group_max: 2
 # declares friends, but independent spawns (a crow and a wild cat too) can
 # still be adjacent. The zoo has not measured it (borg-zoo#652).
 borg_param_fast_fragile_contact_max: 0
+# #1745 (owner, 2026-12-04): a fast-fragile monster (crow, wild cat) awake in
+# view underground, the Borg not stranded and inside stair scum's safe area (its
+# leash, not its max-HP threshold): run for the nearest known staircase instead
+# of the attack on sight; no Phase Door. No known route, or outside the safe
+# area: today's play. 0 = today's play (Gnome Ranger 1756050355 and Half-Orc
+# Ranger 413321922 die). A hypothesis, nothing measured (borg-zoo#973).
+borg_param_fast_fragile_stairs: 1
 # #926: the heal floor (percent of max HP), the quantile of "the next turn
 # kills" (0 = the mean, 100 = the maximum) and the Borg's own cut/poison in
 # it. 0 = the play before #1072. Shipped together (#1072, owner 2026-11-23:

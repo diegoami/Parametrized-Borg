@@ -121,6 +121,7 @@ borg_param_fast_fragile_escape_quantile: 0
 borg_param_fast_fragile_heal_floor: 0
 borg_param_fast_fragile_no_heal: 0
 borg_param_fast_fragile_policy: 0
+borg_param_fast_fragile_stairs: 0
 borg_param_flow_brave_walk_commit: 0
 borg_param_flow_leash_any_stair: 0
 borg_param_flow_leash_teleported_recall: 0

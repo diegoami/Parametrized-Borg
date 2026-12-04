@@ -28,6 +28,10 @@ Seeds 321 and 325 are played with `explore_mixed_not_in_stair_scum` 0
 (#1732): at 1 their early levels, under stair scum, are explored without the
 mixed walk, which is another game from there on.
 
+Seeds 321 and 325 are played with `fast_fragile_stairs` 0 (#1745): at 1 the
+Rogue runs for the stairs from a marked monster at game turn 17,517, which is
+another game from there on.
+
 The games are long, so a different rustc can play another game from the same
 seed (borg-zoo#942), as for the smoke references; the failure message then
 says so.
@@ -94,7 +98,8 @@ class StrandedNoUpstairTest(unittest.TestCase):
         joins the route again at 48,438 with no new staircase, and the
         transition is seen: leashed again (review of #1715)."""
         # #1732: the game this case was recorded on (see the module docstring).
-        lines = self.play(321, 0, 6, 49000, overrides="borg_param_explore_mixed_not_in_stair_scum=0")
+        lines = self.play(321, 0, 6, 49000, overrides="borg_param_explore_mixed_not_in_stair_scum=0;"
+                          "borg_param_fast_fragile_stairs=0")
         lost = [i for i, line in enumerate(lines)
                 if "# Stranded (no route to a known up staircase; up staircases known 1," in line]
         self.assertTrue(lost, "no stranding by an unreachable up staircase" + HINT)
@@ -109,7 +114,8 @@ class StrandedNoUpstairTest(unittest.TestCase):
         # #1725, #1732: the game this case was recorded on (see the module docstring).
         lines = self.play(325, 0, 1, 93000, overrides="borg_param_recall_stairs_first=0;"
                           "borg_param_stairs_take_up_underfoot=0;"
-                          "borg_param_explore_mixed_not_in_stair_scum=0")
+                          "borg_param_explore_mixed_not_in_stair_scum=0;"
+                          "borg_param_fast_fragile_stairs=0")
         hint = HINT
         dropped = [i for i, line in enumerate(lines) if line.endswith(DROPPED)]
         self.assertTrue(dropped, "no stranded flow was dropped on being leashed again" + hint)

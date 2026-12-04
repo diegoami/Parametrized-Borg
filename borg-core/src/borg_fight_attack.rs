@@ -7279,6 +7279,9 @@ fn floor_cure_plan(
 /// subsequent thinks. A breeder colony already lost is not an attack entry.
 pub(crate) fn attack_on_sight(st: &mut BorgState) -> bool {
     if param(Param::attack_on_sight) == 0 { return false; }
+    // #1745: stair scum on and a fast-fragile monster awake in view: run for
+    // the stairs, with or without an attack to hit it with (review of #1747).
+    if crate::borg_fast_fragile::policy() && crate::borg_fast_fragile::stairs_instead(st) { return true; }
     for i in 1..st.kills.nxt.max(0) as usize {
         let kill = st.kills.kills[i];
         if kill.r_idx == 0 { continue; }

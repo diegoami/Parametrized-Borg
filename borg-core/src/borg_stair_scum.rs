@@ -511,6 +511,10 @@ pub(crate) struct Map {
     /// For each grid, the steps from the frontier to the staircase its
     /// walk leads to (`FAR`: none can come that way).
     stair_front: Vec<u16>,
+    /// The staircases the Borg would take, and for each the steps from the
+    /// frontier to it (#1745: the run's own walk is tested against these).
+    stairs: Vec<(i32, i32)>,
+    front_of: Vec<u16>,
     /// Chebyshev distance to the nearest unseen entry of a lit floor.
     entry: Vec<u16>,
     /// The safe area.
@@ -534,6 +538,18 @@ pub(crate) struct Map {
 
 impl Map {
     /// The map while the mode applies; `None` otherwise (no restriction).
+    /// #1745: the map for the run to the stairs. Not the mode's switch, its
+    /// max-HP threshold or its detection rule (owner: the run is tied to the
+    /// leash, the safe area's leeway, not to max HP): underground, and not
+    /// stranded, as the mode itself.
+    pub(crate) fn for_run(st: &mut BorgState) -> Option<Map> {
+        if st.borg.tr(BI_CDEPTH) <= 0 || crate::borg_leash::stranded(st) {
+            return None;
+        }
+        let (up, down) = usable_kinds(st);
+        Some(Map::measure(st, up, down))
+    }
+
     pub(crate) fn of(st: &mut BorgState) -> Option<Map> {
         // borg-reborn-rs (`explore_stair_exit_stranded`): teleported, or the up
         // staircases unreachable: the safe area is a leash like the others, and
@@ -563,6 +579,8 @@ impl Map {
         let mut map = Map {
             dist,
             stair_front,
+            stairs: stairs.clone(),
+            front_of,
             entry,
             area: Vec::new(),
             routed: false,
@@ -680,6 +698,35 @@ impl Map {
         }))
     }
 
+    /// #1745 (review of #1747, P2): the run's walk, measured over the safe
+    /// area's own grids (the walk map's `dist` crosses any walkable grid, an
+    /// outside one too, and its shortcut would leave the area), with the safety
+    /// test applied to that walk and to the staircase it reaches, not to the
+    /// shortcut's: the distance field to that one staircase and the Borg's steps
+    /// in it, or the reason there is no run.
+    pub(crate) fn leash_walk(&self, st: &BorgState) -> Result<(Vec<u16>, i32), &'static str> {
+        let (dist, from) = distances_from(&self.stairs, |y, x| self.in_area(y, x));
+        let (y, x) = (st.borg.c.y, st.borg.c.x);
+        let steps = match self.at(&dist, y, x) {
+            FAR => return Err("no walk to the stairs inside stair scum's leash"),
+            d => i32::from(d),
+        };
+        let front = match self.at(&from, y, x) {
+            FAR => FAR,
+            k => self.front_of.get(usize::from(k)).copied().unwrap_or(FAR),
+        };
+        if !retreat_ok(steps, self.slack, self.sight(st, y, x), self.ratio, self.hp, self.per_attack, i32::from(front)) {
+            return Err("the walk inside stair scum's leash fails its own safety test");
+        }
+        // The steps go toward the staircase that passed the test: with two
+        // equally near, the all-staircase field's ties would send the first
+        // step to the other one (review of #1747, P2).
+        let Some(&stair) = self.stairs.get(usize::from(self.at(&from, y, x))) else {
+            return Err("no staircase for the walk inside stair scum's leash");
+        };
+        Ok((distances(&[stair], |y, x| self.in_area(y, x)), steps))
+    }
+
     /// A breadth-first exploration target (`borg_flow_dark_breadth_first`):
     /// in the safe area, or anything while there is no route.
     pub(crate) fn admits_target(&self, st: &BorgState, y: i32, x: i32) -> bool {
@@ -690,6 +737,40 @@ impl Map {
     fn radius_here(&self, st: &BorgState) -> i32 {
         radius(self.sight(st, st.borg.c.y, st.borg.c.x), self.ratio, self.hp, self.per_attack) + self.slack
     }
+}
+
+/// borg-reborn-rs (#1745): the steps from the Borg's grid to the nearest
+/// staircase it would take (0 on one); `None` with no known route.
+impl Map {
+    pub(crate) fn route_steps(&self, st: &BorgState) -> Option<i32> {
+        self.routed.then(|| i32::from(self.at(&self.dist, st.borg.c.y, st.borg.c.x)))
+    }
+
+    /// The Borg's grid is inside the safe area, the mode's leash.
+    pub(crate) fn borg_in_leash(&self, st: &BorgState) -> bool {
+        self.in_area(st.borg.c.y, st.borg.c.x)
+    }
+}
+
+/// borg-reborn-rs (#1745): one step of that walk, straight to the next grid
+/// (`Map::step_home`, `borg_play_step`) rather than through a flow: the
+/// walk is decided afresh every think, and the flow's commit refused it with
+/// a cat at the Borg's heels (Half-Orc Ranger 413321922, turn 7,678).
+pub(crate) fn walk_one_step(st: &mut BorgState, map: &Map, leash: &[u16]) -> bool {
+    let (y, x) = (st.borg.c.y, st.borg.c.x);
+    let step = next_home(map.at(leash, y, x), DIRS.iter().map(|&(dy, dx)| {
+        let (ny, nx) = (y + dy, x + dx);
+        ((ny, nx), if inside(ny, nx) { map.at(leash, ny, nx) } else { FAR })
+    }));
+    let Some((y, x)) = step else {
+        borg_note(st, "# Fast-fragile: no step home inside the leash (#1745)");
+        return false;
+    };
+    if crate::borg_flow::borg_play_step(st, y, x) {
+        return true;
+    }
+    borg_note(st, "# Fast-fragile: the step to the stairs was refused (#1745)");
+    false
 }
 
 /// The Borg is already committed to returning to the stairs on this level.
@@ -1162,6 +1243,8 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     let mut map = Map {
         dist: vec![FAR; size],
         stair_front: vec![FAR; size],
+        stairs: Vec::new(),
+        front_of: Vec::new(),
         entry: vec![FAR; size],
         area: vec![false; size],
         routed: true,
@@ -1482,6 +1565,74 @@ mod tests {
         assert_eq!(next_home(3, [((4, 7), FAR)].into_iter()), None, "only the door: no step");
         assert_eq!(next_home(1, [((5, 5), 0), ((4, 5), 0)].into_iter()), Some((5, 5)), "a tie: the first");
         assert_eq!(next_home(2, [((5, 6), 2)].into_iter()), None, "not nearer");
+    }
+
+    /// Review of #1747, P2: the walk is measured over the safe area's own
+    /// grids. A wall column with a dark gap outside the area on the Borg's row
+    /// (the 10-step shortcut) and a lit gap inside it far up (a 14-step walk):
+    /// the all-terrain distances lead through the dark gap and out of the area,
+    /// the area's own lead through the lit one and stay inside.
+    #[test]
+    fn the_run_walks_the_safe_area_not_the_shortcut() {
+        let (stair, borg, dark_gap, lit_gap) = ((10, 10), (10, 20), (10, 15), (3, 15));
+        let walkable = |y: i32, x: i32| (1..20).contains(&y) && (1..30).contains(&x) && (x != 15 || (y, x) == dark_gap || (y, x) == lit_gap);
+        let area = |y: i32, x: i32| walkable(y, x) && (y, x) != dark_gap;
+        let all = distances(&[stair], walkable);
+        let leash = distances(&[stair], area);
+        assert_eq!(all[index(borg.0, borg.1)], 10, "the shortcut through the dark gap");
+        assert_eq!(leash[index(borg.0, borg.1)], 14, "the walk through the lit gap");
+        let walk = |dist: &Vec<u16>| {
+            let mut at = borg;
+            let mut path = vec![at];
+            while dist[index(at.0, at.1)] > 0 {
+                at = next_home(dist[index(at.0, at.1)], DIRS.iter().map(|&(dy, dx)| {
+                    let (ny, nx) = (at.0 + dy, at.1 + dx);
+                    ((ny, nx), if inside(ny, nx) { dist[index(ny, nx)] } else { FAR })
+                })).expect("a step home exists");
+                path.push(at);
+            }
+            path
+        };
+        assert!(walk(&all).contains(&dark_gap), "the all-terrain walk leaves the area");
+        let inside_path = walk(&leash);
+        assert!(inside_path.iter().all(|&(y, x)| area(y, x)), "the area's own walk never leaves it");
+        assert_eq!(inside_path.len(), 15, "14 steps and the start");
+        assert_eq!(*inside_path.last().unwrap(), stair);
+    }
+
+    /// Review of #1747, P2: the safety test is applied to the walk the run
+    /// takes. A frontier 20 steps from the staircase at 2 monster actions per
+    /// player action passes the cut-off test for the 10-step shortcut and fails
+    /// it for the 14-step walk inside the leash, HP ample.
+    #[test]
+    fn the_run_tests_the_walk_it_takes() {
+        assert!(retreat_ok(10, 0, 5, 2, 1000, 4, 20), "the shortcut passes");
+        assert!(!retreat_ok(14, 0, 5, 2, 1000, 4, 20), "the walk through the area is cut off");
+    }
+
+    /// Review of #1747, P2: with two equally near staircases the all-staircase
+    /// field credits the Borg's grid to the first source, and its ties send the
+    /// first step to the other staircase (the first neighbour in `DIRS` order).
+    /// The run walks the field of the one staircase that passed the test.
+    #[test]
+    fn the_run_steps_toward_the_staircase_it_tested() {
+        // A corridor on row 5; stairs two steps east and two west of the Borg;
+        // east is the first source.
+        let corridor = |y: i32, x: i32| y == 5 && (1..12).contains(&x);
+        let (east, west, borg) = ((5, 8), (5, 4), (5, 6));
+        let stairs = [east, west];
+        let (all, from) = distances_from(&stairs, corridor);
+        assert_eq!(all[index(borg.0, borg.1)], 2);
+        assert_eq!(from[index(borg.0, borg.1)], 0, "the east staircase is the tested one");
+        let step = |dist: &Vec<u16>| {
+            next_home(dist[index(borg.0, borg.1)], DIRS.iter().map(|&(dy, dx)| {
+                let (ny, nx) = (borg.0 + dy, borg.1 + dx);
+                ((ny, nx), if inside(ny, nx) { dist[index(ny, nx)] } else { FAR })
+            }))
+        };
+        assert_eq!(step(&all), Some((5, 5)), "the all-staircase field's tie goes west");
+        let east_only = distances(&[east], corridor);
+        assert_eq!(step(&east_only), Some((5, 7)), "the tested staircase's field goes east");
     }
 
     /// Re-review of #1090 at `9276b75a`, P1: a monster in the three-step

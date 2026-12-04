@@ -114,6 +114,19 @@ The PR runs the full CI in the new image. If the references differ, the
 new toolchain plays other games: say so in the PR and keep the old pin
 unless the owner decides to re-record (AGENTS.md, *Which core a run plays*).
 
+## When the snapshot is down
+
+`snapshot.ubuntu.com` can answer 502/503 for hours (2026-12-04, #1745). The
+image build tries the snapshot three times, then falls back to the regular
+archive and says `SNAPSHOT UNREACHABLE` in its log; the image records which
+it used in `/etc/borg-ci-apt-source`. GCC's exact package version is still
+demanded (the build fails if the archive no longer has it) and
+`check-toolchain.sh` still checks the compilers, but the other packages are
+then the archive's of the day, not the snapshot's. Once the layers are in the
+Actions cache the build does not touch either again until `ci/Dockerfile`
+changes. To rebuild from the snapshot only, re-run the `image` job when it is
+up and clear the `ci-image` cache.
+
 ## Not in this image
 
 - `release.yml` builds on its runner (Ubuntu 24.04, as the image), checked
