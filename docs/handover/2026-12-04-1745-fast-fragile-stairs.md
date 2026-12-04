@@ -29,6 +29,16 @@ Branch `task/1745-fast-fragile-stairs` from `track-p` at `608b670a` (pushed as
 - Parameters, `harness/pborg.yaml` (off at 0), CALIBRATION.md section
   "Stairs before the attack at low HP (#1745)".
 
+### Shipped play changes
+
+At 25 the check runs in shipped play, so `smoke-borg-rs` was re-recorded (its own
+commit): 3 of 4 smoke games unchanged; Dwarf Priest `smoke-priest-3` differs
+(turn 635, HP 14/14, on a staircase, a marked monster awake: it took the stairs
+at full HP, as a limit of 25 HP asks for a CL1 character). Gnome Ranger
+1756050355 survives to turn 100,000 at the shipped value; Half-Orc Ranger
+413321922 still dies at turn 7,695 (the walk survives 42% against the 90%
+margin, and its first two cats were unseen). No zoo measurement yet.
+
 ### Checked
 
 - Unit tests (`tests_1745`): the gnome (cat 6 grids off, stairs 2 steps off:
