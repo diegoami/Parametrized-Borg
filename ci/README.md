@@ -107,6 +107,9 @@ the versions:
   `docker inspect --format '{{json .RepoDigests}}' ubuntu:24.04`;
 - the snapshot: any `YYYYMMDDTHHMMSSZ` instant
   (`apt-get update --snapshot <it>`, then `apt-cache policy gcc-13`);
+  snapshot.ubuntu.com sometimes answers 502/503, so the Dockerfile retries the
+  snapshot update and install (six attempts, growing pauses); a red image job
+  after that means the mirror was down for minutes, not a pin to change;
 - Rust: `curl -s https://static.rust-lang.org/dist/channel-rust-stable.toml | grep -A1 '^\[pkg.rustc\]'`;
 - rustup: `curl -s https://static.rust-lang.org/rustup/release-stable.toml`.
 

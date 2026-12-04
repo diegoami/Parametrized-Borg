@@ -50,17 +50,30 @@ ENV DEBIAN_FRONTEND=noninteractive \
 ARG BOOTSTRAP_CA_CERTIFICATES=20240203
 ARG BOOTSTRAP_OPENSSL=3.0.13-0ubuntu3
 RUN apt-get update -qq \
- && apt-get install -y -qq --no-install-recommends \
+ && apt-get install -y -qq -o Acquire::Retries=3 --no-install-recommends \
       "ca-certificates=${BOOTSTRAP_CA_CERTIFICATES}" "openssl=${BOOTSTRAP_OPENSSL}" \
  && rm -rf /var/lib/apt/lists/*
-RUN apt-get update -qq --snapshot "${APT_SNAPSHOT}" \
- && apt-get install -y -qq --no-install-recommends --snapshot "${APT_SNAPSHOT}" \
+# snapshot.ubuntu.com answers 502/503 or times out now and then (runs
+# 47375411430 and 47379345961 failed this step with apt's exit code 100,
+# the lists unfetched), and a failed image job skips every job behind it.
+# So the whole snapshot step, update and install, is retried with a
+# growing pause; a build only fails when the mirror stays down for about
+# five minutes. The retried commands and their pins are unchanged, so the
+# image is the same one whenever it succeeds.
+RUN ok=0; \
+    for attempt in 1 2 3 4 5 6; do \
+      if apt-get update -qq -o Acquire::Retries=3 --snapshot "${APT_SNAPSHOT}" \
+         && apt-get install -y -qq -o Acquire::Retries=3 --no-install-recommends --snapshot "${APT_SNAPSHOT}" \
       ca-certificates openssl \
       "gcc-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "g++-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "cpp-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" libc6-dev binutils make cmake pkg-config \
       libx11-dev libssl-dev libncurses-dev \
       libclang-dev clang mingw-w64-x86-64-dev \
-      python3 git curl xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux bc gawk ccache \
- && for t in gcc g++ cpp; do ln -sf "/usr/bin/$t-${GCC_MAJOR}" "/usr/local/bin/$t"; done \
+      python3 git curl xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux bc gawk ccache; \
+      then ok=1; break; fi; \
+      echo "apt snapshot ${APT_SNAPSHOT}: attempt ${attempt} failed" >&2; \
+      sleep $((attempt * 20)); \
+    done; \
+    [ "$ok" = 1 ] && for t in gcc g++ cpp; do ln -sf "/usr/bin/$t-${GCC_MAJOR}" "/usr/local/bin/$t"; done \
  && ln -sf /usr/local/bin/gcc /usr/local/bin/cc \
  && ln -sf /usr/local/bin/g++ /usr/local/bin/c++ \
  && ! dpkg-query -W -f='${Status}' gcc 2>/dev/null | grep -q 'ok installed' \
