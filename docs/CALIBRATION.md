@@ -6641,14 +6641,14 @@ them.
 |---|---:|---|---|---|
 | `fast_fragile_policy` | 0 | flag | 0–1 | `borg_fast_fragile.rs:47` |
 | `fast_fragile_by_stats` | 0 | flag | 0–1 | `borg_fast_fragile.rs:340` |
-| `fast_fragile_no_heal` | 0 | flag | 0–2 | `borg_fast_fragile.rs:548` |
-| `fast_fragile_escape_percent` | 100 | percent of HP | 0–1000 | `borg_fast_fragile.rs:550` |
-| `fast_fragile_phase_landing` | 0 | flag | 0–1 | `borg_fast_fragile.rs:702` |
+| `fast_fragile_no_heal` | 0 | flag | 0–2 | `borg_fast_fragile.rs:540` |
+| `fast_fragile_escape_percent` | 100 | percent of HP | 0–1000 | `borg_fast_fragile.rs:542` |
+| `fast_fragile_phase_landing` | 0 | flag | 0–1 | `borg_fast_fragile.rs:640` |
 | `fast_fragile_speed_margin` | 5 | speed points | 1–40 | `borg_fast_fragile.rs:353` |
 | `fast_fragile_kill_turns` | 2 | turns | 1–10 | `borg_fast_fragile.rs:348` |
 | `fast_fragile_damage_percent` | 25 | percent of HP | 1–1000 | `borg_fast_fragile.rs:349` |
 | `fast_fragile_group_max` | 2 | monsters | 0–100 | `borg_fast_fragile.rs:349` |
-| `fast_fragile_heal_floor` | 0 | percent of max HP | 0–100 | `borg_fast_fragile.rs:496` |
+| `fast_fragile_heal_floor` | 0 | percent of max HP | 0–100 | `borg_fast_fragile.rs:488` |
 | `fast_fragile_escape_quantile` | 0 | percent | 0–100 | `borg_fast_fragile.rs:470` |
 | `fast_fragile_count_dot` | 0 | flag | 0–1 | `borg_fast_fragile.rs:432` |
 
@@ -9401,9 +9401,9 @@ isolated contact arm (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:781` |
+| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:719` |
 
-## Stairs before the attack at low HP (#1745)
+## Stairs before the attack with stair scum on (#1745)
 
 At CL1 a Ranger has 13 to 15 HP; a wild cat (`monster.txt`: speed 120, two
 claws 1d3) can do about 12 in one player turn. #842's policy attacks a
@@ -9412,29 +9412,17 @@ staircase *underfoot*; a staircase two steps away was no alternative, though
 stair scum had walked the Borg out assuming it would walk back (Gnome Ranger
 1756050355, turn 1,728; Half-Orc Ranger 413321922, turn 7,695; borg-zoo#756).
 
-With the current HP below `fast_fragile_stairs_hp` (an absolute HP, not a share
-of the maximum) and a marked monster awake in view,
-`borg_fast_fragile::stairs_instead` runs before the attack: the Borg checks
-whether it can run. It measures the walk to the nearest staircase it would take
-on stair scum's map (`borg_stair_scum::route_to_stairs`) and prices it with
-stair scum's arithmetic: each marked monster lands
-`attacks_on_retreat(steps, distance, ratio)` actions (ratio: its energy over
-the Borg's, rounded to the nearest), but each action's damage is a distribution
-(`blow_pmf`: hit chance and dice) rather than a flat
-`stair_scum_contact_damage`. When the chance of surviving the walk is at least
-`fast_fragile_stairs_safe_percent` it runs (the stair command underfoot, else
-one step of the walk); otherwise it stands and fights, as today. Not counted:
-unseen monsters (the half-orc's two unseen cats), the monster's real path (its
-distance is the king's move, a lower bound on its walk). Each decision writes a
-note with the chance. Both parameters are hypotheses; none is measured
-(RULES 14). `fast_fragile_stairs_hp` is compiled 0 and **shipped 25** (owner,
-2026-12-04: "the HP limit must be 25"). Needs
-`fast_fragile_policy = 1`.
-
-| parameter | default | unit | range | source |
-|---|---:|---|---|---|
-| `fast_fragile_stairs_hp` | 25 | HP | 0–1000 | `borg_fast_fragile.rs:637` |
-| `fast_fragile_stairs_safe_percent` | 90 | percent | 1–100 | `borg_fast_fragile.rs:646` |
+The owner's rule: "if stair scum is on, we run to the stairs". Stair scum
+(`stair_scum`, `stair_scum_max_hp`) applies to a character whose max HP is
+below its threshold and keeps it within a short walk of a staircase. While it
+applies and a marked monster is awake in view,
+`borg_fast_fragile::stairs_instead` runs before the attack: the stair command
+underfoot, else one step of the walk to the nearest staircase it would take
+(`Map::of`: known trap-free floor, no closed door, no monster's grid). With no
+known route it plays as today. It estimates no danger of the walk and adds no
+parameter: it follows `stair_scum` and `stair_scum_max_hp`. Not counted:
+unseen monsters (the half-orc's two unseen cats). Each decision writes a note.
+Not measured (RULES 14).
 
 ## The speed flag and the end of haste (#941)
 

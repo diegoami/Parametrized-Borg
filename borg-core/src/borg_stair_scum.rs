@@ -236,7 +236,7 @@ fn engine_sight(light: i32, class: i32, level: i32) -> i32 {
 /// it). Each action closes one grid, or attacks when adjacent; each step
 /// opens one grid (the monster follows); after the stair command nothing
 /// acts (`cmd-cave.c:56-95`, the level is generated).
-pub(crate) fn attacks_on_retreat(steps: i32, seen_at: i32, ratio: i32) -> i32 {
+fn attacks_on_retreat(steps: i32, seen_at: i32, ratio: i32) -> i32 {
     let mut gap = seen_at.max(1);
     let mut hits = 0;
     let mut act = |gap: &mut i32| {
@@ -692,18 +692,12 @@ impl Map {
     }
 }
 
-/// borg-reborn-rs (#1745): the walk from the Borg's grid to the nearest
-/// staircase it would take, measured on the same map as the safe area (same
-/// terrain, same staircase kinds), whether or not the mode is on. `Some((map,
-/// steps))` with `steps` 0 on a usable staircase; `None` with no known route.
-pub(crate) fn route_to_stairs(st: &mut BorgState) -> Option<(Map, i32)> {
-    let (up, down) = usable_kinds(st);
-    let map = Map::measure(st, up, down);
-    if !map.routed {
-        return None;
+/// borg-reborn-rs (#1745): the steps from the Borg's grid to the nearest
+/// staircase it would take (0 on one); `None` with no known route.
+impl Map {
+    pub(crate) fn route_steps(&self, st: &BorgState) -> Option<i32> {
+        self.routed.then(|| i32::from(self.at(&self.dist, st.borg.c.y, st.borg.c.x)))
     }
-    let steps = i32::from(map.at(&map.dist, st.borg.c.y, st.borg.c.x));
-    Some((map, steps))
 }
 
 /// borg-reborn-rs (#1745): one step of that walk, straight to the next grid

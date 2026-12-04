@@ -2542,16 +2542,6 @@ borg_param_fast_fragile_group_max: 2
 # declares friends, but independent spawns (a crow and a wild cat too) can
 # still be adjacent. The zoo has not measured it (borg-zoo#652).
 borg_param_fast_fragile_contact_max: 0
-# #1745: below this many HP (absolute, not a share of max HP), a fast-fragile monster awake in
-# view and a known staircase whose walk survives (the chance at least
-# `safe_percent`, and no lower than the fight's) send the Borg to the stairs
-# before the attack on sight: the stair command underfoot, else a step of the
-# walk. Otherwise it stands and fights. 0 = off, today's play (Gnome Ranger 1756050355, Half-Orc Ranger
-# 413321922: a staircase two steps off was no alternative to the attack).
-# Shipped 25 (owner, 2026-12-04: "the HP limit must be 25"); a hypothesis, no
-# measurement chose it. Needs fast_fragile_policy = 1.
-borg_param_fast_fragile_stairs_hp: 25
-borg_param_fast_fragile_stairs_safe_percent: 90
 # #926: the heal floor (percent of max HP), the quantile of "the next turn
 # kills" (0 = the mean, 100 = the maximum) and the Borg's own cut/poison in
 # it. 0 = the play before #1072. Shipped together (#1072, owner 2026-11-23:

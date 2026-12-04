@@ -385,21 +385,13 @@ fn in_reach(st: &mut BorgState, target: usize) -> Vec<usize> {
 /// again, with the blows, hit chances and speeds `fight_incoming_with` takes
 /// for its mean.
 fn monster_pmf(st: &BorgState, i: usize) -> Vec<f64> {
-    let (action, ratio) = monster_action(st, i);
-    turn_pmf(&action, ratio)
-}
-
-/// The monster `i`'s energy over the Borg's (a monster of speed +10 against a
-/// Borg at +0 is 2.0), and the distribution of one monster action (every blow
-/// of it: hit chance, dice, vulnerable element), the parts of `monster_pmf`.
-fn monster_action(st: &BorgState, i: usize) -> (Vec<f64>, f64) {
     let kill = st.kills.kills[i];
     let r = usize::from(kill.r_idx);
-    let energy = |s: i32| f64::from(engine::extract_energy(s.clamp(0, 199) as usize)).max(1.0);
-    let ratio = energy(forecast_monster_speed(&kill)) / energy(engine::player_combat_speed());
-    if r == 0 || engine::race_flag_has(r, RF_NEVER_BLOW) { return (vec![1.0], ratio); }
+    if r == 0 || engine::race_flag_has(r, RF_NEVER_BLOW) { return vec![1.0]; }
     let race = engine::race(r);
     let level = i32::from(race.level);
+    let energy = |s: i32| f64::from(engine::extract_energy(s.clamp(0, 199) as usize)).max(1.0);
+    let ratio = energy(forecast_monster_speed(&kill)) / energy(engine::player_combat_speed());
     let mut action = vec![1.0];
     for b in 0..usize::from(engine::z_info().mon_blows_max) {
         let Some(blow) = engine::race_blow(r, b) else { break };
@@ -415,7 +407,7 @@ fn monster_action(st: &BorgState, i: usize) -> (Vec<f64>, f64) {
         let bonus = (f64::from(blow.m_bonus) * f64::from(level) / 128.0).round() as i32;
         action = convolve(&action, &blow_pmf(blow.base, blow.dice, blow.sides, bonus, chance, vulnerable));
     }
-    (action, ratio)
+    turn_pmf(&action, ratio)
 }
 
 /// #926: the Borg's own cut and poison expected before its next action, when
@@ -566,91 +558,32 @@ pub(crate) fn yield_to_cure(st: &mut BorgState, target: usize, f: &Facts) -> Opt
         .then_some("# Cornered by a fast-fragile attacker: no escape, the kill is more than one turn off; the cure decides (#842)")
 }
 
-/// #1745: one marked monster as the stairs check sees it.
-#[derive(Clone, Debug)]
-pub(crate) struct Threat {
-    /// Grids between it and the Borg now (at least 1).
-    pub gap: i32,
-    /// Its actions per Borg action, rounded (`attacks_on_retreat`'s ratio): a cat of speed 121 has 2.1.
-    pub ratio: i32,
-    /// The damage of one of its actions, `action[d]` = P(d HP).
-    pub action: Vec<f64>,
-}
-
-/// P(damage <= `hp`): the Borg lives (death is below 0 HP, player-util.c:228).
-pub(crate) fn survival(pmf: &[f64], hp: i32) -> f64 {
-    pmf.iter().take((hp.max(-1) + 1) as usize).sum::<f64>().min(1.0)
-}
-
-/// #1745: the chance of surviving a walk of `steps` steps to a staircase and
-/// the stair command, against every threat: each lands
-/// `attacks_on_retreat(steps, gap, ratio)` actions of its own distribution
-/// (the arithmetic of stair scum, with the damage as a distribution in place
-/// of a flat `stair_scum_contact_damage`).
-pub(crate) fn walk_survival(threats: &[Threat], steps: i32, hp: i32) -> f64 {
-    let pmf = threats.iter().fold(vec![1.0], |acc, t| {
-        let n = crate::borg_stair_scum::attacks_on_retreat(steps, t.gap, t.ratio);
-        convolve(&acc, &repeat(&t.action, n.max(0) as u32))
-    });
-    survival(&pmf, hp)
-}
-
-/// #1745: run when the walk survives with the margin (`safe_percent`).
-pub(crate) fn walk_wanted(p_walk: f64, safe_percent: i32) -> bool {
-    p_walk * 100.0 + 1e-9 >= f64::from(safe_percent)
-}
-
-/// #1745: the marked monsters awake and in view, as the walk weighs them.
-fn threats(st: &mut BorgState) -> Vec<Threat> {
-    let mut found: Vec<(usize, i32)> = Vec::new();
-    for j in 1..st.kills.nxt.max(0) as usize {
+/// #1745: a marked monster is awake and in view.
+fn awake_marked_in_view(st: &mut BorgState) -> bool {
+    (1..st.kills.nxt.max(0) as usize).any(|j| {
         let kill = st.kills.kills[j];
-        if kill.r_idx == 0 || !kill.awake || !viewed(st, j) { continue; }
-        if classify(st, j).is_some() {
-            found.push((j, engine::distance(st.borg.c, kill.pos).max(1)));
-        }
-    }
-    found
-        .into_iter()
-        .map(|(j, gap)| {
-            let (action, ratio) = monster_action(st, j);
-            Threat { gap, ratio: (ratio.round() as i32).max(1), action }
-        })
-        .collect()
+        kill.r_idx != 0 && kill.awake && viewed(st, j) && classify(st, j).is_some()
+    })
 }
 
-/// #1745: the check applies with HP below `limit` HP (0 = off).
-pub(crate) fn stairs_check_applies(cur_hp: i32, limit: i32) -> bool {
-    limit > 0 && cur_hp < limit
-}
-
-/// #1745 (`fast_fragile_stairs_hp`, 0 = off): with HP below that many, check
-/// whether the Borg can run: a known staircase whose walk survives (with the
-/// margin `fast_fragile_stairs_safe_percent`) is taken before the attack, the
-/// stair command underfoot or one step of the walk. Otherwise it stands and
-/// fights, as today. A wild cat does about 12 in one turn at CL1 (13 to 15
-/// HP); #842's policy attacked on sight and the staircase two steps off was
-/// no alternative (Gnome Ranger 1756050355, Half-Orc Ranger 413321922).
-/// `true` when the turn was spent on the run.
-pub(crate) fn stairs_instead(st: &mut BorgState, f: &Facts) -> bool {
-    let max_hp = st.borg.tr(BI_MAXHP);
-    if !stairs_check_applies(f.cur_hp, param(Param::fast_fragile_stairs_hp)) {
+/// #1745 (owner: "if stair scum is on, we run to the stairs"): stair scum is
+/// the mode of a character whose max HP is below its threshold
+/// (`stair_scum_max_hp`, per class), which keeps the Borg within a short walk
+/// of a staircase. When it applies and a fast-fragile monster is awake in
+/// view, the Borg runs for the nearest staircase it would take instead of
+/// attacking: the stair command underfoot, else one step of the walk. No known
+/// route: today's play. #842's policy attacked on sight and a staircase two
+/// steps off was no alternative (Gnome Ranger 1756050355, Half-Orc Ranger
+/// 413321922). `true` when the turn was spent on the run.
+pub(crate) fn stairs_instead(st: &mut BorgState) -> bool {
+    let Some(map) = crate::borg_stair_scum::Map::of(st) else { return false };
+    if !awake_marked_in_view(st) {
         return false;
     }
-    let threats = threats(st);
-    if threats.is_empty() {
-        return false;
-    }
-    let Some((map, steps)) = crate::borg_stair_scum::route_to_stairs(st) else { return false };
-    let p_walk = walk_survival(&threats, steps, f.cur_hp);
-    let run = walk_wanted(p_walk, param(Param::fast_fragile_stairs_safe_percent));
+    let Some(steps) = map.route_steps(st) else { return false };
     borg_note(st, &format!(
-        "# Fast-fragile: HP {}/{max_hp} below {}, stairs {steps} steps off, {} awake marked: the walk survives {:.0}% (needs {}%): {} (#1745)",
-        f.cur_hp, param(Param::fast_fragile_stairs_hp), threats.len(), p_walk * 100.0,
-        param(Param::fast_fragile_stairs_safe_percent), if run { "running" } else { "standing to fight" }));
-    if !run {
-        return false;
-    }
+        "# Fast-fragile: stair scum is on, HP {}/{}, stairs {steps} steps off: running to the stairs (#1745)",
+        st.borg.tr(BI_CURHP), st.borg.tr(BI_MAXHP)));
     if steps == 0 {
         return match stair_key_here(st) {
             Some(key) => { borg_keypress(st, keycode_t::from(key)); true }
@@ -986,83 +919,5 @@ mod tests_1028 {
     fn the_cures_are_named_as_items() {
         assert_eq!(DotCure::Serious.name(), "Cure Serious Wounds");
         assert_eq!(DotCure::Neutralize.name(), "Neutralize Poison");
-    }
-}
-
-/// #1745: the two deaths of the head `608b670a` (borg-zoo#756), as numbers.
-#[cfg(test)]
-mod tests_1745 {
-    use super::*;
-
-    /// One action of a wild cat (`monster.txt`: speed 120, two claws 1d3) at
-    /// the hit chance a CL1 Ranger's armour leaves it (90%, a hypothesis).
-    fn cat_action() -> Vec<f64> {
-        let claw = blow_pmf(0, 1, 3, 0, 9000, false);
-        convolve(&claw, &claw)
-    }
-
-    fn cat(gap: i32) -> Threat {
-        Threat { gap, ratio: 2, action: cat_action() }
-    }
-
-    #[test]
-    fn survival_counts_hp_zero_as_alive() {
-        let pmf = [0.25, 0.25, 0.5];
-        assert_eq!(survival(&pmf, 0), 0.25);
-        assert_eq!(survival(&pmf, 1), 0.5);
-        assert_eq!(survival(&pmf, 2), 1.0);
-        assert_eq!(survival(&pmf, 9), 1.0);
-        assert_eq!(survival(&pmf, -1), 0.0, "below 0 HP is dead");
-    }
-
-    /// Gnome Ranger 1756050355, turn 1,728: HP 13, the cat first seen 6 grids
-    /// away, the up staircase 2 steps off. No attack lands on the walk: run.
-    #[test]
-    fn the_cat_seen_at_six_grids_with_stairs_two_steps_off_is_a_run() {
-        let p_walk = walk_survival(&[cat(6)], 2, 13);
-        assert!((p_walk - 1.0).abs() < 1e-9, "{p_walk}");
-        assert!(walk_wanted(p_walk, 90));
-    }
-
-    /// The same cat adjacent at HP 10 of 13 with the stairs 2 steps off: the
-    /// walk gives it three free actions, 10 HP do not survive them at 90%:
-    /// stand and fight (today's play).
-    #[test]
-    fn the_adjacent_cat_at_hp_ten_two_steps_off_is_not_a_run() {
-        let p_walk = walk_survival(&[cat(1)], 2, 10);
-        assert!(p_walk < 0.9, "{p_walk}");
-        assert!(!walk_wanted(p_walk, 90));
-    }
-
-    /// One step from the staircase at HP 12 the cat's two free actions
-    /// cannot kill (at most 6 each): run.
-    #[test]
-    fn one_step_off_in_contact_is_a_run_when_it_cannot_kill() {
-        let p_walk = walk_survival(&[cat(1)], 1, 12);
-        assert!((p_walk - 1.0).abs() < 1e-9, "{p_walk}");
-        assert!(walk_wanted(p_walk, 90));
-    }
-
-    #[test]
-    fn every_marked_monster_adds_its_attacks() {
-        assert!(walk_survival(&[cat(1), cat(2)], 2, 15) < walk_survival(&[cat(1)], 2, 15));
-        assert_eq!(walk_survival(&[], 5, 3), 1.0, "nothing awake: nothing to walk from");
-    }
-
-    #[test]
-    fn the_check_applies_below_the_hp_limit() {
-        assert!(!stairs_check_applies(5, 0), "0 is off");
-        assert!(stairs_check_applies(13, 14));
-        assert!(!stairs_check_applies(14, 14), "below, not at");
-    }
-
-    #[test]
-    fn the_check_ships_at_25_hp() {
-        let spec = crate::params::SPECS.iter().find(|s| s.name == "fast_fragile_stairs_hp").unwrap();
-        assert_eq!((spec.default, spec.min, spec.max, spec.legacy_default), (25, 0, 1000, 0));
-        let shipped = include_str!("../../harness/pborg.yaml");
-        assert!(shipped.lines().any(|l| l.trim() == "borg_param_fast_fragile_stairs_hp: 25"));
-        let margin = crate::params::SPECS.iter().find(|s| s.name == "fast_fragile_stairs_safe_percent").unwrap();
-        assert_eq!((margin.default, margin.min, margin.max), (90, 1, 100));
     }
 }
