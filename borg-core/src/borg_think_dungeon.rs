@@ -269,6 +269,9 @@ fn borg_think_dungeon_brave(st: &mut BorgState) -> bool {
 
     /* Attack monsters */
     if crate::borg_fight_attack::borg_attack(st, true) {
+        // borg-reborn-rs (#1727): the fight changed; a dead end's firing
+        // search starts anew.
+        crate::borg_caution::dead_end_fight_changed(st);
         return true;
     }
 
@@ -561,6 +564,10 @@ fn borg_check_bounciness(st: &mut BorgState) -> bool {
 fn borg_check_breeders(st: &mut BorgState) -> bool {
     // borg-reborn-rs (#722): a level lost to breeders, searched long enough
     // for stairs: Recall.
+    // borg-reborn-rs (#1725): a staircase first (`recall_stairs_first`).
+    if crate::borg_caution::breeder_recall_due(st) && crate::borg_flow_stairs::recall_stairs_first(st) {
+        return true;
+    }
     if crate::borg_caution::breeder_recall_due(st) && crate::borg_escape::borg_recall(st) {
         borg_note(st, "# Leaving a level lost to breeders (recall): no stairs reached in time.");
         return true;
@@ -574,7 +581,9 @@ fn borg_check_breeders(st: &mut BorgState) -> bool {
 
     /* Caution from breeders */
     // borg-reborn-rs (#503): not without an easy escape: stand and fight.
-    if (i32::from(st.borg.mon.breeders) >= (st.borg.tr(BI_CLEVEL) + 2).min(5))
+    // borg-reborn-rs (#1740): only with caution_breeder_c_flee.
+    if crate::borg_caution::breeder_c_flee_on()
+        && (i32::from(st.borg.mon.breeders) >= (st.borg.tr(BI_CLEVEL) + 2).min(5))
         && (st.borg.tr(BI_RECALL) <= 0 || st.borg.tr(BI_CLEVEL) < 35)
         && !crate::borg_caution::breeder_stand(st)
         // borg-reborn-rs (#722, lead b): not from a one-think pause.
@@ -695,6 +704,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     crate::borg_flow::observe_flight_retreats(st);
     crate::borg_loop::observe(st); // borg-reborn-rs (#1153)
     crate::borg_blind::observe(st); // borg-reborn-rs (#1714)
+    crate::borg_chest::expire(st); // borg-reborn-rs (#1726)
     let mut b_j = -1;
     let lightless = crate::borg_lightless::update(st);
 
@@ -973,6 +983,13 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1725, review of #1731): on the staircase a walk taken
+    // instead of a stuck Recall went to, take it before caution's own stair
+    // takes (a down one as a #1705 bounce).
+    if crate::borg_flow_stairs::recall_walk_arrived(st) {
+        return choice!("recall_stairs_arrival");
+    }
+
     /* Keep borg on a suitable level */
     if st.stairs.less.num != 0 && st.borg.tr(BI_CLEVEL) < 10 && !st.borg.goal.less && {
         let d = st.borg.tr(BI_CDEPTH);
@@ -1181,6 +1198,9 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
 
     /* Attack monsters */
     if crate::borg_fight_attack::borg_attack(st, false) {
+        // borg-reborn-rs (#1727): the fight changed; a dead end's firing
+        // search starts anew.
+        crate::borg_caution::dead_end_fight_changed(st);
         return choice!("borg_attack");
     }
 
@@ -1846,6 +1866,16 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("wait_for_recall");
     }
 
+    // borg-reborn-rs (#1727, `caution_walk_away_dead_end`): nothing above
+    // acted. In a dead end whose every way out passes a walk-away monster,
+    // with no missile: Phase Door, then Word of Recall, and a blow at the
+    // blocking monster only as the last resort (never Deep Descent; before the
+    // bravery boosts and the twitchy step, which walked Rogue 997402916 back
+    // next to a floating eye).
+    if crate::borg_caution::walk_away_dead_end(st) {
+        return choice!("walk_away_dead_end");
+    }
+
     /*** Nothing to do ***/
 
     /* Twitching in town can be fatal.  Really he should not become twitchy
@@ -1991,6 +2021,12 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1725): a staircase underfoot or a clean walk to one
+    // before the Recall (`recall_stairs_first`).
+    if st.borg.tr(BI_CDEPTH) != 0 && crate::borg_flow_stairs::recall_stairs_first(st) {
+        return choice!("recall_stairs_first");
+    }
+
     /* Recall to town */
     if st.borg.tr(BI_CDEPTH) != 0 && borg_recall(st) {
         /* Note */
@@ -2012,8 +2048,26 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     st.takes.nxt = 1;
 
     /* No monsters here */
-    st.kills.cnt = 0;
-    st.kills.nxt = 1;
+    // borg-reborn-rs (#1727, `caution_walk_away_no_bypass`): except the
+    // walk-away monsters, whose reach stays closed to the moves below (Rogue
+    // 997402916 forgot a floating eye here every other think and twitched
+    // back next to it). Without one to keep, the reset is C's.
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    let keep: Vec<usize> = (1..n)
+        .filter(|&i| st.kills.kills[i].r_idx != 0 && crate::borg_caution::stuck_reset_keeps(st, usize::from(st.kills.kills[i].r_idx)))
+        .collect();
+    if keep.is_empty() {
+        st.kills.cnt = 0;
+        st.kills.nxt = 1;
+    } else {
+        for i in 1..n {
+            if st.kills.kills[i].r_idx != 0 && !keep.contains(&i) {
+                borg_delete_kill(st, i as i32);
+            }
+        }
+        st.kills.cnt = keep.len() as i16;
+        st.kills.nxt = crate::borg_caution::kills_tail(&st.kills.kills, st.kills.nxt);
+    }
 
     /* Attempt to dig to the center of the dungeon */
     if borg_flow_kill_direct(st, true) {

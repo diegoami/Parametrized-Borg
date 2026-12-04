@@ -2270,6 +2270,8 @@ fn new_level(st: &mut BorgState) {
     b.breeders_lost = false;
     b.breeders_lost_turn = 0;
     b.breeders_behind = 0;
+    b.breeders_leave_behind = 0; // borg-reborn-rs (#1740)
+    b.breeder_rate_leaving = false;
     b.flee_path_noted = false; // borg-reborn-rs (#743)
 
     // reset our need to see inviso clock

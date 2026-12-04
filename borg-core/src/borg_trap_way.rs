@@ -641,6 +641,11 @@ fn reopen_way(st: &mut BorgState, t: loc) -> bool {
     if dir == 5 {
         return false;
     }
+    // borg-reborn-rs (#1726): the engine's D takes a known trapped chest of
+    // the grid first; judged as `step_take` judges it.
+    if verdict != Reopen::Walk && !crate::borg_chest::floor_disarm_ok(st, t.x, t.y) {
+        return false;
+    }
     count_try(st, t);
     st.trap_way.target = Some(t);
     // As borg_play_step: the grid the Borg acts on.
@@ -651,6 +656,7 @@ fn reopen_way(st: &mut BorgState, t: loc) -> bool {
         borg_keypress(st, keycode_t::from(b'W'));
     } else {
         borg_note(st, &format!("# Trap: disarming the trap that cuts the way back ({chance}%)"));
+        crate::borg_chest::note_disarm(st, t.x, t.y); // borg-reborn-rs (#1726)
         borg_keypress(st, keycode_t::from(b'D'));
         // As borg_play_step: pretend it goes; the map says otherwise next think.
         st.cave.grid_mut(t.x, t.y).trap = false;

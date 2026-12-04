@@ -79,7 +79,7 @@ The registry holds **2561** parameters with this switch.
 
 | Parameter | Default | Unit | Bounds | Reads |
 | --- | --- | --- | --- | --- |
-| `escape_phase_lost_poison_pending` | 0 | flag | 0–1 | `borg_poison.rs:94` |
+| `escape_phase_lost_poison_pending` | 1 | flag | 0–1 | `borg_poison.rs:94` |
 
 The switch compiles and ships at 0. With it on, the Borg counts the HP
 from the running poison timer using the engine's effective CON index.
@@ -3474,7 +3474,7 @@ death with the list, 4 without), 1.
 | `caution_stair_scum_danger` | 0 | danger | 0–10000 | `borg_caution.rs:6332` (#549: the danger here above which the stair scum stops) |
 | `caution_rising_hold_flee_descent` | 0 | flag | 0–1 | `borg_caution.rs:6359` (#557: 1 = while rising in the dungeon, no flight down a staircase unless danger here >= HP: `choose_stairs`, `borg_flow_stair_both`, `borg_flow_stair_more(GOAL_FLEE)`; the held staircase is no easy escape in #530's stand) |
 | `caution_flee_recall` | 1 (shipped 1; borg-zoo#255) | flag | 0–1 | `borg_caution.rs:5141` (#557: 0 = a flight reads Word of Recall only on a breeder-swamped level or when chased; Recall then is no easy escape in the stand tests) |
-| `caution_flee_recall_breeders` | 5 | monsters | 0–100 | `borg_caution.rs:5177` |
+| `caution_flee_recall_breeders` | 0 | monsters | 0–100 | `borg_caution.rs:5708` |
 | `caution_flee_recall_chasers` | 3 | monsters | 0–100 | `borg_caution.rs:5178` |
 | `caution_flee_recall_chase_distance` | 6 | grids | 1–30 | `borg_caution.rs:5161` |
 | `caution_flee_recall_gate_below_depth` | 0 (shipped 1, i.e. off) | dungeon level | 0–127 | `borg_caution.rs:5143` (#557: a ceiling; with `caution_flee_recall` 1, at depths shallower than this a flight's Recall needs the breeder or chaser exception; 2 = DL1 only; 0 or 1 = off) |
@@ -7788,6 +7788,106 @@ Warrior (31, then 57 HP). Per class with `trap_recover_max_hp__<class>`.
 | `trap_leave_near_count` | 0 | traps | 0–100 | `borg_trap_way.rs:344` |
 | `trap_leave_radius` | 10 | grids | 0–250 | `borg_trap_way.rs:466` |
 
+### Chests: the engine's disarm chance (#1726)
+
+The Priest 514583778 of borg-zoo run 47013395228 (`track-p` `d6a9412c`), a
+CL3 Half-Troll at full HP on DL1, tried to disarm a Small wooden chest nine
+times in a row (game turns 30,540 to 30,620). Every try set off its
+`LOSE_CON` needle (`DAMAGE 1d4`, `DRAIN_STAT:CON`,
+`lib/gamedata/chest_trap.txt:51-57`) and the stat drain killed it, with 6
+Cure Light Wounds, 3 Cure Serious Wounds and 4 Phase Door unused. The
+inherited rule (`step_take`, C's `borg-flow.c:787-789`) read the device skill
+(`BI_DEV - pval >= borg_chest_fail_tolerance`, 7), and nothing stopped it
+after a trap went off.
+
+The engine (`obj-chest.c:659-724`, `do_cmd_disarm_chest`) uses
+`SKILL_DISARM_PHYS` for physical traps, `SKILL_DISARM_MAGIC` for magic ones
+(`magic:1` in chest_trap.txt: only the summoning runes), their average for
+both; divides it by 10 blind or without light, and again confused or
+hallucinating; and takes `diff = skill - pval`, at least 2, as a percent
+chance. A try disarms when `randint0(100) < diff`; failing that, a second
+roll at the same chance is a harmless "You failed to disarm the chest.", and
+otherwise the trap goes off. So a try sets the trap off with probability
+(1 - diff/100)². The chest's pval is the set of its trap bits (locked 1, gas
+2, the needles 4 and 8, summoning 16, paralysis 32, explosion 64), and also
+its difficulty.
+
+- `chest_disarm_engine_chance = 1`: a known trapped chest is judged by that
+  chance, never risky when the player is trap-safe
+  (`player_is_trapsafe`, `obj-chest.c:718-724`).
+  - The chest judged is the one the engine's `D` selects on the grid,
+    `chest_check(CHEST_TRAPPED)` with the engine's own `ignore_item_ok`
+    (`engine::known_trapped_chest`), not the top of the pile.
+  - The skills are the engine's effective ones (`player->state.skills`:
+    the current level, stats, gear and hunger; `BI_DISP` and `BI_DISM`
+    follow the highest level reached and ignore hunger). Darkness is the
+    engine's `no_light`. The kinds of trap come from the engine's
+    `chest_traps` list (`engine::chest_trap_kinds`).
+  - The Borg disarms only when a try sets the trap off at most
+    `chest_trap_fire_max_percent` of the time (25: a chance of 50 or more,
+    as `trap_disarm_min_percent` for floor traps).
+  - A chest refused even without the blind, dark and confused penalties is
+    given up for the level; one refused only for them waits.
+  - The engine's `D` takes a known trapped chest of its grid before a floor
+    trap (`cmd-cave.c:890-891`), so a floor-trap `D` at such a grid is
+    judged the same way and not pressed when refused.
+  - Confused next to a known trapped chest it would not disarm now (over
+    the risk limit, or given up, with either switch), the Borg sends no
+    Alter (`+`) or open: the engine turns three confused commands in four
+    (`player_confuse_dir`) and Alter or open would reach the chest
+    unjudged. Melee and the flow's attack walk into the monster (`;`), a
+    door waits, the twitch and `need_alter` steps drop `+`, and a chest is
+    not opened.
+  - Confused, with either switch on, the Borg sends no chest `D` at all: the
+    engine may turn it onto another chest around the Borg
+    (`cmd-cave.c:902-908`), one given up or over the limit. It waits for the
+    confusion to pass.
+  - Confused next to such a chest and next to a known closed door or floor
+    trap (with no monster on it, which a walk attacks first, and a trap only
+    when not trap-safe, since a trap-safe walk does not disarm), a walk the think queued is replaced by a hold (`,`): the engine
+    may turn the walk onto the door or trap (`cmd-cave.c:1299-1312`), where
+    it becomes an Alter (`1066-1083`) whose own confusion roll may turn it
+    onto the chest (`958-992`). Every other command (a cure, an escape, a
+    missile) is kept (`borg_chest::hold_confused_walk`, after the dungeon
+    think in `borg_think`).
+  - 0 = C's rule on the device skill and `borg_chest_fail_tolerance`.
+- `chest_give_up_after_trap = 1`: "You set off a trap!" (printed only for a
+  chest, `obj-chest.c:720`) gives up the chest it came from for the level:
+  - the chest the Borg's own `D` was noted at (any rule; the engine's
+    choice on that grid), forgotten at the next dungeon think, after the
+    command's messages;
+  - else (a confused command, an Alter, a walk the engine turned into an
+    Alter at a known door or trap, `cmd-cave.c:1079-1083`) every known
+    trapped chest on or next to the Borg's grid, the only grids those
+    commands reach.
+- A chest given up is worth nothing as a take (`borg_new_take` and the take
+  already noted, only when that take is the chest: another object on its
+  grid keeps its value), a goal to take it ends, and `step_take` neither opens nor
+  disarms it (a step onto its grid walks there, as for a refused chest
+  before).
+- A chest is its grid, kind and pval (its traps). An identical chest
+  elsewhere is not given up. A chest a monster carries off is copied by the
+  engine (`mon-move.c:1424-1449`), so it is judged afresh where it is
+  dropped, within the same risk limit.
+- Not covered by the risk check: a confused step the engine turns onto a
+  known door or trap and whose Alter it turns again onto a chest (two
+  confused rolls); its "You set off a trap!" still gives the chest up.
+  Opening a chest with unknown traps (`o`) sets them off without that
+  message and is out of scope.
+
+For the Priest: disarm 25 + 12 × 3 / 10 − 5 = 23 before Dexterity, a needle
+of pval 8: a chance near 15%, the needle going off about 72% of tries. The
+device skill it was judged on was at least 25 − 8 = 17 against 7. Shipped on
+(RULES 28); the play before #1726 is `0`, `25` (unread), `0`. Not measured:
+the threshold is a hypothesis. A chest whose traps are not yet known, and the
+search for them, are unchanged.
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `chest_disarm_engine_chance` | 1 | flag | 0–1 | `borg_chest.rs:167` |
+| `chest_trap_fire_max_percent` | 25 | percent | 0–100 | `borg_chest.rs:238` |
+| `chest_give_up_after_trap` | 1 | flag | 0–1 | `borg_chest.rs:167` |
+
 ## #895: devices as variety (town)
 
 Owner, 2026-11-21 (#863, #895): "we are going to need space for other devices
@@ -8915,6 +9015,7 @@ the ten below).
 | `explore_bfs_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1258` |
 | `explore_c_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1535` |
 | `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1318` |
+| `explore_mixed_not_in_stair_scum` | 0 | flag | 0–1 | `borg_flow_dark.rs:1340` |
 | `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1396` |
 | `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1397` |
 | `explore_mix_sight` | 5 | grids | 0–250 | `borg_flow_dark.rs:1474` |
@@ -11651,3 +11752,206 @@ non-unique races that can blind.
 | `caution_blind_rod_curing` | 1 | 1 | choice | 0–2 | `borg_caution.rs:308` |
 | `escape_phase_unseen_adjacent` | 1 | 1 | flag | 0–1 | `borg_escape.rs:521` |
 | `escape_phase_unseen_blow_turns` | 20 | 20 | game turns | 1–200 | `borg_escape.rs:525` |
+
+## A staircase before a stuck Recall (#1725)
+
+Owner, 2026-12-03, on the Rogue 997402916 of borg-zoo run 47013395228
+(`4.2.6-reborn-rust-trackp-d6a9412c`): "every time he ends up in the WoR
+decision, he first check if a stair is reachable and take it? A stair in
+either way? If it goes down then the decision to go up immediately should
+also kick." At game turn 11,471 the Rogue stood on the DL1 up staircase it
+had arrived by. The bored stair walk had no step to queue (cost 0), the
+think fell through the bravery boosts and the jumpstart to the twitch
+fallback, which read the last Word of Recall; at the next think "Resting for
+Recall" came before "Take stairs up". The Recall later dropped it on a DL1
+dead end next to a floating eye, which killed it at 14,659.
+
+- `recall_stairs_first`: before the Recall of the twitch fallback
+  ("Recalling (twitchy)"), the bored "Recalling to town (no stairs)" and the
+  breeder-level Recall (#722), with a Recall carried, none counting down and
+  descent not forced (`recall_stairs_gate`), the Borg:
+  1. takes an up staircase underfoot (`<`), or a down one as a #1705 stair
+     bounce (`>`, with `stair_bounce_from` set, so the first think one level
+     below goes back up), when stairs are connected (`gen-util.c:429-436`),
+     it is not hungry, weak or low on food, and `more_refused` does not
+     refuse the bounce (a held sale, light, Recall). Before the bounce it
+     casts the leave-level spells, as #1174's underfoot dive does;
+  2. otherwise, with light, walks to the nearest staircase on its map (an up
+     staircase, or a down one under the bounce's conditions): read from the
+     map, since the jumpstart wipes the stair lists. Owner, 2026-12-03:
+     "within 30 steps, clean path only": the route has at most
+     `recall_stairs_first_max_steps` steps, enters only known grids, none
+     with a known monster on it or next to it, none with danger
+     (`clean_stair_walk`). No fight-through, no flight danger rule. The walk
+     is committed as an ordinary flow, so the next thinks' `borg_flow_old`
+     continue it. After the review of #1731, while that flow is the
+     committed one (`RecallWalk`), each step is checked clean again on the
+     current map, and a monster on or beside the next step ends the walk
+     (`recall_walk_step_clean`). On the staircase, the dungeon think takes
+     it before caution (`recall_walk_arrived`): a down one as a bounce under
+     the same conditions as 1., so a stale `stair_more` cannot take it
+     without the return. The walk is the Borg's only while its goal
+     (`GOAL_BORE`) is still active (re-review of #1731): a goal cancelled
+     before arrival, by poison on the last step for example, drops it;
+  3. otherwise reads Recall as before.
+- The Recalls that are trips home or flights from danger (restock, rising
+  from DL5+, the danger flight, poison, the leash, lightless or confused
+  recovery, the town's Recall down) are unchanged.
+
+Replays (`harness/run.sh` at the run's settings): at 0 the key stream is
+byte for byte the zoo's, death at 14,659; at 1 the Rogue takes the up
+staircase at 11,471 ("# Taking the up staircase underfoot instead of
+Recall (#1725)"), keeps its Recall and lives to the 100,000-turn cap at
+CL7. Unit tests (`borg_flow_stairs::recall_stairs_first_tests`) and the
+engine fixture `RecallStairsFirstTest` (`recall-stairs-first`: up
+underfoot, the bounce, a hungry Borg's 30-step walk continued by the next
+think, 31 steps refused, a corridor beside a floating eye refused, the
+detour around it in the open taken; after the review of #1731, a monster
+coming beside or onto the next step ends the walk, and a walk to a down
+staircase with a stale `stair_more` ends in the full dungeon think with `>`
+as a bounce and the return `<`). Shipped on as a fix (RULES 28), not
+measured (RULES 14); 0 is the earlier play
+(`harness/pborg-legacy-defaults.yaml`).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `recall_stairs_first` | 1 | 1 | flag | 0–1 | `borg_flow_stairs.rs:1101` |
+| `recall_stairs_first_max_steps` | 30 | 30 | steps | 1–249 | `borg_flow_stairs.rs:1128` |
+
+## Keep ammunition before a launcher is found; drop it first when space is needed (#1728)
+
+Rogue 997402916 (borg-zoo run 47013395228, Track P `d6a9412c`) started with no
+launcher. At turn 6,835 it picked up 19 Rounded Pebbles, and `borg_dump_quiver`
+dropped them on the same think ("Bad ammo in quiver.") and inscribed them
+`borg ignore`: the dump keeps only ammunition whose tval is `BI_AMMO_TVAL`, which
+only a wielded launcher sets (`borg_trait`), so with none every piece of
+ammunition was "bad". At 9,502 it wielded a Sling of Power (x2) (+8,+15) and never
+had a shot for it (2 gold from 5,989 to its death).
+
+- `junk_keep_unlaunched_ammo` (owner, 2026-12-03: keep the ammunition, "but then
+  we would have to make sure that he does dump them first when he still has not
+  found the weapon and he needs the space"): while no launcher is wielded, the
+  quiver dump keeps up to this many shots, arrows and bolts. Uncursed and not
+  known to be negatively enchanted (those go as before), whole stacks (the drop
+  inscribes a whole stack, #1652), the ones that can be thrown first (`THROWING`,
+  object.txt: every shot, "It can be shot with a sling or thrown"), then by
+  quiver position. Every class can wield every launcher (class.txt sets only the
+  starting kit), so no ammunition kind is excluded for a class. 40 = one quiver
+  allocation (constants.txt `carry-cap:quiver-slot-size`, obj-gear.c
+  `pack_slots_used`): 16 lb of pebbles, 8 of arrows.
+- **First to go.** While no launcher is wielded, the kept stacks are dropped
+  before anything else when space is needed, the last kept stack first
+  (`borg_junk::unlaunched_ammo_drop`, through `drop_surplus`, inscribed
+  `borg ignore surplus`, so `pickup_always` does not take it back, #1626):
+  - a full pack in the dungeon: `borg_drop_hole`'s first drop after an empty
+    lantern shell, a stack whose drop frees a pack slot (`quiver_frees_slot`);
+  - weight: `surplus_drop`'s first drop once the load passes the slack
+    (`junk_slow_shed_slack`), so the dungeon's slowed drop and the town's
+    departure trim; in the town's arrival unload, before the unvalued copies and
+    the planner's own disposals; and the legacy slowed drop's first;
+  - a pack slot in town: `allocation_trim` gives the kept stack up first to any
+    purchase the pack has no slot for (`LivePlan::slot_value` is computed while
+    kept stacks exist, not only with `town_quiver_extra_slot_percent` below
+    100).
+  The town planner otherwise never sells, stores or drops a quivered stack (its
+  kit is the pack's, `borg_town_shadow::kit_of`), so the dump was the only path
+  that threw the pebbles away.
+- The take flow (`borg_flow_take`) does not go to more ammunition while no
+  launcher is wielded and the kept copies are at the cap.
+- With a launcher the dump is the one before: its own ammunition under the
+  quiver and missile limits (the kept pebbles become a sling's ordinary
+  ammunition), any other dumped.
+- `attack_throw_unlaunched_ammo` (owner, 2026-12-03: "add it to the possible
+  attacks"): each kept quiver stack is a throw candidate of
+  `borg_attack_aux_object`, beside the surplus weapons (#1200) and the junk
+  potions (#1253), rated as they are: the engine's thrown damage
+  (`ranged_damage`, player-attack.c:554-582, the THROWING multiplier for a
+  shot, none for an arrow or a bolt), the throwing skill's hit chance and
+  `native_throw_range`. A Rounded Pebble does about 3 a hit. The throw keys are
+  `v`, `|` and the quiver digit (ui-object.c: the quiver menu's selections are
+  its digits). The pebbles are not a ranged means for the caution
+  (`ranged_means`): the stair walk and the Recall choices are unchanged.
+
+Unit test: `unlaunched_ammunition_keeps_whole_stacks_throwable_first`
+(`borg_junk`). Native fixtures:
+`CursedSparesTest.test_unlaunched_ammo_is_kept_then_dropped_first` (40 and 0:
+no launcher, a sling, a bow, and a full pack) and
+`JunkConsumablesTest.test_unlaunched_pebbles_are_thrown` (a Warrior with no
+launcher throws a pebble from the quiver at a mouse 5 grids away; with
+`attack_throw_unlaunched_ammo` 0 it does not). Shipped on as a fix (RULES 28),
+not measured (RULES 14). The earlier play is `junk_keep_unlaunched_ammo = 0`
+and `attack_throw_unlaunched_ammo = 0` (harness/pborg-legacy-defaults.yaml).
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `junk_keep_unlaunched_ammo` | 0 | 40 | quivered ammunition | 0–400 | `borg_junk.rs:3146` |
+| `attack_throw_unlaunched_ammo` | 0 | 1 | flag | 0–1 | `borg_fight_attack.rs:3461` |
+
+## Breeders: leave, then flee, by the kills against the births (#1740)
+
+Owner, 2026-12-03, on Gnome Paladin 1285833235 of borg-zoo run 47159371704
+(breeders-x8, Track P `6bac5b6f`): "I think the error was creating another
+decision tree"; "they should both compare kill rate with breeding rate, but
+with different thresholds"; the leave "as fleeing, but half or one third
+(configurable)"; "we should have a setting to turn C1 / C3 on". borg-zoo run
+47214350835 (policy 3 against policy 2, borg-zoo#756) found that the
+"kill first" half of `caution_breeder_stoppable` brings experience in
+breeders-x8 (CL5 reached in 4 more and 14 fewer games without it, p = 0.031)
+while the Paladin dies only with it: keep kill first, replace the lost-level
+flight.
+
+Before #1740, at policy 3 a level was lost to breeders by the class count
+(`caution_breeder_hunt_max_count`) or by the stoppable test, and a lost level
+ended the stand, so C's breeder flee, `borg_check_breeders`'s leave and flee
+and the breeder scary guys fired (the scary flag starts caution's "Desperate
+for Stairs (three)" walk, before the attack); Recall was held, then forced
+after `caution_breeder_lost_recall_turns`.
+
+- **`caution_breeder_rate_leave`** (flag, compiled and shipped 1 since 2026-12-04; 0 before). At 1, in
+  `note_breeders_stoppable`, on judged thinks (the attack planner has a
+  target):
+  - **leave**: the births weighed at the leave threshold
+    (`caution_breeder_stoppable_births_percent` x 100 /
+    `caution_breeder_leave_fraction_percent`) reach the kills on
+    `caution_breeder_stoppable_confirm` thinks in a row: `start_leaving`
+    ("# Leaving (breeders: ...)"), owned by the rule
+    (`breeder_rate_leaving`), not set over another leave, and withdrawn when
+    no breeder is known ("# Not leaving: no breeder known any more"). The
+    hunt is untouched: the near kill flow (20 grids) still takes breeders,
+    then the leave block walks to the stairs;
+  - **flee**: the births at `caution_breeder_stoppable_births_percent` reach
+    the kills as long: the level is lost as before, and `start_fleeing`
+    ("# Fleeing (breeders outpace the kills)"): the main think's flee block,
+    after `borg_attack` and before the kill flows;
+  - the count loses no level; no lost-level Recall hold or timer;
+  - during the rate leave or the flight, a breeder on the stair path
+    (`dangerous_path_blocker`, borg_flow_stairs.rs) is judged on its damage
+    alone (`params::damage_only`): a giant white mouse at CL4 is 37 with the
+    fear prices and 4 without.
+- **`caution_breeder_leave_fraction_percent`** (50): 50 leaves at 400%
+  against the flight's 200%, 33 at 606%, 100 with the flight. A hypothesis.
+- **`caution_breeder_c_flee`** (flag, compiled and shipped 0 since 2026-12-04; 1 before): C1
+  (`borg_check_breeders`'s "Ignoring breeders" leave and flee), C2 (caution's
+  "Fleeing (breeder level)") and C3 (mice and worm masses as scary guys by
+  count). 0 turns all three off whatever the stand says.
+
+Shipped on 2026-12-04 (owner: "let us use them and switch off those that
+become moot"): `caution_breeder_rate_leave` 1, `caution_breeder_c_flee` 0, and
+`caution_flee_recall_breeders` 0 (#557, which the owner called redundant: with
+`caution_flee_recall` 1 and `caution_flee_recall_gate_below_depth` 1, both
+shipped, the breeder exception is never asked, so 0 changes no play). Moot
+with these values, but left as they are because they have no off value of
+their own: `caution_breeder_lost_recall_turns` (0 would mean Recall at once)
+and `caution_breeder_flee_max_level`; the scary list's breeder entries read
+`caution_breeder_c_flee`. The zoo pilot is borg-zoo#966.
+
+Unit tests (`borg_caution::breeder_policy_tests`):
+`the_leave_threshold_is_a_fraction_of_the_flight`,
+`between_the_thresholds_the_borg_leaves_and_does_not_flee`,
+`the_rate_leave_is_withdrawn_only_without_a_flight`. Not measured (RULES 14): replays of two breeders-x8 deaths only.
+
+| Parameter | Default | Shipped | Unit | Range | Read at |
+|---|---|---|---|---|---|
+| `caution_breeder_rate_leave` | 1 | 1 | flag | 0–1 | `borg_caution.rs:6563` |
+| `caution_breeder_leave_fraction_percent` | 50 | 50 | percent | 1–100 | `borg_caution.rs:6621` |
+| `caution_breeder_c_flee` | 0 | 0 | flag | 0–1 | `borg_caution.rs:5266` |

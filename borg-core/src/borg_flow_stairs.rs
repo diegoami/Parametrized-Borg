@@ -84,6 +84,22 @@ pub struct StairsState {
     pub(crate) off_stair_handoff: OffStairHandoff,
     /// Last stair-flight arrival reported as held, by level and flight think.
     pub(crate) rising_refusal_noted: Option<(i32, i32)>,
+    /// #1725 (review of #1731): the walk to a staircase chosen instead of a
+    /// stuck Recall, while its flow is the committed one.
+    pub(crate) recall_walk: Option<RecallWalk>,
+}
+
+/// #1725 (review of #1731): a walk to a staircase taken instead of Recall.
+/// It is the Borg's walk while the committed flow is `seq` on the level
+/// started at `level_started`; each step is checked clean again
+/// (`recall_walk_step_clean`) and the staircase is taken on arrival
+/// (`recall_walk_arrived`), a down one as a #1705 bounce (`down`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RecallWalk {
+    target: loc,
+    down: bool,
+    level_started: i32,
+    seq: u32,
 }
 
 /// Let the up-stair route take a second step before a fallback can undo
@@ -372,7 +388,7 @@ fn commit_and_step(st: &mut BorgState, who: &std::ffi::CStr, why: i32) -> bool {
         st.borg.flee_path_refused = true;
         if !st.borg.flee_path_noted {
             st.borg.flee_path_noted = true;
-            let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+            let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
             let to = who.to_string_lossy();
             borg_io::borg_note(st, &format!("# Stairs not reachable: {} in the way (flight to the {to})", String::from_utf8_lossy(&name)));
         }
@@ -430,7 +446,7 @@ fn weighted_route(
         let taken = matches!(&route, Ok(Some(path)) if path.grids.len() >= 2);
         let entered = plain_grids.iter().skip(1).find_map(|grid| crate::borg_caution::immobile_reach_of(st, grid.y, grid.x));
         if let (true, Some(k)) = (taken, entered) {
-            let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[k].r_idx))).into_owned();
+            let name = String::from_utf8_lossy(crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes()).into_owned();
             borg_io::borg_note(st, &format!("# Stair flight keeps out of the reach of the immobile {name} (#931)"));
         }
     }
@@ -588,7 +604,7 @@ fn weighted_flight(
                 let path_grids: Vec<_> = path.grids.iter().skip(1).map(|grid| (grid.y, grid.x)).collect();
                 let percent = crate::params::value(crate::params::Param::caution_stairs_block_danger_percent);
                 if let Some(k) = stairs_monster_on_path(st, &path_grids, percent, 3, options.ranged_reach) {
-                    let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+                    let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
                     let to = who.to_string_lossy();
                     borg_io::borg_note(st, &format!("# Stairs not reachable: {} ahead, fighting at range (flight to the {to})", String::from_utf8_lossy(&name)));
                     return false;
@@ -606,7 +622,7 @@ fn weighted_flight(
                 if !st.borg.status.desperate {
                     st.borg.flee_path_noted = true;
                 }
-                let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+                let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
                 let to = who.to_string_lossy();
                 borg_io::borg_note(st, &format!("# Stairs not reachable: {} in the way (flight to the {to})", String::from_utf8_lossy(&name)));
             }
@@ -925,7 +941,13 @@ fn first_blocker<C>(
 
 fn dangerous_path_blocker(st: &mut BorgState, k: usize, hp: i32, percent: i32) -> bool {
     let (cy, cx) = (st.borg.c.y, st.borg.c.x);
-    let danger = crate::borg_danger::borg_danger_one_kill(st, cy, cx, 1, k as i32, true, false);
+    // borg-reborn-rs (#1740): a breeder during the breeder rate leave or
+    // flight, on its damage alone.
+    let danger = if crate::borg_caution::breeder_walk_damage_only(st, k) {
+        crate::params::damage_only(|| crate::borg_danger::borg_danger_one_kill(st, cy, cx, 1, k as i32, true, false))
+    } else {
+        crate::borg_danger::borg_danger_one_kill(st, cy, cx, 1, k as i32, true, false)
+    };
     danger * 100 >= hp * percent
 }
 
@@ -1016,6 +1038,265 @@ pub(crate) fn as_stair_bounce<T>(st: &mut BorgState, f: impl FnOnce(&mut BorgSta
 /// `stair_bounce_allowed` with its inputs given.
 fn stair_bounce_rule(on: bool, connected: bool, forced: bool, depth: i32, down_known: i32) -> bool {
     on && connected && !forced && depth > 0 && down_known > 0
+}
+
+/// borg-reborn-rs (#1732): may the bored leave-level code press `<` on the
+/// staircase underfoot in the think that decided to go up
+/// (`stairs_take_up_underfoot`)? `on_less`: the Borg stands on an up
+/// staircase; `recall_hold`: `borg_caution::recall_holds_up_stair` there.
+/// A staircase stair scum (#1061) takes itself (`borg_stair_scum::leave`,
+/// later in the same think, with its hold on a second same-turn return to
+/// town) is left to it; when stair scum cannot take it (stranded, no route)
+/// the take applies (review of #1735). The Recall hold (a danger estimate)
+/// and the stair-scum probe (its map, with a live preparedness check that
+/// the decision trace records) are evaluated only once the switch and the
+/// cheap gates pass, so the switch at 0 reads nothing (re-review of #1735).
+pub(crate) fn up_underfoot_allowed(
+    st: &mut BorgState, on_less: bool, recall_hold: impl FnOnce(&mut BorgState) -> bool,
+) -> bool {
+    let on = crate::params::value(crate::params::Param::stairs_take_up_underfoot) != 0;
+    let forced = engine::player_opt(crate::headers::list_options_h::OPT_birth_force_descend);
+    if !up_underfoot_rule(on, st.borg.stair_less, on_less, forced, false, false) {
+        return false;
+    }
+    if recall_hold(st) {
+        return false;
+    }
+    !crate::borg_stair_scum::takes_up_underfoot(st)
+}
+
+/// `up_underfoot_allowed` with its inputs given: the switch, the decision
+/// to go up (`stair_less`), the staircase underfoot, the two gates of
+/// caution's "Take stairs up" (forced descent, the DL1 Recall hold), and
+/// stair scum taking this staircase itself.
+fn up_underfoot_rule(on: bool, stair_less: bool, on_less: bool, forced: bool, recall_hold: bool, scum: bool) -> bool {
+    on && stair_less && on_less && !forced && !recall_hold && !scum
+}
+
+/// borg-reborn-rs (#1725, owner 2026-12-03: "every time he ends up in the
+/// WoR decision, he first check if a stair is reachable and take it? A stair
+/// in either way? If it goes down then the decision to go up immediately
+/// should also kick."): with `recall_stairs_first`, before a Word of Recall
+/// that is a way off a level the Borg is stuck on (the twitch fallback, the
+/// bored "Recalling to town (no stairs)", the breeder-level Recall), use a
+/// staircase if one can be used:
+///
+/// 1. on an up staircase, take it; on a down staircase, with connected
+///    stairs, take it as a #1705 stair bounce (the first think one level
+///    below goes back up), unless `more_refused` refuses the bounce (food, a
+///    held sale, light, Recall);
+/// 2. else walk to the nearest staircase of either kind on the Borg's map
+///    (the jumpstart's wiped lists do not matter) that is reachable: within
+///    `recall_stairs_first_max_steps` steps, every grid of the route known,
+///    with no known monster on it or next to it and no danger
+///    (owner, 2026-12-03: "within 30 steps, clean path only"); on arrival
+///    the next stuck think takes it under 1.;
+/// 3. else nothing: the caller reads Recall as before.
+///
+/// Only when the caller would try Recall (in the dungeon, none counting
+/// down, a Recall carried) and descent is not forced. True: a key was
+/// queued (a staircase, a preparation spell or the walk's first step).
+/// The walk keeps the gates of `stair_kinds`: no walk without light, and no
+/// down staircase while hungry or weak.
+pub(crate) fn recall_stairs_first(st: &mut BorgState) -> bool {
+    use crate::borg_headers::borg_trait_h::BI_RECALL;
+    use crate::headers::list_options_h::OPT_birth_connect_stairs;
+    use crate::params::{value as p, Param};
+
+    if !recall_stairs_gate(
+        p(Param::recall_stairs_first) != 0,
+        st.borg.tr(BI_CDEPTH),
+        st.borg.goal.recalling,
+        st.borg.tr(BI_RECALL),
+        engine::player_opt(OPT_birth_force_descend),
+    ) {
+        return false;
+    }
+    // The #1705 bounce: down puts the Borg on the connected up staircase.
+    let down = engine::player_opt(OPT_birth_connect_stairs)
+        && st.borg.tr(BI_ISWEAK) == 0
+        && st.borg.tr(BI_ISHUNGRY) == 0
+        && st.borg.tr(BI_FOOD) >= 2
+        && !as_stair_bounce(st, |st| more_refused(st, false));
+
+    let here = st.borg.c;
+    st.stairs.recall_walk = None;
+    if let Some(key) = underfoot_stair_key(u32::from(st.cave.grid(here.x, here.y).feat), down) {
+        let _ = take_stair_instead_of_recall(st, key == b'>');
+        return true;
+    }
+
+    /* No walk without light */
+    if st.borg.tr(BI_LIGHT) == 0 {
+        return false;
+    }
+    let stairs = walk_stair_targets(|x, y| u32::from(st.cave.grid(x, y).feat), here, down);
+    let max_steps = p(Param::recall_stairs_first_max_steps);
+    let Some(path) = clean_stair_walk(st, &stairs, max_steps) else {
+        return false;
+    };
+    let steps = path.grids.len().saturating_sub(1);
+    let target = *path.grids.last().expect("a stair path includes its target");
+    let to_down = u32::from(st.cave.grid(target.x, target.y).feat) == crate::headers::list_terrain_h::FEAT_MORE;
+    borg_io::borg_note(st, &format!("# Walking {steps} steps to a staircase instead of Recall (#1725)"));
+    if !borg_flow::commit_planned_stair_path(st, c"stairs", crate::borg_think_dungeon::GOAL_BORE, &path.grids) {
+        return false;
+    }
+    st.stairs.recall_walk = Some(RecallWalk {
+        target,
+        down: to_down,
+        level_started: st.borg.time.level,
+        seq: st.flow.commit_seq,
+    });
+    true
+}
+
+/// #1725: take the staircase underfoot instead of Recall: `<`, or `>` as a
+/// #1705 bounce (the leave-level spells first, as #1174's underfoot dive).
+/// False: a leave-level spell was cast instead, and the staircase waits.
+fn take_stair_instead_of_recall(st: &mut BorgState, down: bool) -> bool {
+    if !down {
+        borg_io::borg_note(st, "# Taking the up staircase underfoot instead of Recall (#1725)");
+        borg_io::borg_keypress(st, crate::headers::ui_event_h::keycode_t::from(b'<'));
+        return true;
+    }
+    borg_io::borg_note(st, "# Stair bounce instead of Recall: down, to come straight back up (#1725)");
+    if borg_prep_leave_level_spells(st) {
+        return false;
+    }
+    st.borg.mon.stair_bounce_from = Some(st.borg.tr(BI_CDEPTH));
+    borg_io::borg_keypress(st, crate::headers::ui_event_h::keycode_t::from(b'>'));
+    true
+}
+
+/// #1725: the walk is still the Borg's: its flow is the committed one, on
+/// the level it was planned on, and its goal (`GOAL_BORE`) is still the
+/// active one. A goal cancelled since (re-review of #1731: poison on the last
+/// step, `borg_update`) changes neither the flow nor the level.
+fn own_recall_walk(st: &BorgState) -> Option<RecallWalk> {
+    st.stairs.recall_walk.filter(|walk| {
+        walk.seq == st.flow.commit_seq
+            && walk.level_started == st.borg.time.level
+            && i32::from(st.borg.goal.type_0) == crate::borg_think_dungeon::GOAL_BORE
+    })
+}
+
+/// #1725 (review of #1731, finding 1): a step of the walk taken instead of
+/// Recall goes only onto a grid that is still clean on the current map
+/// (`clean_grid`): a monster that moved onto or beside it since the walk was
+/// planned ends the walk, and the next stuck think decides again. Any other
+/// flow's step is not checked here.
+pub(crate) fn recall_walk_step_clean(st: &mut BorgState, why: i32, next: loc) -> bool {
+    if why != crate::borg_think_dungeon::GOAL_BORE || own_recall_walk(st).is_none() {
+        return true;
+    }
+    if clean_grid(st, next) {
+        return true;
+    }
+    st.stairs.recall_walk = None;
+    borg_io::borg_note(st, "# Stair walk instead of Recall stopped: its next step is not clean (#1725)");
+    false
+}
+
+/// #1725 (review of #1731, finding 2): on the staircase the walk went to,
+/// take it at once, before caution's own stair takes, which know nothing
+/// of the bounce: a down staircase is a #1705 bounce, refused as at the
+/// start (hunger, `more_refused`), and the next stuck think decides again.
+/// True: a key was queued.
+pub(crate) fn recall_walk_arrived(st: &mut BorgState) -> bool {
+    use crate::headers::list_options_h::OPT_birth_connect_stairs;
+    let Some(walk) = own_recall_walk(st) else {
+        st.stairs.recall_walk = None;
+        return false;
+    };
+    if st.borg.c != walk.target {
+        return false;
+    }
+    st.stairs.recall_walk = None;
+    if engine::player_opt(OPT_birth_force_descend) {
+        return false;
+    }
+    let down = walk.down
+        && engine::player_opt(OPT_birth_connect_stairs)
+        && st.borg.tr(BI_ISWEAK) == 0
+        && st.borg.tr(BI_ISHUNGRY) == 0
+        && st.borg.tr(BI_FOOD) >= 2
+        && !as_stair_bounce(st, |st| more_refused(st, false));
+    if walk.down && !down {
+        return false;
+    }
+    if !take_stair_instead_of_recall(st, down) {
+        // A leave-level spell first: the arrival waits for the next think.
+        st.stairs.recall_walk = Some(walk);
+    }
+    true
+}
+
+/// #1725: the gate applies only where the caller would try Recall: the
+/// switch on, in the dungeon, no Recall counting down, a Recall carried
+/// (`BI_RECALL`), and descent not forced (which forbids every up staircase).
+fn recall_stairs_gate(on: bool, depth: i32, recalling: i32, recall_carried: i32, forced: bool) -> bool {
+    on && depth > 0 && recalling == 0 && recall_carried > 0 && !forced
+}
+
+/// #1725: the key for the staircase underfoot (`feat`): `<` on an up
+/// staircase, `>` on a down staircase when a bounce is allowed (`down`).
+fn underfoot_stair_key(feat: u32, down: bool) -> Option<u8> {
+    use crate::headers::list_terrain_h::{FEAT_LESS, FEAT_MORE};
+    match feat {
+        FEAT_LESS => Some(b'<'),
+        FEAT_MORE if down => Some(b'>'),
+        _ => None,
+    }
+}
+
+/// #1725: the staircases on the Borg's map to walk to, in map order: every
+/// up staircase, the down staircases when a bounce is allowed (`down`), not
+/// the one underfoot. Read from the map, not the stair lists, which the
+/// jumpstart wipes.
+fn walk_stair_targets(feat_at: impl Fn(i32, i32) -> u32, here: loc, down: bool) -> Vec<loc> {
+    use crate::headers::list_terrain_h::{FEAT_LESS, FEAT_MORE};
+    let mut stairs = Vec::new();
+    for y in 1..crate::borg_cave::AUTO_MAX_Y - 1 {
+        for x in 1..crate::borg_cave::AUTO_MAX_X - 1 {
+            let feat = feat_at(x, y);
+            if (feat == FEAT_LESS || (down && feat == FEAT_MORE)) && (loc { x, y }) != here {
+                stairs.push(loc { x, y });
+            }
+        }
+    }
+    stairs
+}
+
+/// #1725: the shortest route to one of `stairs` within `max_steps` steps
+/// on known grids, entering no grid with a known monster on it or next to it
+/// and no grid with danger. No fight-through, no flight danger rule.
+fn clean_stair_walk(st: &mut BorgState, stairs: &[loc], max_steps: i32) -> Option<borg_flow::StairPath> {
+    if stairs.is_empty() || max_steps <= 0 {
+        return None;
+    }
+    let was = std::mem::replace(&mut st.flow.flight_no_danger, false);
+    let path = borg_flow::weighted_stair_path(st, stairs, max_steps, true, false, 0, clean_grid);
+    st.flow.flight_no_danger = was;
+    path
+}
+
+/// #1725: a grid of a clean walk: known, no known monster on it or on the
+/// eight around it, and no danger there.
+fn clean_grid(st: &mut BorgState, grid: loc) -> bool {
+    use crate::headers::list_terrain_h::FEAT_NONE;
+    if u32::from(st.cave.grid(grid.x, grid.y).feat) == FEAT_NONE {
+        return false;
+    }
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let (x, y) = (grid.x + dx, grid.y + dy);
+            if engine::square_in_bounds(x, y) && st.cave.grid(x, y).kill != 0 {
+                return false;
+            }
+        }
+    }
+    crate::borg_danger::borg_danger(st, grid.y, grid.x, 1, true, false) == 0
 }
 
 /// borg-reborn-rs (#548, review of #566): the refusals of
@@ -1581,10 +1862,319 @@ mod off_stair_handoff_tests {
     }
 }
 
+/// #1725 (`recall-stairs-first`): the gate before a stuck Recall, on
+/// fabricated caves in an initialized engine at DL2, at the shipped settings
+/// (`recall_stairs_first` 1, 30 steps): an up staircase underfoot is taken;
+/// a down one is a stair bounce; a hungry Borg on a down staircase walks to
+/// an up staircase instead, and the next think's `borg_flow_old` continues
+/// the walk; a staircase 31 steps away, or one reached only along a corridor
+/// beside a known monster, is no reason to stay, and the caller reads Recall.
+/// After the review of #1731: a walk stops when a monster comes onto or
+/// beside its next step; and a walk to a down staircase, with a stale
+/// `stair_more` set, ends in the full dungeon think with `>` as a bounce
+/// (before caution's own descent), whose return is `<`; after the re-review,
+/// a walk whose goal was cancelled before arrival takes no staircase.
+#[cfg(feature = "test-stair-handoff")]
+fn run_recall_stairs_first_regression(st: &mut BorgState) -> ! {
+    use crate::borg_flow_kill::BorgKill;
+    use crate::borg_headers::borg_trait_h::BI_RECALL;
+    use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE, FEAT_LESS, FEAT_MORE};
+    use crate::borg_think_dungeon::GOAL_BORE;
+
+    let start = loc { x: 40, y: 20 };
+    let fill = |st: &mut BorgState, feat: u32| {
+        let wid = i32::from(engine::z_info().dungeon_wid);
+        let hgt = i32::from(engine::z_info().dungeon_hgt);
+        crate::borg_cave::borg_init_cave(st);
+        for y in 0..hgt {
+            for x in 0..wid {
+                st.cave.grid_mut(x, y).feat = feat as u8;
+            }
+        }
+        st.kills.kills.iter_mut().for_each(|k| *k = BorgKill::BLANK);
+        st.kills.cnt = 0;
+        st.kills.nxt = 1;
+        st.danger = Default::default();
+        st.stairs.less.num = 0;
+        st.stairs.more.num = 0;
+        st.borg.c = start;
+        st.borg.goal.type_0 = 0;
+        st.borg.goal.fleeing = false;
+        st.borg.goal.leaving = false;
+        st.borg.goal.recalling = 0;
+        st.borg.mon.stair_bounce_from = None;
+        st.borg.stair_more = false;
+        st.borg.stair_less = false;
+        st.stairs.recall_walk = None;
+        for (t, v) in [(BI_CDEPTH, 2), (BI_RECALL, 1), (BI_LIGHT, 1), (BI_FOOD, 5), (BI_ISHUNGRY, 0), (BI_ISWEAK, 0)] {
+            st.borg.trait_[t as usize] = v;
+        }
+        borg_io::borg_flush_keys(st);
+    };
+    let keys = |st: &BorgState| st.io.queued_keys();
+    let eye = (1..engine::r_max()).find(|&i| engine::race_name(i) == b"floating eye").expect("floating eye race");
+    let place_eye = |st: &mut BorgState, at: loc| {
+        st.kills.kills[1] = BorgKill { r_idx: eye as u16, known: true, seen: true, pos: at, ..BorgKill::BLANK };
+        st.kills.cnt = 1;
+        st.kills.nxt = 2;
+        st.cave.grid_mut(at.x, at.y).kill = 1;
+        st.danger = Default::default();
+    };
+    assert!(engine::option_set(c"birth_force_descend", false), "the birth option exists");
+    assert!(engine::option_set(c"birth_connect_stairs", true), "the birth option exists");
+    let east = u32::from(b'6');
+
+    // 1. On an up staircase: take it.
+    fill(st, FEAT_FLOOR);
+    st.cave.grid_mut(start.x, start.y).feat = FEAT_LESS as u8;
+    assert!(recall_stairs_first(st), "an up staircase underfoot");
+    assert_eq!(keys(st), [u32::from(b'<')]);
+
+    // 2. On a down staircase: the #1705 bounce.
+    fill(st, FEAT_FLOOR);
+    st.cave.grid_mut(start.x, start.y).feat = FEAT_MORE as u8;
+    assert!(recall_stairs_first(st), "a down staircase underfoot");
+    assert_eq!(keys(st), [u32::from(b'>')]);
+    assert_eq!(st.borg.mon.stair_bounce_from, Some(2), "the bounce comes straight back");
+
+    // 3. Hungry on a down staircase: no bounce; walk to the up staircase
+    // 30 steps east, and the next think continues the walk.
+    fill(st, FEAT_FLOOR);
+    st.cave.grid_mut(start.x, start.y).feat = FEAT_MORE as u8;
+    st.cave.grid_mut(start.x + 30, start.y).feat = FEAT_LESS as u8;
+    st.borg.trait_[BI_ISHUNGRY as usize] = 1;
+    assert!(recall_stairs_first(st), "a clean walk of 30 steps");
+    assert_eq!(st.borg.mon.stair_bounce_from, None, "no bounce while hungry");
+    assert_eq!(i32::from(st.borg.goal.type_0), GOAL_BORE);
+    assert_eq!(keys(st).last(), Some(&east), "the first step east");
+    borg_io::borg_flush_keys(st);
+    st.borg.c.x += 1;
+    st.borg.time.now += 1;
+    assert!(borg_flow::borg_flow_old(st, GOAL_BORE), "the walk continues on the next think");
+    assert_eq!(keys(st).last(), Some(&east), "the second step east");
+    // 3a. A floating eye comes beside the next step: the walk stops.
+    borg_io::borg_flush_keys(st);
+    st.borg.c.x += 1;
+    st.borg.time.now += 1;
+    place_eye(st, loc { x: st.borg.c.x + 1, y: start.y + 1 });
+    assert!(!borg_flow::borg_flow_old(st, GOAL_BORE), "no step beside a monster");
+    assert!(keys(st).is_empty());
+    assert_eq!(st.borg.goal.type_0, 0, "the walk is dropped");
+    assert_eq!(st.stairs.recall_walk, None);
+
+    // 3b. A monster comes onto the next step: the walk stops (no attack).
+    fill(st, FEAT_FLOOR);
+    st.cave.grid_mut(start.x + 5, start.y).feat = FEAT_LESS as u8;
+    assert!(recall_stairs_first(st), "a clean walk of 5 steps");
+    borg_io::borg_flush_keys(st);
+    st.borg.c.x += 1;
+    st.borg.time.now += 1;
+    place_eye(st, loc { x: st.borg.c.x + 1, y: start.y });
+    assert!(!borg_flow::borg_flow_old(st, GOAL_BORE), "no step onto a monster");
+    assert!(keys(st).is_empty());
+    assert_eq!(st.stairs.recall_walk, None);
+
+    // 4. 31 steps away: not reachable; the caller reads Recall.
+    fill(st, FEAT_FLOOR);
+    st.cave.grid_mut(start.x + 31, start.y).feat = FEAT_LESS as u8;
+    assert!(!recall_stairs_first(st), "past the 30-step cap");
+    assert!(keys(st).is_empty());
+
+    // 5. The only route passes beside a floating eye in an alcove.
+    fill(st, FEAT_GRANITE);
+    for x in start.x..=start.x + 6 {
+        st.cave.grid_mut(x, start.y).feat = FEAT_FLOOR as u8;
+    }
+    st.cave.grid_mut(start.x + 6, start.y).feat = FEAT_LESS as u8;
+    st.cave.grid_mut(start.x + 3, start.y + 1).feat = FEAT_FLOOR as u8;
+    place_eye(st, loc { x: start.x + 3, y: start.y + 1 });
+    assert!(!recall_stairs_first(st), "a route beside a known monster is not clean");
+    assert!(keys(st).is_empty());
+
+    // 6. In the open, the same eye two grids from the straight line: the
+    // route keeps clear of it.
+    fill(st, FEAT_FLOOR);
+    st.cave.grid_mut(start.x + 6, start.y).feat = FEAT_LESS as u8;
+    place_eye(st, loc { x: start.x + 3, y: start.y + 1 });
+    assert!(recall_stairs_first(st), "a clean detour around the eye");
+    assert_eq!(i32::from(st.borg.goal.type_0), GOAL_BORE);
+
+    // 7. The full dungeon think on arrival: a walk to a down staircase 3
+    // steps east, with a stale stair_more from a failed dive; on the
+    // staircase the think takes `>` as a bounce before caution's own
+    // descent, and the bounce's first think one level below takes `<`.
+    fill(st, FEAT_FLOOR);
+    let down = loc { x: start.x + 3, y: start.y };
+    st.cave.grid_mut(down.x, down.y).feat = FEAT_MORE as u8;
+    assert!(recall_stairs_first(st), "a clean walk to a down staircase");
+    for _ in 0..2 {
+        assert_eq!(keys(st).last(), Some(&east));
+        borg_io::borg_flush_keys(st);
+        st.borg.c.x += 1;
+        st.borg.time.now += 1;
+        assert!(borg_flow::borg_flow_old(st, GOAL_BORE), "the walk goes on");
+    }
+    borg_io::borg_flush_keys(st);
+    st.borg.c.x += 1;
+    st.borg.time.now += 1;
+    assert_eq!(st.borg.c, down);
+    st.borg.stair_more = true;
+    let _ = crate::borg_think_dungeon::borg_think_dungeon(st);
+    let depth = st.borg.tr(BI_CDEPTH);
+    assert_eq!(keys(st), [u32::from(b'>')], "the down staircase, taken as a bounce");
+    assert_eq!(st.borg.mon.stair_bounce_from, Some(depth), "the return is pending");
+    // One level below, on the connected up staircase. The engine's level
+    // cannot change inside this process; the bounce is recorded one level up.
+    borg_io::borg_flush_keys(st);
+    st.cave.grid_mut(down.x, down.y).feat = FEAT_LESS as u8;
+    st.borg.mon.stair_bounce_from = Some(depth - 1);
+    st.borg.stair_more = false;
+    let _ = crate::borg_think_dungeon::borg_think_dungeon(st);
+    assert_eq!(keys(st), [u32::from(b'<')], "straight back up");
+
+    // 7b (re-review of #1731). The same walk, with its goal cancelled between
+    // the last step and the arrival think (as `borg_update` does on poison):
+    // the arrival is no longer the walk's, and its record is dropped.
+    fill(st, FEAT_FLOOR);
+    st.cave.grid_mut(down.x, down.y).feat = FEAT_MORE as u8;
+    assert!(recall_stairs_first(st), "a clean walk to a down staircase");
+    for _ in 0..2 {
+        borg_io::borg_flush_keys(st);
+        st.borg.c.x += 1;
+        st.borg.time.now += 1;
+        assert!(borg_flow::borg_flow_old(st, GOAL_BORE), "the walk goes on");
+    }
+    borg_io::borg_flush_keys(st);
+    st.borg.c.x += 1;
+    st.borg.time.now += 1;
+    assert_eq!(st.borg.c, down);
+    st.borg.goal.type_0 = 0;
+    assert!(!recall_walk_arrived(st), "a cancelled walk takes no staircase");
+    assert!(keys(st).is_empty());
+    assert_eq!(st.stairs.recall_walk, None, "the record is dropped");
+    assert_eq!(st.borg.mon.stair_bounce_from, None);
+
+    println!("recall-stairs-first passed (#1725)");
+    // This test-only process owns a fabricated Borg observation. End before
+    // its queued keys can be applied to the live engine's unrelated cave.
+    std::process::exit(0);
+}
+
+/// #1741: a kill of the placeholder race `r_max - 1` (the core's "player
+/// ghost") blocks the only route to the stairs. The notes of
+/// `weighted_flight` name it through `borg_race_name`; they once asked the
+/// engine for the race's name, which the placeholder does not have, and the
+/// core aborted (`race 624 has no name`, seed 1019921749). In an initialized
+/// engine, on fabricated caves at the shipped settings: the flight returns
+/// false and writes both notes with the label, and `borg_race_name` itself
+/// answers for the dead record, the placeholder and a real race.
+#[cfg(feature = "test-stair-handoff")]
+fn run_placeholder_race_stair_note_regression(st: &mut BorgState) -> ! {
+    use crate::borg_flow_kill::{borg_race_name, BorgKill};
+    use crate::borg_headers::borg_trait_h::BI_MAXHP;
+    use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE, FEAT_LESS};
+
+    let r_max = engine::r_max();
+    let placeholder = (r_max - 1) as u16;
+    assert!(race_has_no_name(r_max - 1), "the placeholder race has no name: the engine would abort");
+
+    // The helper: the dead record, the placeholder, an ordinary race.
+    assert_eq!(borg_race_name(0), c"dead monster");
+    assert_eq!(borg_race_name(i32::from(placeholder)), c"player ghost");
+    assert_eq!(borg_race_name(i32::from(placeholder) + 1), c"player ghost");
+    let eye = (1..r_max - 1).find(|&i| engine::race_name(i) == b"floating eye").expect("floating eye race");
+    assert_eq!(borg_race_name(eye as i32), c"floating eye");
+
+    let start = loc { x: 40, y: 20 };
+    let stairs = loc { x: 46, y: 20 };
+    let notes = || -> Vec<String> {
+        (0..engine::messages_num().min(20)).map(|age| String::from_utf8_lossy(&engine::message_str(age)).into_owned()).collect()
+    };
+    let has = |note: &str| notes().iter().any(|n| n == note);
+    let options = |ranged_reach| WeightedFlightOptions { depth: 250, avoid: false, sneak: false, weight: 0, ranged_reach };
+    let setup = |st: &mut BorgState, corridor: bool, kill_at: loc| {
+        crate::borg_cave::borg_init_cave(st);
+        let wid = i32::from(engine::z_info().dungeon_wid);
+        let hgt = i32::from(engine::z_info().dungeon_hgt);
+        for y in 0..hgt {
+            for x in 0..wid {
+                let floor = !corridor || (y == start.y && (start.x..=stairs.x).contains(&x)) || (y, x) == (kill_at.y, kill_at.x);
+                st.cave.grid_mut(x, y).feat = if floor { FEAT_FLOOR } else { FEAT_GRANITE } as u8;
+            }
+        }
+        st.cave.grid_mut(stairs.x, stairs.y).feat = FEAT_LESS as u8;
+        st.kills.kills.iter_mut().for_each(|k| *k = BorgKill::BLANK);
+        st.kills.kills[1] = BorgKill { r_idx: placeholder, known: true, seen: true, awake: true, pos: kill_at, ..BorgKill::BLANK };
+        st.kills.cnt = 1;
+        st.kills.nxt = 2;
+        st.cave.grid_mut(kill_at.x, kill_at.y).kill = 1;
+        st.danger = Default::default();
+        st.stairs.less.x[0] = stairs.x;
+        st.stairs.less.y[0] = stairs.y;
+        st.stairs.less.num = 1;
+        st.stairs.more.num = 0;
+        st.borg.c = start;
+        st.borg.status.desperate = false;
+        st.borg.flee_path_refused = false;
+        st.borg.flee_path_noted = false;
+        for (t, v) in [(BI_CDEPTH, 2), (BI_CURHP, 58), (BI_MAXHP, 58), (BI_LIGHT, 1)] {
+            st.borg.trait_[t as usize] = v;
+        }
+        borg_io::borg_flush_keys(st);
+    };
+    let danger = |st: &mut BorgState| crate::borg_danger::borg_danger_one_kill(st, start.y, start.x, 1, 1, true, false);
+
+    // 1. The only route runs beside the kill, in an alcove of the corridor:
+    // "in the way".
+    setup(st, true, loc { x: 43, y: 21 });
+    assert!(danger(st) * 100 >= 58 * crate::params::value(crate::params::Param::caution_stairs_block_danger_percent),
+        "the placeholder is a dangerous blocker (danger_ghost_monster)");
+    assert!(!weighted_flight(st, GOAL_FLEE, Some(Which::Less), options(0), None), "the route is refused");
+    assert!(st.borg.flee_path_refused);
+    assert!(has("# Stairs not reachable: player ghost in the way (flight to the up-stairs)"), "{:?}", notes());
+
+    // 2. In the open, two grids off the straight line and ahead of the Borg:
+    // the route is clean, the kill is in range of it: "ahead, fighting at range".
+    setup(st, false, loc { x: 43, y: 22 });
+    assert!(!weighted_flight(st, GOAL_FLEE, Some(Which::Less), options(3), None), "no flight past it");
+    assert!(has("# Stairs not reachable: player ghost ahead, fighting at range (flight to the up-stairs)"), "{:?}", notes());
+
+    // 3. The unweighted flight (`commit_and_step`) names the blocker the same
+    // way: one more note of the case-1 text.
+    let note = "# Stairs not reachable: player ghost in the way (flight to the up-stairs)";
+    let count = || notes().iter().filter(|n| *n == note).count();
+    let before = count();
+    setup(st, true, loc { x: 43, y: 21 });
+    let acted = with_flight_danger_rule(st, GOAL_FLEE, |st| {
+        spread_unweighted_stairs(st, Which::Less, 250, false);
+        assert_eq!(flight_path_blocker(st, GOAL_FLEE), Some(1), "the unweighted probe sees the same blocker");
+        commit_and_step(st, c"up-stairs", GOAL_FLEE)
+    });
+    assert!(!acted, "the unweighted flight is refused too");
+    assert_eq!(count(), before + 1, "{:?}", notes());
+
+    println!("placeholder-race-stair-note passed (#1741)");
+    // This test-only process owns a fabricated Borg observation. End before
+    // its queued keys can be applied to the live engine's unrelated cave.
+    std::process::exit(0);
+}
+
+/// Whether `r_info[r_idx]` has no name (the placeholder past the last race).
+#[cfg(feature = "test-stair-handoff")]
+fn race_has_no_name(r_idx: usize) -> bool {
+    engine::race(r_idx).name.is_null()
+}
+
 /// Run real Borg decisions against a small, fabricated cave in an initialized
 /// engine. Feed the queued movement keys back as the next Borg observations.
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
+    if case == "recall-stairs-first" {
+        run_recall_stairs_first_regression(st);
+    }
+    if case == "placeholder-race-stair-note" {
+        run_placeholder_race_stair_note_regression(st);
+    }
     if case == "stair-scum-loot-routes" {
         crate::borg_stair_scum::run_loot_route_regression(st);
     }
@@ -2116,5 +2706,79 @@ mod stair_bounce_tests {
     #[test]
     fn shipped_off_in_the_test_defaults() {
         assert_eq!(crate::params::value(crate::params::Param::stairs_bounce_without_upstair), 0);
+    }
+}
+
+#[cfg(test)]
+mod up_underfoot_tests {
+    use super::up_underfoot_rule;
+
+    /// #1732: the take needs the switch, the decision to go up and an up
+    /// staircase underfoot, and keeps caution's two gates.
+    #[test]
+    fn the_up_underfoot_rule() {
+        assert!(up_underfoot_rule(true, true, true, false, false, false), "Rogue 997402916 at turn 11,471");
+        assert!(!up_underfoot_rule(false, true, true, false, false, false), "switch off: the play before #1732");
+        assert!(!up_underfoot_rule(true, false, true, false, false, false), "no decision to go up");
+        assert!(!up_underfoot_rule(true, true, false, false, false, false), "not on an up staircase: the walk");
+        assert!(!up_underfoot_rule(true, true, true, true, false, false), "forced descent");
+        assert!(!up_underfoot_rule(true, true, true, false, true, false), "the DL1 Recall hold");
+        assert!(!up_underfoot_rule(true, true, true, false, false, true), "stair scum takes its own staircase");
+    }
+
+    #[test]
+    fn shipped_off_in_the_test_defaults() {
+        assert_eq!(crate::params::value(crate::params::Param::stairs_take_up_underfoot), 0);
+    }
+}
+
+#[cfg(test)]
+mod recall_stairs_first_tests {
+    use super::{recall_stairs_gate, underfoot_stair_key, walk_stair_targets};
+    use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_LESS, FEAT_MORE};
+    use crate::headers::z_type_h::loc;
+
+    /// #1725: the gate stands only before a Recall the caller would read.
+    #[test]
+    fn the_gate_applies_only_where_recall_would_be_read() {
+        assert!(recall_stairs_gate(true, 1, 0, 1, false), "Rogue 997402916 on DL1");
+        assert!(!recall_stairs_gate(false, 1, 0, 1, false), "switch off: the play before #1725");
+        assert!(!recall_stairs_gate(true, 0, 0, 1, false), "town");
+        assert!(!recall_stairs_gate(true, 1, 5, 1, false), "a Recall already counting down");
+        assert!(!recall_stairs_gate(true, 1, 0, 0, false), "no Recall carried: the caller reads none");
+        assert!(!recall_stairs_gate(true, 1, 0, 1, true), "forced descent");
+    }
+
+    /// #1725: an up staircase underfoot is always taken, a down one only as
+    /// an allowed bounce.
+    #[test]
+    fn the_staircase_underfoot() {
+        assert_eq!(underfoot_stair_key(FEAT_LESS, false), Some(b'<'));
+        assert_eq!(underfoot_stair_key(FEAT_LESS, true), Some(b'<'));
+        assert_eq!(underfoot_stair_key(FEAT_MORE, true), Some(b'>'));
+        assert_eq!(underfoot_stair_key(FEAT_MORE, false), None);
+        assert_eq!(underfoot_stair_key(FEAT_FLOOR, true), None);
+    }
+
+    /// #1725: the walk's targets come from the map, in map order; down
+    /// staircases only when a bounce is allowed; never the grid underfoot.
+    #[test]
+    fn the_walk_targets_come_from_the_map() {
+        let up = loc { x: 10, y: 5 };
+        let down = loc { x: 3, y: 7 };
+        let under = loc { x: 20, y: 8 };
+        let feat = |x, y| {
+            let at = loc { x, y };
+            if at == up || at == under { FEAT_LESS } else if at == down { FEAT_MORE } else { FEAT_FLOOR }
+        };
+        assert_eq!(walk_stair_targets(feat, under, true), vec![up, down]);
+        assert_eq!(walk_stair_targets(feat, under, false), vec![up]);
+        assert_eq!(walk_stair_targets(feat, loc { x: 1, y: 1 }, false), vec![up, under]);
+    }
+
+    #[test]
+    fn shipped_off_in_the_test_defaults() {
+        assert_eq!(crate::params::value(crate::params::Param::recall_stairs_first), 0);
+        assert_eq!(crate::params::value(crate::params::Param::recall_stairs_first_max_steps), 30);
     }
 }

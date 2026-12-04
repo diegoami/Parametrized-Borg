@@ -19,9 +19,23 @@ Door with an up staircase known but no route to it, is leashed again when
 the route comes back with no new staircase; and a synthetic start with no
 staircase known is stranded at the shipped setting and never at 0.
 
+Seed 325's game is played with `stairs_take_up_underfoot` 0 (#1732): at 1
+the Mage takes the up staircase it stands on at game turn 59,591 in the
+think that chose it, which is another game from there on, with no bounce at
+91,307. That switch is not what this case tests.
+
+Seeds 321 and 325 are played with `explore_mixed_not_in_stair_scum` 0
+(#1732): at 1 their early levels, under stair scum, are explored without the
+mixed walk, which is another game from there on.
+
 The games are long, so a different rustc can play another game from the same
 seed (borg-zoo#942), as for the smoke references; the failure message then
 says so.
+
+Seed 325's game is played with `recall_stairs_first` 0 (#1725): at 1 the
+Mage takes the up staircase it stands on at game turn 59,591 instead of
+reading Word of Recall, which is another game from there on, with no bounce
+at 91,307. That switch is not what this case tests.
 """
 
 import os
@@ -41,6 +55,9 @@ DROPPED = "# Leashed again: the exploration planned while stranded is dropped."
 
 
 HINT = " (a different game from this seed? borg-zoo#942: rustc decides the game)"
+# #1728 keeps (and throws) ammunition with no launcher; the seeded games below
+# were found before it, so they play it off.
+PINNED = "borg_param_junk_keep_unlaunched_ammo=0;borg_param_attack_throw_unlaunched_ammo=0"
 
 
 @unittest.skipUnless(GAME.is_file(), "native build required")
@@ -54,8 +71,7 @@ class StrandedNoUpstairTest(unittest.TestCase):
                    if key == "BORG_CEMETERY_DIR"
                    or not key.startswith(("BORG_", "BORGH_", "ANGBAND_BIN", "PBORG_"))}
             env.update(BORG_CORE="borg-rs")
-            if overrides:
-                env.update(BORG_TXT_SET=overrides)
+            env.update(BORG_TXT_SET=";".join(part for part in (PINNED, overrides) if part))
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(out), str(seed), str(race), str(cls), str(turns), flags],
                 cwd=ROOT, env=env, capture_output=True, text=True, timeout=600,
@@ -77,7 +93,8 @@ class StrandedNoUpstairTest(unittest.TestCase):
         with an up staircase known and no route to it (stranded); its walk
         joins the route again at 48,438 with no new staircase, and the
         transition is seen: leashed again (review of #1715)."""
-        lines = self.play(321, 0, 6, 49000)
+        # #1732: the game this case was recorded on (see the module docstring).
+        lines = self.play(321, 0, 6, 49000, overrides="borg_param_explore_mixed_not_in_stair_scum=0")
         lost = [i for i, line in enumerate(lines)
                 if "# Stranded (no route to a known up staircase; up staircases known 1," in line]
         self.assertTrue(lost, "no stranding by an unreachable up staircase" + HINT)
@@ -89,7 +106,10 @@ class StrandedNoUpstairTest(unittest.TestCase):
                          "no new staircase between: the route came back")
 
     def test_stranded_until_an_up_staircase_is_known_then_leashed_again(self):
-        lines = self.play(325, 0, 1, 93000)
+        # #1725, #1732: the game this case was recorded on (see the module docstring).
+        lines = self.play(325, 0, 1, 93000, overrides="borg_param_recall_stairs_first=0;"
+                          "borg_param_stairs_take_up_underfoot=0;"
+                          "borg_param_explore_mixed_not_in_stair_scum=0")
         hint = HINT
         dropped = [i for i, line in enumerate(lines) if line.endswith(DROPPED)]
         self.assertTrue(dropped, "no stranded flow was dropped on being leashed again" + hint)

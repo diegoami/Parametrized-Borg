@@ -13,6 +13,7 @@ if [[ ${1:-} == --fixtures ]]; then
 test_combat_heal.py
 test_horde_wait.py
 test_blind_heal.py
+test_dead_end.py
 test_town_loadout.py
 test_exploration_pack.py
 test_town_arrival_unload.py
@@ -42,6 +43,8 @@ test_stair_handoff.py WeightSwapLoopTest
 test_stair_handoff.py StaleKoboldDoorTest
 test_stair_handoff.py GraniteDigLoopTest
 test_stair_handoff.py StairScumLootRoutesTest
+test_stair_handoff.py RecallStairsFirstTest
+test_stair_handoff.py PlaceholderRaceStairNoteTest
 FIXTURES
     exit
 fi

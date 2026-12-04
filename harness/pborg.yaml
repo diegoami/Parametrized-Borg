@@ -900,7 +900,10 @@ borg_param_caution_flee_stairs_before_recall: 1
 # 0.
 
 borg_param_caution_flee_recall: 1
-borg_param_caution_flee_recall_breeders: 5
+# Shipped 0 (owner, 2026-12-04, #1740: redundant). With caution_flee_recall
+# 1 and caution_flee_recall_gate_below_depth 1 it is never asked: 0 changes
+# no play.
+borg_param_caution_flee_recall_breeders: 0
 borg_param_caution_flee_recall_chasers: 3
 borg_param_caution_flee_recall_chase_distance: 6
 
@@ -1248,6 +1251,12 @@ borg_param_attack_throw_surplus: 1
 borg_param_attack_throw_surplus_max_value: 100
 # #1253: use known junk potions as throws in low-risk fights.
 borg_param_attack_throw_junk_potions: 1
+# #1728 (owner, 2026-12-03: "add it to the possible attacks"): the ammunition
+# kept with no launcher (junk_keep_unlaunched_ammo) is a throw candidate, rated
+# with the engine's thrown damage (a Rounded Pebble about 3 a hit). Not a ranged
+# means for the caution. Shipped on with the fix (RULES 28), not measured;
+# 0 = never thrown, the earlier play.
+borg_param_attack_throw_unlaunched_ammo: 1
 
 # Thrown objects at point blank (#870): the divisor of an adjacent, non-unique
 # throw rated with attack_throw_as_melee. 0 = inherit
@@ -1345,6 +1354,11 @@ borg_param_explore_stepable_goals: 1
 # explore_mix_max_radius and C's leash. Shipped 1 (owner, 2026-11-23: "merge
 # it but with all settings on"), up to explore_mix_max_clevel per class.
 borg_param_explore_mixed: 1
+# #1732 (owner, 2026-12-03): 1 = no mixed exploration while stair scum is
+# active; its safe area emptied the mixed walk's targets and the level was
+# left on the first think. Shipped on under RULES 28; not measured.
+# 0 = both at once (the play before).
+borg_param_explore_mixed_not_in_stair_scum: 1
 borg_param_explore_mix_radius: 2
 borg_param_explore_mix_step: 3
 borg_param_explore_mix_sight: 5
@@ -1882,7 +1896,12 @@ borg_param_escape_phase_lost_mana: 1
 borg_param_lone_slow_attack: 1
 borg_param_escape_phase_lost_damage_only: 1
 # #1083: count the running poison in Phase, outmatched healing and fleeing.
-borg_param_escape_phase_lost_poison_pending: 0
+# Shipped 1 (owner, 2026-12-03: "Turn on escape_phase_lost_poison_pending 1
+# ... if it does not hurt it is ok for me"): borg-zoo run 47159371704 on
+# 6bac5b6f, 540 games per value (normal world and breeders-x8), plays 539 of
+# 540 key for key as 0 and the one other game ends the same; it saves Druid
+# 1200584787 of run 47122368367 when replayed.
+borg_param_escape_phase_lost_poison_pending: 1
 borg_param_caution_unseen_bump_phase_turns: 20
 borg_param_caution_unseen_bump_phase_min_danger: 5
 
@@ -1988,6 +2007,27 @@ borg_param_caution_walk_away_unlisted: 1
 # #1147 (review of #1148): cornered next to a walk-away monster and not
 # confused, Phase Door by spell up to this failure rate before a blow.
 borg_param_caution_walk_away_phase_fail: 30
+# #1727 (Rogue 997402916, borg-zoo run 47013395228): 1 = the dark flows'
+# direct paths, the stuck think's monster reset and the twitchy step no
+# longer bypass the walk-away closure above: the direct path neither seeds
+# nor crosses a walk-away reach, the reset keeps the walk-away records, and
+# the twitchy step treats a walk-away reach as a wall. Shipped on under
+# RULES 28; not measured. 0 = the play before #1727.
+borg_param_caution_walk_away_no_bypass: 1
+# #1727 (owner, 2026-12-03; Rogue 997402916 died beside a floating eye in a
+# dead end with a Phase Door unread): 1 = in a dead end (no staircase and
+# nothing to explore reachable without entering a walk-away reach) whose every
+# way out passes a walk-away monster, with no missile (none carried, or no
+# grid of the dead end with a line of fire; with a missile usable from another
+# grid there, it walks to it, never into the reach), the stuck think reads
+# Phase Door (the Phase
+# rule's "no enemy adjacent" and "danger 0" do not veto it, nor a landing
+# check: the Rogue knew no grid around it), then Word of Recall (never Deep
+# Descent: #470 discards it); as soon as neither is left, with no other
+# monster in view, it melees
+# the blocking monster as the last resort. Shipped on under
+# RULES 28; not measured. 0 = the play before #1727.
+borg_param_caution_walk_away_dead_end: 1
 borg_param_caution_remember_never_move: 0
 # #747: Desperate for Stairs (three) stays put for a faster adjacent monster
 # only when its danger is at least this percent of the HP (0 = C: any).
@@ -2047,6 +2087,22 @@ borg_param_stairs_descent_gates_without_upstair: 1
 # light and Recall still do). Shipped on under
 # RULES 28; not measured. 0 = the play before #1705.
 borg_param_stairs_bounce_without_upstair: 1
+# #1732 (owner, 2026-12-03, Rogue 997402916): 1 = bored, having decided to
+# go up and standing on an up staircase, the Borg presses < in that think
+# (the walk there costs 0 and queues nothing; caution pressed < only at the
+# next think, if something else ended this one). Not under forced descent
+# nor the DL1 Recall hold, nor when stair scum takes the staircase itself.
+# Shipped on under RULES 28; not measured.
+# 0 = the play before #1732.
+borg_param_stairs_take_up_underfoot: 1
+# #1725 (owner, 2026-12-03: "every time he ends up in the WoR decision, he
+# first check if a stair is reachable and take it?"): 1 = before the Recall of
+# the twitch fallback, the bored "no stairs" Recall and the breeder-level
+# Recall, the Borg takes a staircase underfoot (down: a #1705 bounce) or walks
+# to one within recall_stairs_first_max_steps steps by a clean route. Shipped
+# on under RULES 28; not measured. 0 = the play before #1725.
+borg_param_recall_stairs_first: 1
+borg_param_recall_stairs_first_max_steps: 30
 
 # #751 (owner on 247597266): with a ranged attack and nothing adjacent, the
 # desperate walk does not start toward a dangerous monster within this many
@@ -2378,6 +2434,8 @@ borg_param_caution_breeder_stuck_turns: 20
 # Impact: see CALIBRATION (#722).
 
 borg_param_caution_breeder_policy: 3
+# Moot with caution_breeder_rate_leave 1 (shipped, #1740): no lost-level
+# Recall hold or timer. It has no off value of its own (0 = Recall at once).
 borg_param_caution_breeder_lost_recall_turns: 500
 
 # Kill breeders first (#556, owner): stand and hunt breeders while the
@@ -2393,6 +2451,30 @@ borg_param_caution_breeder_lost_recall_turns: 500
 
 borg_param_caution_breeder_stoppable_births_percent: 200
 borg_param_caution_breeder_stoppable_confirm: 5
+
+# Breeders: leave, then flee, by the kills against the births (#1740, owner,
+# 2026-12-03: "they should both compare kill rate with breeding rate, but
+# with different thresholds"). 1 = the stoppable test above decides twice:
+# at the leave threshold (births_percent x 100 / leave_fraction_percent:
+# 400% at 50) an ordinary leave (the kill flow still takes breeders, then
+# the leave block walks to the stairs; withdrawn when no breeder is known);
+# at births_percent (200%) the level is lost and the Borg flees (after the
+# attack, before the kill flows). No level lost by the count, no lost-level
+# Recall hold or timer, and during the leave or flight a breeder on the stair
+# path is judged on its damage alone. 0 = the play before #1740.
+# Shipped 1 (owner, 2026-12-04: "let us use them and switch off those that
+# become moot"). Replays in breeders-x8: Paladin 1285833235 and Druid
+# 1169386844 live where they died; a hypothesis until borg-zoo#966 is read.
+borg_param_caution_breeder_rate_leave: 1
+borg_param_caution_breeder_leave_fraction_percent: 50
+# C's breeder flee and scary level (#1740: "a setting to turn C1 / C3 on"):
+# caution's "Fleeing (breeder level)", borg_check_breeders's "Ignoring
+# breeders" leave and flee, and mice and worm masses as scary guys by count,
+# where the stand does not hold. 0 = none of them. 1 = the play before #1740.
+# Shipped 0 with rate_leave 1 (owner, 2026-12-04). It also turns off the
+# breeder entries of the scary list and makes caution_breeder_flee_max_level
+# moot.
+borg_param_caution_breeder_c_flee: 0
 
 
 ### Scary monsters ###
@@ -2586,6 +2668,14 @@ borg_param_restock_return_route_fallback: 1
 # defect found by tracing the engine (the recorded dump itself landed), shipped
 # on (RULES 28), not measured; 0 = the earlier play.
 borg_param_junk_clear_floor_quiver_makeway: 1
+# #1728 (owner, 2026-12-03): while no launcher is wielded, the quiver dump keeps
+# up to this many shots, arrows and bolts (uncursed, not negatively enchanted,
+# whole stacks, the throwable ones first) instead of dumping them as bad ammo,
+# and they are the first thing dropped (ignored, so not picked up again) when
+# a pack slot or weight is needed. 40 = one quiver allocation. Rogue 997402916
+# dumped 19 pebbles, then found a Sling of Power and had nothing to shoot. A
+# fix, shipped on (RULES 28), not measured; 0 = the dump before #1728.
+borg_param_junk_keep_unlaunched_ammo: 40
 # #1597 (owner, 2026-11-30: "apply the same logic of removing duplicates and
 # leave staples"): the dungeon cleanups no longer hold for town a reserve stack
 # whose every capability another carried stack that can act now also supplies
@@ -2915,7 +3005,8 @@ borg_param_vault_dig_max_commands: 10
 borg_param_digger_keep_best: 1
 
 # Open chests whose trap difficulty is within this of its disarming skill.
-# Higher opens riskier chests.
+# Higher opens riskier chests. Read only with
+# borg_param_chest_disarm_engine_chance: 0 (#1726), as the device skill.
 # Impact: set to 14, 0 of 6 test games play differently.
 
 borg_chest_fail_tolerance: 7
@@ -3189,6 +3280,19 @@ borg_param_trap_recover: 1
 borg_param_trap_way_back: 1
 borg_param_trap_leave_level_count: 2
 borg_param_trap_leave_near_count: 0
+
+# #1726: chests. The Priest 514583778 (zoo run 47013395228) tried a
+# LOSE_CON chest nine times on DL1, judged on its device skill against the
+# tolerance 7; every try set the needle off and the stat drain killed it.
+# Judge a known trapped chest by the engine's own disarm chance (the disarm
+# skill for its kinds of trap, less its pval) and try only when a try sets
+# the trap off at most chest_trap_fire_max_percent percent of the time (25:
+# a chance of 50 or more; a hypothesis); a chest refused, or whose trap went
+# off, is given up for the level. Shipped on (RULES 28), not measured.
+# Before: 0, 25 (unread), 0.
+borg_param_chest_disarm_engine_chance: 1
+borg_param_chest_trap_fire_max_percent: 25
+borg_param_chest_give_up_after_trap: 1
 
 # #1151: a worn dullness, sickliness, weakness or clumsiness curse takes its
 # stats (curse.txt) in the Borg's own stats, as in the engine

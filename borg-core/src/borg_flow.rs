@@ -130,6 +130,10 @@ pub struct FlowState {
     /// (`flow_commit`): a brave walk is continued only while its own flow is
     /// the current one.
     pub commit_seq: u32,
+    /// borg-reborn-rs (#1732, review of #1735): the flow the mixed walk
+    /// (#1098) committed, its `commit_seq`: dropped once stair scum holds
+    /// the mixed walk (`borg_flow_dark::drops_mixed_route`).
+    pub mixed_seq: Option<u32>,
     /// The current flow was spread with stair-scum loot step constraints.
     pub stair_scum_loot: bool,
     /// borg-reborn-rs (#556): the spread running is a kill flow's
@@ -195,6 +199,7 @@ impl Default for FlowState {
             data_know: Vec::new(),
             data_icky: Vec::new(),
             commit_seq: 0,
+            mixed_seq: None,
             stair_scum_loot: false,
             hunting: false,
             flight_no_danger: false,
@@ -1345,6 +1350,25 @@ pub(crate) fn commit_weighted_stair_path(
     borg_flow_old(st, why)
 }
 
+/// borg-reborn-rs (#1725): commit a planned stair route as an ordinary flow:
+/// the route's grids carry their steps to the staircase and every other grid
+/// 255, so the later thinks' `borg_flow_old` follow it (no re-plan, unlike a
+/// weighted flight's).
+pub(crate) fn commit_planned_stair_path(st: &mut BorgState, who: &CStr, why: i32, path: &[loc]) -> bool {
+    if path.len() < 2 {
+        return false;
+    }
+    copy_data(&mut st.flow.data_cost, &st.flow.data_hard);
+    for (steps, grid) in path.iter().rev().enumerate() {
+        st.flow.data_cost[grid.y as usize][grid.x as usize] = steps as u8;
+    }
+    if !borg_flow_commit(st, who, why) {
+        return false;
+    }
+    st.borg.flight_to_stairs = true;
+    borg_flow_old(st, why)
+}
+
 /// A note `prefix` + `name` + `' at (y,x)`.
 fn note_at(st: &mut BorgState, prefix: &str, name: &[u8], y: i32, x: i32) {
     let mut msg = prefix.as_bytes().to_vec();
@@ -1501,11 +1525,23 @@ fn step_take(st: &mut BorgState, ag: &BorgGrid, dir: i32, y2: i32, x2: i32) -> b
 
         /* Traps. Disarm it w/ fail check */
         let pval = i32::from(o.pval());
-        if pval > 1
-            && o.has_known()
-            && st.borg.tr(BI_DEV) - pval >= st.core.cfg[BORG_CHEST_FAIL_TOLERANCE as usize]
-        {
+        let known = o.has_known();
+        let chest = crate::borg_chest::Chest { grid: loc { x: x2, y: y2 }, kidx: o.kind().kidx, pval };
+        // borg-reborn-rs (#1726): the engine's disarm chance for the chest
+        // its D selects, and a chest given up for the level (`borg_chest`).
+        let verdict = crate::borg_chest::verdict(st, chest);
+        let disarm = match verdict {
+            crate::borg_chest::Verdict::Inherited => {
+                pval > 1
+                    && known
+                    && st.borg.tr(BI_DEV) - pval >= st.core.cfg[BORG_CHEST_FAIL_TOLERANCE as usize]
+            }
+            crate::borg_chest::Verdict::Disarm => true,
+            crate::borg_chest::Verdict::NoDisarm | crate::borg_chest::Verdict::Leave => false,
+        };
+        if disarm {
             note_at(st, "# Disarming a '", name, i32::from(take.y), i32::from(take.x));
+            crate::borg_chest::note_disarm(st, x2, y2);
 
             /* Open it */
             borg_keypress(st, keycode_t::from(b'D'));
@@ -1514,7 +1550,12 @@ fn step_take(st: &mut BorgState, ag: &BorgGrid, dir: i32, y2: i32, x2: i32) -> b
         }
 
         /* No trap, or unknown trap that passed above checks - Open it */
-        if pval < 0 || !o.has_known() {
+        // borg-reborn-rs (#1726): confused, an open may be turned onto a
+        // trapped chest next to the Borg.
+        if verdict != crate::borg_chest::Verdict::Leave
+            && (pval < 0 || !known)
+            && !crate::borg_chest::confused_near_chest(st)
+        {
             note_at(st, "# Opening a '", name, i32::from(take.y), i32::from(take.x));
 
             /* Open it */
@@ -1657,6 +1698,11 @@ fn step_closed_door(st: &mut BorgState, dir: i32) -> bool {
     }
 
     /* Open */
+    // borg-reborn-rs (#1726): confused, an Alter or an open may be turned
+    // onto a trapped chest next to the Borg; the door waits.
+    if crate::borg_chest::confused_near_chest(st) {
+        return false;
+    }
     if st.borg.status.need_alter {
         borg_keypress(st, keycode_t::from(b'+'));
         st.borg.status.need_alter = false;
@@ -1794,6 +1840,10 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
         if st.borg.status.no_alter {
             borg_keypress(st, keycode_t::from(b';'));
             st.borg.status.no_alter = false;
+        } else if crate::borg_chest::confused_near_chest(st) {
+            // borg-reborn-rs (#1726): confused, an Alter may be turned onto a
+            // trapped chest; a walk into the monster attacks it as well.
+            borg_keypress(st, keycode_t::from(b';'));
         } else {
             crate::borg_update::note_alter_door_attack(st, loc { x, y }, ag.kill);
             borg_keypress(st, keycode_t::from(b'+'));
@@ -1854,8 +1904,15 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
         }
 
         /* Disarm */
+        // borg-reborn-rs (#1726): the engine's D takes a known trapped chest
+        // of the grid first; judged as `step_take` judges it. Refused, no
+        // step: walking would set the floor trap off.
+        if !crate::borg_chest::floor_disarm_ok(st, x, y) {
+            return false;
+        }
         borg_note(st, "# Disarming a trap");
         crate::borg_trap_way::note_disarm(st, x, y); // borg-reborn-rs (#1067)
+        crate::borg_chest::note_disarm(st, x, y); // borg-reborn-rs (#1726)
         borg_keypress(st, keycode_t::from(b'D'));
         borg_queue_direction(st, i2d(dir));
 
@@ -1973,7 +2030,8 @@ pub(crate) fn borg_play_step(st: &mut BorgState, y2: i32, x2: i32) -> bool {
     }
 
     /* Walk in that direction */
-    if st.borg.status.need_alter {
+    // borg-reborn-rs (#1726): confused, no Alter next to a trapped chest.
+    if st.borg.status.need_alter && !crate::borg_chest::confused_near_chest(st) {
         borg_keypress(st, keycode_t::from(b'+'));
         st.borg.status.need_alter = false;
     }
@@ -2144,6 +2202,13 @@ pub(crate) fn commit_loop_walk(st: &mut BorgState, kind: BraveStairs) {
 }
 
 pub fn borg_flow_old(st: &mut BorgState, why: i32) -> bool {
+    // borg-reborn-rs (#1732, review of #1735): a mixed route committed before
+    // stair scum began is not continued; ordinary exploration plans again.
+    if why == GOAL_DARK && crate::borg_flow_dark::drops_mixed_route(st) {
+        borg_note(st, "# Dropping the mixed exploration route: stair scum is active (#1732)");
+        st.borg.goal.type_0 = 0;
+        return false;
+    }
     // borg-reborn-rs (#1130): a committed brave stair walk continues with the
     // avoidance it was spread with.
     if why == GOAL_FLEE && i32::from(st.borg.goal.type_0) == GOAL_FLEE {
@@ -2270,6 +2335,13 @@ fn borg_flow_old_step(st: &mut BorgState, why: i32) -> bool {
     if !st.flow.stair_scum_loot
         && next.is_some_and(|n| !crate::borg_stair_scum::step_allowed(st, why, n.y, n.x))
     {
+        st.borg.goal.type_0 = 0;
+        return false;
+    }
+
+    // borg-reborn-rs (#1725, review of #1731): the walk taken instead of a
+    // stuck Recall checks each step clean again.
+    if next.is_some_and(|n| !borg_flow_stairs::recall_walk_step_clean(st, why, n)) {
         st.borg.goal.type_0 = 0;
         return false;
     }

@@ -248,6 +248,12 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1727): the walk-away dead end's native fixtures.
+    #[cfg(feature = "test-stair-handoff")]
+    if let Ok(case) = std::env::var("BORG_TEST_DEAD_END") {
+        crate::borg_caution::dead_end_fixture::run(st, &case);
+    }
+
     // borg-reborn-rs (#1693): horde_wait's group-attack fixture.
     #[cfg(feature = "test-horde-wait")]
     if let Ok(case) = std::env::var("BORG_TEST_HORDE_WAIT") {
@@ -290,6 +296,9 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
         }
         if case == "quiver-dump-floor" {
             crate::borg_junk::check_quiver_dump_floor(st);
+        }
+        if case == "unlaunched-ammo" {
+            crate::borg_junk::check_unlaunched_ammo(st);
         }
         crate::borg_junk::check_cursed_spares(st);
     }
@@ -346,5 +355,11 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
     }
 
     /* Do something */
-    crate::borg_think_dungeon::borg_think_dungeon(st)
+    // borg-reborn-rs (#1726, review of 5e81e36a): a confused walk the
+    // engine turns into an Alter onto a chest is held (borg_chest).
+    let queued = st.io.queued_keys().len();
+    let direction = st.io.direction_state();
+    let acted = crate::borg_think_dungeon::borg_think_dungeon(st);
+    crate::borg_chest::hold_confused_walk(st, queued, direction);
+    acted
 }

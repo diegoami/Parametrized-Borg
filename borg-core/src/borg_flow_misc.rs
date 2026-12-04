@@ -1221,6 +1221,12 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
             continue;
         }
 
+        // borg-reborn-rs (#1727, `caution_walk_away_no_bypass`): nor into a
+        // walk-away monster's reach.
+        if crate::borg_caution::walk_away_bypass_refuses(st, st.borg.goal.g.x, st.borg.goal.g.y) {
+            continue;
+        }
+
         /* monsters count as walls if afraid */
         if grid.kill != 0 && afraid(st) {
             continue;
@@ -1269,6 +1275,13 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
                 continue;
             }
 
+            // borg-reborn-rs (#1727): a walk-away reach counts as a wall: with
+            // no other square, the Borg rests below instead.
+            if crate::borg_caution::walk_away_bypass_refuses(st, lx, ly) {
+                dir += 1;
+                continue;
+            }
+
             /* monsters count as walls if afraid */
             if grid.kill != 0 && afraid(st) {
                 dir += 1;
@@ -1302,7 +1315,8 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
     /* if afraid, we need to try to dig. We have tried everything else */
     /* digging will at least take an action so maybe give time to not be */
     /* afraid */
-    if afraid(st) {
+    // borg-reborn-rs (#1726): no Alter while confused next to a trapped chest.
+    if afraid(st) && !crate::borg_chest::confused_near_chest(st) {
         borg_keypress(st, key(b'+'));
     }
 

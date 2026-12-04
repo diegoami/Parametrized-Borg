@@ -3788,6 +3788,119 @@ impl FloorObject<'_> {
     }
 }
 
+/// borg-reborn-rs (#1726): the kinds of trap a chest whose pval is `pval`
+/// holds, `(physical, magic)`, as `do_cmd_disarm_chest` reads them
+/// (obj-chest.c:666-675): each trap of the `chest_traps` list
+/// (chest_trap.txt) whose pval bit is set, magic when its `magic` flag is.
+/// Both are false for a pval of 1 or less (no trap, or disarmed).
+pub fn chest_trap_kinds(pval: i32) -> (bool, bool) {
+    extern "C" {
+        static mut chest_traps: *mut crate::headers::object_h::chest_trap;
+    }
+    let (mut physical, mut magic) = (false, false);
+    if pval <= 1 {
+        return (physical, magic);
+    }
+    // SAFETY: `chest_traps` is the engine's list, built from chest_trap.txt
+    // at start-up and never changed during a game; each `next` is NULL or a
+    // live entry. Plain reads on the engine thread.
+    unsafe {
+        let mut t = core::ptr::addr_of!(chest_traps).read();
+        while !t.is_null() {
+            if (*t).pval & pval != 0 {
+                if (*t).magic {
+                    magic = true;
+                } else {
+                    physical = true;
+                }
+            }
+            t = (*t).next;
+        }
+    }
+    (physical, magic)
+}
+
+/// borg-reborn-rs (#1726, review of 1c603d18): `player->state.skills[s]`,
+/// the effective skill the engine uses (player-calcs.c: the current level,
+/// stats, equipment and hunger).
+pub fn player_skill(s: u32) -> i32 {
+    player_ref().state.skills[s as usize]
+}
+
+/// borg-reborn-rs (#1726, reviews of 1c603d18 and e26a9917): the chest the
+/// engine's `D` (and Alter) at `(x, y)` acts on,
+/// `chest_check(player, grid, CHEST_TRAPPED)` (obj-chest.c:425-448): the
+/// first object of the pile that `ignore_item_ok` keeps and that is a
+/// trapped chest (`pval > 1`) whose traps the player knows
+/// (`known->pval`); its `(kidx, pval)`.
+pub fn known_trapped_chest(x: i32, y: i32) -> Option<(u32, i32)> {
+    use crate::headers::list_tvals_h::TV_CHEST;
+    extern "C" {
+        fn ignore_item_ok(
+            p: *const crate::headers::player_h::player,
+            obj: *const crate::headers::object_h::object,
+        ) -> bool;
+    }
+    // SAFETY: `cave` is the current level and `player` is set up;
+    // square_object checks the bounds; each object of the pile is live and
+    // has a kind; `next` and `known` are NULL or live objects;
+    // ignore_item_ok only reads them.
+    unsafe {
+        let mut o = headers::cave_h::square_object(headers::cave_h::cave, loc { x, y });
+        while !o.is_null() {
+            let k = (*o).known;
+            if !ignore_item_ok(crate::headers::player_h::player, o)
+                && u32::from((*o).tval) == TV_CHEST
+                && (*o).pval > 1
+                && !k.is_null()
+                && (*k).pval != 0
+            {
+                return Some(((*(*o).kind).kidx, i32::from((*o).pval)));
+            }
+            o = (*o).next;
+        }
+    }
+    None
+}
+
+/// borg-reborn-rs (#1726, reviews of 5e81e36a and 95a3d67b): whether a
+/// walk into `(x, y)` turns into an Alter (`move_player`, cmd-cave.c:
+/// 1058-1083): no monster there (one is attacked first), and a closed door,
+/// or a disarmable trap when the player is not trap-safe (a walk does not
+/// disarm then, 1309-1312), on a grid the player knows. The Alter then
+/// rolls the confusion again (cmd-cave.c:958-992).
+pub fn walk_alters(x: i32, y: i32) -> bool {
+    if !square_in_bounds(x, y) {
+        return false;
+    }
+    extern "C" {
+        fn square_iscloseddoor(c: *mut headers::cave_h::chunk, grid: loc) -> bool;
+        fn square_isknown(c: *mut headers::cave_h::chunk, grid: loc) -> bool;
+    }
+    let grid = loc { x, y };
+    let trapsafe = player_is_trapsafe();
+    // SAFETY: `cave` is the current level; the grid is in bounds; the
+    // callees only read it.
+    unsafe {
+        let c = headers::cave_h::cave;
+        (*headers::cave_h::square(c, grid)).mon <= 0
+            && (square_iscloseddoor(c, grid) || (!trapsafe && headers::cave_h::square_isdisarmabletrap(c, grid)))
+            && square_isknown(c, grid)
+    }
+}
+
+/// borg-reborn-rs (#1726, review of e26a9917): `player_is_trapsafe(player)`
+/// (player-util.c:1073-1078): a chest's trap does not go off
+/// (obj-chest.c:718-724).
+pub fn player_is_trapsafe() -> bool {
+    extern "C" {
+        #[link_name = "player_is_trapsafe"]
+        fn c_player_is_trapsafe(p: *const crate::headers::player_h::player) -> bool;
+    }
+    // SAFETY: `player` is set up; the callee only reads it.
+    unsafe { c_player_is_trapsafe(crate::headers::player_h::player) }
+}
+
 /// `borg_get_top_object(cave, loc(x, y))` (borg-flow-take.c): the first
 /// object of the grid's pile that is neither ignored by the player
 /// (`known->notice & OBJ_NOTICE_IGNORE`) nor of an ignored kind, or `None`.

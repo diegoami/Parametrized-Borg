@@ -1104,6 +1104,11 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
             }
         }
 
+        // borg-reborn-rs (#1732): on an up staircase, take it now.
+        if take_up_underfoot(st) {
+            return true;
+        }
+
         /* Attempt to use stairs */
         if borg_flow_stair_less(st, GOAL_BORE, false) {
             borg_note(st, "# Going to stairs up. I'm bored.");
@@ -1113,14 +1118,16 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
         }
 
         /* Cannot find any stairs */
-        if st.borg.goal.rising
-            && !healing
-            && bored
-            && borg_timer(st, st.borg.time.level) >= 1000
-            && borg_recall(st)
-        {
-            borg_note(st, "# Recalling to town (no stairs)");
-            return true;
+        if st.borg.goal.rising && !healing && bored && borg_timer(st, st.borg.time.level) >= 1000 {
+            // borg-reborn-rs (#1725): a staircase underfoot or a clean walk
+            // to one before the Recall (`recall_stairs_first`).
+            if crate::borg_flow_stairs::recall_stairs_first(st) {
+                return true;
+            }
+            if borg_recall(st) {
+                borg_note(st, "# Recalling to town (no stairs)");
+                return true;
+            }
         }
 
         /* No up stairs found. do down then back up */
@@ -1216,6 +1223,11 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
         if either_way == Some(1) && !engine::player_opt(OPT_birth_force_descend) {
             borg_note(st, "# Down stairs out of reach; trying up stairs (#1098)");
             st.borg.stair_less = true;
+            // borg-reborn-rs (#1732, review of #1735): on an up staircase,
+            // the flow below has no step to queue either.
+            if take_up_underfoot(st) {
+                return true;
+            }
             if borg_flow_stair_less(st, GOAL_BORE, false) {
                 borg_note(st, "# Going to stairs up. I'm bored.");
                 return true;
@@ -1232,6 +1244,11 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
             // The up flow failing leaves the stand-down of #1098 in place.
             borg_note(st, "# No down stair to dive by; trying the up stairs (#1173)");
             st.borg.stair_less = true;
+            // borg-reborn-rs (#1732, review of #1735): on an up staircase,
+            // the flow below has no step to queue either.
+            if take_up_underfoot(st) {
+                return true;
+            }
             if borg_flow_stair_less(st, GOAL_BORE, false) {
                 borg_note(st, "# Going to stairs up. I'm bored.");
                 return true;
@@ -1248,6 +1265,39 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
 
     /* Failure */
     false
+}
+
+/// borg-reborn-rs (#1732, owner 2026-12-03; the up counterpart of #1174's
+/// take of the down stair underfoot): `borg_leave_level` has decided to go
+/// up (`stair_less`). Standing on an up staircase, the walk there has no step
+/// to queue (cost 0) and returns false, and caution's "Take stairs up"
+/// presses `<` only at the next think, if something else ends this one.
+/// Rogue 997402916 fell through 453 times; the last time nothing else queued
+/// a key and the think reached the twitch Recall. Take the staircase now,
+/// with caution's own gates (forced descent; the DL1 Recall hold, judged at
+/// caution's `caution_danger_horizon`) and the leave-level spells first, as
+/// #1174's take. Stair scum (#1061) keeps a departure it takes itself later
+/// in this think (`borg_stair_scum::takes_up_underfoot`). True: a key was
+/// queued.
+fn take_up_underfoot(st: &mut BorgState) -> bool {
+    let on_less = feat_at(st, st.borg.c.x, st.borg.c.y) == FEAT_LESS;
+    if !on_less {
+        return false;
+    }
+    let hold = |st: &mut BorgState| {
+        let horizon = crate::params::value(crate::params::Param::caution_danger_horizon);
+        let here = crate::borg_danger::borg_danger(st, st.borg.c.y, st.borg.c.x, horizon, true, false);
+        crate::borg_caution::recall_holds_up_stair(st, here)
+    };
+    if !crate::borg_flow_stairs::up_underfoot_allowed(st, on_less, hold) {
+        return false;
+    }
+    borg_note(st, "# Taking the up stair underfoot (#1732)");
+    if borg_prep_leave_level_spells(st) {
+        return true;
+    }
+    borg_keypress(st, key(b'<'));
+    true
 }
 
 /// #1445: the depth `leave_town` checks a Recall departure at, or `None` when
@@ -1801,7 +1851,9 @@ fn screen_hgt_wid() -> (i32, i32) {
 /// up-staircase flow. The driving test pins the `prepared_*` gates (base
 /// and `__warrior`) to 0 and `prepared_clevel_depth_margin` to 7, so a
 /// birth-level Warrior is prepared for this depth and for five deeper and
-/// dives.
+/// dives. Standing on an up staircase with no down stair, the fallback takes
+/// it in the same think with `stairs_take_up_underfoot` (#1732, review of
+/// #1735), and not at 0.
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn run_leave_level_regression(st: &mut BorgState) -> ! {
     use crate::headers::list_tvals_h::{TV_FOOD, TV_POTION, TV_SCROLL};
@@ -1995,6 +2047,33 @@ pub(crate) fn run_leave_level_regression(st: &mut BorgState) -> ! {
         "the Borg takes the up stair from its square"
     );
     assert_eq!(st.io.queued_keys(), [u32::from(b'<')], "the up stair is taken");
+    while !st.io.queued_keys().is_empty() {
+        crate::borg_io::borg_inkey(st, true);
+    }
+
+    // --- #1732 (review of #1735): standing on an up staircase with no
+    // down stair, the exhausted dive's up fallback (#1173) has no step to
+    // queue. With stairs_take_up_underfoot it presses `<` in the think that
+    // chose it. At 0 (the test also pins #1725's recall_stairs_first to 0)
+    // the cost-0 walk fails at every bravery boost of the stuck think and
+    // no `<` is queued. ---
+    setup(st, false);
+    pack_kit(st);
+    st.borg.c = up_near;
+    let took = crate::borg_think_dungeon::borg_think_dungeon(st);
+    let keys = st.io.queued_keys();
+    if crate::params::value(crate::params::Param::stairs_take_up_underfoot) != 0 {
+        assert!(took, "the fallback takes the up stair underfoot (#1732)");
+        assert_eq!(keys, [u32::from(b'<')], "the up stair underfoot is taken: {keys:?}");
+        assert!(
+            st.borg.stair_explore_released.is_none(),
+            "a taken exit must not stand the level down"
+        );
+    } else {
+        let _ = took;
+        assert!(!keys.contains(&u32::from(b'<')), "at 0 the up stair is not taken in this think: {keys:?}");
+        assert!(st.borg.stair_less, "the fallback flagged the way out");
+    }
     while !st.io.queued_keys().is_empty() {
         crate::borg_io::borg_inkey(st, true);
     }

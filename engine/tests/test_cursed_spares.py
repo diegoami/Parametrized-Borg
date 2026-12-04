@@ -29,6 +29,13 @@ class CursedSparesTest(unittest.TestCase):
                 self.run_fixture("quiver-dump-floor", f"#1626 quiver dump floor passed: {word}",
                                  BORG_PARAM_JUNK_CLEAR_FLOOR_QUIVER_MAKEWAY=value)
 
+    def test_unlaunched_ammo_is_kept_then_dropped_first(self):
+        # #1728: Rogue 997402916's 19 pebbles; the fixture reads the setting.
+        for value in ("40", "0"):
+            with self.subTest(junk_keep_unlaunched_ammo=value):
+                self.run_fixture("unlaunched-ammo", f"#1728 unlaunched ammo passed: {value}",
+                                 BORG_PARAM_JUNK_KEEP_UNLAUNCHED_AMMO=value)
+
     def run_fixture(self, case, expected, **settings):
         with tempfile.TemporaryDirectory(prefix="cursed-spares-") as directory:
             paths = {name: Path(directory) / name for name in ("user", "save", "archive", "panic", "scores")}

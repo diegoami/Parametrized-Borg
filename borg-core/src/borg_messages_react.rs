@@ -333,7 +333,11 @@ pub fn borg_react_prompted(st: &mut BorgState, buf: &[u8], cursor: loc) -> Optio
     }
 
     // make sure inventory is used for throws
-    if buf.starts_with(b"Throw which item? (Throw") {
+    // borg-reborn-rs (#1728): a quiver throw queues `|` itself, which leaves
+    // the throwing list for the quiver directly (ui-object.c:978). `/` first
+    // would ring the bell with nothing in the pack or the equipment
+    // (ui-object.c:963-975) and leave the prompt where it was.
+    if buf.starts_with(b"Throw which item? (Throw") && borg_inkey(st, false) != b'|' as keycode_t {
         if verbose(st) {
             borg_note(st, "# switching to inventory for throws");
         }

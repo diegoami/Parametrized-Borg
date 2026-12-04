@@ -22,13 +22,16 @@ borg_param_attack_throw_as_melee: 0
 borg_param_attack_throw_junk_potions: 0
 borg_param_attack_throw_point_blank_divisor: 0
 borg_param_attack_throw_surplus: 0
+borg_param_attack_throw_unlaunched_ammo: 0
 borg_param_blind_heal_rounds: 0
 borg_param_buy_recall_from_gold: 0
 borg_param_caution_blind_rod_curing: 0
 borg_param_caution_blind_true_seeing: 0
 borg_param_caution_breeder_boost_danger_tenths: 0
+borg_param_caution_breeder_c_flee: 1
 borg_param_caution_breeder_hunt_max_count: 4
 borg_param_caution_breeder_policy: -1
+borg_param_caution_breeder_rate_leave: 0
 borg_param_caution_combat_heal: 0
 borg_param_caution_combat_heal_min_loss: 20
 borg_param_caution_confused_clw_cure: 0
@@ -36,6 +39,7 @@ borg_param_caution_confused_cure_before_walk: 0
 borg_param_caution_cornered: 0
 borg_param_caution_cornered_throw_first: 0
 borg_param_caution_desperate_fast_danger_percent: 0
+borg_param_caution_flee_recall_breeders: 5
 borg_param_caution_flee_recall_gate_below_depth: 0
 borg_param_caution_flee_stairs_before_recall: 0
 borg_param_caution_heal_when_outmatched: 0
@@ -71,10 +75,14 @@ borg_param_caution_unseen_bump_phase_min_danger: 0
 borg_param_caution_unseen_bump_phase_turns: 0
 borg_param_caution_unseen_bump_response: 0
 borg_param_caution_unseen_bump_turns: 0
+borg_param_caution_walk_away_dead_end: 0
 borg_param_caution_walk_away_immobile: 0
+borg_param_caution_walk_away_no_bypass: 0
 borg_param_caution_walk_away_unlisted: 0
 borg_param_caution_winning_fight: 0
 borg_param_cave_light_engine_radius: 0
+borg_param_chest_disarm_engine_chance: 0
+borg_param_chest_give_up_after_trap: 0
 borg_param_danger_haste_counted_once: 0
 borg_param_deal_with_poison: 0
 borg_param_defend_prep_mana_starved: 0
@@ -105,6 +113,7 @@ borg_param_explore_mix_radius_dp: 0
 borg_param_explore_mix_step: 2
 borg_param_explore_mix_step_dp: 0
 borg_param_explore_mixed: 0
+borg_param_explore_mixed_not_in_stair_scum: 0
 borg_param_explore_stair_exit_stranded: 0
 borg_param_explore_stepable_goals: 0
 borg_param_fast_fragile_count_dot: 0
@@ -134,6 +143,7 @@ borg_param_junk_exploration_first: 0
 borg_param_junk_harmful_ignore_off_shop: 0
 borg_param_junk_keep_restock_potions: 0
 borg_param_junk_keep_return_supplies: 0
+borg_param_junk_keep_unlaunched_ammo: 0
 borg_param_junk_release_covered_reserves: 0
 borg_param_junk_shed_group: 0
 borg_param_junk_shed_unvalued: 0
@@ -265,6 +275,7 @@ borg_param_prepared_dl81_min_speed: 130
 borg_param_prepared_endgame_min_home_or_pack_heals: 10
 borg_param_prepared_endgame_min_total_heals: 30
 borg_param_ranged_readiness_trace: 0
+borg_param_recall_stairs_first: 0
 borg_param_recover_breeder_hunt_hp_percent: 0
 borg_param_recover_mana_rest_full_hp: 0
 borg_param_recover_rest_arms_see_invis: 1
@@ -298,6 +309,7 @@ borg_param_stair_scum_max_hp: 25
 borg_param_stair_scum_slack_steps: 0
 borg_param_stairs_bounce_without_upstair: 0
 borg_param_stairs_descent_gates_without_upstair: 0
+borg_param_stairs_take_up_underfoot: 0
 borg_param_swap_digger_tunnel: 0
 borg_param_town_arrival_no_buyback: 0
 borg_param_town_arrival_planned_disposals: 0
