@@ -66,9 +66,6 @@ the CI part; the release part is checked at the next release.
   with 1.100.0 now (rustup follows `rust-toolchain.toml`); its other
   builds (C Borg, borg-rs) are its own. Building in this image there too
   would pin its GCC as well; the zoo's decision.
-- A GHCR package created by a workflow is private by default: the jobs pull
-  it with the workflow token, but `ci/run.sh` can only pull it if the
-  owner makes the package public (otherwise it builds the image locally).
 - Windows packages build with MSYS2's own Rust, which ignores
   `rust-toolchain.toml`; macOS follows it through rustup.
 
@@ -83,3 +80,27 @@ the CI part; the release part is checked at the next release.
   worktree, the repository's git directory too (git, and so
   `harness/identity.sh`, failed in one before); `CI_IMAGE_BUILD=1` now
   rebuilds over an existing image; `CI_IMAGE` runs a local test image.
+
+### Codex review fixes (PR #1717, review of 1a1b967e)
+
+- No registry any more: a fork's pull request could not push a changed
+  Dockerfile's image, and a private package made pulling depend on access.
+  Each job builds the image from the Actions cache
+  (`.github/actions/ci-container`; job `image` fills the cache) and runs
+  its steps in it through `ci/gha-shell.sh` (`docker exec`, the step's
+  directory, GitHub's and the steps' variables passed on by name). The
+  work directory is mounted at its own path, so `runner.temp` is right
+  again and `CI_TEMP` is gone. `ci/run.sh` builds the image locally.
+- `release.yml` runs `ci/check-toolchain.sh` only at a ref that has it, so
+  a dispatch of an older tag or commit builds as before.
+- `harness/build.sh` starts a build directory over when the C compiler
+  (path and version, `compiler.txt`) differs from the one that configured
+  it: CMake keeps the first compiler, so a host build followed by a
+  container build (or the reverse) built with the wrong one while
+  BUILD_ID named the other. Checked: host, container, host again in one
+  worktree reconfigure with `/usr/bin/cc`, `/usr/local/bin/cc`,
+  `/usr/bin/cc`. A build directory from before this change is rebuilt
+  once.
+- Checked locally: `ci/gha-shell.sh` against the image (variables passed
+  and kept out, multi-line values, `GITHUB_ENV` writes, exit codes, no
+  pipefail). The release change is checked at the next release.

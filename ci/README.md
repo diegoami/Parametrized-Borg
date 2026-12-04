@@ -55,16 +55,18 @@ ci/run.sh            # a shell in the container
 ```
 
 `ci/run.sh` mounts the checkout at its own path and runs as the calling
-user. It uses CI's own image, `ghcr.io/diegoami/borg-reborn-rs-ci:<tag>`
-(the tag is `ci/image-tag.sh`, the hash of `ci/Dockerfile`): the local one
-when there is one, pulled when ghcr.io has it, built from `ci/Dockerfile`
-otherwise. `CI_IMAGE_BUILD=1` always builds it, even over an existing one;
-`CI_IMAGE=<name>` runs another image (a local test build). `build/`,
-`target/` and `harness/out/` are the checkout's: the container rebuilds
-what the host built and the reverse. For a clean reproduction, as CI
-starts from a clean checkout, use a fresh worktree; `ci/run.sh` also
-mounts the repository's git directory, at its own path, so that git (and
-`harness/identity.sh`, which `harness/build.sh` calls) works in it:
+user. It builds CI's image from `ci/Dockerfile` on its first run, tagged
+`borg-reborn-rs-ci:<tag>` (the tag is `ci/image-tag.sh`, the hash of the
+file), and reuses it after; `CI_IMAGE_BUILD=1` always builds it, even over
+an existing one; `CI_IMAGE=<name>` runs another image (a local test build).
+`build/`, `target/` and `harness/out/` are the checkout's:
+`harness/build.sh` starts a build directory over when the C compiler
+differs from the one that configured it (CMake would keep the first), so
+the host and the container each rebuild after the other. For a clean
+reproduction, as CI starts from a clean checkout, use a fresh worktree;
+`ci/run.sh` also mounts the repository's git directory, at its own path,
+so that git (and `harness/identity.sh`, which `harness/build.sh` calls)
+works in it:
 
 ```sh
 git worktree add .worktrees/ci HEAD
@@ -73,9 +75,19 @@ git worktree add .worktrees/ci HEAD
 
 ## How CI uses it
 
-Job `image` computes the tag; when ghcr.io has no image with it (a PR that
-changed `ci/Dockerfile`), it builds and pushes it. Jobs `rust`, `engine` and
-`recorder` then run in it (`container:`). Nothing is installed at run time.
+There is no registry. Each job builds the image from `ci/Dockerfile`
+with its layers from the Actions cache, then starts it as container `ci`
+with the runner's work directory mounted at its own path
+(`.github/actions/ci-container`). Job `image` runs first and writes the
+layers to the cache, so the other jobs find all of them there; only a
+changed `ci/Dockerfile` builds anything (about 3 minutes, once per run).
+The jobs' run steps go through `ci/gha-shell.sh`, which runs each step's
+script in the container with the runner's default `bash -e` (no pipefail)
+in the step's directory; it passes on GitHub's variables and those the
+steps set (`BORG_*`, `ENGINE_*`, `ANGBAND_*`), and leaves the host's
+`PATH`, `HOME`, `CARGO_HOME` and the like outside. Actions (`uses:`) run
+on the runner, on the same files. No write permission is needed, so a
+fork's pull request runs the same checks, its own Dockerfile included.
 
 ## Moving a pin
 

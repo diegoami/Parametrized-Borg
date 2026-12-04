@@ -15,54 +15,37 @@ concurrency:
 
 permissions:
   contents: read
-  packages: read
 
-# Every Linux job runs in the CI container (ci/README.md): Ubuntu, GCC,
-# Rust and bindgen at pinned versions, the same image `ci/run.sh` runs
-# locally. Steps keep the runner's default shell (bash -e, no pipefail).
-defaults:
-  run:
-    shell: bash -e {0}
-
+# Every Linux job runs its steps in the CI container (ci/README.md):
+# Ubuntu, GCC, Rust and bindgen at pinned versions, built from
+# ci/Dockerfile, the same image `ci/run.sh` runs locally. Each job builds it
+# from the Actions cache and starts it (.github/actions/ci-container); its
+# run steps go through ci/gha-shell.sh, which runs them in it with the
+# runner's default `bash -e` (no pipefail). Steps before the container is
+# up name their own shell. No registry: a fork's pull request runs the same.
 jobs:
   image:
-    # The image is tagged with ci/Dockerfile's hash: built and pushed to
-    # ghcr.io only when no image has that tag yet (a PR that changes the
-    # Dockerfile), pulled by the jobs below otherwise.
+    # Builds the image once per run and writes its layers to the Actions
+    # cache, so that the jobs below find every layer there; only a changed
+    # ci/Dockerfile rebuilds (about 3 minutes).
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      image: ${{ steps.tag.outputs.image }}
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: ci
-      - id: tag
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}-ci:$(ci/image-tag.sh)" >> "$GITHUB_OUTPUT"
-      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-      - run: |
-          image="${{ steps.tag.outputs.image }}"
-          if docker manifest inspect "$image" >/dev/null 2>&1; then
-            echo "$image exists"
-          else
-            docker build -t "$image" ci
-            docker push "$image"
-          fi
-          docker pull -q "$image" >/dev/null
-          docker run --rm "$image" cat /etc/borg-ci-toolchain
+      - uses: ./.github/actions/ci-container
+        with:
+          cache-to: 'true'
 
   rust:
     needs: image
     runs-on: ubuntu-24.04
-    container:
-      image: ${{ needs.image.outputs.image }}
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-container
       # One GCC and one Rust: the container's are the pinned ones, and
       # ci/Dockerfile and rust-toolchain.toml agree (ci/README.md).
       - run: ci/check-toolchain.sh --tools
@@ -102,20 +85,16 @@ jobs:
     # docs/deaths.
     needs: image
     runs-on: ubuntu-24.04
-    container:
-      image: ${{ needs.image.outputs.image }}
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
     steps:
-      # In a job container runner.temp names the host's directory, not
-      # the container's: the paths below go through CI_TEMP ($RUNNER_TEMP).
-      - run: |
-          echo "BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/deaths" >> "$GITHUB_ENV"
-          echo "CI_TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - run: echo "BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/deaths" >> "$GITHUB_ENV"
+        shell: bash -e {0}
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      - uses: ./.github/actions/ci-container
       # #577: the full test suite (8 of this job's 12 minutes) plays the
       # reborn core only (BORG_CORE=reborn; #606 made borg-rs the harness
       # default). A pull request whose files are all docs, the
@@ -236,7 +215,7 @@ jobs:
         if: always()
         with:
           name: ci-core-death-registry
-          path: ${{ env.CI_TEMP }}/core-deaths
+          path: ${{ runner.temp }}/core-deaths
           if-no-files-found: ignore
       # P3: exercise the actual profile serializer and run_cell at our zoo pin.
       - run: |
@@ -274,7 +253,7 @@ jobs:
         if: always()
         with:
           name: ci-attack-preference-death-registry
-          path: ${{ env.CI_TEMP }}/attack-preference-deaths
+          path: ${{ runner.temp }}/attack-preference-deaths
           if-no-files-found: ignore
       - run: python3 tools/reconcile-deaths.py "$RUNNER_TEMP/attack-preference-deaths" --registry vendor/attack-preference-evidence/validation/borg-reborn-rs/class-attack-preferences/deaths
       # The reborn Borg plays (T1.5): smoke twice, same keys both times.
@@ -299,7 +278,7 @@ jobs:
         if: failure() && steps.ranger-phase.outcome == 'failure'
         with:
           name: ranger-phase-failure
-          path: ${{ env.CI_TEMP }}/ranger-phase
+          path: ${{ runner.temp }}/ranger-phase
       - run: for r in harness/out/smoke-rust-1/*/; do test -s "$r/trace.jsonl" && python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$r/params.json" && grep -q '^profile_sha256=' "$r/config.txt" || { echo "no trace or params in $r"; exit 1; }; done
       # A save loaded through run.sh's extra options resumes like save=NAME (re-review S1, S2).
       - run: BORG_CORE=reborn BORG_IMPL=rust harness/check-extra-load.sh
@@ -373,7 +352,7 @@ jobs:
         if: always()
         with:
           name: ci-death-registry
-          path: ${{ env.CI_TEMP }}/deaths
+          path: ${{ runner.temp }}/deaths
           if-no-files-found: ignore
       # Every natural death in the run outputs has a dossier (E review, finding 3).
       - run: python3 tools/reconcile-deaths.py "$RUNNER_TEMP/deaths" --registry "$RUNNER_TEMP/known-deaths" --runs harness/out/smoke-rust-1 harness/out/smoke-rust-2 harness/out/smoke-borg-rs-1 harness/out/smoke-borg-rs-2 harness/out/observations harness/out/check-extra-load harness/out/load-more-mage-overweight-cursed-kit-9221204 harness/out/load-more-mage-rubble-10815143 harness/out/smoke-exact-rust harness/out/rerun-source
@@ -393,13 +372,12 @@ jobs:
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    container:
-      image: ${{ needs.image.outputs.image }}
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-container
       - uses: ./.github/actions/cemetery-tools
       - run: cmake -S engine -B build/recorder -DSUPPORT_BORG_RECORDING=ON -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build/recorder -j4

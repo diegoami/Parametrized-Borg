@@ -164,8 +164,14 @@ jobs:
           packages: cmake libx11-dev libssl-dev libncurses-dev
       # The release is built with CI's and the zoo's GCC and Rust (ci/README.md):
       # the runner's GCC must be ci/Dockerfile's, and rustc follows
-      # rust-toolchain.toml.
-      - run: ci/check-toolchain.sh --tools
+      # rust-toolchain.toml. A ref from before those pins (an older tag or
+      # commit, `ref` input) has no check script: it builds as it always did.
+      - run: |
+          if [ -f ci/check-toolchain.sh ]; then
+            bash ci/check-toolchain.sh --tools
+          else
+            echo "no toolchain pins at this ref (ci/check-toolchain.sh): not checked"
+          fi
       # The headless build, checked as CI checks it: the default core plays
       # the smoke suite with the same keys, messages and states as
       # harness/reference/smoke-borg-rs.
