@@ -953,7 +953,7 @@ pub(crate) fn unseen_monster_died(st: &mut BorgState, k: i32) {
         return;
     }
     end_unseen_episode(st);
-    let name = String::from_utf8_lossy(engine::race_name(usize::from(kill.r_idx)));
+    let name = String::from_utf8_lossy(crate::borg_flow_kill::borg_race_name(i32::from(kill.r_idx)).to_bytes());
     borg_note(st, &format!("# Mode: over (a {name}, which casts or shoots, died after unseen hits)"));
 }
 
@@ -1070,7 +1070,7 @@ fn cure_before_rest(st: &mut BorgState) -> bool {
         || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
         || borg_quaff_potion(st, st.item_val.sv_potion_cure_critical);
     if healed {
-        let name = String::from_utf8_lossy(engine::race_name(usize::from(kill.r_idx)));
+        let name = String::from_utf8_lossy(crate::borg_flow_kill::borg_race_name(i32::from(kill.r_idx)).to_bytes());
         let d = engine::distance(st.borg.c, kill.pos);
         let over = crate::borg_caution::forecast_monster_speed(&kill) - me;
         let (cur, max) = (st.borg.tr(BI_CURHP), st.borg.tr(BI_MAXHP));
