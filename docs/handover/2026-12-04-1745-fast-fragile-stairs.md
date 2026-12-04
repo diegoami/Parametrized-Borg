@@ -26,8 +26,12 @@ else: today's play
 - `borg_stair_scum`: `Map::route_steps` and `walk_one_step` (new). The step is
   taken straight to the next grid, not through a flow: the flow's commit refused
   it with a cat adjacent (Half-Orc Ranger 413321922, turn 7,678).
-- No new parameter: it follows `stair_scum` (shipped 1) and
-  `stair_scum_max_hp` (28, per class). It estimates no danger of the walk.
+- One switch, `fast_fragile_stairs` (compiled 0, shipped 1); the rule itself
+  follows `stair_scum` (shipped 1) and `stair_scum_max_hp` (28, per class). It
+  estimates no danger of the walk. The switch exists so that the seeded engine
+  tests that pin old games can play them (CI's `engine-reborn`:
+  `test_stranded_no_upstair.py`, seeds 321 and 325, the Rogue diverged at game
+  turn 17,517) and so that the zoo can run the arm inside one build.
 - CALIBRATION.md section "Stairs before the attack with stair scum on (#1745)".
 
 ### Checked

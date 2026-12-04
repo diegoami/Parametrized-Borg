@@ -566,7 +566,7 @@ fn awake_marked_in_view(st: &mut BorgState) -> bool {
     })
 }
 
-/// #1745 (owner: "if stair scum is on, we run to the stairs"): stair scum is
+/// #1745 (`fast_fragile_stairs`; owner: "if stair scum is on, we run to the stairs"): stair scum is
 /// the mode of a character whose max HP is below its threshold
 /// (`stair_scum_max_hp`, per class), which keeps the Borg within a short walk
 /// of a staircase. When it applies and a fast-fragile monster is awake in
@@ -576,6 +576,9 @@ fn awake_marked_in_view(st: &mut BorgState) -> bool {
 /// steps off was no alternative (Gnome Ranger 1756050355, Half-Orc Ranger
 /// 413321922). `true` when the turn was spent on the run.
 pub(crate) fn stairs_instead(st: &mut BorgState) -> bool {
+    if param(Param::fast_fragile_stairs) == 0 {
+        return false;
+    }
     let Some(map) = crate::borg_stair_scum::Map::of(st) else { return false };
     if !awake_marked_in_view(st) {
         return false;

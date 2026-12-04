@@ -9419,10 +9419,15 @@ applies and a marked monster is awake in view,
 `borg_fast_fragile::stairs_instead` runs before the attack: the stair command
 underfoot, else one step of the walk to the nearest staircase it would take
 (`Map::of`: known trap-free floor, no closed door, no monster's grid). With no
-known route it plays as today. It estimates no danger of the walk and adds no
-parameter: it follows `stair_scum` and `stair_scum_max_hp`. Not counted:
+known route it plays as today. It estimates no danger of the walk. `fast_fragile_stairs` (compiled 0,
+**shipped 1**) is its switch; the rule itself follows `stair_scum` and
+`stair_scum_max_hp`. Not counted:
 unseen monsters (the half-orc's two unseen cats). Each decision writes a note.
 Not measured (RULES 14).
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `fast_fragile_stairs` | 1 | flag | 0–1 | `borg_fast_fragile.rs:579` |
 
 ## The speed flag and the end of haste (#941)
 
