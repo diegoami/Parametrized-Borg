@@ -592,15 +592,24 @@ pub(crate) fn stairs_instead(st: &mut BorgState) -> bool {
         return false;
     }
     let Some(map) = crate::borg_stair_scum::Map::for_run(st) else { return false };
-    let Some(steps) = map.route_steps(st) else { return false };
+    if map.route_steps(st).is_none() {
+        return false;
+    }
     // Inside stair scum's leash (its safe area) only: outside it the mode is
     // itself walking the Borg back, and a cat that meets it there is a chase it
     // may lose (borg-zoo#973, Half-Troll Blackguard 1484503304: 7 steps, dead
     // one short): today's play.
     if !map.borg_in_leash(st) {
-        borg_note(st, &format!("# Fast-fragile: the stairs are {steps} steps off, outside stair scum's leash: no run (#1745)"));
+        borg_note(st, "# Fast-fragile: outside stair scum's leash: no run (#1745)");
         return false;
     }
+    // The walk is measured over the safe area's own grids, so each step keeps
+    // the Borg inside the leash (review of #1747, P2).
+    let leash = map.leash_distances(st);
+    let Some(steps) = map.leash_steps(&leash, st) else {
+        borg_note(st, "# Fast-fragile: no walk to the stairs inside stair scum's leash: no run (#1745)");
+        return false;
+    };
     // The lethal cut or poison first (#926), then the run, ahead of Phase Door.
     if cure_lethal_dot(st, st.borg.tr(BI_CURHP)) {
         return true;
@@ -614,7 +623,7 @@ pub(crate) fn stairs_instead(st: &mut BorgState) -> bool {
             None => false,
         };
     }
-    crate::borg_stair_scum::walk_one_step(st, &map)
+    crate::borg_stair_scum::walk_one_step(st, &map, &leash)
 }
 
 /// #926: the Borg's own cut and poison kill it before its next action

@@ -692,16 +692,20 @@ impl Map {
         }))
     }
 
-    /// #1745 (review of #1747, P2): the step home that stays inside the safe
-    /// area when one of the nearest neighbours does, so the next think still
-    /// finds the Borg inside the leash; else `step_home`'s step.
-    fn step_home_in_leash(&self, st: &BorgState) -> Option<(i32, i32)> {
-        let (y, x) = (st.borg.c.y, st.borg.c.x);
-        next_home_in_area(self.at(&self.dist, y, x), DIRS.iter().map(|&(dy, dx)| {
-            let (ny, nx) = (y + dy, x + dx);
-            let open = inside(ny, nx) && walkable(st, ny, nx);
-            ((ny, nx), if open { self.at(&self.dist, ny, nx) } else { FAR }, self.in_area(ny, nx))
-        }))
+    /// #1745 (review of #1747, P2): the steps to the nearest staircase over the
+    /// safe area's own grids, a route that never leaves the leash (the walk
+    /// map's `dist` crosses any walkable grid, an outside one too, and its
+    /// shortcut would leave the area).
+    pub(crate) fn leash_distances(&self, st: &BorgState) -> Vec<u16> {
+        distances(&stair_grids(st, self.up, self.down), |y, x| self.in_area(y, x))
+    }
+
+    /// The Borg's steps in `leash` (`None`: no route inside the area).
+    pub(crate) fn leash_steps(&self, leash: &[u16], st: &BorgState) -> Option<i32> {
+        match self.at(leash, st.borg.c.y, st.borg.c.x) {
+            FAR => None,
+            d => Some(i32::from(d)),
+        }
     }
 
     /// A breadth-first exploration target (`borg_flow_dark_breadth_first`):
@@ -733,9 +737,14 @@ impl Map {
 /// (`Map::step_home`, `borg_play_step`) rather than through a flow: the
 /// walk is decided afresh every think, and the flow's commit refused it with
 /// a cat at the Borg's heels (Half-Orc Ranger 413321922, turn 7,678).
-pub(crate) fn walk_one_step(st: &mut BorgState, map: &Map) -> bool {
-    let Some((y, x)) = map.step_home_in_leash(st) else {
-        borg_note(st, "# Fast-fragile: no step home (#1745)");
+pub(crate) fn walk_one_step(st: &mut BorgState, map: &Map, leash: &[u16]) -> bool {
+    let (y, x) = (st.borg.c.y, st.borg.c.x);
+    let step = next_home(map.at(leash, y, x), DIRS.iter().map(|&(dy, dx)| {
+        let (ny, nx) = (y + dy, x + dx);
+        ((ny, nx), if inside(ny, nx) { map.at(leash, ny, nx) } else { FAR })
+    }));
+    let Some((y, x)) = step else {
+        borg_note(st, "# Fast-fragile: no step home inside the leash (#1745)");
         return false;
     };
     if crate::borg_flow::borg_play_step(st, y, x) {
@@ -979,15 +988,6 @@ fn next_home(here: u16, neighbours: impl Iterator<Item = ((i32, i32), u16)>) -> 
         }
     }
     best.map(|(grid, _)| grid)
-}
-
-/// `next_home` over the neighbours inside the safe area (pure; #1745): of two
-/// equally near neighbours, the dark one outside the area is not the step; with
-/// none inside, `next_home` over all of them.
-fn next_home_in_area(here: u16, neighbours: impl Iterator<Item = ((i32, i32), u16, bool)>) -> Option<(i32, i32)> {
-    let all: Vec<((i32, i32), u16, bool)> = neighbours.collect();
-    next_home(here, all.iter().filter(|n| n.2).map(|&(g, d, _)| (g, d)))
-        .or_else(|| next_home(here, all.iter().map(|&(g, d, _)| (g, d))))
 }
 
 /// One step of the walk back onto the nearest usable staircase, over the
@@ -1546,23 +1546,37 @@ mod tests {
         assert_eq!(next_home(2, [((5, 6), 2)].into_iter()), None, "not nearer");
     }
 
-    /// Review of #1747, P2: at a junction of two equally short branches, a lit
-    /// square inside the leash and a dark one outside it, the fast-fragile run
-    /// takes the one inside, so the next think still finds the Borg inside.
+    /// Review of #1747, P2: the walk is measured over the safe area's own
+    /// grids. A wall column with a dark gap outside the area on the Borg's row
+    /// (the 10-step shortcut) and a lit gap inside it far up (a 14-step walk):
+    /// the all-terrain distances lead through the dark gap and out of the area,
+    /// the area's own lead through the lit one and stay inside.
     #[test]
-    fn the_run_keeps_inside_the_leash_at_a_junction() {
-        // The Borg 3 from the staircase; two neighbours at 2: the first in DIRS
-        // order lies outside the area, the second inside; a third at 4.
-        let n = [((4, 5), 2u16, false), ((5, 6), 2, true), ((5, 8), 4, true)];
-        assert_eq!(next_home(3, n.iter().map(|&(g, d, _)| (g, d))), Some((4, 5)), "step_home alone takes the first");
-        assert_eq!(next_home_in_area(3, n.into_iter()), Some((5, 6)), "the run takes the one inside");
-        // None inside: step_home's step.
-        let out = [((4, 5), 2u16, false), ((5, 6), 2, false)];
-        assert_eq!(next_home_in_area(3, out.into_iter()), Some((4, 5)));
-        // An inside neighbour that is not nearer is no step; the nearer outside one is.
-        let far_in = [((4, 5), 2u16, false), ((5, 6), 3, true)];
-        assert_eq!(next_home_in_area(3, far_in.into_iter()), Some((4, 5)));
-        assert_eq!(next_home_in_area(3, [].into_iter()), None);
+    fn the_run_walks_the_safe_area_not_the_shortcut() {
+        let (stair, borg, dark_gap, lit_gap) = ((10, 10), (10, 20), (10, 15), (3, 15));
+        let walkable = |y: i32, x: i32| (1..20).contains(&y) && (1..30).contains(&x) && (x != 15 || (y, x) == dark_gap || (y, x) == lit_gap);
+        let area = |y: i32, x: i32| walkable(y, x) && (y, x) != dark_gap;
+        let all = distances(&[stair], walkable);
+        let leash = distances(&[stair], area);
+        assert_eq!(all[index(borg.0, borg.1)], 10, "the shortcut through the dark gap");
+        assert_eq!(leash[index(borg.0, borg.1)], 14, "the walk through the lit gap");
+        let walk = |dist: &Vec<u16>| {
+            let mut at = borg;
+            let mut path = vec![at];
+            while dist[index(at.0, at.1)] > 0 {
+                at = next_home(dist[index(at.0, at.1)], DIRS.iter().map(|&(dy, dx)| {
+                    let (ny, nx) = (at.0 + dy, at.1 + dx);
+                    ((ny, nx), if inside(ny, nx) { dist[index(ny, nx)] } else { FAR })
+                })).expect("a step home exists");
+                path.push(at);
+            }
+            path
+        };
+        assert!(walk(&all).contains(&dark_gap), "the all-terrain walk leaves the area");
+        let inside_path = walk(&leash);
+        assert!(inside_path.iter().all(|&(y, x)| area(y, x)), "the area's own walk never leaves it");
+        assert_eq!(inside_path.len(), 15, "14 steps and the start");
+        assert_eq!(*inside_path.last().unwrap(), stair);
     }
 
     /// Re-review of #1090 at `9276b75a`, P1: a monster in the three-step

@@ -9401,7 +9401,7 @@ isolated contact arm (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:746` |
+| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:755` |
 
 ## Stairs before the attack, within stair scum's leash (#1745)
 
@@ -9426,7 +9426,9 @@ stranded (teleported), a route to the nearest staircase it would take
 no monster's grid) and the Borg standing inside the safe area (`borg_in_leash`:
 the walk back survives a monster first seen here): a cut or poison that kills
 before the next action is cured first (#926), then the stair command underfoot,
-else one step of the walk. No route, or outside the safe area: today's play. The
+else one step of the walk, measured over the safe area's own grids (so a shorter
+route through a grid outside the leash is not taken). No route, or outside the
+safe area: today's play. The
 map is stair scum's, without its switch, its max-HP threshold and its detection
 rule, so the leash is the leeway stair scum measures (it grows with HP, class
 and level). A race the character's list names counts without a focused attack
