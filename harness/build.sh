@@ -21,6 +21,14 @@ rm -f "$BUILD/BUILD_ID"
 if [ -f "$BUILD/CMakeCache.txt" ] && ! grep -qx "CMAKE_HOME_DIRECTORY:INTERNAL=$ROOT/engine" "$BUILD/CMakeCache.txt"; then
     rm -rf "$BUILD"
 fi
+# ... and so is one configured with another C compiler (#1717 review): CMake
+# keeps the compiler it first found, whatever cc is now, while BUILD_ID
+# records the current one. A build in the CI container (ci/run.sh) and one
+# on the host share build/: each replaces the other's.
+COMPILER="$(command -v "${CC:-cc}" 2>/dev/null || true) $("${CC:-cc}" --version 2>/dev/null | head -1)"
+if [ -f "$BUILD/CMakeCache.txt" ] && [ "$(cat "$BUILD/compiler.txt" 2>/dev/null)" != "$COMPILER" ]; then
+    rm -rf "$BUILD"
+fi
 # #855: the compiler decides the game. The engine draws random numbers in
 # function arguments, whose order C leaves to the compiler: the references
 # and the zoo's games are right to left's (GCC on x86-64); a left-to-right
@@ -38,6 +46,7 @@ cmake -S "$ROOT/engine" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_CO
     -DSUPPORT_BORG_RECORDING=OFF -DBORG_FEATURES="$TEST_FEATURES" -DSUPPORT_X11="${BORG_X11:-OFF}" \
     -DSUPPORT_GCU="${BORG_GCU:-OFF}" >"$BUILD.cmake.log" 2>&1 || {
     cat "$BUILD.cmake.log"; exit 1; }
+printf '%s\n' "$COMPILER" > "$BUILD/compiler.txt"
 # #823/#824: whichever generator CMake chose (Make here, Ninja under MSYS2),
 # with as many jobs as the machine has (no nproc on macOS).
 JOBS=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
