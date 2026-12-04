@@ -32,7 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: ci
+          sparse-checkout: |
+            ci
+            .github/actions
       - uses: ./.github/actions/ci-container
         with:
           cache-to: 'true'
