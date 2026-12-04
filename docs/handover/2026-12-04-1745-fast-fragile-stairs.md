@@ -33,13 +33,16 @@ else: today's play
   tests that pin old games can play them (CI's `engine-reborn`:
   `test_stranded_no_upstair.py`, seeds 321 and 325, the Rogue diverged at game
   turn 17,517) and so that the zoo can run the arm inside one build.
-- Review of #1747 at `9674c04a` and `5655b032` (Codex): the threat check comes
-  before the stair map is built (P3); the walk is measured over the safe
-  area's own grids (`Map::leash_distances`, a breadth-first search from the
+- Review of #1747 at `9674c04a`, `5655b032` and `7e2cf8f7` (Codex): the threat
+  check comes before the stair map is built (P3); the walk is measured over the
+  safe area's own grids (`Map::leash_walk`: a breadth-first search from the
   staircases through area grids only; `walk_one_step` steps along it), so a
-  shorter route through a dark grid outside the leash is not taken and the next
-  think still finds the Borg inside (P2; a test with a dark shortcut and a lit
-  detour). The steps in the notes are that walk's.
+  shorter route through a grid outside the leash is not taken (P2; a test with a
+  dark shortcut and a lit detour); and stair scum's own safety test
+  (`retreat_ok`) is applied to that walk and to the staircase it reaches, not
+  to the shortcut's (P2; a test: a frontier 20 from the stairs passes the
+  10-step shortcut and cuts off the 14-step walk). The "outside the leash" note
+  keeps the shortcut's steps, for the zoo's match.
 - CALIBRATION.md section "Stairs before the attack with stair scum on (#1745)".
 
 ### Checked

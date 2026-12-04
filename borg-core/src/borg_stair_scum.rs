@@ -511,6 +511,10 @@ pub(crate) struct Map {
     /// For each grid, the steps from the frontier to the staircase its
     /// walk leads to (`FAR`: none can come that way).
     stair_front: Vec<u16>,
+    /// The staircases the Borg would take, and for each the steps from the
+    /// frontier to it (#1745: the run's own walk is tested against these).
+    stairs: Vec<(i32, i32)>,
+    front_of: Vec<u16>,
     /// Chebyshev distance to the nearest unseen entry of a lit floor.
     entry: Vec<u16>,
     /// The safe area.
@@ -575,6 +579,8 @@ impl Map {
         let mut map = Map {
             dist,
             stair_front,
+            stairs: stairs.clone(),
+            front_of,
             entry,
             area: Vec::new(),
             routed: false,
@@ -692,20 +698,27 @@ impl Map {
         }))
     }
 
-    /// #1745 (review of #1747, P2): the steps to the nearest staircase over the
-    /// safe area's own grids, a route that never leaves the leash (the walk
-    /// map's `dist` crosses any walkable grid, an outside one too, and its
-    /// shortcut would leave the area).
-    pub(crate) fn leash_distances(&self, st: &BorgState) -> Vec<u16> {
-        distances(&stair_grids(st, self.up, self.down), |y, x| self.in_area(y, x))
-    }
-
-    /// The Borg's steps in `leash` (`None`: no route inside the area).
-    pub(crate) fn leash_steps(&self, leash: &[u16], st: &BorgState) -> Option<i32> {
-        match self.at(leash, st.borg.c.y, st.borg.c.x) {
-            FAR => None,
-            d => Some(i32::from(d)),
+    /// #1745 (review of #1747, P2): the run's walk, measured over the safe
+    /// area's own grids (the walk map's `dist` crosses any walkable grid, an
+    /// outside one too, and its shortcut would leave the area), with the safety
+    /// test applied to that walk and to the staircase it reaches, not to the
+    /// shortcut's: the distance field and the Borg's steps in it, or the reason
+    /// there is no run.
+    pub(crate) fn leash_walk(&self, st: &BorgState) -> Result<(Vec<u16>, i32), &'static str> {
+        let (dist, from) = distances_from(&self.stairs, |y, x| self.in_area(y, x));
+        let (y, x) = (st.borg.c.y, st.borg.c.x);
+        let steps = match self.at(&dist, y, x) {
+            FAR => return Err("no walk to the stairs inside stair scum's leash"),
+            d => i32::from(d),
+        };
+        let front = match self.at(&from, y, x) {
+            FAR => FAR,
+            k => self.front_of.get(usize::from(k)).copied().unwrap_or(FAR),
+        };
+        if !retreat_ok(steps, self.slack, self.sight(st, y, x), self.ratio, self.hp, self.per_attack, i32::from(front)) {
+            return Err("the walk inside stair scum's leash fails its own safety test");
         }
+        Ok((dist, steps))
     }
 
     /// A breadth-first exploration target (`borg_flow_dark_breadth_first`):
@@ -1224,6 +1237,8 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     let mut map = Map {
         dist: vec![FAR; size],
         stair_front: vec![FAR; size],
+        stairs: Vec::new(),
+        front_of: Vec::new(),
         entry: vec![FAR; size],
         area: vec![false; size],
         routed: true,
@@ -1577,6 +1592,16 @@ mod tests {
         assert!(inside_path.iter().all(|&(y, x)| area(y, x)), "the area's own walk never leaves it");
         assert_eq!(inside_path.len(), 15, "14 steps and the start");
         assert_eq!(*inside_path.last().unwrap(), stair);
+    }
+
+    /// Review of #1747, P2: the safety test is applied to the walk the run
+    /// takes. A frontier 20 steps from the staircase at 2 monster actions per
+    /// player action passes the cut-off test for the 10-step shortcut and fails
+    /// it for the 14-step walk inside the leash, HP ample.
+    #[test]
+    fn the_run_tests_the_walk_it_takes() {
+        assert!(retreat_ok(10, 0, 5, 2, 1000, 4, 20), "the shortcut passes");
+        assert!(!retreat_ok(14, 0, 5, 2, 1000, 4, 20), "the walk through the area is cut off");
     }
 
     /// Re-review of #1090 at `9276b75a`, P1: a monster in the three-step

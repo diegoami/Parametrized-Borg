@@ -8548,7 +8548,7 @@ engine's light, every step checked, the unplaced door sound).
 | `stair_scum_max_hp` | 25 | HP | 1–1000 | `borg_stair_scum.rs:166` |
 | `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:166` |
 | `stair_scum_speed_ratio` | 2 | actions per player action | 1–10 | `borg_stair_scum.rs:583` |
-| `stair_scum_contact_damage` | 4 | HP per attack | 1–1000 | `borg_stair_scum.rs:563` |
+| `stair_scum_contact_damage` | 4 | HP per attack | 1–1000 | `borg_stair_scum.rs:591` |
 | `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:570` |
 | `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:571` |
 | `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:573` |
@@ -9427,7 +9427,8 @@ no monster's grid) and the Borg standing inside the safe area (`borg_in_leash`:
 the walk back survives a monster first seen here): a cut or poison that kills
 before the next action is cured first (#926), then the stair command underfoot,
 else one step of the walk, measured over the safe area's own grids (so a shorter
-route through a grid outside the leash is not taken). No route, or outside the
+route through a grid outside the leash is not taken) and tested by stair scum's
+own safety test for that walk's length and the staircase it reaches. No route, or outside the
 safe area: today's play. The
 map is stair scum's, without its switch, its max-HP threshold and its detection
 rule, so the leash is the leeway stair scum measures (it grows with HP, class
