@@ -1901,7 +1901,7 @@ possible."
   a known one whatever its price (the value tiers would crush a 15-gold item
   from depth 5 (the tier `depth < 10 && value > 15` fails at exactly 15) once dropping it raises `borg_power`; the pickup already walks
   to it, at the engine's price). Whether other cheap utility items suffer the
-  same is borg-reborn-rs#846. A known Scroll of Detect Invisible is **never sold or dropped** by the town
+  same is Parametrized-Borg#846. A known Scroll of Detect Invisible is **never sold or dropped** by the town
   plan (`borg_town_utility.rs`, `keeps_detect_invisible`: it is kept, or stored
   at the Home while overweight), whatever the curve says; the one hard cap is
   the planner's own, `borg_town_max_non_missile_copies` (35) for every

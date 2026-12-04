@@ -237,16 +237,16 @@ jobs:
       - run: |
           mkdir /tmp/clean && cd /tmp/clean
           tar -xzf /tmp/release/*.tar.gz
-          cd borg-reborn-rs-*
+          cd Parametrized-Borg-*
           sha256sum -c --quiet SHA256SUMS
-          ls LICENSES/angband-copying.rst LICENSES/borg-reborn-rs-GPL-2.0.txt LICENSES/rust-crates.txt PLAYING.txt
+          ls LICENSES/angband-copying.rst LICENSES/Parametrized-Borg-GPL-2.0.txt LICENSES/rust-crates.txt PLAYING.txt
           # CI's runner (not shipped), on the unpacked package.
           BORG_PACKAGE_DIR="$PWD" "$GITHUB_WORKSPACE/src/scripts/release/play-headless.sh" /tmp/game 101 0 0 20000
           ref="$GITHUB_WORKSPACE/src/harness/reference/smoke-borg-rs/smoke-warrior-1"
           for f in keys messages state; do xz -dc "$ref/$f.log.xz" | cmp - "/tmp/game/$f.log"; done
           echo "the package plays smoke-warrior-1's keys, messages and states"
       - run: |
-          cd /tmp/clean/borg-reborn-rs-*
+          cd /tmp/clean/Parametrized-Borg-*
           set +e
           # Started directly, as PLAYING.txt says (no launcher is shipped).
           LANG=C.UTF-8 LC_ALL=C.UTF-8 timeout 15 xvfb-run -a ./angband -uReleaseCheck
@@ -329,7 +329,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/clean" && cd "$RUNNER_TEMP/clean"
           tar -xzf "$RUNNER_TEMP"/package/*.tar.gz
-          cd borg-reborn-rs-*
+          cd Parametrized-Borg-*
           shasum -a 256 -c --quiet SHA256SUMS
           ls LICENSES/angband-copying.rst LICENSES/openssl.txt PLAYING.txt
           BORG_PACKAGE_DIR="$PWD" /bin/bash "$GITHUB_WORKSPACE/scripts/release/play-headless.sh" "$RUNNER_TEMP/g1" 101 0 0 20000 >/dev/null
@@ -347,7 +347,7 @@ jobs:
           PATH: /usr/bin:/bin:/usr/sbin:/sbin
           TERM: xterm-256color
         run: |
-          cd "$RUNNER_TEMP"/clean/borg-reborn-rs-*
+          cd "$RUNNER_TEMP"/clean/Parametrized-Borg-*
           set +e
           perl -e 'alarm 15; exec @ARGV' script -q /dev/null /bin/bash -c 'stty cols 100 rows 30; LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ./angband -mgcu -uMacCheck' </dev/null >/dev/null
           rc=$?
@@ -558,6 +558,6 @@ jobs:
           SHA: ${{ needs.setup.outputs.sha }}
         run: |
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --draft --target "$SHA" \
-            --title "borg-reborn-rs $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            --title "Parametrized-Borg $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
             $([[ "$VERSION" == *-* ]] && echo --prerelease) \
             "$RUNNER_TEMP"/upload/*

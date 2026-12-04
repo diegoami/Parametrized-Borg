@@ -9,7 +9,7 @@ the deferral. A failed step, a level change or a marked increase in
 danger restores normal stair routing.
 
 The original recording, build and exact turn ranges are identified in
-[#862](https://github.com/diegoami/borg-reborn-rs/issues/862).
+[#862](https://github.com/diegoami/Parametrized-Borg/issues/862).
 
 The native Warrior smoke run reproduces the same transition at game
 turn 7,456 in the old reference. With the fix it uses Recall instead

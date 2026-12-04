@@ -39,13 +39,13 @@ players only if Q5 is built (see *Workflows*).
 ## The decision
 
 **Same repository, separate crate.** `borg-mcp` is a binary crate in this
-Cargo workspace. It depends on `borg-reborn-rs` (as an `rlib`); the core
+Cargo workspace. It depends on `Parametrized-Borg` (as an `rlib`); the core
 never depends on it.
 
 ```
  ┌───────────────────────────── workspace ─────────────────────────────┐
  │                                                                     │
- │  borg-reborn-rs (rlib + staticlib)       borg-mcp (bin)             │
+ │  Parametrized-Borg (rlib + staticlib)       borg-mcp (bin)             │
  │  ┌───────────────────────────────┐       ┌────────────────────────┐ │
  │  │ L0..L6, trace, params         │       │ MCP transport (stdio)  │ │
  │  │                               │       │ tool registry, schemas │ │

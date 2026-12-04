@@ -94,7 +94,7 @@ layer at a time instead of inside a translated C function.
 **Method.**
 
 - A new crate `borg-next/`, on the branch
-  [`feature/track-r`](https://github.com/diegoami/borg-reborn-rs/tree/feature/track-r)
+  [`feature/track-r`](https://github.com/diegoami/Parametrized-Borg/tree/feature/track-r)
   (not on `main`: the whole unfinished redesign stays there until the
   owner approves its promotion; owner, 2026-11-15).
 - Each ported subsystem runs **beside** borg-rs's original every think

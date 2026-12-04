@@ -5,7 +5,7 @@
   "scope": "The two full 45-start suites only. No command was executed to play a new game for this reconstruction.",
   "capture_qualification": "Original shell argv, ambient environment, working directories and JOBS were not captured in the retained JSON. These exact portable argv/environment recipes are reconstructed from pinned harness source and retained per-run config/build metadata, not contemporaneous command receipts.",
   "evidence": {
-    "repository": "diegoami/borg-reborn-rs",
+    "repository": "diegoami/Parametrized-Borg",
     "revision": "cf687bb24de8e0715854ca1b7a0f827b7e71be82",
     "path": "docs/P341-FRESH-DONOR-VALIDATION.json",
     "sha256": "4d6596a049b7abddb6d34e48916db03090ff5ef91ffe83a68b56b66c49368911",
@@ -28,7 +28,7 @@
   },
   "checkout_roles": {
     "receiving": {
-      "repository": "diegoami/borg-reborn-rs",
+      "repository": "diegoami/Parametrized-Borg",
       "revision": "2f74e1c5d57ce2b41ded1b5b694174b91b51f265",
       "placeholder": "${RECEIVING}"
     },

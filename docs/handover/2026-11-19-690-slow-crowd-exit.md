@@ -97,5 +97,5 @@ remaining interaction with the one-turn hunt pause.
 
 [Zoo #448]: https://github.com/diegoami/borg-zoo/issues/448#issuecomment-7023014570
 [Zoo #460]: https://github.com/diegoami/borg-zoo/issues/460#issuecomment-7026466575
-[#756]: https://github.com/diegoami/borg-reborn-rs/issues/756
-[re-review]: https://github.com/diegoami/borg-reborn-rs/pull/702#issuecomment-7051923464
+[#756]: https://github.com/diegoami/Parametrized-Borg/issues/756
+[re-review]: https://github.com/diegoami/Parametrized-Borg/pull/702#issuecomment-7051923464
