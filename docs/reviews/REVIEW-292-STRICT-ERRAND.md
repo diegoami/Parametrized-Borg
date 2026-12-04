@@ -32,7 +32,7 @@ rows on a separate worktree at the base commit.
 | Check | Result |
 | --- | --- |
 | `main`, invalid `BORG_ERRAND=dvie 2` | **reproduced**: stderr `borg: unknown errand command 'dvie 2'`, and the run **continued unconstrained** — 401 turns, 156 keys, `dead: False`. The measurement recorded a run that never did the requested errand |
-| branch, invalid `BORG_ERRAND=dvie 2` | **fixed**: exit status 2, stderr `Parametrized-Borg: BORG_ERRAND: invalid errand selector "dvie 2": unknown command "dvie 2"`, no unconstrained run |
+| branch, invalid `BORG_ERRAND=dvie 2` | **fixed**: exit status 2, stderr `borg-reborn-rs: BORG_ERRAND: invalid errand selector "dvie 2": unknown command "dvie 2"`, no unconstrained run |
 
 ### The new behavior, exercised end to end
 
@@ -265,7 +265,7 @@ The fix, on the branch head:
 BORG_CORE=borg-rs BORG_ERRAND='dvie 2' harness/run.sh /tmp/out2 1011 2 1 400 menu
 # run failed (rc=2)
 grep 'Parametrized-Borg:' /tmp/out2/stderr.log
-# Parametrized-Borg: BORG_ERRAND: invalid errand selector "dvie 2": unknown command "dvie 2"
+# borg-reborn-rs: BORG_ERRAND: invalid errand selector "dvie 2": unknown command "dvie 2"
 ```
 
 F2, on the branch head:
