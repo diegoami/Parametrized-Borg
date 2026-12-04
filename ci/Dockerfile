@@ -53,8 +53,17 @@ RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends \
       "ca-certificates=${BOOTSTRAP_CA_CERTIFICATES}" "openssl=${BOOTSTRAP_OPENSSL}" \
  && rm -rf /var/lib/apt/lists/*
-RUN apt-get update -qq --snapshot "${APT_SNAPSHOT}" \
- && apt-get install -y -qq --no-install-recommends --snapshot "${APT_SNAPSHOT}" \
+# snapshot.ubuntu.com answers 502/503 now and then, and a bare `apt-get
+# update` only warns about it: the install below then fails with "Unable to
+# locate package". So the update fails on any fetch error (Error-Mode=any),
+# is tried up to six times with a pause, and every apt call retries its
+# downloads; the pins and what is installed do not change (#1745 CI runs).
+RUN for i in 1 2 3 4 5 6; do \
+      apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any update -qq --snapshot "${APT_SNAPSHOT}" && break; \
+      [ "$i" -lt 6 ] || exit 1; \
+      echo "snapshot fetch failed (try $i of 6), retrying" >&2; sleep $((i * 15)); \
+    done \
+ && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends --snapshot "${APT_SNAPSHOT}" \
       ca-certificates openssl \
       "gcc-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "g++-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "cpp-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" libc6-dev binutils make cmake pkg-config \
       libx11-dev libssl-dev libncurses-dev \
