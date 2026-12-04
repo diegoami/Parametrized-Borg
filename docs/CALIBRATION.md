@@ -5885,7 +5885,7 @@ avoidance Y)`; the attack follows next turn. The potion is `TIMED_INC:FAST`,
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7381` |
+| `attack_speed_fight_danger_tenths` | 0 (off) | tenths | 0–1000 | `borg_fight_attack.rs:7385` |
 
 ## C Borg dive gates (#768)
 
@@ -6641,16 +6641,16 @@ them.
 |---|---:|---|---|---|
 | `fast_fragile_policy` | 0 | flag | 0–1 | `borg_fast_fragile.rs:47` |
 | `fast_fragile_by_stats` | 0 | flag | 0–1 | `borg_fast_fragile.rs:340` |
-| `fast_fragile_no_heal` | 0 | flag | 0–2 | `borg_fast_fragile.rs:540` |
-| `fast_fragile_escape_percent` | 100 | percent of HP | 0–1000 | `borg_fast_fragile.rs:542` |
-| `fast_fragile_phase_landing` | 0 | flag | 0–1 | `borg_fast_fragile.rs:573` |
+| `fast_fragile_no_heal` | 0 | flag | 0–2 | `borg_fast_fragile.rs:548` |
+| `fast_fragile_escape_percent` | 100 | percent of HP | 0–1000 | `borg_fast_fragile.rs:550` |
+| `fast_fragile_phase_landing` | 0 | flag | 0–1 | `borg_fast_fragile.rs:732` |
 | `fast_fragile_speed_margin` | 5 | speed points | 1–40 | `borg_fast_fragile.rs:353` |
 | `fast_fragile_kill_turns` | 2 | turns | 1–10 | `borg_fast_fragile.rs:348` |
 | `fast_fragile_damage_percent` | 25 | percent of HP | 1–1000 | `borg_fast_fragile.rs:349` |
 | `fast_fragile_group_max` | 2 | monsters | 0–100 | `borg_fast_fragile.rs:349` |
-| `fast_fragile_heal_floor` | 0 | percent of max HP | 0–100 | `borg_fast_fragile.rs:488` |
-| `fast_fragile_escape_quantile` | 0 | percent | 0–100 | `borg_fast_fragile.rs:464` |
-| `fast_fragile_count_dot` | 0 | flag | 0–1 | `borg_fast_fragile.rs:430` |
+| `fast_fragile_heal_floor` | 0 | percent of max HP | 0–100 | `borg_fast_fragile.rs:496` |
+| `fast_fragile_escape_quantile` | 0 | percent | 0–100 | `borg_fast_fragile.rs:470` |
+| `fast_fragile_count_dot` | 0 | flag | 0–1 | `borg_fast_fragile.rs:432` |
 
 #926 added the last three, each 0 (today's play), none shipped:
 
@@ -8552,7 +8552,7 @@ engine's light, every step checked, the unplaced door sound).
 | `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:570` |
 | `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:571` |
 | `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:573` |
-| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:960` |
+| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:992` |
 
 **When.** In the dungeon, max HP below `stair_scum_max_hp` (the class's value)
 plus `stair_scum_max_hp_race_delta` (the race's: the race suffix `__<race>`
@@ -9401,7 +9401,42 @@ isolated contact arm (RULES 14).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:679` |
+| `fast_fragile_contact_max` | 0 | monsters | 0–100 | `borg_fast_fragile.rs:824` |
+
+## Stairs before the attack at low HP (#1745)
+
+At CL1 a Ranger has 13 to 15 HP; a wild cat (`monster.txt`: speed 120, two
+claws 1d3) can do about 12 in one player turn. #842's policy attacks a
+fast-fragile monster on sight and its only alternatives are Phase Door or a
+staircase *underfoot*; a staircase two steps away was no alternative, though
+stair scum had walked the Borg out assuming it would walk back (Gnome Ranger
+1756050355, turn 1,728; Half-Orc Ranger 413321922, turn 7,695; borg-zoo#756).
+
+With the current HP below `fast_fragile_stairs_hp` (absolute HP), with a marked
+monster awake in view, `borg_fast_fragile::stairs_instead` runs before the
+attack. It measures the walk to the nearest staircase the Borg would take on
+stair scum's map (`borg_stair_scum::route_to_stairs`) and prices it with
+stair scum's arithmetic: each marked monster lands
+`attacks_on_retreat(steps, distance, ratio)` actions (ratio: its energy over
+the Borg's, rounded to the nearest), but each action's damage is a distribution
+(`blow_pmf`: hit chance and dice) rather than a flat
+`stair_scum_contact_damage`. The fight is priced the same way
+(`attacks_in_fight`: the actions each monster lands until the Borg's best
+attack has killed it, target first). The walk is taken when the chance of
+surviving it is at least `fast_fragile_stairs_safe_percent` and no lower than
+the fight's: out of contact both chances are usually near 1 and the walk wins;
+in contact the walk gives free attacks and the fight can be the safer way out,
+and then play is today's. Not counted: unseen monsters (the half-orc's two
+unseen cats), the monster's path (its distance is the king's move, a lower
+bound on its walk), a miss of the Borg's own attack (the expected damage
+decides how many turns the kill takes). Each decision writes a note with both
+chances. Both parameters are hypotheses; none is measured (RULES 14), and
+`fast_fragile_stairs_hp` ships 0. Needs `fast_fragile_policy = 1`.
+
+| parameter | default | unit | range | source |
+|---|---:|---|---|---|
+| `fast_fragile_stairs_hp` | 0 | HP | 0–1000 | `borg_fast_fragile.rs:676` |
+| `fast_fragile_stairs_safe_percent` | 90 | percent | 1–100 | `borg_fast_fragile.rs:676` |
 
 ## The speed flag and the end of haste (#941)
 

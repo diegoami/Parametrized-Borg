@@ -236,7 +236,7 @@ fn engine_sight(light: i32, class: i32, level: i32) -> i32 {
 /// it). Each action closes one grid, or attacks when adjacent; each step
 /// opens one grid (the monster follows); after the stair command nothing
 /// acts (`cmd-cave.c:56-95`, the level is generated).
-fn attacks_on_retreat(steps: i32, seen_at: i32, ratio: i32) -> i32 {
+pub(crate) fn attacks_on_retreat(steps: i32, seen_at: i32, ratio: i32) -> i32 {
     let mut gap = seen_at.max(1);
     let mut hits = 0;
     let mut act = |gap: &mut i32| {
@@ -690,6 +690,36 @@ impl Map {
     fn radius_here(&self, st: &BorgState) -> i32 {
         radius(self.sight(st, st.borg.c.y, st.borg.c.x), self.ratio, self.hp, self.per_attack) + self.slack
     }
+}
+
+/// borg-reborn-rs (#1745): the walk from the Borg's grid to the nearest
+/// staircase it would take, measured on the same map as the safe area (same
+/// terrain, same staircase kinds), whether or not the mode is on. `Some((map,
+/// steps))` with `steps` 0 on a usable staircase; `None` with no known route.
+pub(crate) fn route_to_stairs(st: &mut BorgState) -> Option<(Map, i32)> {
+    let (up, down) = usable_kinds(st);
+    let map = Map::measure(st, up, down);
+    if !map.routed {
+        return None;
+    }
+    let steps = i32::from(map.at(&map.dist, st.borg.c.y, st.borg.c.x));
+    Some((map, steps))
+}
+
+/// borg-reborn-rs (#1745): one step of that walk, straight to the next grid
+/// (`Map::step_home`, `borg_play_step`) rather than through a flow: the
+/// walk is decided afresh every think, and the flow's commit refused it with
+/// a cat at the Borg's heels (Half-Orc Ranger 413321922, turn 7,678).
+pub(crate) fn walk_one_step(st: &mut BorgState, map: &Map) -> bool {
+    let Some((y, x)) = map.step_home(st) else {
+        borg_note(st, "# Fast-fragile: no step home (#1745)");
+        return false;
+    };
+    if crate::borg_flow::borg_play_step(st, y, x) {
+        return true;
+    }
+    borg_note(st, "# Fast-fragile: the step to the stairs was refused (#1745)");
+    false
 }
 
 /// The Borg is already committed to returning to the stairs on this level.

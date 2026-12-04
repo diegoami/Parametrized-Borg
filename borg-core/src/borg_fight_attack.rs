@@ -7296,7 +7296,11 @@ pub(crate) fn attack_on_sight(st: &mut BorgState) -> bool {
                 }
                 let note = crate::borg_fast_fragile::describe(st, i, source, &facts);
                 borg_note(st, &note);
+                // #1745: at low HP a known staircase comes before the attack.
+                if crate::borg_fast_fragile::stairs_instead(st, i, &facts, false) { return true; }
                 if crate::borg_fast_fragile::escape_instead(st, i, &facts) { return true; }
+                // The walk that beats the fight when Phase Door did not act.
+                if crate::borg_fast_fragile::stairs_instead(st, i, &facts, true) { return true; }
                 // The exceptions to the heal ban: cornered (#842) or at the
                 // heal floor (#926), a cure comes first; the note names which.
                 if let Some(why) = crate::borg_fast_fragile::yield_to_cure(st, i, &facts) {

@@ -1,0 +1,66 @@
+## 2026-12-04: fast-fragile, the stairs before the attack at low HP (#1745)
+
+Branch `task/1745-fast-fragile-stairs` from `track-p` at `608b670a` (pushed as
+`claude/gallant-hamilton-a5ntd8`). The check is behind
+`fast_fragile_stairs_hp`, compiled and shipped **0** (today's play); nothing
+about it is measured (RULES 14).
+
+### What was built
+
+- `borg_fast_fragile::stairs_instead`, called in `attack_on_sight` between the
+  crowd test and `escape_instead`. With the current HP below `fast_fragile_stairs_hp`
+  (an absolute HP, the owner's wording: "when they have hp < parameter, check if they can run rather than fight"), with a marked monster awake in view, it measures the walk
+  to the nearest staircase the Borg would take and either presses the stair
+  key (underfoot) or takes one step of the walk.
+- The walk is stair scum's own map and arithmetic:
+  `borg_stair_scum::route_to_stairs` (`Map::measure`, usable kinds, no
+  monster's grid, no trap, no closed door; works with `stair_scum = 0`) and
+  `attacks_on_retreat` (now `pub(crate)`). The flat
+  `stair_scum_contact_damage` is replaced by the fast-fragile damage
+  distribution: `monster_action` (split out of `monster_pmf`, same numbers),
+  `blow_pmf`, `repeat`, summed over every awake marked monster.
+- The fight is priced the same way (`attacks_in_fight`: the actions each
+  monster lands until the Borg's best attack has killed it, target first, from
+  `need_hp / per_turn`).
+- Decision (`walk_wanted`): take the walk when its survival chance is at least
+  `fast_fragile_stairs_safe_percent` (90) **and** no lower than the fight's.
+  Out of contact both are near 1 and the walk wins (the issue's clear case);
+  in contact the walk's free attacks lose to a quick kill, or fail the margin,
+  and play is today's. Every decision writes a note with both chances.
+- Parameters, `harness/pborg.yaml` (both off or inert at 0), CALIBRATION.md
+  section "Stairs before the attack at low HP (#1745)".
+
+### Checked
+
+- Unit tests (`tests_1745`): the gnome (cat 6 grids off, stairs 2 steps off:
+  walk), the half-orc case as the adjacent cat at HP 10/13 with stairs 2 steps
+  off (not a walk by the 90% margin, nor better than a quick kill), one step
+  off in contact (walk), two cats, `survival` at HP 0 and below, and that the
+  switch ships 0.
+- CI's commands: `cargo fmt --check -p borg-reborn-rs`, `cargo clippy
+  --workspace --all-targets -- -D warnings`, `cargo test --workspace --exclude
+  borg-core`, `cargo test --release -p borg-core`; `check-param-citations.py`.
+
+### Not checked
+
+- **The replays of 1756050355 and 413321922** (the issue's acceptance): see
+  the PR; the in-engine walk (`walk_one_step`, the stair key) is exercised only
+  by a game.
+- **A zoo arm** (RULES 20): Ranger-only, `borg_param_fast_fragile_stairs_hp`
+  at a few values (the issue's open point). The value to try is a hypothesis;
+  at first sight at full HP the cat cases need the threshold at 100.
+- Not counted: unseen monsters (the half-orc's two unseen cats: the check
+  starts only after they are seen), the monster's real path (its king's-move
+  distance is a lower bound), the Borg's own misses (expected damage sets the
+  kill turns).
+
+### For the owner
+
+- The threshold is an absolute HP (owner's wording), not a percent of max HP:
+  the check runs with HP below it. The gnome saw the cat at HP 13 and the
+  half-orc was hit at 15, so a value of 14 to 16 reaches both at first sight.
+- Beyond the issue, the check compares the walk with the fight and has a
+  last-resort tier (after Phase Door, the walk is taken when it beats the
+  fight, margin aside); say if "run when it can" should not weigh the fight.
+- Interaction with #926's heal floor and the #1194 cure fix: the stairs come
+  before the attack, `escape_instead` and the cure after; no change to them.
