@@ -2542,12 +2542,16 @@ borg_param_fast_fragile_group_max: 2
 # declares friends, but independent spawns (a crow and a wild cat too) can
 # still be adjacent. The zoo has not measured it (borg-zoo#652).
 borg_param_fast_fragile_contact_max: 0
-# #1745 (owner, 2026-12-04: "if stair scum is on, we run to the stairs"): while
-# stair scum applies and a fast-fragile monster is awake in view, run for the
-# nearest known staircase instead of the attack on sight; no Phase Door; no known
-# route: today's play. 0 = today's play (Gnome Ranger 1756050355 and Half-Orc
-# Ranger 413321922 die). A hypothesis, nothing measured (borg-zoo#973).
+# #1745 (owner, 2026-12-04): a fast-fragile monster (crow, wild cat) awake in
+# view and a staircase within fast_fragile_stairs_leash steps: run for it
+# instead of the attack on sight; no Phase Door; no max-HP condition. 0 =
+# today's play (Gnome Ranger 1756050355 and Half-Orc Ranger 413321922 die).
+# A hypothesis, nothing measured (borg-zoo#973).
 borg_param_fast_fragile_stairs: 1
+# #1745 (owner): the run depends on the stair scum leash, not on HP: it starts
+# only when the staircase is at most this many steps off. 5 = the leash of a
+# level 1 Ranger (slack 3 + radius 2). 0 = never. Hypothesis (borg-zoo#973).
+borg_param_fast_fragile_stairs_leash: 5
 # #926: the heal floor (percent of max HP), the quantile of "the next turn
 # kills" (0 = the mean, 100 = the maximum) and the Borg's own cut/poison in
 # it. 0 = the play before #1072. Shipped together (#1072, owner 2026-11-23:
