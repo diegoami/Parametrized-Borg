@@ -264,7 +264,7 @@ The fix, on the branch head:
 ```sh
 BORG_CORE=borg-rs BORG_ERRAND='dvie 2' harness/run.sh /tmp/out2 1011 2 1 400 menu
 # run failed (rc=2)
-grep 'Parametrized-Borg:' /tmp/out2/stderr.log
+grep 'borg-reborn-rs:' /tmp/out2/stderr.log
 # borg-reborn-rs: BORG_ERRAND: invalid errand selector "dvie 2": unknown command "dvie 2"
 ```
 

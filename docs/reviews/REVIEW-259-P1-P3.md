@@ -36,7 +36,7 @@ reproduced independently.
 | **Full suite parity** | **45/45 runs identical** against `harness/reference/full-rust` (keys, messages, states), built at source hash `1f5eb966caeb02bd` |
 | Core trace, trace on | 351 rows, `think` contiguous 1..351, schema `borg-reborn-rs/core-trace@1`, **0 `unclassified`**, 0 `borg_think_no_action` |
 | Core trace, trace off | `keys.log`, `messages.log`, `state.log` **byte-identical** to the trace-on run; no `trace-core.jsonl` written |
-| Invalid parameter | exit non-zero, stderr `Parametrized-Borg: core parameters: caution_clw_min_loss: 101 outside 0..=100 percent` |
+| Invalid parameter | exit non-zero, stderr `borg-reborn-rs: core parameters: caution_clw_min_loss: 101 outside 0..=100 percent` |
 | Zoo profile contract | 3/3 cells pass with `BORG_ZOO_CONTRACT_REQUIRED=1` (real pinned adapter, real `run_cell`) |
 | Parameter counts | **1,734** exactly: caution 200, danger 257, escape 109, recover 37, attack 167, defend 218, item_use 19, power 727. No duplicate names. |
 | Bounds | every default lies inside its own declared range; **all 112 `divisor` parameters have `min ≥ 1`**; no parameter used as an array index, storage index or narrow field |
