@@ -16,13 +16,14 @@ runs:
         echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
         echo "CCACHE_MAXSIZE=200M" >> "$GITHUB_ENV"
         echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
-        compiler=$(cc --version | sha256sum | cut -d' ' -f1)
-        echo "compiler=$compiler" >> "$GITHUB_OUTPUT"
-        echo "image=${ImageOS:-unknown}" >> "$GITHUB_OUTPUT"
+        # The engine is built in the CI container (ci/Dockerfile), whose
+        # pins decide the compiler and headers: key on the image, not on
+        # the runner's own cc.
+        echo "image=ci-$(bash ci/image-tag.sh)" >> "$GITHUB_OUTPUT"
     - id: keys
       shell: bash
       env:
-        PREFIX: ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.config.outputs.image }}-${{ steps.config.outputs.compiler }}-${{ inputs.variant }}-
+        PREFIX: ccache-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.config.outputs.image }}-${{ inputs.variant }}-
         SOURCES: ${{ hashFiles('engine/UPSTREAM', 'engine/CMakeLists.txt', 'engine/sources.cmake', 'engine/apply-patches.sh', 'engine/patches/**', 'engine/frontend/**', 'engine/recorder-hooks.patch', 'recorder-pin.json') }}
       run: |
         echo "primary=${PREFIX}${SOURCES}" >> "$GITHUB_OUTPUT"

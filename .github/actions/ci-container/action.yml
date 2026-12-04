@@ -1,0 +1,37 @@
+name: ci-container
+description: >-
+  Build the CI image from ci/Dockerfile (layers from the Actions cache, so
+  only the first build of a Dockerfile takes minutes) and start it as
+  container `ci`, with the runner's work directory mounted at its own path.
+  The job's run steps then execute in it through ci/gha-shell.sh
+  (ci/README.md). No registry and no write permission: a fork's pull
+  request builds the same image the same way.
+inputs:
+  cache-to:
+    description: Also write the layers to the Actions cache (the image job).
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: docker/setup-buildx-action@v3
+    - uses: docker/build-push-action@v6
+      with:
+        context: ci
+        tags: borg-ci:local
+        load: true
+        cache-from: type=gha,scope=ci-image
+        cache-to: ${{ inputs.cache-to == 'true' && 'type=gha,scope=ci-image,mode=max' || '' }}
+    - shell: bash
+      run: |
+        # The workspace and RUNNER_TEMP (the step scripts, GITHUB_ENV and
+        # GITHUB_OUTPUT) are under the work directory: the same paths inside.
+        work="$(dirname "$(dirname "$GITHUB_WORKSPACE")")"
+        # Cargo's downloads go to the runner's ~/.cargo, where rust-cache
+        # restores and saves them; the image keeps its own toolchain.
+        mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git"
+        docker run -d --name ci --user "$(id -u):$(id -g)" -e HOME=/tmp \
+          -v "$work:$work" \
+          -v "$HOME/.cargo/registry:/usr/local/cargo/registry" \
+          -v "$HOME/.cargo/git:/usr/local/cargo/git" \
+          borg-ci:local sleep infinity >/dev/null
+        docker exec ci cat /etc/borg-ci-toolchain
