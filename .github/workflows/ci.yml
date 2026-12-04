@@ -13,16 +13,48 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
+# The jobs that build or test run their steps in the CI container
+# (ci/README.md): Ubuntu, GCC, Rust and bindgen at pinned versions, built
+# from ci/Dockerfile, the same image `ci/run.sh` runs locally. Each such job
+# builds it from the Actions cache and starts it
+# (.github/actions/ci-container); its run steps go through ci/gha-shell.sh,
+# which runs them in it with the runner's default `bash -e` (no pipefail).
+# Steps before the container is up name their own shell. Actions (`uses:`)
+# run on the runner, on the same files. No registry: a fork's pull request
+# runs the same.
 jobs:
-  rust:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  image:
+    # Builds the image once per run and writes its layers to the Actions
+    # cache, so that the jobs below find every layer there; only a changed
+    # ci/Dockerfile rebuilds (about 3 minutes).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/cemetery-tools
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          sparse-checkout: |
+            ci
+            .github/actions
+      - uses: ./.github/actions/ci-container
+        with:
+          cache-to: 'true'
+
+  rust:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-container
+      # One GCC and one Rust: the container's are the pinned ones, and
+      # ci/Dockerfile and rust-toolchain.toml agree (ci/README.md).
+      - run: ci/check-toolchain.sh --tools
+      - uses: ./.github/actions/cemetery-tools
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
           cache-bin: false
@@ -44,19 +76,8 @@ jobs:
       - run: python3 tools/import-deaths.py --check
       # The generated bindings match upstream's headers (TE.3): bindgen and
       # libclang, so the D3 audit's regeneration check runs too; the MinGW-w64
-      # headers for the Windows layouts (bindings_windows.rs, #823).
-      - uses: ./.github/actions/apt-install
-        with:
-          packages: libclang-dev mingw-w64-x86-64-dev
-      # #588: the bindgen binary is cached, keyed by its version and the runner
-      # image; cargo builds it (about 33 s) only on a cache miss.
-      - id: bindgen-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/bindgen
-          key: bindgen-cli-0.73.2-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}
-      - if: steps.bindgen-cache.outputs.cache-hit != 'true'
-        run: cargo install bindgen-cli --version 0.73.2 --locked
+      # headers for the Windows layouts (bindings_windows.rs, #823). All three
+      # are in the CI image (ci/Dockerfile).
       - run: bindgen --version
       - run: engine/bindings/generate.sh --check
       # Upstream's own commit, so that test_engine checks that engine/UPSTREAM's
@@ -87,20 +108,24 @@ jobs:
           esac
 
   engine-reborn:
-    needs: engine-scope
+    needs: [image, engine-scope]
     if: needs.engine-scope.outputs.engine == '1'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
     steps:
       - run: echo "BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/deaths" >> "$GITHUB_ENV"
+        shell: bash -e {0}
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-container
       - uses: ./.github/actions/cemetery-tools
       - uses: ./.github/actions/engine-evidence
         with:
           incident-fixtures: |
             scenarios/planmage-wild-cat-fixtures
             scenarios/planmage-town-phase-407718
-      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
           cache-bin: false
@@ -109,12 +134,10 @@ jobs:
             . -> build/rust/cargo
             . -> build/rust-test/cargo
             . -> target
-      - uses: ./.github/actions/apt-install
-        with:
-          packages: cmake libx11-dev libssl-dev ccache
       - uses: ./.github/actions/ccache
         with:
           variant: engine
+      - run: ci/check-toolchain.sh --tools
       - run: BORG_IMPL=rust harness/build.sh
       - run: harness/identity.sh binary-impl build/rust/game/angband | grep -qx rust
       # Native preference tests use their own death registry. The original
@@ -217,29 +240,31 @@ jobs:
       - run: python3 tools/rerun-death.py "$(ls -d "$RUNNER_TEMP"/deaths/D-* | head -1)" "$RUNNER_TEMP/rerun"
 
   engine-borg-rs:
-    needs: engine-scope
+    needs: [image, engine-scope]
     if: needs.engine-scope.outputs.engine == '1'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
     steps:
       - run: echo "BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/deaths" >> "$GITHUB_ENV"
+        shell: bash -e {0}
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-container
       - uses: ./.github/actions/cemetery-tools
       - uses: ./.github/actions/engine-evidence
-      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
           cache-bin: false
           cache-workspace-crates: true
           workspaces: |
             . -> build/rust/cargo
-      - uses: ./.github/actions/apt-install
-        with:
-          packages: cmake libx11-dev libssl-dev ccache
       - uses: ./.github/actions/ccache
         with:
           variant: engine
           save: 'false'
+      - run: ci/check-toolchain.sh --tools
       - run: BORG_IMPL=rust harness/build.sh
       - run: harness/identity.sh binary-impl build/rust/game/angband | grep -qx rust
       # P3: exercise the actual profile serializer and run_cell at our zoo pin.
@@ -406,16 +431,20 @@ jobs:
           PYSCOPE
 
   engine-full-shard:
-    needs: engine-scope
+    needs: [image, engine-scope]
     if: needs.engine-scope.outputs.full == '1'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-container
       - name: Prepare full-suite shard and matching reference
         env:
           SHARD: ${{ matrix.shard }}
@@ -449,7 +478,6 @@ jobs:
               (subset / name).symlink_to(reference / name, target_is_directory=True)
           PYSHARD
       - uses: ./.github/actions/cemetery-tools
-      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
           cache-bin: false
@@ -458,9 +486,6 @@ jobs:
           workspaces: |
             . -> build/rust-test/cargo
           save-if: ${{ matrix.shard == 1 }}
-      - uses: ./.github/actions/apt-install
-        with:
-          packages: cmake libx11-dev libssl-dev ccache
       - uses: ./.github/actions/ccache
         with:
           variant: engine-test
@@ -491,14 +516,18 @@ jobs:
           esac
 
   recorder:
-    needs: engine-scope
+    needs: [image, engine-scope]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: always()
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
     steps:
       - env:
           SCOPE_RESULT: ${{ needs.engine-scope.result }}
           RECORDER: ${{ needs.engine-scope.outputs.recorder }}
+        shell: bash -e {0}
         run: |
           test "$SCOPE_RESULT" = success
           case "$RECORDER" in
@@ -508,9 +537,9 @@ jobs:
       - if: needs.engine-scope.outputs.recorder == '1'
         uses: actions/checkout@v4
       - if: needs.engine-scope.outputs.recorder == '1'
-        uses: ./.github/actions/cemetery-tools
+        uses: ./.github/actions/ci-container
       - if: needs.engine-scope.outputs.recorder == '1'
-        uses: dtolnay/rust-toolchain@stable
+        uses: ./.github/actions/cemetery-tools
       - if: needs.engine-scope.outputs.recorder == '1'
         uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
@@ -518,10 +547,6 @@ jobs:
           cache-workspace-crates: true
           workspaces: |
             . -> build/recorder/cargo
-      - if: needs.engine-scope.outputs.recorder == '1'
-        uses: ./.github/actions/apt-install
-        with:
-          packages: libx11-dev libssl-dev ccache
       - if: needs.engine-scope.outputs.recorder == '1'
         uses: ./.github/actions/ccache
         with:

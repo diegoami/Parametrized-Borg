@@ -1,0 +1,7 @@
+# The one Rust every build of this repository uses: CI's container
+# (ci/Dockerfile, RUST_VERSION), the release and the zoo's runners, and
+# rustup on any local machine. ci/check-toolchain.sh checks they agree.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
