@@ -1,14 +1,20 @@
 <!-- Cemetery ownership: normal death dossiers now live in diegoami/borg-cemetery. -->
 
-# borg-reborn-rs
+# Parametrized-Borg
 
-An automatic player (a "Borg") for [Angband](https://github.com/angband/angband)
-4.2.6, in Rust. The game is upstream Angband at
-`574b618c3bfec595f3503a58f8e488b1c4ae3a46`, byte for byte, entered through
-upstream's own Borg command (**Ctrl-Z**). The Borg that plays is the
-**borg-rs core**: a line-by-line Rust translation of the original C Borg,
-vendored in `borg-core/`, with named settings, errands and a decision trace
-added here. [borg-zoo](https://diegoami.github.io/borg-zoo/) measures it.
+Parametrized-Borg is a Rust automatic player (a Borg) for
+[Angband](https://github.com/angband/angband) 4.2.6. The project prioritizes
+exposing as many gameplay decisions as possible as tunable parameters.
+We test combinations of thresholds, weights, and class-specific settings in
+repeatable runs to find configurations that help the Borg survive longer
+and play better over a full game. [borg-zoo](https://diegoami.github.io/borg-zoo/)
+runs the comparisons.
+
+The default player uses the **borg-rs core**, a Rust translation of the C
+Borg, vendored in `borg-core/` with our parameters, errands, and decision
+trace. The game uses upstream Angband at
+`574b618c3bfec595f3503a58f8e488b1c4ae3a46` and starts through the Borg command
+(**Ctrl-Z**).
 
 **Status (2026-11-21):** the borg-rs core plays every class from birth and
 is the default core (#479, #606). Its thresholds are being turned into named
@@ -51,11 +57,11 @@ sudo apt-get install -y git python3 cmake build-essential libssl-dev libx11-dev 
 ## 2. Get the code
 
 ```bash
-git clone https://github.com/diegoami/borg-reborn-rs.git
+git clone https://github.com/diegoami/Parametrized-Borg.git
 ```
 
 ```bash
-cd borg-reborn-rs && bash scripts/setup.sh
+cd Parametrized-Borg && bash scripts/setup.sh
 ```
 
 `scripts/setup.sh` checks the tools above and clones the related

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The release's source archive (#819).
 #   scripts/release/source-archive.sh VERSION OUTDIR
-# Writes OUTDIR/borg-reborn-rs-VERSION-src.tar.gz and prints its path: the
+# Writes OUTDIR/Parametrized-Borg-VERSION-src.tar.gz and prints its path: the
 # committed tree at HEAD (engine/angband at its upstream commit, our patches,
 # frontend and build, borg-core/, the harness, vendor/angband-recorder) plus
 # the Rust crates Cargo.lock names (cargo vendor, each with its own licence)
@@ -17,7 +17,7 @@ VERSION="$1"; OUT="$(realpath -m "$2")"
 [[ "$VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "source-archive.sh: bad version '$VERSION'" >&2; exit 2; }
 [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ] || {
     echo "source-archive.sh: the checkout has uncommitted changes; the archive is HEAD" >&2; exit 2; }
-NAME="borg-reborn-rs-$VERSION-src"
+NAME="Parametrized-Borg-$VERSION-src"
 STAGE="$OUT/$NAME"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 git -C "$ROOT" archive --format=tar HEAD | tar -C "$STAGE" -xf -
@@ -28,7 +28,7 @@ mv "$STAGE/cargo-vendor.config.toml" "$STAGE/.cargo/config.toml"
 # The vendored crates build the same Cargo.lock offline.
 (cd "$STAGE" && cargo metadata --offline --locked --format-version 1 >/dev/null)
 {
-    echo "borg-reborn-rs $VERSION source"
+    echo "Parametrized-Borg $VERSION source"
     echo "commit: $(git -C "$ROOT" rev-parse HEAD)"
     echo "engine: upstream Angband $(sed -n 's/^commit=//p' "$ROOT/engine/UPSTREAM") (engine/angband/, unchanged)"
     echo "borg-core: borg-rs $(head -1 "$ROOT/borg-core/PIN") (vendored, docs/ERRANDS.md)"

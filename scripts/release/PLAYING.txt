@@ -58,4 +58,4 @@ What is where
 
 The source of this exact release is the source archive next to this package
 on the release page, or the tagged commit of
-https://github.com/diegoami/borg-reborn-rs
+https://github.com/diegoami/Parametrized-Borg

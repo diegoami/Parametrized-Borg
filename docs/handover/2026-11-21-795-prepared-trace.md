@@ -6,7 +6,7 @@ to the checked think. The reporter counts one first adjacent descent refusal
 per cell, trip and proposed depth. Historical logs can be read explicitly
 in legacy mode.
 
-The first historical table is on [#795](https://github.com/diegoami/borg-reborn-rs/issues/795#issuecomment-7052816300).
+The first historical table is on [#795](https://github.com/diegoami/Parametrized-Borg/issues/795#issuecomment-7052816300).
 It uses the 18 shipped-control cells of Zoo run 44817311691. Four of six
 Paladin trips that reached DL2 recorded an explicit 50-max-HP refusal for
 DL3. No cell reached DL4. These are partial observations from two Paladin

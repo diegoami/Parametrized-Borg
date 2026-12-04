@@ -2,7 +2,7 @@
 ## The Borg in this package
 
 This Angband comes with **the Borg reborn**, a computer player written in
-Rust ([borg-reborn-rs](https://github.com/diegoami/borg-reborn-rs)). The
+Rust ([Parametrized-Borg](https://github.com/diegoami/Parametrized-Borg)). The
 game itself is upstream Angband, unchanged. Angband's own Borg, written in C,
 is not built in. The Rust Borg answers the same command instead: it plays the
 **borg-rs core**, a Rust translation of the original C Borg, with this
@@ -35,4 +35,4 @@ A game the Borg has played is marked as such, as with Angband's own Borg.
   part: `LICENSES/`.
 
 The source of this release, and how the Borg is measured, are at
-https://github.com/diegoami/borg-reborn-rs.
+https://github.com/diegoami/Parametrized-Borg.

@@ -14,7 +14,7 @@ README.md, docs/DESIGN.md and docs/FINDINGS.md. Add a catalogue PR for the
 experiment below; wait for the owner to start it. Do not edit another
 repository or launch an Actions population run on this prompt alone.
 
-Read **diegoami/borg-reborn-rs at
+Read **diegoami/Parametrized-Borg at
 `2ec1f2507ec81f375a7967b2876597865458aa76`** (strict core/errand fixes; validation in P269-VALIDATION.md), especially
 CALIBRATION.md, CORE-TRACE.md, ZOO-INTERFACE.md, P3.1-VALIDATION.md and the
 example profiles. Its build source hash is
@@ -136,7 +136,7 @@ arm. Keep results append-only, never overwrite cells. Keep both arms in
 one workflow run when possible; otherwise disclose workflow/compiler/date
 and harness differences explicitly.
 
-Every natural death needs its immutable dossier in borg-reborn-rs, with the
+Every natural death needs its immutable dossier in Parametrized-Borg, with the
 actual source/build/seed/profile/config identity, native key hash and the
 last 200 named thinks plus resolved parameters. Preserve the source build's
 BUILD_ID and native input files so the owning repository can import those

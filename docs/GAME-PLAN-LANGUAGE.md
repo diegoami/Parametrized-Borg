@@ -207,7 +207,7 @@ phase model and minimal errand set before expanding it. Later work still uses
 accepted R/P capabilities and review gates; track B remains unclarified.
 The separate adviser proposal (#309) is not implemented by this POC.
 
-Next evaluation: [#320](https://github.com/diegoami/borg-reborn-rs/issues/320)
+Next evaluation: [#320](https://github.com/diegoami/Parametrized-Borg/issues/320)
 tracks post-50 capability-driven depth, town/equipment policy and staged longer
 runs. Zoo checkpoint/resume storage is already tracked in
 [borg-zoo #114](https://github.com/diegoami/borg-zoo/issues/114), including exact

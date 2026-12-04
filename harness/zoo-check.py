@@ -8,7 +8,7 @@ here (docs/SPEC.md §6).
 
 Loads the zoo at its pin (vendor/borg-zoo, scripts/setup.sh), adds in memory
 one specimen per implementation: kind "borg-rs", repository
-diegoami/borg-reborn-rs, ref = this checkout's HEAD. It then calls the zoo's
+diegoami/Parametrized-Borg, ref = this checkout's HEAD. It then calls the zoo's
 own harness.build and harness.run_cell, exactly as a zoo workflow would. The
 zoo's files are not changed. It prints one line per cell (outcome, max depth,
 turn, play hash) and exits 1 if a cell is a harness failure or a config error.
@@ -113,7 +113,7 @@ def main(argv=None):
     cat = cat_mod.catalogue(tree)
     for impl in a.impl:
         cat['specimens']['specimens'][f'reborn-{impl}'] = {
-            'kind': 'borg-rs', 'impl': impl, 'repository': 'diegoami/borg-reborn-rs', 'ref': head,
+            'kind': 'borg-rs', 'impl': impl, 'repository': 'diegoami/Parametrized-Borg', 'ref': head,
             'carries': 0, 'label': f'borg-reborn-rs {impl} at {head[:12]} (local zoo check, not in the catalogue)'}
     suite = cat['suites'][a.suite]
     bad = 0

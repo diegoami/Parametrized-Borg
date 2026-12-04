@@ -846,7 +846,7 @@ mapped `TMD_BOLD` to `BUFF`, the cheapest buff on offer.
   it), and Potions of Boldness keep their fear-cure value (tested).
 - On the four starts: wine bought 21/20/16/14 -> 0, 14-21 lb less carried.
   The freed gold isn't spent on healing; the healing value is a diminishing
-  curve (HP x exposure), which is borg-reborn-rs#491.
+  curve (HP x exposure), which is Parametrized-Borg#491.
 ## 2026-11-17: review of #496 (post-merge), fixes
 
 The owner's review of #496 found no behaviour defect: the maths, "off is
@@ -2011,7 +2011,7 @@ One PR, owner's request (supersedes #441):
 ## 2026-11-15: #308 re-review accepted; integration conflicts tracked
 
 - Re-review at exact 0030b101 accepts the POC in isolation and confirms CI.
-  Report: https://github.com/diegoami/borg-reborn-rs/pull/308#issuecomment-6901041092.
+  Report: https://github.com/diegoami/Parametrized-Borg/pull/308#issuecomment-6901041092.
 - All six POC evidence packages are now content-qualified, with original
   record and payload bytes preserved. PR308-DOSSIER-MAP.json retains both
   the earlier numeric rename history and the full source-qualified import
@@ -4543,7 +4543,7 @@ Then T3.5 (town), T3.6 (traces in dossiers), T3.7 (G0).
 A pass over borg-runner and better-borg-c, asked for by the owner, found
 one document we did not have: **`ACCUMULATED_KNOWLEDGE.md`** at
 borg-runner's root — the export *written for this repository* (its header
-names borg-reborn-rs as the consumer), only what no manual or data file
+names Parametrized-Borg as the consumer), only what no manual or data file
 says: measurements, corrections of the manuals and of itself, numbers,
 and the open questions. It is rewritten from time to time (edition 3
 landed during this pass and **corrected edition 2's most load-bearing
@@ -5916,7 +5916,7 @@ already has `opt_exact_turns`).
   - `run.sh` ends with `tools/export-death.py`;
   - `measurement/rust-overlay.py` copies both workspace members.
 - `BORG_IMPL=rust` links through the seam package `borg-rs/` (the name the
-  imported CMake builds), which re-exports `borg-reborn-rs`. The engine
+  imported CMake builds), which re-exports `Parametrized-Borg`. The engine
   boundary module `engine` has a no-op `do_cmd_borg` until T1.5.
 - **Import proved:** the `c` smoke suite is byte-identical (keys, messages,
   state) to borg-rs's own C build at `e5cb263`. That output is

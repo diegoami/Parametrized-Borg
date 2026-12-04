@@ -6,7 +6,7 @@
 # as the executable NAME (NAME.exe on Windows); the first one's lib/ is
 # shipped and the others' must be the same. DOCS_DIR holds the converted
 # Angband manual (html/); "-" ships the manual's .rst sources instead.
-# Writes OUTDIR/borg-reborn-rs-VERSION-PLATFORM-ARCH.tar.gz (.zip on Windows)
+# Writes OUTDIR/Parametrized-Borg-VERSION-PLATFORM-ARCH.tar.gz (.zip on Windows)
 # and prints its path. Runs where the build ran: bash with GNU coreutils
 # (macOS: Homebrew's) and Python 3.
 # The package plays what a harness run plays: harness/borg.txt (class files
@@ -50,7 +50,7 @@ for spec in "$@"; do
 done
 
 ARCH=$(uname -m); [ "$ARCH" != aarch64 ] || ARCH=arm64
-NAME="borg-reborn-rs-$VERSION-$PLATFORM-$ARCH"
+NAME="Parametrized-Borg-$VERSION-$PLATFORM-$ARCH"
 STAGE="$OUT/$NAME"
 rm -rf "$STAGE"; mkdir -p "$STAGE"/borg/plans "$STAGE"/borg/class "$STAGE"/docs "$STAGE"/LICENSES
 
@@ -122,7 +122,7 @@ else
 fi
 
 # Licences of every part.
-cp "$ROOT/LICENSE" "$STAGE/LICENSES/borg-reborn-rs-GPL-2.0.txt"
+cp "$ROOT/LICENSE" "$STAGE/LICENSES/Parametrized-Borg-GPL-2.0.txt"
 cp "$ROOT/engine/angband/docs/copying.rst" "$STAGE/LICENSES/angband-copying.rst"
 cp "$ROOT/borg-core/PIN" "$STAGE/LICENSES/borg-core-PIN.txt"
 python3 "$ROOT/scripts/release/rust-licenses.py" "$ROOT" > "$STAGE/LICENSES/rust-crates.txt"
@@ -133,7 +133,7 @@ esac
 
 ENGINE=$(sed -n 's/^commit=//p' "$ROOT/engine/UPSTREAM")
 {
-    echo "borg-reborn-rs $VERSION ($PLATFORM $ARCH)"
+    echo "Parametrized-Borg $VERSION ($PLATFORM $ARCH)"
     echo
     echo "commit:          $(git -C "$ROOT" rev-parse HEAD)"
     echo "angband:         upstream $ENGINE, unchanged (engine/angband/), with the"

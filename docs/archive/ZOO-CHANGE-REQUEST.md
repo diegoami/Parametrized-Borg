@@ -11,7 +11,7 @@ the owner's request (RULES 7). Read against borg-zoo `3f6b76e` (the pin in
 `harness/zoo-check.py` loads the pinned zoo and adds three specimens in
 memory, then calls the zoo's own `harness.build` and `harness.run_cell`, as a
 workflow would. The specimens are kind `borg-rs`, repository
-`diegoami/borg-reborn-rs`, ref = this checkout's HEAD. On the zoo's `smoke`
+`diegoami/Parametrized-Borg`, ref = this checkout's HEAD. On the zoo's `smoke`
 suite all three arms run with **no harness failure and no config error**:
 
 | Specimen (in memory) | Seed 11 | Seed 29 | Seed 47 |
@@ -32,12 +32,12 @@ The table also shows what is missing: survivors stop **after** the cap
 ### 1. Catalogue: three specimens (small, no code)
 
 ```json
-"4.2.6-reborn-rust":       {"kind": "borg-rs", "impl": "rust",       "repository": "diegoami/borg-reborn-rs", "ref": "<tag m1 commit>", "carries": 0,
-                            "label": "borg-reborn-rs M1: the reborn Borg (a placeholder until M3)"},
-"4.2.6-reborn-c-pristine": {"kind": "borg-rs", "impl": "c-pristine", "repository": "diegoami/borg-reborn-rs", "ref": "<tag m1 commit>", "carries": 0,
-                            "label": "Original C Borg (e473720) built by borg-reborn-rs under borgh; byte-identical to 4.2.6-rs-m0-c on borg-rs's smoke and full suites"},
-"4.2.6-reborn-c-bbc-m7":   {"kind": "borg-rs", "impl": "c-bbc-m7",   "repository": "diegoami/borg-reborn-rs", "ref": "<tag m1 commit>", "carries": 76,
-                            "label": "better-borg-c milestone 7's C Borg (4.2.6-impact-v7 src/borg) built by borg-reborn-rs under borgh"}
+"4.2.6-reborn-rust":       {"kind": "borg-rs", "impl": "rust",       "repository": "diegoami/Parametrized-Borg", "ref": "<tag m1 commit>", "carries": 0,
+                            "label": "Parametrized-Borg M1: the reborn Borg (a placeholder until M3)"},
+"4.2.6-reborn-c-pristine": {"kind": "borg-rs", "impl": "c-pristine", "repository": "diegoami/Parametrized-Borg", "ref": "<tag m1 commit>", "carries": 0,
+                            "label": "Original C Borg (e473720) built by Parametrized-Borg under borgh; byte-identical to 4.2.6-rs-m0-c on borg-rs's smoke and full suites"},
+"4.2.6-reborn-c-bbc-m7":   {"kind": "borg-rs", "impl": "c-bbc-m7",   "repository": "diegoami/Parametrized-Borg", "ref": "<tag m1 commit>", "carries": 76,
+                            "label": "better-borg-c milestone 7's C Borg (4.2.6-impact-v7 src/borg) built by Parametrized-Borg under borgh"}
 ```
 
 `<tag m1 commit>` is the commit of the M1 review merge,
@@ -50,7 +50,7 @@ keys as `4.2.6-rs-m0-c` on borg-rs's suites, so the two can be paired.
 Needed before G1 (GOALS, *Observation and scoring rule*):
 
 - **Exact boundary.** Pass `-exact-turns` to borgh. Every borg-rs build at or
-  after borg-rs `e5cb263` has it, and so does every borg-reborn-rs build. The
+  after borg-rs `e5cb263` has it, and so does every Parametrized-Borg build. The
   run then stops at engine turn T itself. Keep it opt-in per specimen
   (e.g. `"exact_turns": true`), so existing borg-rs cells keep their meaning.
 - **Record the rule.** Add `"boundary": "exact"` or `"after-key"` to every
@@ -64,7 +64,7 @@ Needed before G1 (GOALS, *Observation and scoring rule*):
   natural death in a zoo cell leaves nothing to record. Keep the key log
   (and the summary) of every `death` cell, for example as a workflow
   artifact, so the measured repository can record the death (its RULES 12).
-  Until then, borg-reborn-rs's `harness/zoo-check.py` reruns each death
+  Until then, Parametrized-Borg's `harness/zoo-check.py` reruns each death
   through `harness/run.sh` and checks its keys against the cell's play hash.
   The smoke death above (rust, seed 29, Grip at turn 666) is recorded this
   way as D0096.
@@ -102,60 +102,60 @@ started by the owner, not by you).
 
 ## Goal
 
-Make borg-zoo able to measure diegoami/borg-reborn-rs, and record runs at the exact turn boundary,
-as requested in borg-reborn-rs `docs/ZOO-CHANGE-REQUEST.md`. Read that file at the commit below, together
+Make borg-zoo able to measure diegoami/Parametrized-Borg, and record runs at the exact turn boundary,
+as requested in Parametrized-Borg `docs/ZOO-CHANGE-REQUEST.md`. Read that file at the commit below, together
 with `docs/GOALS.md` (section "Observation and scoring rule"), `harness/README.md`, `tools/depth-stream.py`
 and `tools/endpoint.py`.
 
-borg-reborn-rs commit to use: the commit that tag `m1` points to (the M1 review merge). `m1` is an
+Parametrized-Borg commit to use: the commit that tag `m1` points to (the M1 review merge). `m1` is an
 annotated tag, so plain `ls-remote --tags ... m1` prints the tag object, not the commit; peel it:
-`git ls-remote https://github.com/diegoami/borg-reborn-rs 'refs/tags/m1^{}'`, or, in a clone,
+`git ls-remote https://github.com/diegoami/Parametrized-Borg 'refs/tags/m1^{}'`, or, in a clone,
 `git rev-parse 'm1^{commit}'`. Check that the hash is a commit (`git cat-file -t HASH` prints
 `commit`). If the tag does not exist yet, stop and ask the owner for the exact commit to use; do not
 take the head of a branch, which moves. Write that full commit hash in the catalogue and in the PR.
 
 ## What already works (verify, do not assume)
 
-borg-reborn-rs is a borg-rs-style tree: `harness/build.sh` with `BORG_IMPL=<impl>` builds `build/<impl>/`
+Parametrized-Borg is a borg-rs-style tree: `harness/build.sh` with `BORG_IMPL=<impl>` builds `build/<impl>/`
 behind the same borgh frontend, so zoo/borgrs.py builds and runs it unchanged. Three implementations matter:
 - `rust`: the reborn Borg (a placeholder strategy until its M3; its results mean nothing yet);
-- `c-pristine`: the original C Borg (upstream e473720 src/borg) on borg-reborn-rs's engine tree;
+- `c-pristine`: the original C Borg (upstream e473720 src/borg) on Parametrized-Borg's engine tree;
   byte-identical to the zoo's `4.2.6-rs-m0-c` on borg-rs's smoke (3/3) and full (45/45) suites;
 - `c-bbc-m7`: better-borg-c tag 4.2.6-impact-v7's src/borg on the same tree.
 The controls fetch their pinned C sources on demand (one batched git fetch), so a fresh checkout builds them.
-borg-reborn-rs's `harness/zoo-check.py` ran this zoo's adapter (at 3f6b76e) on all three with no
+Parametrized-Borg's `harness/zoo-check.py` ran this zoo's adapter (at 3f6b76e) on all three with no
 harness failure or config error. Reproduce that with your real catalogue entries before changing code.
 
 ## Tasks (one PR each, or one PR with separate commits; say which)
 
-1. **Catalogue specimens** (catalogue/specimens.json), kind "borg-rs", repository "diegoami/borg-reborn-rs",
+1. **Catalogue specimens** (catalogue/specimens.json), kind "borg-rs", repository "diegoami/Parametrized-Borg",
    ref = the commit above:
    - `4.2.6-reborn-rust` (impl rust, carries 0)
-   - `4.2.6-reborn-c-pristine` (impl c-pristine, carries 0; label: original C Borg built by borg-reborn-rs
+   - `4.2.6-reborn-c-pristine` (impl c-pristine, carries 0; label: original C Borg built by Parametrized-Borg
      under borgh, byte-identical to 4.2.6-rs-m0-c on borg-rs's smoke and full suites)
    - `4.2.6-reborn-c-bbc-m7` (impl c-bbc-m7, carries 76; label: better-borg-c milestone 7's C Borg under borgh)
    Check that the adapter's build accepts `impl` values other than c/rust everywhere (it passes BORG_IMPL
    through and reads build/<impl>/BUILD_ID); fix any place that assumes only c/rust.
 
 2. **Exact boundary, opt-in per specimen.** A specimen field `"exact_turns": true` makes zoo/borgrs.py pass
-   `-exact-turns` to borgh (present in borg-rs since e5cb263 and in borg-reborn-rs). The run then stops at
+   `-exact-turns` to borgh (present in borg-rs since e5cb263 and in Parametrized-Borg). The run then stops at
    engine turn = cap. Set it on the three reborn specimens only; existing borg-rs specimens keep their meaning.
    A specimen whose binary lacks the option must fail loudly, not silently fall back.
 
 3. **Record the boundary rule.** Every cell of every adapter gets `"boundary": "exact"` or `"after-key"`
    (better-borg-c observer cells: "exact"; borg-rs cells without the flag, Neo-original and Mandos:
-   "after-key"). borg-reborn-rs's tools/endpoint.py already reads this field.
+   "after-key"). Parametrized-Borg's tools/endpoint.py already reads this field.
 
 3b. **Keep death evidence.** zoo/borgrs.py deletes keys.log; keep the key log and summary of every
    `death` cell (e.g. a workflow artifact) so the measured repository can record the death.
 
 4. **Depth stream.** Pass `-statelog FILE` and fill `first_turn_at_depth` from it: each line starts
    `<game turn> <x>,<y> d<depth>/<max depth>`; for each depth d, the turn of the first line whose max depth
-   is >= d; depths reached only in the final state take the stop turn (same rule as borg-reborn-rs
+   is >= d; depths reached only in the final state take the stop turn (same rule as Parametrized-Borg
    tools/depth-stream.py). Do not keep the state log in results (size); keep only the derived field.
 
 5. **Statistics (optional, ask the owner first if unsure).** Today zoo/stats.py computes goal_rate over
-   death/turn_cap/completion cells only, per arm. borg-reborn-rs's primary endpoint counts every attempted
+   death/turn_cap/completion cells only, per arm. Parametrized-Borg's primary endpoint counts every attempted
    run, per class, at the exact boundary. Either add that as a clearly named extra statistic (do not change
    the meaning of goal_rate), or document that tools/endpoint.py computes it from the cells.
 

@@ -13,9 +13,9 @@ From the release page, download your platform's package and
 
 | platform | package | then |
 | --- | --- | --- |
-| Linux x86_64 | `borg-reborn-rs-VERSION-linux-x86_64.tar.gz` | `tar -xzf` it, `cd` into it, `./angband` |
-| macOS, Apple silicon | `borg-reborn-rs-VERSION-macos-arm64.tar.gz` | the same; the first start may need *Open Anyway* (the binaries are not signed) |
-| Windows x86_64 | `borg-reborn-rs-VERSION-windows-x86_64.zip` | *Extract all*, then double-click `angband.exe` in the folder |
+| Linux x86_64 | `Parametrized-Borg-VERSION-linux-x86_64.tar.gz` | `tar -xzf` it, `cd` into it, `./angband` |
+| macOS, Apple silicon | `Parametrized-Borg-VERSION-macos-arm64.tar.gz` | the same; the first start may need *Open Anyway* (the binaries are not signed) |
+| Windows x86_64 | `Parametrized-Borg-VERSION-windows-x86_64.zip` | *Extract all*, then double-click `angband.exe` in the folder |
 
 Check the download first:
 
@@ -46,10 +46,10 @@ yet.
 
 | file | what |
 | --- | --- |
-| `borg-reborn-rs-V-linux-x86_64.tar.gz` | `angband` (X11, curses and headless frontends), `angband-headless` (headless only, no X11 library), upstream's `lib/`, the Borg's settings (`lib/user/borg.txt`, read by the game, as `harness/run.sh` prepares a run's, with its scary list; `borg/` holds the same for reference, with the class files and the errands plans), `PLAYING.txt`, `README.md`, the Angband manual as HTML, `LICENSES/`, each binary's `BUILD_ID` and `RELEASE.txt` (commit, upstream commit, borg-rs pin, settings hash), `SHA256SUMS` of every file |
-| `borg-reborn-rs-V-macos-arm64.tar.gz` | only with the `macos` input: as Linux's, with one `angband` (curses and headless frontends; OpenSSL linked in, the system's curses) |
-| `borg-reborn-rs-V-windows-x86_64.zip` | as Linux's, with one static `angband.exe` (curses and headless frontends, OpenSSL and ncurses linked in) |
-| `borg-reborn-rs-V-src.tar.gz` | the committed tree at the release commit plus `cargo-vendor/` (the crates of `Cargo.lock`, each with its licence) and `.cargo/config.toml`, so it builds offline; `SOURCE.txt` says how |
+| `Parametrized-Borg-V-linux-x86_64.tar.gz` | `angband` (X11, curses and headless frontends), `angband-headless` (headless only, no X11 library), upstream's `lib/`, the Borg's settings (`lib/user/borg.txt`, read by the game, as `harness/run.sh` prepares a run's, with its scary list; `borg/` holds the same for reference, with the class files and the errands plans), `PLAYING.txt`, `README.md`, the Angband manual as HTML, `LICENSES/`, each binary's `BUILD_ID` and `RELEASE.txt` (commit, upstream commit, borg-rs pin, settings hash), `SHA256SUMS` of every file |
+| `Parametrized-Borg-V-macos-arm64.tar.gz` | only with the `macos` input: as Linux's, with one `angband` (curses and headless frontends; OpenSSL linked in, the system's curses) |
+| `Parametrized-Borg-V-windows-x86_64.zip` | as Linux's, with one static `angband.exe` (curses and headless frontends, OpenSSL and ncurses linked in) |
+| `Parametrized-Borg-V-src.tar.gz` | the committed tree at the release commit plus `cargo-vendor/` (the crates of `Cargo.lock`, each with its licence) and `.cargo/config.toml`, so it builds offline; `SOURCE.txt` says how |
 | `SHA256SUMS.txt` | every archive's checksum |
 
 The binaries are not stripped: their SHA-256 is the one their `BUILD_ID`

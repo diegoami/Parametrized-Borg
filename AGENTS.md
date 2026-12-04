@@ -25,8 +25,11 @@ session, a local one, any model, or a person. It is the only entry point;
 
 ## What this repository is
 
-The Angband Borg reborn in Rust: a ground-up redesign of how the Borg
-**plays**. **[docs/SPEC.md](docs/SPEC.md) is the top-level contract.** The
+Parametrized-Borg is a Rust automatic player for Angband. The project
+prioritizes exposing as many gameplay decisions as possible as tunable
+parameters. Repeatable runs test parameter combinations to find settings
+that help the Borg survive longer and play better over a full game.
+**[docs/SPEC.md](docs/SPEC.md) is the top-level contract.** The
 game is upstream Angband `574b618c` byte for byte; the integration (patch
 series, frontend, bindings, build, harness, tools) is ours. borg-rs is a
 reference to copy from, except its decision core, vendored at a pin as
@@ -243,7 +246,7 @@ both in the review PR.
 owner launched, a session the owner asked to review, a tool), post the
 finished review on the PR it reviews (on the issue, when there is no PR),
 through whatever write path you have: `gh pr comment <number> --repo
-diegoami/borg-reborn-rs --body-file <file>` (`gh issue comment` for an
+diegoami/Parametrized-Borg --body-file <file>` (`gh issue comment` for an
 issue), a connected GitHub App or connector, or an MCP GitHub server. Post
 a conversation comment, never a GitHub review body, *approve* or *request
 changes*. Head it with the reviewer the owner named (model and tool),

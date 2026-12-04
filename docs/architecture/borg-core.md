@@ -30,7 +30,7 @@ the configured fear setting and errand, then calls
 | [`scripts/borg-core-vendor.py`](../../scripts/borg-core-vendor.py) | keeps the copy honest: `delta` (our changes as a patch), `check` (borg-core/ is borg-rs at the pin plus declared files, exit 1 otherwise), `refresh REV` (three-way merge of each file: base the pin, theirs REV, ours borg-core/; writes `PIN`; conflicts left marked) |
 | `MAP` (`borg-core-vendor.py:32`) | borg-rs's `borg-rs/` maps to `borg-core/`; its `harness/borg.txt` to `borg-core/borg.txt`; the C Borg's `angband/src/borg/borg-init.c` and `borg.txt` to `borg-core/c-reference/` |
 | `OURS` (`borg-core-vendor.py:39`) | files that are ours only and must not exist in borg-rs |
-| `HOOKED` (`borg-core-vendor.py:42`) | borg-rs files that carry our changes, each marked in the source `borg-reborn-rs (#N)`, with the issue noted beside the entry |
+| `HOOKED` (`borg-core-vendor.py:42`) | borg-rs files that carry our changes, each marked in the source `Parametrized-Borg (#N)`, with the issue noted beside the entry |
 
 `check` needs a borg-rs checkout at `vendor/borg-rs` (`scripts/setup.sh`).
 At the current tree it reports `borg-core/ against borg-rs 8c5d000a58e9: ok`.
@@ -46,7 +46,7 @@ The declared lists are the authority on what is ours. Today `OURS` holds
 the core), from `Cargo.toml` (package rename, a lints table
 that allows clippy on borg-rs's code) and `lib.rs` (our module
 declarations) to most of the decision modules. Source comments marked
-`borg-reborn-rs (#` number 585 across `borg-core/src`.
+`Parametrized-Borg (#` number 585 across `borg-core/src`.
 
 ### Why it is here: the repivot of 2026-11-14
 

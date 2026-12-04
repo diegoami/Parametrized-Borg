@@ -1,4 +1,4 @@
-# borg-reborn-rs: specification
+# Parametrized-Borg: specification
 
 *In effect since the owner merged the review PR #66 (2026-11-09). It is
 the top-level contract of the repository: README, RULES, GOALS,
@@ -8,12 +8,13 @@ comparison, and this repository delivers only our Borg (§6, §11).*
 
 ## 1. What it is
 
-borg-reborn-rs is an automatic player (a Borg) for **Angband 4.2.6**,
-upstream commit `574b618c3bfec595f3503a58f8e488b1c4ae3a46`, written in Rust
-and designed from the ground up in how it plays. **borg-zoo measures it and
-compares it with other Borgs**: the comparisons, the controls and the
-statistics are borg-zoo's (owner, 2026-11-09). This repository delivers one
-Borg, ours, through the zoo contract (§4).
+Parametrized-Borg is a Rust automatic player for Angband. The project
+prioritizes exposing as many gameplay decisions as possible as tunable
+parameters. Repeatable runs test parameter combinations to find settings
+that help the Borg survive longer and play better over a full game.
+**borg-zoo measures it and compares it with other Borgs**. Parametrized-Borg
+delivers one Borg for Angband 4.2.6, upstream commit
+`574b618c3bfec595f3503a58f8e488b1c4ae3a46`, through the Zoo contract (§4).
 
 It is **independent**: it owns every part it builds on, namely the
 integration with the game, the seam, the bindings, the headless frontend,

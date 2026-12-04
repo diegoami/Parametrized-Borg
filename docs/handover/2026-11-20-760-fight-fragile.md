@@ -1,6 +1,6 @@
 ## 2026-11-20: attack categories and winning fights (#760, #759)
 
-Implementation: [PR #763](https://github.com/diegoami/borg-reborn-rs/pull/763),
+Implementation: [PR #763](https://github.com/diegoami/Parametrized-Borg/pull/763),
 `task/T760-fight-fragile`, worktree `.worktrees/T760-fight`. #758 is the
 separate stacked PR #764. #757/#761 belong to another session and were not
 modified. Accepted main #755 and #762/#754 were synchronized, preserving
