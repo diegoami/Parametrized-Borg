@@ -1716,6 +1716,12 @@ borg_param_town_first_neutralize_percent: 100
 # Shipped before a zoo measurement (RULES 28); 0 = off. Hypothesis, not measured.
 borg_param_town_neutralize_curve_percent: 200
 borg_param_town_neutralize_curve_count: 1
+# A Borg that can repeat a poison cure (a worn item's activation the poison
+# response uses, such as the Boots of Dal-i-thalion's, or a Cure Poison or Herbal
+# Curing spell within its failure limits) values the potions at this percent of
+# the curve: a backup against the recharge or a failed cast (#1763, re-review of
+# 58fe5448). 100 = no change. Hypothesis, not measured.
+borg_param_town_neutralize_repeatable_percent: 25
 # The potion before the scroll (#1763, owner: "Dropping neutralize poison? That
 # is definitely not what I want"): with a Neutralize Poison row from the first
 # visit, a plan that buys Detect Invisible and leaves without a Neutralize Poison

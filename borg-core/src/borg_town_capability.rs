@@ -2627,8 +2627,13 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         // `town_neutralize_curve_percent` of the trip's escape weight is the
         // curve's first value per potion, half its most at
         // `town_neutralize_curve_count` potions. Nothing is required.
+        // borg-reborn-rs (#1763, re-review of 58fe5448): a repeatable poison
+        // cure (a worn activation, a spell the poison response casts) leaves a
+        // potion only a backup's worth, `town_neutralize_repeatable_percent`.
+        let percent = scale_percent(i64::from(param(Param::town_neutralize_curve_percent)),
+            if repeatable_poison_cure(st) { param(Param::town_neutralize_repeatable_percent) } else { 100 });
         let (w, d) = invisible_curve(i64::from(param(Param::town_neutralize_curve_count)),
-            scale_percent(risk(BORG_TOWN_W_ESCAPE), param(Param::town_neutralize_curve_percent)), UNIT).unwrap_or((0, UNIT));
+            scale_percent(risk(BORG_TOWN_W_ESCAPE), i32::try_from(percent).unwrap_or(i32::MAX)), UNIT).unwrap_or((0, UNIT));
         curve(PREP_NEUTRALIZE, w, d);
     }
     // borg-reborn-rs (#1763, owner: Detect Invisible as the same staple): the
@@ -6445,6 +6450,20 @@ fn ccw_floor(on: bool, depth: i64, band_depth: i64, clevel: i32, until_clevel: i
 /// borg-reborn-rs (#1763): the Potions of Neutralize Poison the first-neutralize
 /// row requires (`town_first_neutralize`, 0 = off: the gated #1137 row).
 fn first_neutralize_count() -> i64 { i64::from(param(Param::town_first_neutralize)).max(0) }
+
+/// borg-reborn-rs (#1763, re-review of 58fe5448): a poison cure the Borg can
+/// repeat without buying it: a worn item's activation that the poison response
+/// uses (`borg_caution`: Cure Body, Cure Critical, the Boots of Dal-i-thalion's
+/// fear-and-poison cure, ...), or a Cure Poison or Herbal Curing spell within
+/// the poison response's failure limits.
+fn repeatable_poison_cure(st: &BorgState) -> bool {
+    use crate::borg_headers::borg_magic_h::{CURE_POISON, HERBAL_CURING};
+    let a = &st.act;
+    [a.cure_body, a.cure_critical, a.cure_temp, a.rem_fear_pois, a.cure_full, a.cure_full2, a.cure_nonorlybig, a.shroom_purging]
+        .into_iter().any(|activation| activation > 0 && st.borg.activation[activation as usize] != 0)
+        || crate::borg_magic::borg_spell_legal_fail(st, CURE_POISON, param(Param::caution_poison_cure_fail))
+        || crate::borg_magic::borg_spell_legal_fail(st, HERBAL_CURING, param(Param::caution_poison_herbal_fail))
+}
 
 /// borg-reborn-rs (#1763): the Neutralize Poison curve is on
 /// (`town_neutralize_curve_percent` and `town_neutralize_curve_count` above 0).

@@ -302,6 +302,21 @@ invisible", and "what if I have other gear to see invisible or cure poison".
 - **Not checked.** The supply rule reads engine effects, so it has no unit
   test; the smoke and engine suites pass locally.
 
+### Re-review of `58fe5448` (GPT-6, Codex)
+
+- **Should fix: a worn activation that cures poison left the potion at full
+  value.** The example is the Boots of Dal-i-thalion's REM_FEAR_POIS.
+  - The same was true of a Cure Poison or Herbal Curing spell.
+  - Now `town_neutralize_repeatable_percent` (25 shipped; legacy 100) scales
+    the Neutralize Poison curve when the Borg can repeat a poison cure. That
+    means a worn item's activation that the poison response uses
+    (`borg_caution`), or one of those spells within
+    `caution_poison_cure_fail` / `caution_poison_herbal_fail`.
+  - The potion keeps a backup's value against the recharge or a failed cast.
+  - Not covered by a native fixture: it reads the equipment's activations
+    and the spell table.
+- **Nit:** the PR body names the `NEUTRALIZE_FIRST` mark and the 101 entries.
+
 ### Not checked
 
 - The exemption for a Borg that sees invisible, or is covered from poison,
