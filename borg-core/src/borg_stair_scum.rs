@@ -219,18 +219,18 @@ pub(crate) fn short_on_supplies(st: &BorgState) -> bool {
         || crate::borg_light::light_needs_restock(st, value(Param::stair_scum_restock_light_turns))
 }
 
-pub(crate) fn within_level_limit(st: &BorgState) -> bool {
+fn within_level_limit(st: &BorgState) -> bool {
     let limit = value(Param::stair_scum_max_level);
     limit == 0 || st.borg.tr(BI_MAXCLEVEL) <= limit
 }
 
 /// Discard cached scumming work before another dungeon path can resume it.
-pub(crate) fn end_if_past_level_limit(st: &mut BorgState) -> bool {
-    if within_level_limit(st) {
-        return false;
+pub(crate) fn end_if_past_level_limit(st: &mut BorgState) {
+    let legacy_loot = st.borg.goal.type_0 == crate::borg_flow_take::GOAL_TAKE
+        && !st.flow.stair_scum_loot;
+    if !within_level_limit(st) && !legacy_loot {
+        cancel_owned_flow(st);
     }
-    cancel_owned_flow(st);
-    true
 }
 
 fn eligible(st: &BorgState) -> bool {
@@ -1439,18 +1439,23 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     st.borg.trait_[BI_LIGHT as usize] = 2;
     st.borg.trait_[BI_CLEVEL as usize] = 4;
     st.borg.trait_[BI_MAXCLEVEL as usize] = 4;
+    st.flow.stair_scum_loot = true;
     own_flow(st);
     assert!(active(st), "stair-scumming may continue at character level 4");
-    assert!(!end_if_past_level_limit(st));
+    end_if_past_level_limit(st);
+    assert_eq!(st.borg.goal.type_0, goal as i16);
     st.borg.trait_[BI_CLEVEL as usize] = 5;
     st.borg.trait_[BI_MAXCLEVEL as usize] = 5;
     assert!(!active(st), "low HP does not override the character-level limit");
-    assert!(end_if_past_level_limit(st));
+    end_if_past_level_limit(st);
     assert_eq!(st.borg.goal.type_0, 0, "drop the cached stair-scumming route at level 5");
     st.borg.trait_[BI_CLEVEL as usize] = 4;
     st.borg.goal.type_0 = goal as i16;
-    assert!(end_if_past_level_limit(st), "level drain cannot restart stair-scumming");
-    assert_eq!(st.borg.goal.type_0, goal as i16, "preserve an ordinary route after level 5");
+    assert!(!active(st), "level drain cannot restart stair-scumming");
+    st.flow.stair_scum_loot = false;
+    own_flow(st);
+    end_if_past_level_limit(st);
+    assert_eq!(st.borg.goal.type_0, goal as i16, "preserve the older town-flight loot flow");
 
     println!("stair-scum loot routes passed (#1290)");
     std::process::exit(0);

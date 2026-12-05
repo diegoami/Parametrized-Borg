@@ -2796,8 +2796,8 @@ borg_param_kit_money_first: 0
 # take is left by the stairs. Every number is a hypothesis until the zoo
 # measures it (borg-zoo#721: arms at max HP 20, 25, 30, the slack dials).
 # #1208 shipped a common cutoff of 28 HP. The owner lowered it to 24 HP
-# in #1757. The mode and the DL1 loot shortcut also stop at character
-# level 5. A hungry Borg without food or a Borg running out of light yields
+# in #1757. The mode also stops at character level 5. A hungry Borg
+# without food or a Borg running out of light yields
 # to the ordinary return to town. The thresholds are calibration choices.
 # Warriors get 4 base slack steps. Other classes retain their class values.
 borg_param_stair_scum: 1
