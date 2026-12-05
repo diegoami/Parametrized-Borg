@@ -99,6 +99,7 @@ class StrandedNoUpstairTest(unittest.TestCase):
         transition is seen: leashed again (review of #1715)."""
         # #1732: the game this case was recorded on (see the module docstring).
         lines = self.play(321, 0, 6, 49000, overrides="borg_param_explore_mixed_not_in_stair_scum=0;"
+                          "borg_param_stair_scum_max_hp=28;"
                           "borg_param_fast_fragile_stairs=0")
         lost = [i for i, line in enumerate(lines)
                 if "# Stranded (no route to a known up staircase; up staircases known 1," in line]
