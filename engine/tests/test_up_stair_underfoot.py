@@ -48,6 +48,12 @@ class UpStairUnderfootTest(unittest.TestCase):
                 "borg_param_stair_scum_max_hp=28",
                 "borg_param_junk_keep_unlaunched_ammo=0",
                 "borg_param_attack_throw_unlaunched_ammo=0",
+                # #1763: the Neutralize Poison and Detect Invisible curves, with
+                # no poison or Detect Invisible rows, postdate the recording.
+                "borg_param_town_neutralize_curve_percent=0",
+                "borg_param_town_prepared_poison=2",
+                "borg_param_town_invisible_curve_percent=100",
+                "borg_param_town_prepared_invisible=3",
             ])
             env.update(PBORG_SET=f"{pinned};{overrides}" if overrides else pinned)
             result = subprocess.run(

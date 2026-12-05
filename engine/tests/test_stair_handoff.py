@@ -80,6 +80,10 @@ PINNED_TOWN_SETTINGS = [
     ("town_wealth_speed_percent", 0), ("town_wealth_stats_percent", 0),
     # #1433: the Cure Critical Wounds are bought toward the DL10 gate from DL5.
     ("town_ccw_gate_floor_from_depth", 0),
+    # #1763 (owner, 2026-12-05): the Neutralize Poison and Detect Invisible
+    # curves, with no poison or Detect Invisible rows, postdate these routes.
+    ("town_neutralize_curve_percent", 0), ("town_prepared_poison", 2),
+    ("town_invisible_curve_percent", 100), ("town_prepared_invisible", 3),
     # #1433 (owner, 2026-11-29): a little less Phase Door (knee 12 to 10, scale 175
     # to 155, by class) postdates these routes; these two classes' old values.
     ("town_staple_phase", 12), ("town_phase_curve_scale_percent", 175),
