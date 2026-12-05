@@ -11,7 +11,7 @@ from pborg_fixture import write_pborg_config
 
 ROOT = Path(__file__).resolve().parents[2]
 GAME = ROOT / "build/rust-test/game/angband"
-CASES = ("hit-and-run", "hasted", "reused-slot", "cornered")
+CASES = ("hit-and-run", "hasted", "reused-slot", "new-level", "cornered")
 
 
 @unittest.skipUnless(GAME.is_file(), "test-stair-handoff build required")
