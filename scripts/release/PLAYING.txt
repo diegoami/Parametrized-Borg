@@ -1,5 +1,5 @@
-borg-reborn-rs: Angband with the Borg, a computer player
-=========================================================
+Parametrized-Borg: Angband with PBorg
+====================================
 
 This package is upstream Angband (the commit RELEASE.txt names) with no change
 to the game: the Borg's harness hooks, a headless frontend and the Borg
@@ -9,28 +9,36 @@ nothing is installed.
 
 Needs
 -----
+@linux
 Linux    x86_64, glibc 2.39 or newer (Ubuntu 24.04, Debian 13, or the like),
          OpenSSL 3's libcrypto (Ubuntu 24.04: apt install libssl3t64) and
          ncurses (libncursesw6), and the X11 library (apt install libx11-6:
          angband links it, in the window or in the terminal); for the
          window also the X11 fonts (xfonts-base).
+@macos
 macOS    Apple silicon (arm64), macOS 14 or newer. Nothing else: OpenSSL is
          linked in, curses is the system's. The first start may need
          "Open Anyway" in System Settings > Privacy & Security, or
          xattr -dr com.apple.quarantine on the unpacked folder (the
          binaries are not signed).
+@windows
 Windows  64-bit Windows 10 or 11. Nothing else: one static angband.exe.
          Windows may warn that the program is unrecognised (it is not
          signed): More info > Run anyway.
+@all
 
 Watch the Borg
 --------------
+@linux
 Linux:    in the unpacked folder, ./angband (a window when there is a
           display; ./angband -mgcu plays in the terminal). If it says it
           requires UTF-8 support: LANG=C.UTF-8 ./angband
+@windows
 Windows:  double-click angband.exe in the unpacked folder (it plays in a
           console window; make it at least 80x24).
+@macos
 macOS:    in the unpacked folder, ./angband (in the terminal).
+@all
 
 PBorg is selected when you launch the game. Ctrl-Z opens the Borg's command
 prompt. Press ? to see the commands, including B to switch Borgs. Use Ctrl-Z
@@ -41,13 +49,33 @@ Borg plays. Any key stops it and gives you the controls back. Saves are in
 lib/save, the Borg's settings in lib/user/pborg.yaml (edit it to change a
 setting); the game must be started from its own folder, which it finds lib/
 in.
+@windows
+
+Inventory and messages panes
+----------------------------
+Open PowerShell in the unpacked folder. Maximize the terminal or make it
+at least 120 columns by 45 rows, then run:
+
+    .\angband.exe -mgcu -- -right '32x24,*'
+
+The map stays on the left. The two panes on the right are Term-1 and Term-2.
+In the game, press = then w (Subwindow setup). Use the arrow keys to select
+Display inven/equip under Term-1 and Display messages under Term-2. Press t
+or Enter to toggle each setting on, then Esc to back out. If PBorg is
+running, press a key to stop it before opening the options.
+@all
 
 What is where
 -------------
-    angband[.exe]       the game with its frontends (Linux: X11, curses and
-                        headless; macOS and Windows: curses and headless)
-    angband-headless    Linux only: the game without the X11 library, for
+@linux
+    angband             the game with X11, curses and headless frontends
+    angband-headless    the game without the X11 library, for
                         scripted headless runs (-mborgh)
+@macos
+    angband             the game with curses and headless frontends
+@windows
+    angband.exe         the game with curses and headless frontends
+@all
     lib/                the game's data (upstream's lib/)
     lib/user/pborg.yaml   P-Borg's settings, including class overrides.
     lib/user/borg.txt     C-Borg's settings.

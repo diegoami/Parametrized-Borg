@@ -6,14 +6,14 @@ a configurable automatic player written in Rust. The
 package also includes Angband's native CBorg. PBorg uses the **borg-rs
 core**, a Rust translation of CBorg with this project's settings.
 
-**This is an early preview** (a pre-release). The Borg often dies in the
-first few dungeon levels. PLAYING.txt says what the package needs and how to
-start it.
+The Borg is still experimental. PLAYING.txt gives the package requirements
+and controls.
 
 ### Letting the Borg play
 
-1. Start the game from its folder: `./angband` on Linux, or double-click
-   `angband.exe` on Windows.
+1. Start the game from its unpacked folder. On Linux, run `./angband` for
+   a window or `./angband -mgcu` for a terminal game. On Windows,
+   double-click `angband.exe`.
 2. Create a character, or load your save.
 3. Press **Ctrl-Z**, dismiss the warnings, and answer **y** to "Are you sure
    you want to use the borg commands?".
@@ -23,9 +23,19 @@ start it.
 
 A game the Borg has played is marked as such, as with Angband's own Borg.
 
+On Windows, see PLAYING.txt for adding inventory and messages panes inside
+the console.
+
 PBorg is selected at launch. At the Ctrl-Z prompt, press **?** to see the
 commands, including **B** to switch Borgs. CBorg settings live in
 `lib/user/borg.txt`.
+
+### Running at full speed
+
+Stop the Borg, press **=** to open Angband's options, choose **d**
+(**Set base delay factor**), and enter **0**. Press **Esc** to return to
+the game. PBorg's own delay already ships at `borg_delay_factor: 0` in
+`lib/user/pborg.yaml`. If you change that file, restart the game to apply it.
 
 ### Where things are
 
