@@ -389,6 +389,13 @@ pub struct BorgMonInfo {
     /// no grid out of its reach to step to; in that think a blow at it is
     /// allowed again (the last resort).
     pub walk_away_cornered: Option<BorgTime>,
+    /// borg-reborn-rs (#1762, `caution_walk_away_slow_hit`): the slow
+    /// walk-away monsters within three grids at the last `walk_away_step`, as
+    /// (kill index, x, y), and the game turn of that look. A monster on
+    /// another grid now, next to the Borg, came in on its own turn since.
+    pub slow_seen: [(u16, i32, i32); 8],
+    pub slow_seen_len: u8,
+    pub slow_seen_turn: Option<i32>,
     /// borg-reborn-rs (#1727, `caution_walk_away_dead_end`): the level and
     /// the grid of the walk-away monster the Borg
     /// melees as the last resort, while the conditions hold.
