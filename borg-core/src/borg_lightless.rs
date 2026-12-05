@@ -88,7 +88,8 @@ fn update_with(st: &mut BorgState, fallback: bool) -> bool {
     // think. Otherwise a step that worked and was undone in combat reads, at the
     // next recover(), as a move that never happened (failed at the start square).
     let at = (st.borg.c.x, st.borg.c.y);
-    st.think_dungeon.lightless.observe(at);
+    let confused = st.borg.tr(BI_ISCONFUSED) != 0;
+    st.think_dungeon.lightless.observe(at, confused);
     // #1359: a monster in contact is the ordinary think's (caution, attack),
     // as in borg-rs; recovery's routes treat monsters as walls.
     !(fallback && monster_adjacent(st))
@@ -113,10 +114,11 @@ enum Route {
 }
 
 impl Recovery {
-    fn observe(&mut self, at: Grid) {
+    fn observe(&mut self, at: Grid, confused: bool) {
         self.stood_on.insert(at);
         if let Some((from, step)) = self.pending.take() {
-            if at == from {
+            // Confusion can randomize movement; its result cannot invalidate a route.
+            if !confused && at == from {
                 // An opened door will now be a Floor, so it can be entered.
                 *self.failed.entry((from, step)).or_default() += 1;
             }
@@ -218,11 +220,9 @@ fn terrain(st: &mut BorgState, at: Grid, up_allowed: bool, seek_recall_light: bo
     tile
 }
 
-/// Ends recovery. An exhausted exit search can stop the Borg. Temporary
-/// confusion still hands the turn to the ordinary thinker with the fallback on.
-fn handoff(st: &mut BorgState, reason: &str, exit_search_exhausted: bool) -> bool {
-    let stop = exit_search_exhausted && param(Param::lightless_stop_without_exit) != 0;
-    if param(Param::lightless_fallback) != 0 && !stop {
+/// Ends recovery after the exit search is exhausted, or when fallback is off.
+fn handoff(st: &mut BorgState, reason: &str) -> bool {
+    if param(Param::lightless_fallback) != 0 && param(Param::lightless_stop_without_exit) == 0 {
         crate::borg_io::borg_note(st, &format!("# Lightless recovery gives up ({reason}); ordinary play"));
         st.think_dungeon.lightless.gave_up = true;
         return false;
@@ -286,21 +286,25 @@ fn prepare_for_return(st: &mut BorgState) -> bool {
 pub(crate) fn recover(st: &mut BorgState) -> bool {
     st.borg.goal.type_0 = 0;
     let at = (st.borg.c.x, st.borg.c.y);
-    st.think_dungeon.lightless.observe(at);
+    let confused = st.borg.tr(BI_ISCONFUSED) != 0;
+    st.think_dungeon.lightless.observe(at, confused);
     if st.think_dungeon.lightless.actions_left == 0 {
-        return handoff(st, "lightless recovery action limit reached", true);
+        return handoff(st, "lightless recovery action limit reached");
     }
     if prepare_for_return(st) {
         st.think_dungeon.lightless.actions_left -= 1;
         return true;
     }
-    if st.borg.tr(BI_ISCONFUSED) != 0 {
+    if confused {
         if borg_recall(st) {
             st.think_dungeon.lightless.actions_left -= 1;
-        } else {
-            return handoff(st, "lightless recovery cannot navigate while confused", false);
+            return true;
         }
-        return true;
+        if param(Param::lightless_fallback) != 0 {
+            // Yield this turn so recovery can resume when confusion clears.
+            return false;
+        }
+        return handoff(st, "lightless recovery cannot navigate while confused");
     }
 
     let up_allowed = !engine::player_opt(OPT_birth_force_descend);
@@ -340,7 +344,7 @@ pub(crate) fn recover(st: &mut BorgState) -> bool {
                 borg_keypress(st, direction);
             }
         }
-        Decision::Stop(reason) => return handoff(st, reason, true),
+        Decision::Stop(reason) => return handoff(st, reason),
     }
     true
 }
@@ -418,14 +422,21 @@ pub(crate) fn run_low_light_regression(st: &mut BorgState) -> ! {
     st.cave.grid_mut(38, 20).feat = FEAT_LESS as u8;
     st.stairs.less.x[0] = 38;
     st.borg.status.active = true;
+    assert!(update(st));
+    let at = (40, 20);
+    let step = Step { to: (41, 20), tile: Tile::Floor };
+    st.think_dungeon.lightless.pending = Some((at, step));
+    let actions_left = st.think_dungeon.lightless.actions_left;
     st.borg.trait_[BI_ISCONFUSED as usize] = 1;
     assert!(update(st));
+    assert!(st.think_dungeon.lightless.pending.is_none());
+    assert!(st.think_dungeon.lightless.failed.is_empty(), "confusion does not invalidate a route");
     assert!(!recover(st), "temporary confusion hands back to ordinary play");
     assert!(st.borg.status.active);
     assert!(st.io.queued_keys().is_empty());
+    assert_eq!(st.think_dungeon.lightless.actions_left, actions_left);
 
     st.borg.trait_[BI_ISCONFUSED as usize] = 0;
-    st.think_dungeon.lightless = Recovery::default();
     assert!(update(st));
     assert!(recover(st));
     assert!(!st.borg.status.active, "stop when dark recovery has no safe exit");
@@ -541,7 +552,7 @@ mod tests {
         let mut recovery = recovery();
         assert_eq!(recovery.route(start, map), Some(Route::Return(door)));
         recovery.pending = Some((start, door));
-        recovery.observe(start);
+        recovery.observe(start, false);
         // Opening a door changes the action even when our position is unchanged.
         assert_eq!(
             recovery.route(start, |g| if g == door.to { Tile::Floor } else { map(g) }),
@@ -581,7 +592,7 @@ mod tests {
         // The probe hits a wall with no visible terrain update. Walking
         // east again would only put us back in the old loop.
         recovery.pending = Some((west, probe));
-        recovery.observe(west);
+        recovery.observe(west, false);
         assert_eq!(recovery.route(west, map), None);
         assert_eq!(recovery.route(east, map), None);
     }
@@ -613,7 +624,7 @@ mod tests {
                 },
             );
             recovery.pending = Some((at, door));
-            recovery.observe(at);
+            recovery.observe(at, false);
         }
         assert_eq!(recovery.route(at, map), None);
     }

@@ -1937,8 +1937,8 @@ borg_param_attack_reserve_spell_damage_only: 1
 borg_param_attack_reserve_spell_overexert: 0
 
 # Lightless recovery (#811, #1359). Adjacent threats still use ordinary
-# caution and attacks. Temporary confusion still hands back to ordinary
-# play. #1758 stops automation when the search for an exit is exhausted.
+# caution and attacks. Temporary confusion hands back to ordinary play
+# for that turn. #1758 stops automation when the exit search is exhausted.
 borg_param_lightless_fallback: 1
 borg_param_lightless_stop_without_exit: 1
 

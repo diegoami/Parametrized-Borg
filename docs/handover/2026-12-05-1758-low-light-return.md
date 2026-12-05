@@ -18,7 +18,8 @@ Stair-scumming has its own independently configurable light reserve.
 Lightless recovery looks for an up route on the remembered map, tries
 usable Recall, and probes the edge of the map within its existing budget.
 When the exit search is exhausted, the Borg logs the reason and stops for
-intervention. Temporary confusion still hands control back to ordinary
-play when the existing fallback is enabled. A down staircase is ordinary
+intervention. With the existing fallback enabled, each confused turn
+without usable Recall can go to ordinary play, then recovery resumes when
+confusion clears. A down staircase is ordinary
 floor for the search. The native regression covers that distinction, the
 delay after a town visit, and stopping on a down stair with no safe way up.

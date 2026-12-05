@@ -454,7 +454,7 @@ parameters! {
     caution_escape_flee_limit => (3, "count", 0, 1000, "borg_caution.rs:4839", "Controls escape flee limit."),
     caution_swap_danger_divisor => (3, "divisor", 1, 100, "borg_caution.rs:5016", "Controls swap danger divisor."),
     caution_recall_prep_turns => (2, "turns", 0, 100000, "borg_caution.rs:5049", "Controls recall prep turns."),
-    caution_restock_town_delay => (200, "turns", 0, 100000, "borg_caution.rs:5063", "Controls restock town delay."),
+    caution_restock_town_delay => (200, "turns", 0, 100000, "borg_caution.rs:5063", "Delay on the Borg’s internal clock after a town visit before supply restocking can request another trip, including food and early low-light returns."),
     caution_restock_ccw_count => (2, "count", 0, 1000, "borg_caution.rs:5077", "Controls restock ccw count."),
     caution_restock_food_count => (3, "count", 0, 1000, "borg_caution.rs:5078", "Controls restock food count."),
     caution_restock_fuel_count => (2, "count", 0, 1000, "borg_caution.rs:5079", "Controls restock fuel count."),
@@ -1301,7 +1301,7 @@ parameters! {
     // borg-reborn-rs (#221): recovery source lines at 30ab9d66.
     recover_danger_horizon => (1, "turns", 1, 10, "borg_recover.rs:249", "Sets danger horizon, in turns, in the existing recovery rule."),
     recover_danger_divisor => (4, "divisor", 1, 1000, "borg_recover.rs:252", "Sets danger divisor, in divisor, in the existing recovery rule."),
-    lightless_stop_without_exit => (1, "flag", 0, 1, "borg_lightless.rs:230", "#1758 (owner): stop automation and log the cause when the lightless exit search finds no route or reaches its budget. Temporary confusion still uses lightless_fallback. Lightless recovery can use up stairs or Recall. 0 permits the earlier handoff to ordinary play when lightless_fallback is on."; 0),
+    lightless_stop_without_exit => (1, "flag", 0, 1, "borg_lightless.rs:230", "#1758 (owner): stop automation and log the cause when the lightless exit search finds no route or reaches its budget. Temporary confusion uses lightless_fallback for that turn, then recovery resumes when confusion clears. Lightless recovery can use up stairs or Recall. 0 permits the earlier handoff to ordinary play when lightless_fallback is on."; 0),
     lightless_recovery_actions => (250, "actions", 1, 1000, "borg_lightless.rs:80", "#811: action budget per lightless episode on one dungeon level."),
     lightless_search_actions => (32, "actions", 0, 250, "borg_lightless.rs:69", "#811: action budget for walking to and probing map edges without a known return route. 0 disables probes."),
     lightless_door_attempts => (3, "attempts", 1, 10, "borg_lightless.rs:70", "#811: attempts from one approach to open a closed door during lightless recovery."),
