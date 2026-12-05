@@ -1084,6 +1084,10 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("stair_scum_supply_return");
     }
 
+    if !force_descend() && crate::borg_prepared::low_light_return(st).is_some() && borg_leave_level(st, false) {
+        return choice!("low_light_return");
+    }
+
     // borg-reborn-rs (#1061): handle the door alarm, peek and return to the
     // stair-scumming radius before continuing with the ordinary flows.
     if crate::borg_stair_scum::think(st) {

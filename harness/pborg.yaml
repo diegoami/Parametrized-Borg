@@ -853,6 +853,8 @@ borg_param_prepared_dl100_min_star_heal_or_life: 15
 borg_param_prepared_dl100_min_speed_potions: 10
 
 # Static restock floors, also checked when evaluating preparedness.
+# #1758: start for town while the last usable light still burns.
+borg_param_restock_light_turns: 30
 borg_param_restock_dl1_min_light_radius: 1
 borg_param_restock_dl1_min_fuel: 1
 borg_param_restock_dl2_min_depth: 2
@@ -1940,6 +1942,7 @@ borg_param_attack_reserve_spell_overexert: 0
 # think plays the level instead of the Borg stopping; 0 = #811 alone (the
 # Borg stops). Shipped 1 (owner, 2026-11-27; a hypothesis for the zoo).
 borg_param_lightless_fallback: 1
+borg_param_lightless_safe_descent: 1
 
 # #933 (seed 829474344): no strategic retreat from a lone immobile neighbour
 # that melee kills in this many turns while the danger here from every

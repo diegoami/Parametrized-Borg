@@ -33,6 +33,7 @@ enum Tile {
     Floor,
     Door,
     Up,
+    Down,
     RecallLight,
     Unknown,
 }
@@ -49,6 +50,7 @@ pub(crate) struct Recovery {
     actions_left: usize,
     search_left: usize,
     climbed: HashSet<Grid>,
+    descended: bool,
     stood_on: HashSet<Grid>,
     failed: HashMap<(Grid, Step), usize>,
     door_attempts: usize,
@@ -74,6 +76,7 @@ fn update_with(st: &mut BorgState, fallback: bool) -> bool {
     } else if recovery.depth != depth {
         *recovery = Recovery {
             depth,
+            descended: recovery.descended,
             actions_left: param(Param::lightless_recovery_actions) as usize,
             search_left: param(Param::lightless_search_actions) as usize,
             door_attempts: param(Param::lightless_door_attempts) as usize,
@@ -109,6 +112,8 @@ fn monster_adjacent(st: &BorgState) -> bool {
 enum Route {
     Climb,
     Return(Step),
+    Descend,
+    Down(Step),
     Search(Step),
 }
 
@@ -124,13 +129,15 @@ impl Recovery {
     }
 
     fn route(&self, start: Grid, mut tile_at: impl FnMut(Grid) -> Tile) -> Option<Route> {
-        if tile_at(start) == Tile::Up && !self.climbed.contains(&start) {
+        let start_tile = tile_at(start);
+        if start_tile == Tile::Up && !self.climbed.contains(&start) {
             return Some(Route::Climb);
         }
 
         let mut queue = VecDeque::from([(start, None, 0)]);
         let mut seen = HashSet::from([start]);
         let mut recall_light = None;
+        let mut down = (start_tile == Tile::Down).then_some(Route::Descend);
         let mut frontier = None;
 
         while let Some((from, first, distance)) = queue.pop_front() {
@@ -170,6 +177,9 @@ impl Recovery {
                     Tile::RecallLight => {
                         recall_light.get_or_insert(Route::Return(next));
                     }
+                    Tile::Down => {
+                        down.get_or_insert(Route::Down(next));
+                    }
                     Tile::Unknown => {
                         // Probe only the edge of the known map. Never plan
                         // a route through multiple unobserved grids.
@@ -183,11 +193,11 @@ impl Recovery {
                 queue.push_back((to, Some(next), distance + 1));
             }
         }
-        recall_light.or(frontier)
+        recall_light.or(down).or(frontier)
     }
 }
 
-fn terrain(st: &mut BorgState, at: Grid, up_allowed: bool, seek_recall_light: bool) -> Tile {
+fn terrain(st: &mut BorgState, at: Grid, up_allowed: bool, down_allowed: bool, seek_recall_light: bool) -> Tile {
     let (x, y) = at;
     if !engine::square_in_bounds_fully(x, y) {
         return Tile::Blocked;
@@ -199,6 +209,7 @@ fn terrain(st: &mut BorgState, at: Grid, up_allowed: bool, seek_recall_light: bo
 
     let tile = match u32::from(grid.feat) {
         FEAT_LESS if up_allowed => Tile::Up,
+        FEAT_MORE if down_allowed && !(seek_recall_light && grid.info & BORG_GLOW != 0) => Tile::Down,
         FEAT_CLOSED => Tile::Door,
         FEAT_BROKEN | FEAT_FLOOR | FEAT_LESS | FEAT_MORE | FEAT_OPEN | FEAT_PASS_RUBBLE => {
             if seek_recall_light && grid.info & BORG_GLOW != 0 {
@@ -242,6 +253,7 @@ fn handoff(st: &mut BorgState, reason: &str) -> bool {
 enum Decision {
     Recall,
     Climb,
+    Descend,
     Move {
         step: Step,
         searching: bool,
@@ -256,12 +268,13 @@ fn decide(
     search_left: usize,
     recall: impl FnOnce() -> bool,
 ) -> Decision {
-    if matches!(route, None | Some(Route::Search(_))) && recall() {
+    if matches!(route, None | Some(Route::Search(_) | Route::Descend | Route::Down(_))) && recall() {
         return Decision::Recall;
     }
     match route {
         Some(Route::Climb) => Decision::Climb,
-        Some(Route::Return(step) | Route::Search(step)) => Decision::Move {
+        Some(Route::Descend) => Decision::Descend,
+        Some(Route::Return(step) | Route::Down(step) | Route::Search(step)) => Decision::Move {
             step,
             searching: matches!(route, Some(Route::Search(_))),
             direction: u32::from(b'0') + borg_extract_dir(at.1, at.0, step.to.1, step.to.0) as u32,
@@ -307,9 +320,13 @@ pub(crate) fn recover(st: &mut BorgState) -> bool {
     }
 
     let up_allowed = !engine::player_opt(OPT_birth_force_descend);
+    // At most one fallback descent in a continuous dark episode, so a
+    // subsequent ascent cannot restart a down/up loop between two levels.
+    let down_allowed = param(Param::lightless_safe_descent) != 0
+        && !st.think_dungeon.lightless.descended && st.borg.tr(BI_CDEPTH) < 99;
     let seek_recall_light = st.borg.tr(BI_RECALL) != 0 && engine::no_light();
     let recovery = std::mem::take(&mut st.think_dungeon.lightless);
-    let route = recovery.route(at, |grid| terrain(st, grid, up_allowed, seek_recall_light));
+    let route = recovery.route(at, |grid| terrain(st, grid, up_allowed, down_allowed, seek_recall_light));
     st.think_dungeon.lightless = recovery;
     st.think_dungeon.lightless.actions_left -= 1;
 
@@ -319,6 +336,11 @@ pub(crate) fn recover(st: &mut BorgState) -> bool {
         Decision::Climb => {
             st.think_dungeon.lightless.climbed.insert(at);
             borg_keypress(st, u32::from(b'<'));
+        }
+        Decision::Descend => {
+            st.think_dungeon.lightless.descended = true;
+            crate::borg_io::borg_note(st, "# No reachable up stairs or Recall in the dark; taking down stairs.");
+            borg_keypress(st, u32::from(b'>'));
         }
         Decision::Move {
             step,
@@ -346,6 +368,80 @@ pub(crate) fn recover(st: &mut BorgState) -> bool {
         Decision::Stop(reason) => return handoff(st, reason),
     }
     true
+}
+
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn run_low_light_regression(st: &mut BorgState) -> ! {
+    use crate::borg_headers::borg_trait_h::{BI_CLEVEL, BI_FOOD, BI_GOLD, BI_MAXCLEVEL};
+    use crate::headers::list_object_flags_h::OF_LIGHT_2;
+    use crate::headers::list_terrain_h::FEAT_GRANITE;
+    use crate::headers::list_tvals_h::TV_LIGHT;
+    use crate::headers::z_type_h::loc;
+
+    assert!(engine::option_set(c"birth_force_descend", false));
+    crate::borg_cave::borg_init_cave(st);
+    st.borg.c = loc { x: 40, y: 20 };
+    for y in 18..=22 {
+        for x in 37..=43 {
+            st.cave.grid_mut(x, y).feat = FEAT_GRANITE as u8;
+        }
+    }
+    st.cave.grid_mut(40, 20).feat = FEAT_LESS as u8;
+    st.stairs.less.x[0] = 40;
+    st.stairs.less.y[0] = 20;
+    st.stairs.less.num = 1;
+    st.borg.trait_[BI_CDEPTH as usize] = 1;
+    st.borg.trait_[BI_CLEVEL as usize] = 20;
+    st.borg.trait_[BI_MAXCLEVEL as usize] = 20;
+    st.borg.trait_[BI_GOLD as usize] = 0;
+    st.borg.trait_[BI_FOOD as usize] = 2;
+    st.borg.trait_[BI_RECALL as usize] = 0;
+    st.borg.trait_[BI_LIGHT as usize] = 2;
+
+    let light_slot = crate::borg_light::inven_light() as usize;
+    st.items.items[..crate::borg_item::inven_wield() as usize].fill(crate::borg_item::blank_item());
+    let mut torch = crate::borg_item::blank_item();
+    torch.iqty = 1;
+    torch.tval = TV_LIGHT as u8;
+    torch.sval = st.item_val.sv_light_torch as u8;
+    let bit = (OF_LIGHT_2 as i32 - engine::FLAG_START) as usize;
+    torch.flags[bit / 8] |= 1 << (bit % 8);
+    torch.timeout = 31;
+    st.items.items[light_slot] = torch;
+    assert!(crate::borg_prepared::low_light_return(st).is_none());
+    st.items.items[light_slot].timeout = 30;
+    st.items.items[0] = torch;
+    assert!(crate::borg_prepared::low_light_return(st).is_none(), "a spare covers the reserve");
+    st.items.items[0] = crate::borg_item::blank_item();
+    assert!(crate::borg_prepared::low_light_return(st).is_some(), "CL20 and no gold do not prevent a return");
+    assert!(crate::borg_think_dungeon_util::borg_leave_level(st, false));
+    assert_eq!(st.io.queued_keys(), [u32::from(b'<')]);
+    crate::borg_io::borg_inkey(st, true);
+
+    // The light went out before the return. The remembered up stair is
+    // across a wall and there is no Recall, but a down stair is reachable.
+    st.borg.trait_[BI_LIGHT as usize] = 0;
+    st.borg.trait_[BI_FOOD as usize] = 0;
+    st.items.items[light_slot] = crate::borg_item::blank_item();
+    st.cave.grid_mut(40, 20).feat = FEAT_FLOOR as u8;
+    st.cave.grid_mut(38, 20).feat = FEAT_LESS as u8;
+    st.stairs.less.x[0] = 38;
+    st.cave.grid_mut(41, 20).feat = FEAT_MORE as u8;
+    assert!(update(st));
+    assert!(recover(st));
+    assert_eq!(st.io.queued_keys(), [u32::from(b'6')]);
+    crate::borg_io::borg_inkey(st, true);
+    st.borg.c.x = 41;
+    assert!(update(st));
+    assert!(recover(st));
+    assert_eq!(st.io.queued_keys(), [u32::from(b'>')]);
+    crate::borg_io::borg_inkey(st, true);
+    st.borg.trait_[BI_CDEPTH as usize] = 2;
+    assert!(update(st));
+    assert!(st.think_dungeon.lightless.descended, "keep the one-descent limit across depth changes");
+
+    println!("low-light return and recovery passed (#1758)");
+    std::process::exit(0);
 }
 
 #[cfg(test)]

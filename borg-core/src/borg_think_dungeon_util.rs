@@ -1011,13 +1011,23 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
         g = -1;
     }
 
+    let low_light = !engine::player_opt(OPT_birth_force_descend)
+        && crate::borg_prepared::low_light_return(st).is_some();
+    if low_light {
+        borg_note(st, "# Returning to town before the light goes out.");
+        g = -1;
+        st.borg.goal.rising = true;
+        need_restock = true;
+    }
+
     /* if returning to town, try to go upstairs */
     if g == 0 && st.borg.goal.rising {
         g = -1;
     }
 
     /* Mega-Hack -- spend time on the first level to rotate shops */
-    if st.borg.tr(BI_CLEVEL) > 10
+    if !low_light
+        && st.borg.tr(BI_CLEVEL) > 10
         && st.borg.tr(BI_CDEPTH) == 1
         && borg_timer(st, st.borg.time.level) < 200
         && g < 0

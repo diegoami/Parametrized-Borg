@@ -1104,12 +1104,31 @@ fn restock(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> 
 /// without its preparedness mark (`ready_morgoth` -1 to 0), which belongs to the
 /// live return decision; `supply_return` asks this one.
 fn restock_rule(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Reason> {
+    if let Some(reason) = low_light_return(st) {
+        return Some(reason);
+    }
     if let Some(reason) = borg_restock_base(st, depth, check_cures) {
         return Some(reason);
     }
     // borg-reborn-rs (#840, remedies a and c): the kit is part of the rule at
     // every depth (each switch off: nothing here).
     crate::borg_kit::restock(st).map(|(text, actual, required)| Reason::fixed(text, "kit_restock", actual, required))
+}
+
+/// #1758: this reserve applies at every dungeon depth, independently of
+/// the kit score and how much the Borg could spend in town.
+pub(crate) fn low_light_return(st: &BorgState) -> Option<Reason> {
+    let turns = value(Param::restock_light_turns);
+    if turns == 0 || st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_LIGHT) <= 0
+        || !crate::borg_light::light_needs_restock(st, turns)
+    {
+        return None;
+    }
+    let light = &st.items.items[crate::borg_light::inven_light() as usize];
+    Some(Reason::new(
+        ReasonMessage::Text("restock light before it goes out"),
+        "light_fuel_turns", i32::from(light.timeout), turns, ">",
+    ))
 }
 
 /// `borg_restock` as C has it (the preparedness mark is in `restock`).
