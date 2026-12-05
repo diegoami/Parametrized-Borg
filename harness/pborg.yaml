@@ -2038,9 +2038,11 @@ borg_param_caution_walk_away_dead_end: 1
 # something to shoot or throw, and otherwise leaves the level. Shipped on
 # under RULES 28; not measured. 0 = the play before #1762.
 borg_param_caution_walk_away_slow: 1
-# #1762: monster speed + this <= the Borg's current speed. 10 = two Borg
-# turns per monster turn at normal speed (extract_energy, game-world.c:68).
-borg_param_caution_walk_away_slow_margin: 10
+# #1762 (owner, 2026-12-05: 6, not 10, so a Borg slowed by its load keeps
+# the rule): monster speed + this <= the Borg's current speed. 6: a speed-100
+# monster against a Borg at 106 or more, 1.4 Borg turns per monster turn
+# (extract_energy, game-world.c:68), 2 at normal speed.
+borg_param_caution_walk_away_slow_margin: 6
 borg_param_caution_remember_never_move: 0
 # #747: Desperate for Stairs (three) stays put for a faster adjacent monster
 # only when its danger is at least this percent of the HP (0 = C: any).

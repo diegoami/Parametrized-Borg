@@ -2921,11 +2921,14 @@ fn unlisted_walk_away(effects: &[&[u8]], has: impl Fn(u32) -> bool) -> bool {
 /// and shooting, though at speed 110 it had two turns for each of theirs
 /// (`extract_energy`, `game-world.c:68`: 5 energy a tick at 100, 10 at 110).
 ///
-/// With the default margin of 10 the Borg has at least two turns for each
-/// of the monster's up to speed 120 (10 against 20), 1.5 at 130 (20 against
-/// 30): when the monster steps next to it, spending its turn, the Borg's next
-/// turn comes first and is the step away (`walk_away_step`), so the monster
-/// never gets a blow while a square out of its reach is free. With something
+/// With the default margin of 6 (owner, 2026-12-05: 10 is too strict, a Borg
+/// slowed by its load would lose the rule) a speed-100 monster qualifies
+/// against a Borg at 106 or more: 7 energy a tick against 5, 1.4 turns for
+/// each of the monster's; 2 at 110. Any ratio above 1 puts at least one Borg
+/// turn between two of the monster's: when the monster steps next to it,
+/// spending its turn, the Borg's next turn comes first and is the one-square
+/// step away (`walk_away_step`), so the monster never gets a blow while a
+/// square out of its reach is free. With something
 /// to shoot (`ranged_means`), the turn after is a shot (`borg_attack`); with
 /// nothing, the step starts the leaving (`walk_away_step`).
 pub(crate) fn walk_away_slow(st: &BorgState, r_idx: usize) -> bool {
@@ -10734,7 +10737,7 @@ mod walk_away_tests {
     }
 
     /// #1762: the slow walk-away class (monster.txt at c14fa18b), against a
-    /// Borg at normal speed (110) with the shipped margin (10).
+    /// Borg at normal speed (110) with the shipped margin (6).
     #[test]
     fn slow_walk_away_class_by_speed_blows_and_protection() {
         use super::slow_walk_away_class;
@@ -10759,22 +10762,24 @@ mod walk_away_tests {
             ("slow biter", false, false, 100, &[b"HURT"], false),
         ];
         for &(name, never_move, breeder, speed, blows, walk) in cases {
-            assert_eq!(slow_walk_away_class(never_move, breeder, true, speed, 110, 10, blows, none), walk, "{name}");
+            assert_eq!(slow_walk_away_class(never_move, breeder, true, speed, 110, 6, blows, none), walk, "{name}");
         }
         let (_, nm, br, sp, blows) = copper;
         // Poison resistance (or its temporary form, `protected`): fought.
-        assert!(!slow_walk_away_class(nm, br, true, sp, 110, 10, blows, rpois));
+        assert!(!slow_walk_away_class(nm, br, true, sp, 110, 6, blows, rpois));
         // No blows: nothing to walk away from.
-        assert!(!slow_walk_away_class(nm, br, false, sp, 110, 10, blows, none));
-        // The Borg's current speed: slowed by its load to 100, the coins are
-        // as fast as it is, and it does not qualify; at 105 (6 energy against
-        // 5) neither, with the margin of 10; hasted to 120, it does.
-        assert!(!slow_walk_away_class(nm, br, true, sp, 100, 10, blows, none));
-        assert!(!slow_walk_away_class(nm, br, true, sp, 105, 10, blows, none));
-        assert!(slow_walk_away_class(nm, br, true, sp, 120, 10, blows, none));
-        // Margin 0: any monster no faster than the Borg; 5: the 105 Borg qualifies.
+        assert!(!slow_walk_away_class(nm, br, false, sp, 110, 6, blows, none));
+        // The Borg's current speed, with the shipped margin of 6: slowed by
+        // its load to 100, the coins are as fast as it is, and it does not
+        // qualify; at 105 (6 energy against 5) neither; at 106 (7 against
+        // 5, one point of overweight less than 105) it does; hasted to 120, too.
+        assert!(!slow_walk_away_class(nm, br, true, sp, 100, 6, blows, none));
+        assert!(!slow_walk_away_class(nm, br, true, sp, 105, 6, blows, none));
+        assert!(slow_walk_away_class(nm, br, true, sp, 106, 6, blows, none));
+        assert!(slow_walk_away_class(nm, br, true, sp, 120, 6, blows, none));
+        // Margin 0: any monster no faster than the Borg; 10: the 106 Borg does not qualify.
         assert!(slow_walk_away_class(nm, br, true, sp, 100, 0, blows, none));
-        assert!(slow_walk_away_class(nm, br, true, sp, 105, 5, blows, none));
+        assert!(!slow_walk_away_class(nm, br, true, sp, 106, 10, blows, none));
         // A margin near the top of i32 does not overflow.
         assert!(!slow_walk_away_class(nm, br, true, sp, 110, i32::MAX, blows, none));
     }
