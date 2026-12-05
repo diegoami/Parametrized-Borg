@@ -1859,6 +1859,16 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
     }
     let confusion = tval == TV_WAND && i32::from(item.sval) == st.item_val.sv_wand_confuse_monster;
     let mut out = effect_supply_for_consumer(&effects, ctx.journey.hp, i64::from(st.cfg(BORG_TOWN_SUPPORT_TURNS)).max(1), confusion);
+    // borg-reborn-rs (#1763, owner: "What if I have other gear to ... cure
+    // poison"): the Neutralize Poison row is fed by the potion itself or, on the
+    // curve, by every poison cure (a Cure Critical Wounds, a Mushroom of
+    // Purging, a staff's or rod's charges), as Detect Invisible's curve counts
+    // every read that reveals invisible monsters. A covered poison supplies
+    // nothing (the cure was dropped from `effects` above).
+    let np_potion = tval == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_poison && !covered[0];
+    let feeds_neutralize = if neutralize_curve_on() && first_neutralize_count() == 0 {
+        out.iter().any(|&(id, n)| id == POISON && n > 0)
+    } else { np_potion };
     // borg-reborn-rs (#863): a copy that answers a situation is also one
     // copy on that situation's prepared row (a device: one per charge).
     if prepared_on(st) {
@@ -1871,12 +1881,10 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         }
         // borg-reborn-rs (#1137): a Neutralize Poison is one copy on its own row
         // (and still one on the shared poison row, as a CCW is).
-        if (prepared_neutralize_on(st) || neutralize_row_on()) && tval == TV_POTION
-            && i32::from(item.sval) == st.item_val.sv_potion_cure_poison && !covered[0] {
+        if (prepared_neutralize_on(st) && np_potion) || (neutralize_row_on() && feeds_neutralize) {
             out.push((PREP_NEUTRALIZE, UNIT));
         }
-    } else if neutralize_row_on() && tval == TV_POTION
-        && i32::from(item.sval) == st.item_val.sv_potion_cure_poison && !covered[0] {
+    } else if neutralize_row_on() && feeds_neutralize {
         // borg-reborn-rs (#1763): before the variety logic starts (DL1), the
         // Neutralize Poison curve (or first-copy row) still counts its copies; a Borg whose
         // poison is covered (`covered_afflictions`) needs none.
@@ -6169,7 +6177,14 @@ mod class_heal_tests {
 /// spell), cast Detect Evil (reveals the evil ones, ghosts and poltergeists,
 /// not a clear icky thing), or cast a spell that reveals invisible monsters.
 fn invisible_percent(st: &BorgState) -> i32 {
-    param(if crate::borg_magic::detects_invisible(st) { Param::town_invisible_spell_percent }
+    // borg-reborn-rs (#1763, owner: the purchases should fall "when we have
+    // ... see invisible"): with `town_invisible_see_as_spell`, a Borg that sees
+    // invisible (BI_SINV: race, gear, a form) values the reads as a class whose
+    // spell reveals invisible monsters does. A scroll still detects beyond
+    // sight, so it keeps that small value.
+    let sees = param(Param::town_invisible_see_as_spell) > 0
+        && st.borg.tr(crate::borg_headers::borg_trait_h::BI_SINV) > 0;
+    param(if sees || crate::borg_magic::detects_invisible(st) { Param::town_invisible_spell_percent }
         else if crate::borg_magic::detects_evil(st) { Param::town_invisible_evil_percent }
         else { Param::town_invisible_percent })
 }

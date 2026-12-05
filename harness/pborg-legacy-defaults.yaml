@@ -378,6 +378,7 @@ borg_param_town_neutralize_curve_count: 0
 borg_param_town_neutralize_before_invisible: 0
 borg_param_town_first_invisible: 0
 borg_param_town_invisible_curve_percent: 100
+borg_param_town_invisible_see_as_spell: 0
 borg_param_town_prepared_percent: 0
 borg_param_town_prepared_poison: 3
 borg_param_town_prepared_tail_percent: 0
