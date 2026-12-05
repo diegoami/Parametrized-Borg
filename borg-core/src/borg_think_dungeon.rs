@@ -913,6 +913,9 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     // to the square the owner's order ranks best, or up the staircase it
     // stands on. Before #1125's paralyser step (review of #1148, finding 5):
     // that step does not take the staircase underfoot (#1139).
+    // borg-reborn-rs (#1762): which slow walk-away monsters stepped since the
+    // last action (for the danger and the hit and run of this think).
+    crate::borg_caution::slow_walk_away_look(st);
     if crate::borg_caution::walk_away_step(st) {
         return choice!("walk_away_step");
     }
@@ -1036,6 +1039,14 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     /* Try not to die */
     if borg_caution(st) {
         return choice!("borg_caution");
+    }
+
+    // borg-reborn-rs (#1762, `caution_walk_away_slow`): next to a slow
+    // walk-away monster, after the survival checks above (owner: "not having
+    // the normal think is a recipe for disaster"): the staircase, the hit and
+    // run, the step back.
+    if crate::borg_caution::slow_walk_away_step(st) {
+        return choice!("slow_walk_away_step");
     }
 
     // borg-reborn-rs (#1273): discard known Light scrolls after caution.

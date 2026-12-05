@@ -1,0 +1,12 @@
+# A creeping-coins world (#1762; owner 2026-12-05: "zoo with arms in normal
+# and creeper coins world"): the slow walk-away class of #1762 at DL15 or
+# less (monster.txt at c14fa18b: speed 100, no NEVER_MOVE, no MULTIPLY, a
+# poison blow) keeps its rarity, and every other race's rarity is multiplied
+# by 8, so each of them is about 8x as likely against a rarity-r race (the
+# engine truncates 100 / rarity, mon-make.c:113, so the realised odds
+# differ; the zoo measures the encounters). The level's monster count is
+# unchanged. creeping copper coins (DL4, TOUCH:POISON:2d4) killed Ranger
+# 494434901 in borg-zoo run 47483234718; creeping silver coins (DL6),
+# creeping gold coins (DL10), giant white tick (DL10, BITE:POISON:2d6).
+favour = creeping copper coins, creeping silver coins, creeping gold coins, giant white tick
+favour_weight = 8
