@@ -2663,14 +2663,16 @@ mod tests {
     /// #1763 (owner, 2026-12-05: Detect Invisible "rather than the next flask
     /// or phase door", then "no floor"): no Scroll of Detect Invisible is
     /// required (`town_first_invisible` 0, `town_prepared_invisible` 0); the #831
-    /// curve values every one, at `town_invisible_curve_percent` (200) of
-    /// itself. Three first visits where the Alchemist has it (15 gold),
-    /// recorded at the #831 curve with the first Neutralize Poison on:
-    /// - seed 808 (Ranger, 138 gold): no scroll at 100 or 200, no floor; at 200
-    ///   the 1st scroll is worth more than the 2nd Phase Door, the 2nd between
-    ///   the 2nd and 3rd Phase Door and more than the 14th to 18th flasks;
-    /// - seed 202 (363 gold): none at 100, one at 200, in place of 5 flasks;
-    /// - seed 303 (Rogue, 201 gold): at 200 the potion and no scroll; at 400 a
+    /// curve values every one, at `town_invisible_curve_percent` (150; owner:
+    /// 200 "seems a little steep") of itself. Four first visits where the
+    /// Alchemist has it (15 gold), recorded at the #831 curve with the first
+    /// Neutralize Poison on:
+    /// - seed 808 (Ranger, 138 gold): no scroll at 100 or 150, no floor; at 150
+    ///   the 1st scroll between the 2nd and 3rd Phase Door, the 2nd between
+    ///   the 3rd and 4th and more than the 18th to 22nd flasks;
+    /// - seed 202 (363 gold): none at 100 or 150 (one at 200);
+    /// - seed 707 (289 gold): none at 100, one at 150;
+    /// - seed 303 (Rogue, 201 gold): at 150 the potion and no scroll; at 400 a
     ///   plain solve buys the scroll in place of the potion, and `step` solves
     ///   again without the scroll's rows (owner: "Dropping neutralize poison?
     ///   That is definitely not what I want").
@@ -2681,7 +2683,7 @@ mod tests {
         let default = |name: &str| crate::params::SPECS.iter().find(|s| s.name == name).unwrap().default;
         assert_eq!((default("town_first_invisible"), default("town_prepared_invisible")), (0, 0), "no floor");
         let curve = i64::from(default("town_invisible_curve_percent"));
-        assert_eq!(curve, 200);
+        assert_eq!(curve, 150);
         let prep = crate::borg_town_capability::NAMES.iter().position(|n| *n == "prepared: detect invisible").unwrap();
         let records = include_str!("testdata/1763-detect-invisible-first-visits.jsonl");
         // The recorded model with no Detect Invisible floor and the curve at `percent`.
@@ -2702,7 +2704,7 @@ mod tests {
         };
         let has = |b: &[(u8, u8, i32)], tval: u8, sval: u8| b.iter().filter(|x| x.0 == tval && x.1 == sval).map(|x| x.2).sum::<i32>();
         let mut seen = 0;
-        for (line, seed) in records.lines().zip([808, 303, 202]) {
+        for (line, seed) in records.lines().zip([808, 303, 202, 707]) {
             let (rec, base) = replay(line).unwrap();
             assert_eq!(base.plan, rec.plan, "{seed}: the record replays");
             let (r100, parts) = at(line, 100);
@@ -2717,16 +2719,20 @@ mod tests {
                     let ware = |tval: u8, sval: u8| parts.candidates.iter().find(|c| (c.tval, c.sval) == (tval, sval)).unwrap();
                     let nth = |c: &Candidate, n: i32| m.ware(c.shop, c.slot, n) - m.ware(c.shop, c.slot, n - 1);
                     let (scroll, phase, oil) = (ware(25, 6), ware(25, 1), ware(27, 1));
-                    assert!(nth(scroll, 1) > nth(phase, 2), "the 1st scroll before the 2nd Phase Door");
+                    let first = nth(scroll, 1);
+                    assert!(nth(phase, 2) > first && first > nth(phase, 3), "the 1st scroll {first} between the 2nd and 3rd Phase Door");
                     let second = nth(scroll, 2);
-                    assert!(nth(phase, 2) > second && second > nth(phase, 3), "the 2nd scroll {second} between the 2nd and 3rd Phase Door");
-                    let five: i64 = (14..19).map(|n| nth(oil, n)).sum();
-                    assert!(second > five, "the 2nd scroll {second} before the 14th to 18th flasks {five}");
+                    assert!(nth(phase, 3) > second && second > nth(phase, 4), "the 2nd scroll {second} between the 3rd and 4th Phase Door");
+                    let five: i64 = (18..23).map(|n| nth(oil, n)).sum();
+                    assert!(second > five, "the 2nd scroll {second} before the 18th to 22nd flasks {five}");
                 }
                 202 => {
-                    assert_eq!(has(&on, 25, 6), 1, "{seed}: one scroll at {curve}: {on:?}");
-                    assert_eq!((has(&off, 27, 1), has(&on, 27, 1)), (28, 23), "in place of 5 flasks");
+                    assert_eq!(has(&on, 25, 6), 0, "{seed}: none at {curve}: {on:?}");
+                    let (r200, _) = at(line, 200);
+                    let at200 = bought(&parts, &step(&parts.input(&r200)));
+                    assert_eq!((has(&at200, 25, 6), has(&off, 27, 1), has(&at200, 27, 1)), (1, 28, 23), "one at 200, in place of 5 flasks");
                 }
+                707 => assert_eq!(has(&on, 25, 6), 1, "{seed}: one scroll at {curve}: {on:?}"),
                 _ => {
                     assert_eq!(on, off, "{seed}: the same plan at {curve}");
                     assert_eq!((has(&on, 26, 14), has(&on, 25, 6)), (1, 0), "{seed}: the potion, no scroll");
@@ -2797,7 +2803,7 @@ mod tests {
             }
             seen += 1;
         }
-        assert_eq!(seen, 3);
+        assert_eq!(seen, 4);
     }
 
     /// #1763 evaluation (by hand, owner: Detect Invisible with "no floor"):

@@ -1728,12 +1728,12 @@ borg_param_town_first_invisible_percent: 80
 # The Detect Invisible curve (owner: "If I have already many phase doors or
 # flasks, it is time to buy a DI scroll"): the #831 curve is worth
 # town_invisible_curve_percent of itself, for every Borg. 200 (owner: 300
-# "seems too steep, reduce that"). With no floor, on ten recorded first
-# visits where the Alchemist had it, 200 buys a first scroll in three (289 to
-# 363 gold, in place of about 5 flasks or a Phase Door) and 100 in none; the
-# 121-gold Ranger of #1763 buys none in any record of its game. 100 = the #831
-# curve. Hypothesis, not measured.
-borg_param_town_invisible_curve_percent: 200
+# "seems too steep, reduce that"), then 150 (owner: the curves "seem a little
+# steep"; at 200 a Paladin bought 10 scrolls in 100,000 turns). With no floor,
+# on ten recorded first visits where the Alchemist had it, 150 buys a first
+# scroll in one (289 gold), 200 in three and 100 in none; the 121-gold Ranger
+# of #1763 buys none in any record of its game. 100 = the #831 curve. Hypothesis, not measured.
+borg_param_town_invisible_curve_percent: 150
 
 # #789: reserve of oil available to throw and missiles for the equipped
 # launcher, counted together. Use __<class> for a class override.
