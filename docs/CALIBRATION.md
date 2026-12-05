@@ -4955,7 +4955,7 @@ not asserted to be accurate engine models.
 
 | Name | Default | Unit | Bounds | Source |
 | --- | ---: | --- | --- | --- |
-| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1614` |
+| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1619` |
 | `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1293` |
 | `item_use_star_enlightenment` | 0 | flag | 0–1 | `borg_item_use.rs:1295` |
 | `item_use_cure_light_staff` | 0 | flag | 0–1 | `borg_item_use.rs:587` |
