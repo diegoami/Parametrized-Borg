@@ -4145,7 +4145,7 @@ borg_param_attack_on_sight = 1";
                 "stairs" => "flow_stairs",
                 "deal" => "poison",
                 "escape" if s.spec.name == "escape_phase_lost_poison_pending" => "poison",
-                "restock" if s.spec.name.starts_with("restock_dl") => "prepared",
+                "restock" if s.spec.name.starts_with("restock_dl") || s.spec.name == "restock_light_turns" => "prepared",
                 "restock" => "healing_restock",
                 "caution" if s.spec.name.starts_with("caution_combat_heal") => "combat_heal",
                 "swap" => "trait_swap",
