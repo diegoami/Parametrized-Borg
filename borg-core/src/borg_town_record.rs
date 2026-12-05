@@ -2550,4 +2550,55 @@ mod tests {
         assert_eq!(first_executable_action(&stock.candidates,&urgent,&out,&[],&kit,1,1,w-1).0,action::LEAVE, "no room to make: never overweight");
     }
 
+
+    /// #1763 evaluation (by hand): `PLAN_RECORD_FILE=... EVAL_SEQS=4,647
+    /// cargo test --release -p borg-core -- --ignored --nocapture neutralize_staple_sweep`.
+    /// Each ware's value for one copy, then the solve with a one-copy
+    /// Neutralize Poison requirement row (PREP_NEUTRALIZE) at each weight.
+    #[test]
+    #[ignore]
+    fn neutralize_staple_sweep() {
+        let path = std::env::var("PLAN_RECORD_FILE").expect("PLAN_RECORD_FILE");
+        let seqs: Vec<usize> = std::env::var("EVAL_SEQS").unwrap().split(',').map(|s| s.parse().unwrap()).collect();
+        let weights: Vec<i64> = std::env::var("EVAL_WEIGHTS").unwrap_or("0,30000,60000,120000,180000,240000,360000,480000,720000,1000000".into())
+            .split(',').map(|s| s.parse().unwrap()).collect();
+        let lines: Vec<String> = std::fs::read_to_string(&path).unwrap().lines().map(String::from).collect();
+        for &seq in &seqs {
+            let (rec, parts) = replay_parts(&lines[seq]).unwrap();
+            let base = step(&parts.input(&rec));
+            assert_eq!(base.plan, rec.plan, "seq {seq}: replay");
+            let model = rec.capability.clone().unwrap();
+            println!("== seq {seq} gturn {} gold {}", rec.gturn, parts.limits.gold);
+            for (i, c) in parts.candidates.iter().enumerate() {
+                let v1 = model.ware(c.shop, c.slot, 1);
+                if v1 == 0 { continue; }
+                println!("ware {i} shop {} slot {} tval {} sval {} price {} qty {} v1 {} v2 {}", c.shop, c.slot, c.tval, c.sval, c.price, c.qty, v1, model.ware(c.shop, c.slot, 2));
+            }
+            let np = parts.candidates.iter().position(|c| c.tval == 26 && c.sval == 14);
+            println!("neutralize candidate {np:?}");
+            let Some(np) = np else { continue };
+            let row = crate::borg_town_capability::NAMES.iter().position(|n| *n == "prepared: Neutralize Poison").unwrap();
+            for &w in &weights {
+                let mut rec2 = rec.clone();
+                let m = rec2.capability.as_mut().unwrap();
+                while m.curves.len() <= row { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
+                m.curves[row] = [row as i64, w, -1000, 0, 0];
+                let c = &parts.candidates[np];
+                m.supplies.push([i64::from(c.shop), i64::from(c.slot), row as i64, 1000]);
+                let np_v1 = m.ware(c.shop, c.slot, 1);
+                let out = step(&parts.input(&rec2));
+                let mut bought = Vec::new();
+                for (g, &o) in out.solution.chosen.iter().enumerate() {
+                    for &(ci, k) in &out.groups[g].options[o].picks {
+                        let c = &parts.candidates[ci];
+                        bought.push(format!("{}x{}:{}@{}", k, c.tval, c.sval, c.price));
+                    }
+                }
+                let ranked: Vec<String> = out.solution.ranked(&out.groups).iter().map(|&(g, o)| {
+                    out.groups[g].options[o].picks.iter().map(|&(ci, k)| { let c = &parts.candidates[ci]; format!("{}x{}:{}", k, c.tval, c.sval) }).collect::<Vec<_>>().join("+")
+                }).collect();
+                println!("W {w} np_v1 {np_v1} solve {:?} bought {} ranked {}", out.solve, bought.join(" "), ranked.join(" > "));
+            }
+        }
+    }
 }
