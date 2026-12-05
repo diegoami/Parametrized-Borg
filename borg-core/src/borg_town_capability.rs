@@ -992,15 +992,22 @@ impl Model {
         self.units(i64::from(shop), i64::from(slot), 1).iter().any(|&(cap, n)| cap == id && n > 0)
     }
     /// borg-reborn-rs (#1763, owner: "Dropping neutralize poison? That is
-    /// definitely not what I want"): a Detect Invisible row is valued (the
-    /// #831 curve, the prepared row or the first-copy row) while the Borg is
-    /// short of Neutralize Poison: below a first-copy requirement, or, on the
-    /// curve, without a potion.
+    /// definitely not what I want"): the potion-before-scroll rule applies to
+    /// this model. It is on only in a model built with
+    /// `town_neutralize_before_invisible` (or the first-Detect-Invisible row),
+    /// which holds the appended `FIRST_INVISIBLE` row: a record from before
+    /// #1763, and the earlier play, replay unchanged (review of 4388a96e, F1).
+    /// Then a Detect Invisible row is valued (the #831 curve, the prepared row
+    /// or the first-copy row) while the pack is short of Neutralize Poison:
+    /// below a first-copy requirement or, on the curve, without a potion. The
+    /// pack only (review of 4388a96e, F2): a potion left at Home is not carried
+    /// on the trip; `step` counts one the plan takes.
     pub(crate) fn invisible_before_neutralize(&self) -> bool {
+        if self.curves.len() <= FIRST_INVISIBLE { return false; }
         let Some(np) = self.curves.get(PREP_NEUTRALIZE) else { return false };
         let di = INVISIBLE_ROWS.iter().any(|&id| self.curves.get(id).is_some_and(|row| row[1] > 0));
         let want = if np[2] < 0 { -np[2] } else { UNIT };
-        di && np[1] > 0 && np[3] + np[4] < want
+        di && np[1] > 0 && np[3] < want
     }
     /// borg-reborn-rs (#1763): this model with every Detect Invisible row
     /// unvalued, for the re-solve that keeps the potion first.
@@ -2336,7 +2343,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // borg-reborn-rs (#1763): the first-Detect-Invisible row is the last row, so
     // with it on the model holds every row (the markers and gates stay weight 0
     // until they are set).
-    let full = if first_invisible_count() > 0 { FIRST_INVISIBLE + 1 }
+    let full = if first_invisible_count() > 0 || neutralize_before_invisible_on() { FIRST_INVISIBLE + 1 }
         else if multicure_on() { MULTI_CURE + 1 }
         else if restore_stat { RESTORE_STAT_RESERVE + 1 }
         else if prepared_ccw_on(st) || prepared_neutralize_on(st) || neutralize_row_on() { PREP_NEUTRALIZE + 1 }
@@ -6422,6 +6429,14 @@ fn neutralize_curve_on() -> bool {
 /// borg-reborn-rs (#1763): Neutralize Poison has its row from the first visit,
 /// as a curve or a first-copy requirement, in place of the gated #1137 row.
 fn neutralize_row_on() -> bool { first_neutralize_count() > 0 || neutralize_curve_on() }
+
+/// borg-reborn-rs (#1763, review of 4388a96e, F1): the potion-before-scroll
+/// rule is on (`town_neutralize_before_invisible`), with a Neutralize Poison
+/// row from the first visit. The model then holds the appended
+/// `FIRST_INVISIBLE` row, the rule's mark in the record.
+fn neutralize_before_invisible_on() -> bool {
+    param(Param::town_neutralize_before_invisible) > 0 && neutralize_row_on()
+}
 
 /// borg-reborn-rs (#1763): the Detect Invisible copies the first-invisible row
 /// requires (`town_first_invisible`, 0 = off: no row).

@@ -1713,6 +1713,12 @@ borg_param_town_first_neutralize_percent: 100
 # Shipped before a zoo measurement (RULES 28); 0 = off. Hypothesis, not measured.
 borg_param_town_neutralize_curve_percent: 200
 borg_param_town_neutralize_curve_count: 1
+# The potion before the scroll (#1763, owner: "Dropping neutralize poison? That
+# is definitely not what I want"): with a Neutralize Poison row from the first
+# visit, a plan that buys Detect Invisible and leaves without a Neutralize Poison
+# (bought, kept in the pack or taken from the Home) is solved again without the
+# scroll's value; if that plan leaves with the potion, it stands. 0 = off.
+borg_param_town_neutralize_before_invisible: 1
 # Detect Invisible (#1763, owner 2026-12-05): first shipped as the same staple
 # as Neutralize Poison (a required first copy at 80 percent of the escape
 # weight), then "no floor": off. No copy is required; the curve below values

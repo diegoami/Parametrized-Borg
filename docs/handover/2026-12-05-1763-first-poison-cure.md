@@ -172,11 +172,22 @@ the curve".
 - `scripts/tests` and `tools/tests` pass, as do
   `check-param-citations.py` (re-pointed with `--fix`) and
   `borg-core-vendor.py check`.
-- Seed 494434901 played to the 100,000-turn cap at the shipped settings: CL5,
-  alive.
+- Seed 494434901 played to the 100,000-turn cap, CL5, alive, built from
+  `9a3a66fe`. That build had the first-copy requirements, Neutralize Poison
+  1x100 and Detect Invisible 1x80, with the curve at 200. This was before
+  "no floor" (review of 4388a96e, F3).
   - It bought the potion at turn 19,054, as the records predicted.
-  - This is one game, not a measurement (RULES 14).
-- `smoke-borg-rs` was re-recorded: see the PR.
+  - This is one game, not a measurement (RULES 14). The game at the final
+    settings is below.
+- `smoke-borg-rs` was re-recorded at each change of shipped play:
+  - `f1c7d49c`, built from `9a3a66fe`;
+  - `4acac5de`, from `db8608af`;
+  - `4388a96e`, from `e1984aa0`;
+  - and again for the review fixes.
+  Each reference is compared with the one before it, so "1 of 4 runs
+  changed" at `4388a96e` is against the intermediate reference `4acac5de`.
+  Against the `track-p` reference, the Warrior, Mage and Priest all play
+  differently.
 
 - Three engine tests replay seeded games at shipped settings:
   `test_stair_handoff`, `test_stranded_no_upstair` and
@@ -185,6 +196,27 @@ the curve".
   (`town_neutralize_curve_percent` 0, `town_prepared_poison` 2,
   `town_invisible_curve_percent` 100, `town_prepared_invisible` 3), as they do
   for every later setting, and pass locally.
+
+### Review of `4388a96e` (GPT-6, Codex)
+
+- **F1 (blocking): the potion-before-scroll re-solve ran on old records and
+  on the earlier play** (through the #1137 row).
+  - It is now a setting of its own, `town_neutralize_before_invisible`:
+    1 shipped, 0 in the legacy defaults.
+  - It is on only with a Neutralize Poison row from the first visit.
+  - Its mark in the record is the appended `FIRST_INVISIBLE` row, which only
+    a model built with the rule holds. A record from before #1763 and the zoo's
+    `off` arm (curve 0) replay without it.
+  - A test replays the conflicting seed-303 plan unmarked and gets the plain
+    plan.
+- **F2 (should fix): a potion at Home counted as carried.**
+  - The shortage is now read from the pack column only.
+  - `step` counts a potion as carried when the plan buys it, keeps it in the
+    pack or takes it from the Home.
+  - Tests cover both cases: a Home potion left there (still short, so the
+    potion is bought) and a Home potion taken (no second solve).
+- **F3 (nit):** the smoke references and the live run's build are named
+  above and in the PR.
 
 ### Not checked
 

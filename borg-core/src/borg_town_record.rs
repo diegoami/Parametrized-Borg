@@ -874,14 +874,24 @@ pub fn step(input: &StepInput) -> StepOutput {
     // step, with the potion carried, values the scroll again. Deterministic, so
     // a replay reaches the same plan.
     if let Some(model) = input.capability.filter(|m| m.invisible_before_neutralize()) {
-        use crate::borg_town_capability::{INVISIBLE_ROWS, PREP_NEUTRALIZE};
-        let buys = |o: &StepOutput, m: &crate::borg_town_capability::Model, id: usize| o.solution.chosen.iter().enumerate()
+        use crate::borg_town_capability::{INVISIBLE_ROWS, Model, PREP_NEUTRALIZE};
+        let buys = |o: &StepOutput, m: &Model, id: usize| o.solution.chosen.iter().enumerate()
             .flat_map(|(g, &k)| &o.groups[g].options[k].picks)
             .any(|&(i, n)| n > 0 && { let c = &input.candidates[i]; m.serves(c.shop, c.slot, id) });
-        if INVISIBLE_ROWS.iter().any(|&id| buys(&out, model, id)) && !buys(&out, model, PREP_NEUTRALIZE) {
+        // The plan leaves with a potion: bought, kept in the pack or taken from
+        // the Home (review of 4388a96e, F2).
+        let carries = |o: &StepOutput, m: &Model| buys(o, m, PREP_NEUTRALIZE)
+            || input.kit.iter().zip(&o.dispositions).any(|(it, d)| {
+                let leaves = match it.place {
+                    Place::Pack => *d == Disposition::Keep,
+                    _ => *d == Disposition::Take,
+                };
+                leaves && m.units(Model::scope(it), i64::from(it.slot), 1).iter().any(|&(id, n)| id == PREP_NEUTRALIZE && n > 0)
+            });
+        if INVISIBLE_ROWS.iter().any(|&id| buys(&out, model, id)) && !carries(&out, model) {
             let without = model.without_invisible();
             let alt = step_with(&StepInput { capability: Some(&without), ..input.clone() }, true);
-            if buys(&alt, &without, PREP_NEUTRALIZE) { return alt; }
+            if carries(&alt, &without) { return alt; }
         }
     }
     out
@@ -2667,6 +2677,7 @@ mod tests {
     #[test]
     fn detect_invisible_has_no_floor() {
         use crate::borg_town_capability::{FIRST_INVISIBLE, INVISIBLE};
+        assert_eq!(crate::params::SPECS.iter().find(|s| s.name == "town_neutralize_before_invisible").unwrap().default, 1);
         let default = |name: &str| crate::params::SPECS.iter().find(|s| s.name == name).unwrap().default;
         assert_eq!((default("town_first_invisible"), default("town_prepared_invisible")), (0, 0), "no floor");
         let curve = i64::from(default("town_invisible_curve_percent"));
@@ -2719,22 +2730,58 @@ mod tests {
                 _ => {
                     assert_eq!(on, off, "{seed}: the same plan at {curve}");
                     assert_eq!((has(&on, 26, 14), has(&on, 25, 6)), (1, 0), "{seed}: the potion, no scroll");
+                    // The rule's mark: a model built with
+                    // `town_neutralize_before_invisible` holds the appended row.
+                    let marked = |mut rec: PlanRecord| {
+                        let m = rec.capability.as_mut().unwrap();
+                        while m.curves.len() <= FIRST_INVISIBLE { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
+                        rec
+                    };
                     let (r400, _) = at(line, 400);
                     let plain = bought(&parts, &step_with(&parts.input(&r400), true));
                     assert_eq!((has(&plain, 26, 14), has(&plain, 25, 6)), (0, 1), "a plain solve gives up the potion: {plain:?}");
+                    // Review of 4388a96e, F1: a record without the mark (before
+                    // #1763, or the earlier play) replays without the rule.
+                    assert!(!r400.capability.as_ref().unwrap().invisible_before_neutralize(), "no mark: no rule");
+                    assert_eq!(bought(&parts, &step(&parts.input(&r400))), plain, "{seed}: unmarked, the plain plan");
+                    let r400 = marked(r400);
                     let kept = bought(&parts, &step(&parts.input(&r400)));
                     assert_eq!(kept, on, "{seed}: `step` keeps the potion");
                     // The same with the potion on its curve (no requirement):
                     // a Borg without one still buys it before the scroll.
-                    let (mut curved, _) = at(line, 400);
-                    let m = curved.capability.as_mut().unwrap();
                     let np = crate::borg_town_capability::PREP_NEUTRALIZE;
-                    let escape = m.curves[7][1];
-                    m.curves[np] = [np as i64, escape * 2, 1000, m.curves[np][3], m.curves[np][4]];
-                    assert!(m.invisible_before_neutralize(), "no potion carried: short");
-                    let plain = bought(&parts, &step_with(&parts.input(&curved), true));
-                    let kept = bought(&parts, &step(&parts.input(&curved)));
-                    assert_eq!((has(&kept, 26, 14), has(&kept, 25, 6)), (1, 0), "on the curve the potion stands: {kept:?} (plain {plain:?})");
+                    let curved = |home: i64| {
+                        let mut rec = marked(at(line, 400).0);
+                        let m = rec.capability.as_mut().unwrap();
+                        let escape = m.curves[7][1];
+                        m.curves[np] = [np as i64, escape * 2, 1000, m.curves[np][3], m.curves[np][4] + home];
+                        rec
+                    };
+                    let rec = curved(0);
+                    assert!(rec.capability.as_ref().unwrap().invisible_before_neutralize(), "no potion carried: short");
+                    let kept = bought(&parts, &step(&parts.input(&rec)));
+                    assert_eq!((has(&kept, 26, 14), has(&kept, 25, 6)), (1, 0), "on the curve the potion stands: {kept:?}");
+                    // Review of 4388a96e, F2: a potion at Home that the plan
+                    // leaves there is not carried: still short, the potion stands.
+                    let rec = curved(1000);
+                    assert!(rec.capability.as_ref().unwrap().invisible_before_neutralize(), "a potion at Home: still short");
+                    let kept = bought(&parts, &step(&parts.input(&rec)));
+                    assert_eq!((has(&kept, 26, 14), has(&kept, 25, 6)), (1, 0), "a Home potion left there: {kept:?}");
+                    // A potion at Home the plan takes is carried: the plan stands
+                    // as solved, the potion taken and nothing solved again.
+                    let mut rec = curved(1000);
+                    let slot = rec.kit.iter().filter(|k| k.place == Place::Home).map(|k| k.slot + 1).max().unwrap_or(0);
+                    let mut potion = *rec.kit.iter().find(|k| k.place == Place::Pack).unwrap();
+                    (potion.place, potion.slot, potion.qty, potion.weight, potion.power, potion.proceeds) = (Place::Home, slot, 1, 4, 0, 0);
+                    (potion.need, potion.reduction, potion.serves, potion.unknown, potion.unknown_flavour) = (-1, 0, 0, false, false);
+                    rec.kit.push(potion);
+                    rec.capability.as_mut().unwrap().supplies.push([crate::borg_town_capability::HOME, i64::from(slot), np as i64, 1000]);
+                    let input = parts.input(&rec);
+                    let out = step(&input);
+                    let taken = input.kit.iter().zip(&out.dispositions).any(|(k, d)| k.place == Place::Home && k.slot == slot && *d == Disposition::Take);
+                    assert!(taken, "the Home potion is taken: {:?}", bought(&parts, &out));
+                    assert_eq!(has(&bought(&parts, &out), 26, 14), 0, "none bought beside it");
+                    assert_eq!(bought(&parts, &out), bought(&parts, &step_with(&input, true)), "taken: nothing solved again");
                 }
             }
             seen += 1;
