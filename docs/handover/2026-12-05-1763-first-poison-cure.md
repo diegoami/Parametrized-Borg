@@ -225,6 +225,16 @@ the curve".
 - **F3 (nit):** the smoke references and the live run's build are named
   above and in the PR.
 
+### CI at `baa0a50e`
+
+- `test_town_arrival_unload` (the #1438 DL10 shortage note) failed. With the
+  curves, its Borg spends below 10 gold, so it leaves town through "Nothing to
+  sell in town (leaving)" (`borg_think_dungeon.rs`). That exit does not pass
+  `leave_town`, where the shortage is noted.
+- The exit now notes the shortage too, once a visit, as before.
+- Smoke is unchanged (4/4), and the full engine suite and its fixture tests
+  pass locally.
+
 ### Not checked
 
 - The exemption for a Borg that sees invisible, or is covered from poison,
