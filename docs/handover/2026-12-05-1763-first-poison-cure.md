@@ -183,7 +183,8 @@ the curve".
   - `f1c7d49c`, built from `9a3a66fe`;
   - `4acac5de`, from `db8608af`;
   - `4388a96e`, from `e1984aa0`;
-  - and again for the review fixes.
+  - after the review fixes, the games are unchanged (4/4), so the reference
+    stays.
   Each reference is compared with the one before it, so "1 of 4 runs
   changed" at `4388a96e` is against the intermediate reference `4acac5de`.
   Against the `track-p` reference, the Warrior, Mage and Priest all play
@@ -196,6 +197,12 @@ the curve".
   (`town_neutralize_curve_percent` 0, `town_prepared_poison` 2,
   `town_invisible_curve_percent` 100, `town_prepared_invisible` 3), as they do
   for every later setting, and pass locally.
+
+- **The game at the final settings** (after the review fixes): seed
+  494434901, the Ranger, reached the 100,000-turn cap alive at CL4, max depth 1.
+  - It holds its first Neutralize Poison from turn 19,054 and up to 5 later.
+  - It holds its first Detect Invisible from turn 48,528 and up to 2 later.
+  - One game, not a measurement.
 
 ### Review of `4388a96e` (GPT-6, Codex)
 
