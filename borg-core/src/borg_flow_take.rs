@@ -904,6 +904,7 @@ fn scum_flow(
         return false;
     }
     st.flow.stair_scum_loot = stair_scum.is_some();
+    crate::borg_stair_scum::own_flow(st);
 
     /* Take one step */
     if !borg_flow::borg_flow_old(st, i32::from(GOAL_TAKE)) {

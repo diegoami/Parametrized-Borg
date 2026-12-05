@@ -7,7 +7,8 @@
 //! > or three steps from the stair, open the doors to check what is there,
 //! > or at least explore radially, without committing to a direction"
 //!
-//! The mode applies in the dungeon while `stair_scum` is 1, the maximum HP
+//! The mode applies in the dungeon while `stair_scum` is 1, the highest
+//! character level reached is at most `stair_scum_max_level`, the maximum HP
 //! is below the threshold (`stair_scum_max_hp`, per class, plus
 //! `stair_scum_max_hp_race_delta`, per race) and the Borg does not detect
 //! monsters the way its exploration does (review of #1090, P1): a Rod of
@@ -76,7 +77,9 @@ use crate::borg::BorgTime;
 use crate::borg_cave::{AUTO_MAX_X, AUTO_MAX_Y};
 use crate::borg_cave_util::borg_cave_floor_grid;
 use crate::borg_headers::borg_magic_h::{DETECTION, DETECT_MONSTERS};
-use crate::borg_headers::borg_trait_h::{BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_LIGHT, BI_MAXHP};
+use crate::borg_headers::borg_trait_h::{
+    BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_FOOD, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXCLEVEL, BI_MAXHP,
+};
 use crate::borg_io::{borg_keypress, borg_note};
 use crate::engine;
 use crate::headers::list_options_h::OPT_birth_force_descend;
@@ -132,9 +135,9 @@ pub struct StairScumState {
     /// veins or monsters (they pulled the walk back, a vein by the stairs).
     departing: bool,
     /// `FlowState::commit_seq` of the last flow this mode committed (the
-    /// walk back, or the walk to the staircase it leaves by). Another flow
+    /// walk back, the walk to the staircase it leaves by, or nearby loot). Another flow
     /// committed since (an ordinary exit, a restock) has a newer sequence and
-    /// is not this mode's to cancel (`stranded_cancel`).
+    /// is not this mode's to cancel (`cancel_owned_flow`).
     owned_flow: Option<u32>,
     /// The last voluntary DL1 ascent, kept across immediate re-entry.
     last_town_ascent: Option<i32>,
@@ -206,13 +209,58 @@ fn carries(st: &BorgState, tval: i32, sval: i32) -> bool {
     })
 }
 
-/// Whether the mode applies now (the switch first: with it off, nothing
-/// else is read).
-pub(crate) fn active(st: &BorgState) -> bool {
+fn needs_food(st: &BorgState) -> bool {
+    st.borg.tr(BI_FOOD) <= 0
+        && (st.borg.tr(BI_ISHUNGRY) != 0 || st.borg.tr(BI_ISWEAK) != 0)
+}
+
+pub(crate) fn short_on_supplies(st: &BorgState) -> bool {
+    st.borg.tr(BI_LIGHT) <= 0 || needs_food(st)
+        || crate::borg_light::light_needs_restock(st, value(Param::stair_scum_restock_light_turns))
+}
+
+fn within_level_limit(st: &BorgState) -> bool {
+    let limit = value(Param::stair_scum_max_level);
+    limit == 0 || st.borg.tr(BI_MAXCLEVEL) <= limit
+}
+
+/// Discard cached scumming work before another dungeon path can resume it.
+pub(crate) fn end_if_past_level_limit(st: &mut BorgState) {
+    let legacy_loot = st.borg.goal.type_0 == crate::borg_flow_take::GOAL_TAKE
+        && !st.flow.stair_scum_loot;
+    if !within_level_limit(st) && !legacy_loot {
+        cancel_owned_flow(st);
+    }
+}
+
+fn eligible(st: &BorgState) -> bool {
     flag()
         && st.borg.tr(BI_CDEPTH) > 0
+        && within_level_limit(st)
         && below_threshold(st.borg.tr(BI_MAXHP), max_hp_threshold())
         && !detects_monsters(st)
+}
+
+/// Stop stair-scumming if hungry without food, or if light needs restocking.
+pub(crate) fn active(st: &BorgState) -> bool {
+    !short_on_supplies(st) && eligible(st)
+}
+
+/// Drop scumming work on a shortage. While the light still burns, use the
+/// existing restock delay so a fruitless shop visit cannot send us back at once.
+pub(crate) fn begin_supply_return(st: &mut BorgState) -> bool {
+    if !short_on_supplies(st) || !eligible(st) {
+        return false;
+    }
+
+    cancel_owned_flow(st);
+    if st.borg.tr(BI_LIGHT) > 0
+        && st.borg.time.now.wrapping_sub(st.borg.time.town) <= value(Param::caution_restock_town_delay)
+    {
+        return false;
+    }
+    st.borg.goal.rising = true;
+    true
 }
 
 /// The grids the own light shows, by the engine's rule (pure): a light of
@@ -779,18 +827,18 @@ pub(crate) fn returning_to_stairs(st: &BorgState) -> bool {
 }
 
 /// The flow just committed is this mode's (`owned_flow`).
-fn own_flow(st: &mut BorgState) {
+pub(crate) fn own_flow(st: &mut BorgState) {
+    sync_level(st);
     st.stair_scum.owned_flow = Some(st.flow.commit_seq);
 }
 
-/// borg-reborn-rs (`explore_stair_exit_stranded`): stranding has begun, so
-/// the safe area's limit no longer holds. Ends the walk back and a
+/// Stranding or a supply return ends the walk back and a
 /// committed departure, and drops the cached flow of either (`GOAL_MISC`
 /// or `GOAL_BORE`), which would otherwise go on from the old map, but only
 /// while it is still the flow this mode committed (`owned_flow`): an
 /// ordinary level exit or a restock committed since is not stair scum's.
 /// True when a flow was dropped.
-pub(crate) fn stranded_cancel(st: &mut BorgState) -> bool {
+pub(crate) fn cancel_owned_flow(st: &mut BorgState) -> bool {
     if st.stair_scum.level != st.borg.time.level {
         return false;
     }
@@ -798,7 +846,9 @@ pub(crate) fn stranded_cancel(st: &mut BorgState) -> bool {
     st.stair_scum.departing = false;
     st.stair_scum.returning = false;
     let goal = i32::from(st.borg.goal.type_0);
-    if mine && (goal == GOAL_BORE || goal == GOAL_MISC) {
+    if mine && (goal == GOAL_BORE || goal == GOAL_MISC
+        || goal == i32::from(crate::borg_flow_take::GOAL_TAKE))
+    {
         st.borg.goal.type_0 = 0;
         return true;
     }
@@ -1228,7 +1278,9 @@ pub(crate) fn leave_on_threat(st: &mut BorgState, pos_danger: i32, threshold: i3
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     use crate::borg_flow;
+    use crate::headers::list_object_flags_h::{OF_LIGHT_2, OF_LIGHT_3, OF_TAKES_FUEL};
     use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
+    use crate::headers::list_tvals_h::{TV_FLASK, TV_LIGHT};
 
     crate::borg_cave::borg_init_cave(st);
     st.borg.c = loc { x: 40, y: 20 };
@@ -1298,6 +1350,113 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     borg_flow::borg_flow_enqueue_grid(st, 20, 42);
     borg_flow::spread_stair_scum_loot(st, 6, true, &map);
     assert!(!borg_flow::borg_flow_commit(st, c"Scum item", i32::from(crate::borg_flow_take::GOAL_TAKE)), "no legal route to commit");
+
+    // The real supply handoff cancels a cached scumming route, then asks
+    // for the normal climb to town. It leaves the emergency flags alone.
+    st.borg.trait_[BI_CDEPTH as usize] = 1;
+    st.borg.trait_[BI_MAXHP as usize] = 12;
+    st.borg.trait_[BI_CLEVEL as usize] = 1;
+    st.borg.trait_[BI_FOOD as usize] = 0;
+    st.borg.trait_[BI_LIGHT as usize] = 1;
+    st.borg.trait_[BI_ISHUNGRY as usize] = 0;
+    st.borg.trait_[BI_ISWEAK as usize] = 0;
+    st.borg.time.now = st.borg.time.town;
+    st.borg.goal.type_0 = goal as i16;
+    own_flow(st);
+    assert!(active(st), "a fed Borg with light can still scum");
+    assert!(!begin_supply_return(st));
+    st.borg.trait_[BI_ISHUNGRY as usize] = 1;
+    assert!(!active(st));
+    assert!(!begin_supply_return(st), "do not bounce straight back to town");
+    st.borg.time.now += value(Param::caution_restock_town_delay) + 1;
+    assert!(begin_supply_return(st));
+    assert_eq!(st.borg.goal.type_0, 0);
+    assert!(st.borg.goal.rising);
+    assert!(!st.borg.goal.fleeing && !st.borg.goal.leaving);
+
+    st.borg.goal.rising = false;
+    st.borg.time.now = st.borg.time.town;
+    st.borg.trait_[BI_CLASS as usize] = 0;
+    st.borg.trait_[BI_ISHUNGRY as usize] = 0;
+    st.borg.trait_[BI_LIGHT as usize] = 2;
+    let light_slot = crate::borg_light::inven_light() as usize;
+    st.items.items[..crate::borg_item::inven_wield() as usize].fill(crate::borg_item::blank_item());
+    let mut torch = crate::borg_item::blank_item();
+    torch.iqty = 1;
+    torch.tval = TV_LIGHT as u8;
+    torch.sval = st.item_val.sv_light_torch as u8;
+    torch.timeout = 251;
+    let light_flag = (OF_LIGHT_2 as i32 - engine::FLAG_START) as usize;
+    torch.flags[light_flag / 8] |= 1 << (light_flag % 8);
+    st.items.items[light_slot] = torch;
+    assert!(active(st), "above the torch restock threshold");
+    st.items.items[light_slot].timeout = 250;
+    torch.timeout = 5000;
+    st.items.items[0] = torch;
+    assert!(active(st), "a usable backup torch can take over");
+    assert!(!begin_supply_return(st));
+    st.items.items[0].cursed = true;
+    assert!(!active(st));
+    st.borg.goal.type_0 = goal as i16;
+    own_flow(st);
+    assert!(!begin_supply_return(st), "a low torch must not cause an immediate town bounce");
+    assert_eq!(st.borg.goal.type_0, 0, "the delayed return still ends stair-scumming");
+    assert!(!st.borg.goal.rising);
+    st.borg.time.now += value(Param::caution_restock_town_delay) + 1;
+    assert!(begin_supply_return(st), "return before the last torch goes out");
+    assert_eq!(st.borg.goal.type_0, 0);
+    assert!(st.borg.goal.rising);
+    assert!(!st.borg.goal.fleeing && !st.borg.goal.leaving);
+
+    st.borg.goal.rising = false;
+    st.borg.trait_[BI_LIGHT as usize] = 3;
+    let mut lantern = torch;
+    lantern.sval = st.item_val.sv_light_lantern as u8;
+    lantern.timeout = 250;
+    lantern.flags.fill(0);
+    for flag in [OF_LIGHT_3, OF_TAKES_FUEL] {
+        let bit = (flag as i32 - engine::FLAG_START) as usize;
+        lantern.flags[bit / 8] |= 1 << (bit % 8);
+    }
+    st.items.items[light_slot] = lantern;
+    assert!(begin_supply_return(st), "return before an unrefuelable lantern goes out");
+    st.borg.goal.rising = false;
+    let mut oil = crate::borg_item::blank_item();
+    oil.iqty = 1;
+    oil.tval = TV_FLASK as u8;
+    oil.sval = st.item_val.sv_flask_oil as u8;
+    st.items.items[0] = oil;
+    assert!(active(st), "oil can refuel the worn lantern");
+    assert!(!begin_supply_return(st));
+
+    st.borg.time.now = st.borg.time.town;
+    st.borg.trait_[BI_LIGHT as usize] = 0;
+    st.borg.goal.type_0 = goal as i16;
+    assert!(begin_supply_return(st), "no delay for a missing light");
+    assert_eq!(st.borg.goal.type_0, goal as i16, "leave unrelated loot routes alone");
+
+    st.items.items[light_slot] = torch;
+    st.borg.trait_[BI_LIGHT as usize] = 2;
+    st.borg.trait_[BI_CLEVEL as usize] = 4;
+    st.borg.trait_[BI_MAXCLEVEL as usize] = 4;
+    st.flow.stair_scum_loot = true;
+    own_flow(st);
+    assert!(active(st), "stair-scumming may continue at character level 4");
+    end_if_past_level_limit(st);
+    assert_eq!(st.borg.goal.type_0, goal as i16);
+    st.borg.trait_[BI_CLEVEL as usize] = 5;
+    st.borg.trait_[BI_MAXCLEVEL as usize] = 5;
+    assert!(!active(st), "low HP does not override the character-level limit");
+    end_if_past_level_limit(st);
+    assert_eq!(st.borg.goal.type_0, 0, "drop the cached stair-scumming route at level 5");
+    st.borg.trait_[BI_CLEVEL as usize] = 4;
+    st.borg.goal.type_0 = goal as i16;
+    assert!(!active(st), "level drain cannot restart stair-scumming");
+    st.flow.stair_scum_loot = false;
+    own_flow(st);
+    end_if_past_level_limit(st);
+    assert_eq!(st.borg.goal.type_0, goal as i16, "preserve the older town-flight loot flow");
+
     println!("stair-scum loot routes passed (#1290)");
     std::process::exit(0);
 }
@@ -1305,6 +1464,18 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stair_scum_needs_food_only_when_hungry_without_a_supply() {
+        let mut st = BorgState::default();
+        st.borg.trait_.resize(crate::borg_headers::borg_trait_h::BI_MAX as usize, 0);
+        assert!(!needs_food(&st), "fed");
+        st.borg.trait_[BI_ISHUNGRY as usize] = 1;
+        assert!(needs_food(&st), "hungry with no food");
+
+        st.borg.trait_[BI_FOOD as usize] = 1;
+        assert!(!needs_food(&st));
+    }
 
     /// Review of #1534: when stranding begins, stair scum drops the cached
     /// flow it committed itself (the departure, the walk back), and only
@@ -1324,7 +1495,7 @@ mod tests {
         st.stair_scum.departing = true;
         st.borg.goal.type_0 = GOAL_BORE as i16;
         own_flow(&mut st);
-        assert!(stranded_cancel(&mut st), "its own departure is dropped");
+        assert!(cancel_owned_flow(&mut st), "its own departure is dropped");
         assert_eq!(st.borg.goal.type_0, 0);
         assert!(!st.stair_scum.departing && st.stair_scum.owned_flow.is_none());
 
@@ -1333,7 +1504,7 @@ mod tests {
         st.stair_scum.returning = true;
         st.borg.goal.type_0 = GOAL_MISC as i16;
         own_flow(&mut st);
-        assert!(stranded_cancel(&mut st), "its own walk back is dropped");
+        assert!(cancel_owned_flow(&mut st), "its own walk back is dropped");
         assert_eq!(st.borg.goal.type_0, 0);
         assert!(!st.stair_scum.returning);
 
@@ -1344,14 +1515,14 @@ mod tests {
         st.borg.goal.type_0 = GOAL_BORE as i16;
         own_flow(&mut st);
         st.flow.commit_seq += 1; // the other commit
-        assert!(!stranded_cancel(&mut st), "the newer exit stays");
+        assert!(!cancel_owned_flow(&mut st), "the newer exit stays");
         assert_eq!(st.borg.goal.type_0, GOAL_BORE as i16);
         assert!(!st.stair_scum.departing, "the stale flag is reset all the same");
 
         // A flow stair scum never committed.
         let mut st = fresh();
         st.borg.goal.type_0 = GOAL_BORE as i16;
-        assert!(!stranded_cancel(&mut st));
+        assert!(!cancel_owned_flow(&mut st));
         assert_eq!(st.borg.goal.type_0, GOAL_BORE as i16);
 
         // Another level's memory is not this level's.
@@ -1360,7 +1531,7 @@ mod tests {
         st.stair_scum.level = 400;
         st.stair_scum.departing = true;
         st.borg.goal.type_0 = GOAL_BORE as i16;
-        assert!(!stranded_cancel(&mut st));
+        assert!(!cancel_owned_flow(&mut st));
         assert!(st.stair_scum.departing && st.borg.goal.type_0 == GOAL_BORE as i16);
     }
 

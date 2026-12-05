@@ -1653,8 +1653,33 @@ enum LightMaintenance {
     Wear(usize),
 }
 
+/// Start looking for a replacement before the last torch burns out.
+const TORCH_RESTOCK_TURNS: i16 = 250;
+
 /// A worn lantern is refuelled below this many turns (`light_maintenance`).
 const REFUEL_BELOW: i16 = 1000;
+
+/// Whether the equipped light is about to expire without a replacement.
+pub(crate) fn light_needs_restock(st: &BorgState, fuel_turns: i32) -> bool {
+    if st.items.items.is_empty() || st.borg.tr(BI_CLASS) == CLASS_NECROMANCER {
+        return false;
+    }
+    let light = &st.items.items[inven_light() as usize];
+    let radius = st.borg.tr(BI_LIGHT);
+    if light.iqty == 0 || u32::from(light.tval) != TV_LIGHT
+        || light.timeout <= 0 || i32::from(light.timeout) > fuel_turns
+        || has_flag(light, OF_NO_FUEL) || radius > light_contribution(light)
+    {
+        return false;
+    }
+
+    let pack = &st.items.items[..inven_wield() as usize];
+    let oil = st.item_val.sv_flask_oil;
+    if refillable_lantern(light) && lantern_fuel_slot(pack, oil).is_some() {
+        return false;
+    }
+    light_action(light, pack, oil, radius, None, light_suit(st)).is_none()
+}
 
 fn light_maintenance(
     light: &BorgItem, pack: &[BorgItem], torch: i32, lantern: i32, oil: i32, partial_first: Option<i16>,
@@ -1664,7 +1689,7 @@ fn light_maintenance(
     if u32::from(light.tval) == TV_LIGHT {
         if i32::from(light.sval) == torch {
             // Keep the existing departure check while the current torch burns.
-            if light.timeout <= 250 && borg_slot_in_pack(pack, TV_LIGHT as i32, torch) < 0 {
+            if light.timeout <= TORCH_RESTOCK_TURNS && borg_slot_in_pack(pack, TV_LIGHT as i32, torch) < 0 {
                 return UnmetNeed;
             }
 

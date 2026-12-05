@@ -2795,12 +2795,16 @@ borg_param_kit_money_first: 0
 # within the depth plan); on a staircase a threat the fight race does not
 # take is left by the stairs. Every number is a hypothesis until the zoo
 # measures it (borg-zoo#721: arms at max HP 20, 25, 30, the slack dials).
-# #1208 (owner, 2026-11-24): every class uses stair scumming below 28
-# maximum HP. Warriors get 4 base slack steps. Other classes retain their
-# configured class values.
+# #1208 shipped a common cutoff of 28 HP. The owner lowered it to 24 HP
+# in #1757. The mode also stops at character level 5. A hungry Borg
+# without food or a Borg running out of light yields
+# to the ordinary return to town. The thresholds are calibration choices.
+# Warriors get 4 base slack steps. Other classes retain their class values.
 borg_param_stair_scum: 1
-borg_param_stair_scum_max_hp: 28
+borg_param_stair_scum_max_hp: 24
 borg_param_stair_scum_max_hp_race_delta: 0
+borg_param_stair_scum_max_level: 4
+borg_param_stair_scum_restock_light_turns: 250
 borg_param_stair_scum_speed_ratio: 2
 borg_param_stair_scum_contact_damage: 4
 # The dial to loosen it (owner, 2026-11-23): steps beyond the strict safe

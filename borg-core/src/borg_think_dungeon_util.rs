@@ -491,9 +491,12 @@ pub fn borg_think_stair_scum(st: &mut BorgState) -> bool {
     /* examine equipment and swaps */
     crate::borg_trait::borg_notice(st, true);
 
-    /* No scumming mode if starving or in town */
-    if st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_ISWEAK) != 0 {
-        borg_note(st, "# Leaving Scumming Mode. (Town or Weak)");
+    /* A return to town for supplies takes priority over nearby loot. */
+    if st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_ISWEAK) != 0
+        || crate::borg_stair_scum::short_on_supplies(st)
+    {
+        crate::borg_stair_scum::cancel_owned_flow(st);
+        borg_note(st, "# Leaving Scumming Mode. (Town, weak, or short on supplies)");
         return false;
     }
 
@@ -555,7 +558,9 @@ pub fn borg_think_stair_scum(st: &mut BorgState) -> bool {
     if need == BorgNeed::MetNeed {
         return true;
     } else if need == BorgNeed::UnmetNeed {
-        borg_note(st, "# Scum. (need fuel)");
+        crate::borg_stair_scum::cancel_owned_flow(st);
+        borg_note(st, "# Leaving Scumming Mode. (need fuel)");
+        return false;
     }
 
     /* Track down some interesting gear */

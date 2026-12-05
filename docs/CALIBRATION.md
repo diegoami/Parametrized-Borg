@@ -7008,7 +7008,7 @@ decision with a constructed kit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1312` |
+| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1317` |
 
 ## The Borg's own light radius (#877)
 
@@ -8544,15 +8544,17 @@ engine's light, every step checked, the unplaced door sound).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `stair_scum` | 0 | flag | 0–1 | `borg_stair_scum.rs:159` |
-| `stair_scum_max_hp` | 25 | HP | 1–1000 | `borg_stair_scum.rs:166` |
-| `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:166` |
-| `stair_scum_speed_ratio` | 2 | actions per player action | 1–10 | `borg_stair_scum.rs:583` |
-| `stair_scum_contact_damage` | 4 | HP per attack | 1–1000 | `borg_stair_scum.rs:591` |
-| `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:570` |
-| `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:571` |
-| `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:573` |
-| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:1035` |
+| `stair_scum` | 0 | flag | 0–1 | `borg_stair_scum.rs:161` |
+| `stair_scum_max_hp` | 25 | HP | 1–1000 | `borg_stair_scum.rs:168` |
+| `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:168` |
+| `stair_scum_max_level` | 4 | character level | 0–50 | `borg_stair_scum.rs:222` |
+| `stair_scum_restock_light_turns` | 250 | fuel turns | 0–100000 | `borg_stair_scum.rs:218` |
+| `stair_scum_speed_ratio` | 2 | actions per player action | 1–10 | `borg_stair_scum.rs:619` |
+| `stair_scum_contact_damage` | 4 | HP per attack | 1–1000 | `borg_stair_scum.rs:621` |
+| `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:642` |
+| `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:643` |
+| `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:645` |
+| `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:1090` |
 
 **When.** In the dungeon, max HP below `stair_scum_max_hp` (the class's value)
 plus `stair_scum_max_hp_race_delta` (the race's: the race suffix `__<race>`
@@ -8563,6 +8565,16 @@ Detect Monsters from `light_detect_evil_spell_min_level` on (the Mage's 10 in
 the shipped `borg.txt`; or with `light_detect_dark_entry`). Reveal Monsters
 (cast only against an invisible attacker), Detect Invisible and Detect Life do
 not count.
+
+The current profile and compiled defaults set `borg_param_stair_scum_max_hp`
+to 24 and `borg_param_stair_scum_max_level` to 4. The level setting is
+inclusive and uses the highest character level reached. Low-HP
+stair-scumming stops when the Borg reaches level 5 at the shipped setting.
+Changing either setting in `pborg.yaml` changes the corresponding limit.
+The level cap is an owner-selected hypothesis pending Zoo measurement. For
+replays, 0 removes the cap. The early light return uses 250 fuel turns as a
+starting hypothesis, matching the existing torch maintenance threshold.
+`borg_param_stair_scum_restock_light_turns: 0` disables the early return.
 
 **Safe grids** (`borg_stair_scum.rs`, `Map`). *s(g)* is the walk from *g* to
 the nearest known staircase the Borg will take (up unless descent is forced;
