@@ -537,7 +537,7 @@ mod tests {
     }
 
     #[test]
-    fn takes_known_upstairs_before_a_nearer_frontier() {
+    fn takes_known_upstairs_before_a_nearer_frontier_or_downstairs() {
         let start = (85, 12);
         let door = Step {
             to: (86, 12),
@@ -546,6 +546,7 @@ mod tests {
         let stairs = (87, 12);
         let map = |grid| match grid {
             (85, 11) => Tile::Unknown,
+            (85, 13) => Tile::Down,
             (86, 12) => Tile::Door,
             (87, 12) => Tile::Up,
             _ => Tile::Blocked,
@@ -631,13 +632,17 @@ mod tests {
     }
 
     #[test]
-    fn recalls_before_probing_or_handing_back_control() {
+    fn recalls_before_descending_probing_or_handing_back_control() {
         let at = (85, 12);
         let probe = Route::Search(Step {
             to: (86, 12),
             tile: Tile::Unknown,
         });
         assert_eq!(decide(Some(probe), at, 1, || true), Decision::Recall);
+        assert_eq!(decide(Some(Route::Descend), at, 1, || true), Decision::Recall);
+        let toward_down = Route::Down(Step { to: (86, 12), tile: Tile::Down });
+        assert_eq!(decide(Some(toward_down), at, 1, || true), Decision::Recall);
+        assert_eq!(decide(Some(Route::Descend), at, 1, || false), Decision::Descend);
         assert_eq!(decide(None, at, 1, || true), Decision::Recall);
         assert_eq!(decide(None, at, 1, || false), Decision::Stop(NO_EXIT));
         assert_eq!(decide(None, at, 0, || false), Decision::Stop(SEARCH_LIMIT));
