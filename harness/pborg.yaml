@@ -2097,6 +2097,41 @@ borg_param_caution_walk_away_no_bypass: 1
 # the blocking monster as the last resort. Shipped on under
 # RULES 28; not measured. 0 = the play before #1727.
 borg_param_caution_walk_away_dead_end: 1
+# #1762 (owner, 2026-12-05; creeping copper coins, speed 100 with a poison
+# touch, killed Ranger 494434901 at DL1 in borg-zoo run 47483234718): 1 = a
+# monster that moves but is slower than the Borg by at least the margin
+# below, is no breeder, and has a blow worse than plain damage the Borg is
+# not protected from is a walk-away monster too (no melee, no flow into its
+# reach, the step away first). After the step the Borg shoots it when it has
+# something to shoot or throw, and otherwise leaves the level. Shipped on
+# under RULES 28; not measured. 0 = the play before #1762.
+borg_param_caution_walk_away_slow: 1
+# #1762 (owner, 2026-12-05: 6, not 10, so a Borg slowed by its load keeps
+# the rule): monster speed + this <= the Borg's current speed. 6: a speed-100
+# monster against a Borg at 106 or more, 1.4 Borg turns per monster turn
+# (extract_energy, game-world.c:68), 2 at normal speed.
+borg_param_caution_walk_away_slow_margin: 6
+# #1762 (owner, 2026-12-05: "hit, walk back, hit, walk back ... unless I am a
+# ranger"): 1 = a slow walk-away monster that has just stepped next to the
+# Borg is struck once, then the Borg steps back before its next turn; only
+# with two Borg turns for each of the monster's (speed plus the bonus below),
+# not confused or afraid, and not as a Ranger with something to shoot (it
+# kites). Shipped on under RULES 28; not measured. 0 = the step back only.
+borg_param_caution_walk_away_slow_hit: 1
+# #1762: speed added to the Borg's for that test (owner: "add 3"); with 3 a
+# Borg at 107 hits a speed-100 monster as one at 110 does.
+borg_param_caution_walk_away_slow_hit_speed_bonus: 3
+# #1762 (owner, 2026-12-05): 1 = a slow walk-away monster that has just
+# stepped has no danger for the Borg's next action when the Borg gets two
+# turns for each of its own (speed plus the bonus above): it cannot act
+# before it. Shipped on under RULES 28; not measured. 0 = full danger.
+borg_param_caution_walk_away_slow_timing: 1
+# #1762 (owner, 2026-12-05: "ship slow first"): where the slow walk-away
+# step comes in the think: 1 = first, with the never-moving monsters' step;
+# 0 = after borg_caution. Ranger 494434901 from birth dies with 0 as in the
+# zoo (borg_caution heals and shoots next to the coins on every think) and
+# lives with 1. Not measured.
+borg_param_caution_walk_away_slow_first: 1
 borg_param_caution_remember_never_move: 0
 # #747: Desperate for Stairs (three) stays put for a faster adjacent monster
 # only when its danger is at least this percent of the HP (0 = C: any).

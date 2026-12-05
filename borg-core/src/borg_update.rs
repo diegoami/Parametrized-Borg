@@ -2233,7 +2233,7 @@ fn created_traps_here(st: &mut BorgState) {
 }
 
 /// The level changed: reset the clocks, goals, lists and the map.
-fn new_level(st: &mut BorgState) {
+pub(crate) fn new_level(st: &mut BorgState) {
     st.update.alter_door_attack = None;
     st.light.detected_entries.clear();
     st.light.detect_life_attempts.clear();
@@ -2459,6 +2459,9 @@ fn new_level(st: &mut BorgState) {
 
     // Forget old monsters
     st.kills.kills[..256].fill(BorgKill::BLANK);
+    // borg-reborn-rs (#1762, re-review of #1764, finding 2): the slow
+    // walk-away look ends with the level's records.
+    crate::borg_caution::slow_kill_forgotten(st);
 
     // Forget race counters
     let r_max = usize::from(engine::z_info().r_max);

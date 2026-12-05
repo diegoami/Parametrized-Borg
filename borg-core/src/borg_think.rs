@@ -254,6 +254,12 @@ fn borg_think_inner(st: &mut BorgState) -> bool {
         crate::borg_caution::dead_end_fixture::run(st, &case);
     }
 
+    // borg-reborn-rs (#1762, review of #1764): the slow walk-away fixtures.
+    #[cfg(feature = "test-stair-handoff")]
+    if let Ok(case) = std::env::var("BORG_TEST_SLOW_WALK_AWAY") {
+        crate::borg_caution::slow_fixture::run(st, &case);
+    }
+
     // borg-reborn-rs (#1693): horde_wait's group-attack fixture.
     #[cfg(feature = "test-horde-wait")]
     if let Ok(case) = std::env::var("BORG_TEST_HORDE_WAIT") {
