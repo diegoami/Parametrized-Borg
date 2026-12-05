@@ -3239,10 +3239,20 @@ fn walk_away_phase(st: &mut BorgState) -> bool {
 /// as the last resort). Returns whether the Borg acted.
 pub(crate) fn walk_away_step(st: &mut BorgState) -> bool {
     // #1762 (owner, 2026-12-05: "not having the normal think is a recipe for
-    // disaster"): only the monsters that never move here, first in the
-    // think. A slow one comes back every other turn, so its step waits for
-    // the think's survival checks (`slow_walk_away_step`).
-    walk_away_act(st, |st, r| walk_away_immobile(st, r))
+    // disaster"): with `caution_walk_away_slow_first` 0, only the monsters
+    // that never move here, first in the think; a slow one's step waits for
+    // the think's survival checks (`slow_walk_away_step`). With 1, both here.
+    if slow_first() {
+        walk_away_act(st, walk_away_listed)
+    } else {
+        walk_away_act(st, |st, r| walk_away_immobile(st, r))
+    }
+}
+
+/// #1762: `caution_walk_away_slow_first`: the slow walk-away step comes
+/// first in the think (with the never-moving one), not after `borg_caution`.
+fn slow_first() -> bool {
+    p(Param::caution_walk_away_slow_first) != 0
 }
 
 /// borg-reborn-rs (#1762): `walk_away_step` for a slow walk-away monster,
@@ -3252,7 +3262,7 @@ pub(crate) fn walk_away_step(st: &mut BorgState) -> bool {
 /// first. Then the staircase underfoot, the hit and run, the step back, the
 /// cornered path, as for the monsters that never move.
 pub(crate) fn slow_walk_away_step(st: &mut BorgState) -> bool {
-    walk_away_act(st, walk_away_slow)
+    !slow_first() && walk_away_act(st, walk_away_slow)
 }
 
 /// #1147, #1762: the walk-away action next to a monster of the class `class`.
