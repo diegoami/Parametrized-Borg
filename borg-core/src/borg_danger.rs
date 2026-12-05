@@ -2181,7 +2181,9 @@ fn danger_one_kill_with(
     // borg-reborn-rs (#1762, `caution_walk_away_slow_timing`): a slow
     // walk-away monster that has just spent its turn stepping cannot act
     // before the Borg's next action.
-    if c == 1 && crate::borg_caution::slow_cannot_strike_first(st, i, kill) {
+    // Only for a check about the very next action (`slow_timing_now`,
+    // review of #1764, finding 3).
+    if c == 1 && st.borg.mon.slow_timing_now && crate::borg_caution::slow_cannot_strike_first(st, i, kill) {
         return 0;
     }
 

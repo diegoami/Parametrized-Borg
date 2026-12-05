@@ -565,6 +565,9 @@ pub fn borg_delete_kill(st: &mut BorgState, i: i32) {
     // borg-reborn-rs (#1727): a dead end's firing search against this
     // monster ends with its record (the slot can be reused).
     crate::borg_caution::dead_end_kill_forgotten(st, i);
+    // borg-reborn-rs (#1762, review of #1764, finding 4): the slow
+    // walk-away look ends with any forgotten record.
+    crate::borg_caution::slow_kill_forgotten(st);
 
     // Note
     note(
