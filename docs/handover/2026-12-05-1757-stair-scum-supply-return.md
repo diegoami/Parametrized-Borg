@@ -10,11 +10,13 @@ new cutoff. The ordinary dark-stair loop is tracked in
 [#1758](https://github.com/diegoami/Parametrized-Borg/issues/1758).
 
 The low-HP stair-scumming mode and the DL1 loot shortcut yield if the Borg
-is hungry or weak without food, has no effective light, or has reached the
-existing 250-fuel-turn threshold on its last usable torch. The loot shortcut
+is hungry or weak without food, has no effective light, or is down to 250
+fuel turns with no spare light or usable fuel. The early light threshold is
+configurable and starts at the same value as torch maintenance. The loot shortcut
 also yields if it cannot maintain light. The ordinary return sets the rising
-goal, with the existing restock delay for food to prevent immediate town
-bounces. Cleanup cancels only the routes stair-scumming committed. Native
+goal, with the existing restock delay while the light still burns to
+prevent immediate town bounces. Darkness still asks for an immediate return.
+Cleanup cancels only the routes stair-scumming committed. Native
 coverage exercises the ordinary return, the delay, the torch threshold with
 and without a usable spare, and ownership of loot routes. Historical fixtures
 pin the 28 HP cutoff they were recorded with.

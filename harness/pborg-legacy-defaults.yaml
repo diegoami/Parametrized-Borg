@@ -307,6 +307,8 @@ borg_param_restock_healing_repeat_turns: 0
 borg_param_restock_return_route_fallback: 0
 borg_param_stair_scum: 0
 borg_param_stair_scum_max_hp: 25
+borg_param_stair_scum_max_level: 0
+borg_param_stair_scum_restock_light_turns: 0
 borg_param_stair_scum_slack_steps: 0
 borg_param_stairs_bounce_without_upstair: 0
 borg_param_stairs_descent_gates_without_upstair: 0

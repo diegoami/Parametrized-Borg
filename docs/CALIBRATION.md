@@ -8547,6 +8547,8 @@ engine's light, every step checked, the unplaced door sound).
 | `stair_scum` | 0 | flag | 0–1 | `borg_stair_scum.rs:161` |
 | `stair_scum_max_hp` | 25 | HP | 1–1000 | `borg_stair_scum.rs:168` |
 | `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:168` |
+| `stair_scum_max_level` | 4 | character level | 0–50 | `borg_stair_scum.rs:222` |
+| `stair_scum_restock_light_turns` | 250 | fuel turns | 0–100000 | `borg_stair_scum.rs:218` |
 | `stair_scum_speed_ratio` | 2 | actions per player action | 1–10 | `borg_stair_scum.rs:619` |
 | `stair_scum_contact_damage` | 4 | HP per attack | 1–1000 | `borg_stair_scum.rs:621` |
 | `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:642` |
@@ -8569,6 +8571,10 @@ to 24 and `borg_param_stair_scum_max_level` to 4. The level setting is
 inclusive and uses the highest character level reached. Both forms of
 stair-scumming stop when the Borg reaches level 5 at the shipped setting.
 Changing either setting in `pborg.yaml` changes the corresponding limit.
+The level cap is an owner-selected hypothesis pending Zoo measurement. For
+replays, 0 removes the cap. The early light return uses 250 fuel turns as a
+starting hypothesis, matching the existing torch maintenance threshold.
+`borg_param_stair_scum_restock_light_turns: 0` disables the early return.
 
 **Safe grids** (`borg_stair_scum.rs`, `Map`). *s(g)* is the walk from *g* to
 the nearest known staircase the Borg will take (up unless descent is forced;

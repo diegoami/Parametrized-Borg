@@ -2804,6 +2804,7 @@ borg_param_stair_scum: 1
 borg_param_stair_scum_max_hp: 24
 borg_param_stair_scum_max_hp_race_delta: 0
 borg_param_stair_scum_max_level: 4
+borg_param_stair_scum_restock_light_turns: 250
 borg_param_stair_scum_speed_ratio: 2
 borg_param_stair_scum_contact_damage: 4
 # The dial to loosen it (owner, 2026-11-23): steps beyond the strict safe

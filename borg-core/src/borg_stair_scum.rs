@@ -214,16 +214,14 @@ fn needs_food(st: &BorgState) -> bool {
         && (st.borg.tr(BI_ISHUNGRY) != 0 || st.borg.tr(BI_ISWEAK) != 0)
 }
 
-fn needs_light(st: &BorgState) -> bool {
-    st.borg.tr(BI_LIGHT) <= 0 || crate::borg_light::torch_needs_restock(st)
-}
-
 pub(crate) fn short_on_supplies(st: &BorgState) -> bool {
-    needs_food(st) || needs_light(st)
+    st.borg.tr(BI_LIGHT) <= 0 || needs_food(st)
+        || crate::borg_light::light_needs_restock(st, value(Param::stair_scum_restock_light_turns))
 }
 
 pub(crate) fn within_level_limit(st: &BorgState) -> bool {
-    st.borg.tr(BI_MAXCLEVEL) <= value(Param::stair_scum_max_level)
+    let limit = value(Param::stair_scum_max_level);
+    limit == 0 || st.borg.tr(BI_MAXCLEVEL) <= limit
 }
 
 /// Discard cached scumming work before another dungeon path can resume it.
@@ -248,18 +246,19 @@ pub(crate) fn active(st: &BorgState) -> bool {
     !short_on_supplies(st) && eligible(st)
 }
 
-/// Ask for an ordinary town return. Use the existing restock delay for food
-/// so a shopping trip that came back empty cannot immediately send us back.
+/// Drop scumming work on a shortage. While the light still burns, use the
+/// existing restock delay so a fruitless shop visit cannot send us back at once.
 pub(crate) fn begin_supply_return(st: &mut BorgState) -> bool {
-    let time_since_town = st.borg.time.now.wrapping_sub(st.borg.time.town);
-    if !(needs_light(st)
-        || needs_food(st) && time_since_town > value(Param::caution_restock_town_delay))
-        || !eligible(st)
-    {
+    if !short_on_supplies(st) || !eligible(st) {
         return false;
     }
 
     cancel_owned_flow(st);
+    if st.borg.tr(BI_LIGHT) > 0
+        && st.borg.time.now.wrapping_sub(st.borg.time.town) <= value(Param::caution_restock_town_delay)
+    {
+        return false;
+    }
     st.borg.goal.rising = true;
     true
 }
@@ -1279,9 +1278,9 @@ pub(crate) fn leave_on_threat(st: &mut BorgState, pos_danger: i32, threshold: i3
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     use crate::borg_flow;
-    use crate::headers::list_object_flags_h::OF_LIGHT_2;
+    use crate::headers::list_object_flags_h::{OF_LIGHT_2, OF_LIGHT_3, OF_TAKES_FUEL};
     use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
-    use crate::headers::list_tvals_h::TV_LIGHT;
+    use crate::headers::list_tvals_h::{TV_FLASK, TV_LIGHT};
 
     crate::borg_cave::borg_init_cave(st);
     st.borg.c = loc { x: 40, y: 20 };
@@ -1400,18 +1399,43 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     assert!(!active(st));
     st.borg.goal.type_0 = goal as i16;
     own_flow(st);
+    assert!(!begin_supply_return(st), "a low torch must not cause an immediate town bounce");
+    assert_eq!(st.borg.goal.type_0, 0, "the delayed return still ends stair-scumming");
+    assert!(!st.borg.goal.rising);
+    st.borg.time.now += value(Param::caution_restock_town_delay) + 1;
     assert!(begin_supply_return(st), "return before the last torch goes out");
     assert_eq!(st.borg.goal.type_0, 0);
     assert!(st.borg.goal.rising);
     assert!(!st.borg.goal.fleeing && !st.borg.goal.leaving);
 
     st.borg.goal.rising = false;
+    st.borg.trait_[BI_LIGHT as usize] = 3;
+    let mut lantern = torch;
+    lantern.sval = st.item_val.sv_light_lantern as u8;
+    lantern.timeout = 250;
+    lantern.flags.fill(0);
+    for flag in [OF_LIGHT_3, OF_TAKES_FUEL] {
+        let bit = (flag as i32 - engine::FLAG_START) as usize;
+        lantern.flags[bit / 8] |= 1 << (bit % 8);
+    }
+    st.items.items[light_slot] = lantern;
+    assert!(begin_supply_return(st), "return before an unrefuelable lantern goes out");
+    st.borg.goal.rising = false;
+    let mut oil = crate::borg_item::blank_item();
+    oil.iqty = 1;
+    oil.tval = TV_FLASK as u8;
+    oil.sval = st.item_val.sv_flask_oil as u8;
+    st.items.items[0] = oil;
+    assert!(active(st), "oil can refuel the worn lantern");
+    assert!(!begin_supply_return(st));
+
+    st.borg.time.now = st.borg.time.town;
     st.borg.trait_[BI_LIGHT as usize] = 0;
     st.borg.goal.type_0 = goal as i16;
     assert!(begin_supply_return(st), "no delay for a missing light");
     assert_eq!(st.borg.goal.type_0, goal as i16, "leave unrelated loot routes alone");
 
-    st.items.items[light_slot].timeout = 251;
+    st.items.items[light_slot] = torch;
     st.borg.trait_[BI_LIGHT as usize] = 2;
     st.borg.trait_[BI_CLEVEL as usize] = 4;
     st.borg.trait_[BI_MAXCLEVEL as usize] = 4;
