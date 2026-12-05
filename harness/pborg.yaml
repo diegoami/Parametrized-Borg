@@ -2058,10 +2058,12 @@ borg_param_caution_walk_away_slow_hit_speed_bonus: 3
 # turns for each of its own (speed plus the bonus above): it cannot act
 # before it. Shipped on under RULES 28; not measured. 0 = full danger.
 borg_param_caution_walk_away_slow_timing: 1
-# #1762: where the slow walk-away step comes in the think: 0 = after
-# borg_caution (owner: the normal think first), 1 = first, with the
-# never-moving monsters' step. Not measured.
-borg_param_caution_walk_away_slow_first: 0
+# #1762 (owner, 2026-12-05: "ship slow first"): where the slow walk-away
+# step comes in the think: 1 = first, with the never-moving monsters' step;
+# 0 = after borg_caution. Ranger 494434901 from birth dies with 0 as in the
+# zoo (borg_caution heals and shoots next to the coins on every think) and
+# lives with 1. Not measured.
+borg_param_caution_walk_away_slow_first: 1
 borg_param_caution_remember_never_move: 0
 # #747: Desperate for Stairs (three) stays put for a faster adjacent monster
 # only when its danger is at least this percent of the HP (0 = C: any).
