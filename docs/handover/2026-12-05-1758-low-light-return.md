@@ -8,7 +8,7 @@ its final messages are in the [#1756 discussion](https://github.com/diegoami/Par
 
 The ordinary town-return decision now has its own low-light reason. It
 triggers while the last usable light still burns, at the owner-selected
-30-fuel-turn threshold. Gold and character level do not gate it. A usable
+250-fuel-turn threshold. Gold and character level do not gate it. A usable
 spare, refuel, or sufficient light from other equipment avoids the trip.
 The threshold is a hypothesis pending Zoo measurement.
 

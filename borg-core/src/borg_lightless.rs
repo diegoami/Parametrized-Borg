@@ -406,10 +406,10 @@ pub(crate) fn run_low_light_regression(st: &mut BorgState) -> ! {
     torch.sval = st.item_val.sv_light_torch as u8;
     let bit = (OF_LIGHT_2 as i32 - engine::FLAG_START) as usize;
     torch.flags[bit / 8] |= 1 << (bit % 8);
-    torch.timeout = 31;
+    torch.timeout = 251;
     st.items.items[light_slot] = torch;
     assert!(crate::borg_prepared::low_light_return(st).is_none());
-    st.items.items[light_slot].timeout = 30;
+    st.items.items[light_slot].timeout = 250;
     st.items.items[0] = torch;
     assert!(crate::borg_prepared::low_light_return(st).is_none(), "a spare covers the reserve");
     st.items.items[0] = crate::borg_item::blank_item();

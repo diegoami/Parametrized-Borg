@@ -549,7 +549,7 @@ parameters! {
     prepared_dl100_min_healing_potions => (5, "count", 0, 999, "borg_prepared.rs:786", "Minimum number of Healing potions."),
     prepared_dl100_min_star_heal_or_life => (15, "count", 0, 999, "borg_prepared.rs:793", "Minimum combined number of *Healing* and Life potions."),
     prepared_dl100_min_speed_potions => (10, "count", 0, 999, "borg_prepared.rs:800", "Minimum speed potion reserve."),
-    restock_light_turns => (30, "fuel turns", 0, 100000, "borg_prepared.rs:1122", "#1758 (owner): return to town at or below these fuel turns when a burning light has no usable replacement or refuel. Applies at every character level without a gold threshold. Owner-selected hypothesis pending Zoo measurement. 0 disables the early return."; 0),
+    restock_light_turns => (250, "fuel turns", 0, 100000, "borg_prepared.rs:1122", "#1758 (owner): return to town at or below these fuel turns when a burning light has no usable replacement or refuel. Applies at every character level without a gold threshold. The owner selected 250, matching the stair-scumming threshold, as a hypothesis pending Zoo measurement. 0 disables the early return."; 0),
     restock_dl1_min_light_radius => (1, "radius", 0, 99, "borg_prepared.rs:1150", "Minimum light radius."),
     restock_dl1_min_fuel => (1, "count", 0, 999, "borg_prepared.rs:1160", "Minimum fuel."),
     restock_dl2_min_fuel => (2, "count", 0, 999, "borg_prepared.rs:1147", "Minimum fuel."),
