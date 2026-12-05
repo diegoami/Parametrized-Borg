@@ -491,9 +491,11 @@ pub fn borg_think_stair_scum(st: &mut BorgState) -> bool {
     /* examine equipment and swaps */
     crate::borg_trait::borg_notice(st, true);
 
-    /* No scumming mode if starving or in town */
-    if st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_ISWEAK) != 0 {
-        borg_note(st, "# Leaving Scumming Mode. (Town or Weak)");
+    /* A return to town for supplies takes priority over nearby loot. */
+    if st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_ISWEAK) != 0
+        || crate::borg_stair_scum::short_on_supplies(st)
+    {
+        borg_note(st, "# Leaving Scumming Mode. (Town, weak, or short on supplies)");
         return false;
     }
 

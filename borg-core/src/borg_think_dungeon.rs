@@ -845,7 +845,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
                 st.borg.goal.type_0 = 0;
             }
             // Stair scum's committed walk back or departure, from the old safe area.
-            if crate::borg_stair_scum::stranded_cancel(st) {
+            if crate::borg_stair_scum::cancel_owned_flow(st) {
                 borg_note(st, "# Stranded: no stair scum departure.");
             }
         }
@@ -1076,6 +1076,15 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
 
     if crate::borg_healing_restock::returning(st) && borg_leave_level(st, false) {
         return choice!("healing_restock_return");
+    }
+
+    if !force_descend() && crate::borg_stair_scum::needs_supply_return(st) {
+        crate::borg_stair_scum::cancel_owned_flow(st);
+        st.borg.goal.rising = true;
+        start_leaving_fleeing(st, "need food or light");
+        if borg_leave_level(st, false) {
+            return choice!("stair_scum_supply_return");
+        }
     }
 
     // borg-reborn-rs (#1061): handle the door alarm, peek and return to the

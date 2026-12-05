@@ -76,7 +76,7 @@ use crate::borg::BorgTime;
 use crate::borg_cave::{AUTO_MAX_X, AUTO_MAX_Y};
 use crate::borg_cave_util::borg_cave_floor_grid;
 use crate::borg_headers::borg_magic_h::{DETECTION, DETECT_MONSTERS};
-use crate::borg_headers::borg_trait_h::{BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_LIGHT, BI_MAXHP};
+use crate::borg_headers::borg_trait_h::{BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_FOOD, BI_LIGHT, BI_MAXHP};
 use crate::borg_io::{borg_keypress, borg_note};
 use crate::engine;
 use crate::headers::list_options_h::OPT_birth_force_descend;
@@ -206,13 +206,24 @@ fn carries(st: &BorgState, tval: i32, sval: i32) -> bool {
     })
 }
 
-/// Whether the mode applies now (the switch first: with it off, nothing
-/// else is read).
-pub(crate) fn active(st: &BorgState) -> bool {
+pub(crate) fn short_on_supplies(st: &BorgState) -> bool {
+    st.borg.tr(BI_FOOD) <= 0 || st.borg.tr(BI_LIGHT) <= 0
+}
+
+fn eligible(st: &BorgState) -> bool {
     flag()
         && st.borg.tr(BI_CDEPTH) > 0
         && below_threshold(st.borg.tr(BI_MAXHP), max_hp_threshold())
         && !detects_monsters(st)
+}
+
+/// Stair-scumming needs both food and light. Leave before hunger reaches Weak.
+pub(crate) fn active(st: &BorgState) -> bool {
+    !short_on_supplies(st) && eligible(st)
+}
+
+pub(crate) fn needs_supply_return(st: &BorgState) -> bool {
+    short_on_supplies(st) && eligible(st)
 }
 
 /// The grids the own light shows, by the engine's rule (pure): a light of
@@ -783,14 +794,13 @@ fn own_flow(st: &mut BorgState) {
     st.stair_scum.owned_flow = Some(st.flow.commit_seq);
 }
 
-/// borg-reborn-rs (`explore_stair_exit_stranded`): stranding has begun, so
-/// the safe area's limit no longer holds. Ends the walk back and a
+/// Stranding or a supply return ends the walk back and a
 /// committed departure, and drops the cached flow of either (`GOAL_MISC`
 /// or `GOAL_BORE`), which would otherwise go on from the old map, but only
 /// while it is still the flow this mode committed (`owned_flow`): an
 /// ordinary level exit or a restock committed since is not stair scum's.
 /// True when a flow was dropped.
-pub(crate) fn stranded_cancel(st: &mut BorgState) -> bool {
+pub(crate) fn cancel_owned_flow(st: &mut BorgState) -> bool {
     if st.stair_scum.level != st.borg.time.level {
         return false;
     }
@@ -1306,6 +1316,23 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
 mod tests {
     use super::*;
 
+    #[test]
+    fn stair_scum_requires_food_and_light() {
+        let mut st = BorgState::default();
+        st.borg.trait_[BI_CDEPTH as usize] = 1;
+        st.borg.trait_[BI_MAXHP as usize] = 12;
+        st.borg.trait_[BI_LIGHT as usize] = 1;
+        assert!(short_on_supplies(&st));
+        assert!(!active(&st), "no food");
+
+        st.borg.trait_[BI_FOOD as usize] = 1;
+        assert!(!short_on_supplies(&st));
+
+        st.borg.trait_[BI_LIGHT as usize] = 0;
+        assert!(short_on_supplies(&st));
+        assert!(!active(&st), "no light");
+    }
+
     /// Review of #1534: when stranding begins, stair scum drops the cached
     /// flow it committed itself (the departure, the walk back), and only
     /// that: a flow committed since (an ordinary exit, a restock) and
@@ -1324,7 +1351,7 @@ mod tests {
         st.stair_scum.departing = true;
         st.borg.goal.type_0 = GOAL_BORE as i16;
         own_flow(&mut st);
-        assert!(stranded_cancel(&mut st), "its own departure is dropped");
+        assert!(cancel_owned_flow(&mut st), "its own departure is dropped");
         assert_eq!(st.borg.goal.type_0, 0);
         assert!(!st.stair_scum.departing && st.stair_scum.owned_flow.is_none());
 
@@ -1333,7 +1360,7 @@ mod tests {
         st.stair_scum.returning = true;
         st.borg.goal.type_0 = GOAL_MISC as i16;
         own_flow(&mut st);
-        assert!(stranded_cancel(&mut st), "its own walk back is dropped");
+        assert!(cancel_owned_flow(&mut st), "its own walk back is dropped");
         assert_eq!(st.borg.goal.type_0, 0);
         assert!(!st.stair_scum.returning);
 
@@ -1344,14 +1371,14 @@ mod tests {
         st.borg.goal.type_0 = GOAL_BORE as i16;
         own_flow(&mut st);
         st.flow.commit_seq += 1; // the other commit
-        assert!(!stranded_cancel(&mut st), "the newer exit stays");
+        assert!(!cancel_owned_flow(&mut st), "the newer exit stays");
         assert_eq!(st.borg.goal.type_0, GOAL_BORE as i16);
         assert!(!st.stair_scum.departing, "the stale flag is reset all the same");
 
         // A flow stair scum never committed.
         let mut st = fresh();
         st.borg.goal.type_0 = GOAL_BORE as i16;
-        assert!(!stranded_cancel(&mut st));
+        assert!(!cancel_owned_flow(&mut st));
         assert_eq!(st.borg.goal.type_0, GOAL_BORE as i16);
 
         // Another level's memory is not this level's.
@@ -1360,7 +1387,7 @@ mod tests {
         st.stair_scum.level = 400;
         st.stair_scum.departing = true;
         st.borg.goal.type_0 = GOAL_BORE as i16;
-        assert!(!stranded_cancel(&mut st));
+        assert!(!cancel_owned_flow(&mut st));
         assert!(st.stair_scum.departing && st.borg.goal.type_0 == GOAL_BORE as i16);
     }
 
