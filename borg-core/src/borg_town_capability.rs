@@ -993,12 +993,14 @@ impl Model {
     }
     /// borg-reborn-rs (#1763, owner: "Dropping neutralize poison? That is
     /// definitely not what I want"): a Detect Invisible row is valued (the
-    /// #831 curve, the prepared row or the first-copy row) and the
-    /// first-Neutralize-Poison requirement is still short.
+    /// #831 curve, the prepared row or the first-copy row) while the Borg is
+    /// short of Neutralize Poison: below a first-copy requirement, or, on the
+    /// curve, without a potion.
     pub(crate) fn invisible_before_neutralize(&self) -> bool {
         let Some(np) = self.curves.get(PREP_NEUTRALIZE) else { return false };
         let di = INVISIBLE_ROWS.iter().any(|&id| self.curves.get(id).is_some_and(|row| row[1] > 0));
-        di && np[1] > 0 && np[2] < 0 && np[3] + np[4] < -np[2]
+        let want = if np[2] < 0 { -np[2] } else { UNIT };
+        di && np[1] > 0 && np[3] + np[4] < want
     }
     /// borg-reborn-rs (#1763): this model with every Detect Invisible row
     /// unvalued, for the re-solve that keeps the potion first.
@@ -1853,14 +1855,14 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         }
         // borg-reborn-rs (#1137): a Neutralize Poison is one copy on its own row
         // (and still one on the shared poison row, as a CCW is).
-        if (prepared_neutralize_on(st) || first_neutralize_count() > 0) && tval == TV_POTION
+        if (prepared_neutralize_on(st) || neutralize_row_on()) && tval == TV_POTION
             && i32::from(item.sval) == st.item_val.sv_potion_cure_poison && !covered[0] {
             out.push((PREP_NEUTRALIZE, UNIT));
         }
-    } else if first_neutralize_count() > 0 && tval == TV_POTION
+    } else if neutralize_row_on() && tval == TV_POTION
         && i32::from(item.sval) == st.item_val.sv_potion_cure_poison && !covered[0] {
         // borg-reborn-rs (#1763): before the variety logic starts (DL1), the
-        // first-Neutralize-Poison row still counts its copies; a Borg whose
+        // Neutralize Poison curve (or first-copy row) still counts its copies; a Borg whose
         // poison is covered (`covered_afflictions`) needs none.
         out.push((PREP_NEUTRALIZE, UNIT));
     }
@@ -2337,7 +2339,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let full = if first_invisible_count() > 0 { FIRST_INVISIBLE + 1 }
         else if multicure_on() { MULTI_CURE + 1 }
         else if restore_stat { RESTORE_STAT_RESERVE + 1 }
-        else if prepared_ccw_on(st) || prepared_neutralize_on(st) || first_neutralize_count() > 0 { PREP_NEUTRALIZE + 1 }
+        else if prepared_ccw_on(st) || prepared_neutralize_on(st) || neutralize_row_on() { PREP_NEUTRALIZE + 1 }
         else if first_cure > 0 || devices { DEV_CONTROL + 1 } else { 0 };
     while curves.len() < full { curves.push([curves.len() as i64, 0, UNIT, 0, 0]); }
     let count = curves.len();
@@ -2487,7 +2489,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             // Not the poison row (see `wealth_category`): the confusion and fear remedies only.
             let more = if matches!(row, PREP_CONFUSION | PREP_FEAR) { rich } else { 0 };
             // borg-reborn-rs (#1763, owner: "no floor"): 0 copies is no row
-            // (only `town_prepared_invisible` may be 0).
+            // (only `town_prepared_invisible` and `town_prepared_poison` may be 0).
             if param(copies) + more <= 0 { curve(row, 0, UNIT); continue; }
             let (weight, demand) = prepared_row(trip_weight, row_percent, param(copies) + more);
             curve(row, weight, demand);
@@ -2496,7 +2498,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             for (row, copies, row_percent) in [(PREP_CCW, Param::town_prepared_ccw, Param::town_prepared_ccw_percent),
                 (PREP_NEUTRALIZE, Param::town_prepared_neutralize, Param::town_prepared_neutralize_percent)] {
                 // borg-reborn-rs (#1763): `town_first_neutralize` replaces the gated row.
-                if row == PREP_NEUTRALIZE && first_neutralize_count() > 0 { continue; }
+                if row == PREP_NEUTRALIZE && neutralize_row_on() { continue; }
                 let copies = param(copies);
                 // borg-reborn-rs (#1438): the copies the next depth band's gate
                 // wants are a requirement of the trip, not a luxury, so they are
@@ -2593,6 +2595,16 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     if first_neutralize > 0 {
         curve(PREP_NEUTRALIZE, scale_percent(risk(BORG_TOWN_W_ESCAPE), param(Param::town_first_neutralize_percent)) * first_neutralize,
             -(first_neutralize * UNIT));
+    } else if neutralize_curve_on() {
+        // borg-reborn-rs (#1763, owner: "No neutralize potions floor, just the
+        // curve"): every Potion of Neutralize Poison on a diminishing curve, as
+        // Detect Invisible's (#831), from the first visit and with no gate:
+        // `town_neutralize_curve_percent` of the trip's escape weight is the
+        // curve's first value per potion, half its most at
+        // `town_neutralize_curve_count` potions. Nothing is required.
+        let (w, d) = invisible_curve(i64::from(param(Param::town_neutralize_curve_count)),
+            scale_percent(risk(BORG_TOWN_W_ESCAPE), param(Param::town_neutralize_curve_percent)), UNIT).unwrap_or((0, UNIT));
+        curve(PREP_NEUTRALIZE, w, d);
     }
     // borg-reborn-rs (#1763, owner: Detect Invisible as the same staple): the
     // first `town_first_invisible` copies, each worth
@@ -6400,6 +6412,16 @@ fn ccw_floor(on: bool, depth: i64, band_depth: i64, clevel: i32, until_clevel: i
 /// borg-reborn-rs (#1763): the Potions of Neutralize Poison the first-neutralize
 /// row requires (`town_first_neutralize`, 0 = off: the gated #1137 row).
 fn first_neutralize_count() -> i64 { i64::from(param(Param::town_first_neutralize)).max(0) }
+
+/// borg-reborn-rs (#1763): the Neutralize Poison curve is on
+/// (`town_neutralize_curve_percent` and `town_neutralize_curve_count` above 0).
+fn neutralize_curve_on() -> bool {
+    param(Param::town_neutralize_curve_percent) > 0 && param(Param::town_neutralize_curve_count) > 0
+}
+
+/// borg-reborn-rs (#1763): Neutralize Poison has its row from the first visit,
+/// as a curve or a first-copy requirement, in place of the gated #1137 row.
+fn neutralize_row_on() -> bool { first_neutralize_count() > 0 || neutralize_curve_on() }
 
 /// borg-reborn-rs (#1763): the Detect Invisible copies the first-invisible row
 /// requires (`town_first_invisible`, 0 = off: no row).

@@ -131,6 +131,39 @@ and chose to drop both the staple and the prepared row, keeping the curve at 200
   copy) and the C Borg's DL40 depth gate (`prepared_dl40_min_resist_poison`)
   are as before.
 
+### Neutralize Poison: "just the curve" (owner, 2026-12-05)
+
+"I do not want floors there either", then "No neutralize potions floor, just
+the curve".
+
+- **`town_first_neutralize` 1 -> 0.** No potion is required. The requirement
+  and its percent stay, off, for the zoo's arms.
+- **`town_neutralize_curve_percent` 200, `town_neutralize_curve_count` 1**
+  (new; legacy 0).
+  - Every Potion of Neutralize Poison is valued on a diminishing curve, the
+    same shape as Detect Invisible's (#831).
+  - It applies from the first visit, with no depth or Recall gate, on the
+    Neutralize Poison row, which replaces the gated #1137 row.
+  - At 200 and 1, the first potion is worth the escape weight.
+  - A Borg whose poison is covered values none.
+- **`town_prepared_poison` 2 -> 0** (its minimum is now 0, and 0 means no
+  row). No poison remedy is required at any depth.
+- **The values.** On the Ranger's four records, the curve at 200 buys what
+  the requirement at 100 bought:
+  - the potion at turns 18,894 and 26,028, the second in place of the second
+    Cure Serious Wounds;
+  - not at 24,287 (the first CSW is kept) or at 551 (the 4 Cure Light Wounds
+    are kept).
+  At 150 it buys none (count 2 would buy at 150).
+- **The potion before the scroll.** The re-solve treats a Borg with no potion
+  as short on the curve too. A test checks that the Rogue of seed 303 keeps
+  it with the potion on its curve.
+- **Test.** `the_neutralize_poison_curve_replaces_the_second_cure_serious_wounds`
+  replaces the requirement's test.
+- **Not changed.** The C Borg's DL40 depth gate
+  (`prepared_dl40_min_resist_poison`) stops the dive below DL39 without poison
+  resistance. It buys nothing and is as before.
+
 ### Checked
 
 - `cargo fmt --check -p borg-reborn-rs`, `cargo clippy --workspace

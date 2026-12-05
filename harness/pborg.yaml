@@ -340,7 +340,10 @@ borg_param_town_prepared_percent: 8
 # once it is covered"): the shared poison row 3 -> 2 copies. A Neutralize
 # Poison, a Cure Critical Wounds, a Cure Poison mushroom or a device charge is
 # one copy on it, and the Neutralize Poison's own row below counts it again.
-borg_param_town_prepared_poison: 2
+# #1763 (owner, 2026-12-05: "I do not want floors there either"): 2 -> 0, no
+# row. No poison remedy is required at any depth; the Neutralize Poison curve
+# (town_neutralize_curve_percent) values the potions. Hypothesis, not measured.
+borg_param_town_prepared_poison: 0
 # #1433 (owner, 2026-11-29: Detect Invisible worth less overall, "but it must be
 # there"): 4 -> 3 copies, and its read curve below 20/10/3 -> 15/8/2 percent.
 # #1763 (owner, 2026-12-05: Detect Invisible with "no floor"): 3 -> 0, no row.
@@ -1694,8 +1697,22 @@ borg_param_town_first_cure_percent: 200
 # second Cure Serious Wounds. It does not displace a 121-gold first visit's
 # healing. Shipped on before a zoo measurement (RULES 28); 0 = the play before
 # #1763 (the gated row). Hypothesis, not measured.
-borg_param_town_first_neutralize: 1
+# Owner, 2026-12-05, after the requirement above shipped in this PR: "No
+# neutralize potions floor, just the curve". The requirement is off (0); the
+# curve below values every potion. Kept for the zoo's arms.
+borg_param_town_first_neutralize: 0
 borg_param_town_first_neutralize_percent: 100
+# The Neutralize Poison curve (#1763): every potion on a diminishing curve, as
+# Detect Invisible's (#831), from the first visit, with no depth or Recall gate.
+# Its first value per potion is town_neutralize_curve_percent of the escape
+# weight, half its most at town_neutralize_curve_count potions: at 200 and 1 the
+# first potion is worth the escape weight. On the records of the Ranger of
+# #1763 it is bought in place of the second Cure Serious Wounds and at 105 gold,
+# not in place of the first CSW or the first visit's healing; at 150 it is bought
+# at neither. Nothing is required; a Borg whose poison is covered values none.
+# Shipped before a zoo measurement (RULES 28); 0 = off. Hypothesis, not measured.
+borg_param_town_neutralize_curve_percent: 200
+borg_param_town_neutralize_curve_count: 1
 # Detect Invisible (#1763, owner 2026-12-05): first shipped as the same staple
 # as Neutralize Poison (a required first copy at 80 percent of the escape
 # weight), then "no floor": off. No copy is required; the curve below values
