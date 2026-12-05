@@ -1319,6 +1319,7 @@ mod tests {
     #[test]
     fn stair_scum_requires_food_and_light() {
         let mut st = BorgState::default();
+        st.borg.trait_.resize(crate::borg_headers::borg_trait_h::BI_MAX as usize, 0);
         st.borg.trait_[BI_CDEPTH as usize] = 1;
         st.borg.trait_[BI_MAXHP as usize] = 12;
         st.borg.trait_[BI_LIGHT as usize] = 1;
