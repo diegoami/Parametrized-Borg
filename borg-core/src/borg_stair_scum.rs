@@ -213,8 +213,12 @@ fn needs_food(st: &BorgState) -> bool {
         && (st.borg.tr(BI_ISHUNGRY) != 0 || st.borg.tr(BI_ISWEAK) != 0)
 }
 
+fn needs_light(st: &BorgState) -> bool {
+    st.borg.tr(BI_LIGHT) <= 0 || crate::borg_light::torch_needs_restock(st)
+}
+
 pub(crate) fn short_on_supplies(st: &BorgState) -> bool {
-    needs_food(st) || st.borg.tr(BI_LIGHT) <= 0
+    needs_food(st) || needs_light(st)
 }
 
 fn eligible(st: &BorgState) -> bool {
@@ -224,7 +228,7 @@ fn eligible(st: &BorgState) -> bool {
         && !detects_monsters(st)
 }
 
-/// Stop stair-scumming if hungry without food, or if out of light.
+/// Stop stair-scumming if hungry without food, or if light needs restocking.
 pub(crate) fn active(st: &BorgState) -> bool {
     !short_on_supplies(st) && eligible(st)
 }
@@ -233,7 +237,7 @@ pub(crate) fn active(st: &BorgState) -> bool {
 /// so a shopping trip that came back empty cannot immediately send us back.
 pub(crate) fn begin_supply_return(st: &mut BorgState) -> bool {
     let time_since_town = st.borg.time.now.wrapping_sub(st.borg.time.town);
-    if !(st.borg.tr(BI_LIGHT) <= 0
+    if !(needs_light(st)
         || needs_food(st) && time_since_town > value(Param::caution_restock_town_delay))
         || !eligible(st)
     {
@@ -1260,7 +1264,9 @@ pub(crate) fn leave_on_threat(st: &mut BorgState, pos_danger: i32, threshold: i3
 #[cfg(feature = "test-stair-handoff")]
 pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     use crate::borg_flow;
+    use crate::headers::list_object_flags_h::OF_LIGHT_2;
     use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
+    use crate::headers::list_tvals_h::TV_LIGHT;
 
     crate::borg_cave::borg_init_cave(st);
     st.borg.c = loc { x: 40, y: 20 };
@@ -1356,6 +1362,35 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
 
     st.borg.goal.rising = false;
     st.borg.time.now = st.borg.time.town;
+    st.borg.trait_[BI_CLASS as usize] = 0;
+    st.borg.trait_[BI_ISHUNGRY as usize] = 0;
+    st.borg.trait_[BI_LIGHT as usize] = 2;
+    let light_slot = crate::borg_light::inven_light() as usize;
+    st.items.items[..crate::borg_item::inven_wield() as usize].fill(crate::borg_item::blank_item());
+    let mut torch = crate::borg_item::blank_item();
+    torch.iqty = 1;
+    torch.tval = TV_LIGHT as u8;
+    torch.sval = st.item_val.sv_light_torch as u8;
+    torch.timeout = 251;
+    let light_flag = (OF_LIGHT_2 as i32 - engine::FLAG_START) as usize;
+    torch.flags[light_flag / 8] |= 1 << (light_flag % 8);
+    st.items.items[light_slot] = torch;
+    assert!(active(st), "above the torch restock threshold");
+    st.items.items[light_slot].timeout = 250;
+    torch.timeout = 5000;
+    st.items.items[0] = torch;
+    assert!(active(st), "a usable backup torch can take over");
+    assert!(!begin_supply_return(st));
+    st.items.items[0].cursed = true;
+    assert!(!active(st));
+    st.borg.goal.type_0 = goal as i16;
+    own_flow(st);
+    assert!(begin_supply_return(st), "return before the last torch goes out");
+    assert_eq!(st.borg.goal.type_0, 0);
+    assert!(st.borg.goal.rising);
+    assert!(!st.borg.goal.fleeing && !st.borg.goal.leaving);
+
+    st.borg.goal.rising = false;
     st.borg.trait_[BI_LIGHT as usize] = 0;
     st.borg.goal.type_0 = goal as i16;
     assert!(begin_supply_return(st), "no delay for a missing light");
