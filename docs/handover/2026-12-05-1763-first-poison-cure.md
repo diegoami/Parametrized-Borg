@@ -178,6 +178,14 @@ the curve".
   - This is one game, not a measurement (RULES 14).
 - `smoke-borg-rs` was re-recorded: see the PR.
 
+- Three engine tests replay seeded games at shipped settings:
+  `test_stair_handoff`, `test_stranded_no_upstair` and
+  `test_up_stair_underfoot`. The new curves changed those games, so CI failed
+  at `4388a96e`. The tests now pin the earlier values
+  (`town_neutralize_curve_percent` 0, `town_prepared_poison` 2,
+  `town_invisible_curve_percent` 100, `town_prepared_invisible` 3), as they do
+  for every later setting, and pass locally.
+
 ### Not checked
 
 - The exemption for a Borg that sees invisible, or is covered from poison,
