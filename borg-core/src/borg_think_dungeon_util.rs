@@ -1011,8 +1011,7 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
         g = -1;
     }
 
-    let low_light = !engine::player_opt(OPT_birth_force_descend)
-        && crate::borg_prepared::low_light_return(st).is_some();
+    let low_light = crate::borg_prepared::low_light_return(st).is_some();
     if low_light {
         borg_note(st, "# Returning to town before the light goes out.");
         g = -1;

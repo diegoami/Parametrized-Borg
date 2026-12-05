@@ -413,6 +413,9 @@ pub(crate) fn run_low_light_regression(st: &mut BorgState) -> ! {
     st.items.items[0] = torch;
     assert!(crate::borg_prepared::low_light_return(st).is_none(), "a spare covers the reserve");
     st.items.items[0] = crate::borg_item::blank_item();
+    assert!(engine::option_set(c"birth_force_descend", true));
+    assert!(crate::borg_prepared::low_light_return(st).is_none(), "forced descent forbids the climb");
+    assert!(engine::option_set(c"birth_force_descend", false));
     assert!(crate::borg_prepared::low_light_return(st).is_some(), "CL20 and no gold do not prevent a return");
     assert!(crate::borg_think_dungeon_util::borg_leave_level(st, false));
     assert_eq!(st.io.queued_keys(), [u32::from(b'<')]);

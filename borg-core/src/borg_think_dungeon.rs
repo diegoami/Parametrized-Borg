@@ -1084,7 +1084,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("stair_scum_supply_return");
     }
 
-    if !force_descend() && crate::borg_prepared::low_light_return(st).is_some() && borg_leave_level(st, false) {
+    if crate::borg_prepared::low_light_return(st).is_some() && borg_leave_level(st, false) {
         return choice!("low_light_return");
     }
 

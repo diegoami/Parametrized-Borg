@@ -1121,6 +1121,7 @@ pub(crate) fn low_light_return(st: &BorgState) -> Option<Reason> {
     let turns = value(Param::restock_light_turns);
     if turns == 0 || st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_LIGHT) <= 0
         || !crate::borg_light::light_needs_restock(st, turns)
+        || engine::player_opt(crate::headers::list_options_h::OPT_birth_force_descend)
     {
         return None;
     }
