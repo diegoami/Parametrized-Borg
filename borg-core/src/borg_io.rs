@@ -46,9 +46,10 @@ pub struct IoState {
     /// Direction to give if the game asks for one (`borg_queued_direction`).
     queued_direction: keycode_t,
     /// borg-reborn-rs (#939): the item to give if the game asks which item
-    /// a device's effect works on ("Recharge which item?"). Not flushed
+    /// an activation's effect works on ("Recharge which item?"). Not flushed
     /// with the key queue: the failure message that flushes it comes before
-    /// the engine's own repeat reaches the prompt. Taken once.
+    /// the engine's own repeat reaches the prompt. Set only by an
+    /// activation, taken once, forgotten at the next think.
     queued_item: keycode_t,
     /// `borg_confirm_target`
     pub confirm_target: bool,
@@ -97,6 +98,10 @@ mod core_trace_queue_tests {
         borg_flush_keys(&mut st);
         assert_eq!(borg_get_queued_item(&mut st), u32::from(b'r'));
         assert_eq!(borg_get_queued_item(&mut st), 0, "a second prompt is escaped");
+        // ... and a think ends the activation that owned it
+        borg_queue_item(&mut st, u32::from(b'r'));
+        borg_clear_queued_item(&mut st);
+        assert_eq!(borg_get_queued_item(&mut st), 0, "a stale answer is never given");
     }
 
     #[test]
@@ -359,7 +364,7 @@ pub fn borg_get_queued_direction(st: &mut BorgState) -> keycode_t {
 }
 
 /// borg-reborn-rs (#939): remember the key that answers the item prompt the
-/// device just used may open (`borg_queue_direction`'s counterpart).
+/// activation just queued may open (`borg_queue_direction`'s counterpart).
 pub fn borg_queue_item(st: &mut BorgState, k: keycode_t) {
     st.io.queued_item = k;
 }
@@ -368,6 +373,13 @@ pub fn borg_queue_item(st: &mut BorgState, k: keycode_t) {
 /// given (a second prompt is escaped, never answered twice).
 pub fn borg_get_queued_item(st: &mut BorgState) -> keycode_t {
     std::mem::take(&mut st.io.queued_item)
+}
+
+/// borg-reborn-rs (#939): forget the remembered item key. The Borg does not
+/// think while the engine repeats a command, so a think means the activation
+/// that owned the key is over (answered, cancelled or flushed).
+pub fn borg_clear_queued_item(st: &mut BorgState) {
+    st.io.queued_item = 0;
 }
 
 /// Round-trip a name through wide characters, as the screen does, so it

@@ -753,6 +753,10 @@ fn generate_keypress(st: &mut BorgState, flush_first: bool) -> keypress {
 
     st.borg.targeting = false;
 
+    // borg-reborn-rs (#939): a think is not a repeat, so the activation that
+    // owned a remembered item answer (borg_recharging) is over.
+    crate::borg_io::borg_clear_queued_item(st);
+
     // Swap in the Borg's own RNG around thinking
     let (rand_quick, rand_value) = engine::rand_state();
     engine::set_rand_state(true, st.core.rand_local);

@@ -3637,69 +3637,65 @@ pub fn borg_defend(st: &mut BorgState, p1: i32) -> bool {
         }
     }
 
+    /* Analyze the possible setup moves */
+    let mut scores = [0; BD_MAX as usize];
+    for g in 0..BD_MAX {
+        /* Simulate */
+        scores[g as usize] = borg_calculate_defense_effectiveness(st, g, p1);
+    }
+
+    /* Nothing good */
+    if scores.iter().all(|&n| n <= 0) {
+        return false;
+    }
+
     /* borg-reborn-rs (#939): a candidate that is refused when it is carried
      * out (the simulation cannot see every refusal: borg_eat declines while
      * shapechanged, cmd-core.c:cmd_get_item hides the pack) queues no key.
      * Returning "acted" then ends the think with an empty key queue, which
      * borg.rs answers with "normal abort": the Borg stops and the run
-     * freezes. The next best candidate is tried instead, and when none is
-     * left the defense is not used. */
-    let mut refused = [false; BD_MAX as usize];
-    loop {
-        /* Simulate */
-        st.traits.simulate = true;
-        let mut b_n = 0;
-        let mut b_g = -1;
-
-        /* Analyze the possible setup moves */
-        for g in 0..BD_MAX {
-            if refused[g as usize] {
-                continue;
-            }
-
-            /* Simulate */
-            let n = borg_calculate_defense_effectiveness(st, g, p1);
-
-            /* Track "best" attack */
-            if n <= b_n {
-                continue;
-            }
-
-            /* Track best */
-            b_g = g;
-            b_n = n;
-        }
-
-        /* Nothing good */
-        if b_n <= 0 {
-            return false;
-        }
-
+     * freezes. The next best candidate of the same simulation is tried
+     * instead (the simulation draws from the Borg's RNG, so it is not run
+     * again), and when none is left the defense is not used. */
+    for g in defense_order(&scores) {
         /* Note */
-        borg_note(st, &format!("# Performing defense type {} with value {}", b_g, b_n));
+        borg_note(st, &format!("# Performing defense type {} with value {}", g, scores[g]));
 
         /* Instantiate */
         st.traits.simulate = false;
 
         /* Instantiate */
         let keys = st.io.queued_keys().len();
-        let done = borg_calculate_defense_effectiveness(st, b_g, p1);
+        let _ = borg_calculate_defense_effectiveness(st, g as i32, p1);
 
         /* Success */
-        if defense_acted(done, keys, st.io.queued_keys().len()) {
+        if defense_acted(keys, st.io.queued_keys().len()) {
             return true;
         }
 
-        borg_note(st, &format!("# Defense type {} was refused, trying the next one", b_g));
-        refused[b_g as usize] = true;
+        borg_note(st, &format!("# Defense type {} was refused, trying the next one", g));
     }
+
+    /* Nothing was carried out (as when nothing was good) */
+    st.traits.simulate = true;
+    false
 }
 
-/// borg-reborn-rs (#939): a defense was carried out when it returned a value
-/// or queued a key. A candidate that does neither was refused, and the think
-/// has not acted.
-fn defense_acted(value: i32, keys_before: usize, keys_after: usize) -> bool {
-    value > 0 || keys_after > keys_before
+/// borg-reborn-rs (#939): the candidates with a positive score, best first,
+/// the lowest type first among equal scores (the order the single best pick
+/// of the original loop had).
+fn defense_order(scores: &[i32]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..scores.len()).filter(|&g| scores[g] > 0).collect();
+    order.sort_by_key(|&g| std::cmp::Reverse(scores[g]));
+    order
+}
+
+/// borg-reborn-rs (#939): a defense was carried out when it queued a key.
+/// The engine acts on keys only, and a think that ends with an empty queue
+/// is aborted by borg.rs; a returned value does not say a key was queued
+/// (Destruction returns its parameter whatever its helpers did).
+fn defense_acted(keys_before: usize, keys_after: usize) -> bool {
+    keys_after > keys_before
 }
 
 /// borg-reborn-rs (#781 review): reuse See Invisible's danger and darkness
@@ -3711,21 +3707,29 @@ pub(crate) fn unseen_detection_safe(st: &BorgState, danger: i32) -> bool {
 
 #[cfg(test)]
 mod refused_defense_tests {
-    use super::defense_acted;
+    use super::{defense_acted, defense_order};
 
     /// #939: the recorded Druid's stone skin was scored in the simulation and
-    /// refused when carried out: no value, no key. That is not an action.
+    /// refused when carried out: no key. That is not an action.
     #[test]
     fn a_refused_candidate_is_not_an_action() {
-        assert!(!defense_acted(0, 0, 0));
-        assert!(!defense_acted(-3, 4, 4));
+        assert!(!defense_acted(0, 0));
+        assert!(!defense_acted(4, 4));
     }
 
     #[test]
-    fn a_value_or_a_queued_key_is_an_action() {
-        assert!(defense_acted(2, 0, 0));
-        assert!(defense_acted(0, 0, 2));
-        assert!(defense_acted(0, 3, 5));
+    fn a_queued_key_is_an_action() {
+        assert!(defense_acted(0, 2));
+        assert!(defense_acted(3, 5));
+    }
+
+    /// The first candidate is the one the original loop picked: the highest
+    /// score, the lowest type among equal scores; the rest follow in order.
+    #[test]
+    fn candidates_are_tried_best_first_with_the_original_tie_order() {
+        assert_eq!(defense_order(&[0, 5, 0, 9, 5, -2, 9]), vec![3, 6, 1, 4]);
+        assert!(defense_order(&[0, -1, 0]).is_empty(), "nothing good: nothing to try");
+        assert_eq!(defense_order(&[2]), vec![0]);
     }
 }
 

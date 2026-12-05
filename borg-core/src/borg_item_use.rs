@@ -1544,10 +1544,10 @@ pub fn borg_recharging(st: &mut BorgState) -> bool {
         }
 
         /* Attempt to recharge */
-        if borg_read_scroll(st, st.item_val.sv_scroll_recharging)
-            || borg_spell_fail(st, RECHARGING, param(Param::item_use_recharge_fail))
-            || borg_activate_item(st, st.act.recharge)
-        {
+        let by_item = borg_read_scroll(st, st.item_val.sv_scroll_recharging)
+            || borg_spell_fail(st, RECHARGING, param(Param::item_use_recharge_fail));
+        let by_activation = !by_item && borg_activate_item(st, st.act.recharge);
+        if by_item || by_activation {
             /* Message (the item is unchanged by the calls above) */
             let mut note = b"Recharging ".to_vec();
             note.extend_from_slice(&desc(&st.items.items[i as usize]));
@@ -1561,8 +1561,11 @@ pub fn borg_recharging(st: &mut BorgState) -> bool {
 
             /* borg-reborn-rs (#939): the engine repeats an activation after
              * a failed roll (cmd-core.c:105) and flushes the key queued
-             * for the prompt; the prompt is answered from here. */
-            crate::borg_io::borg_queue_item(st, letter(i));
+             * for the prompt; the prompt is answered from here. Only an
+             * activation repeats, so only it keeps an answer. */
+            if by_activation {
+                crate::borg_io::borg_queue_item(st, letter(i));
+            }
 
             /* Success */
             return true;
