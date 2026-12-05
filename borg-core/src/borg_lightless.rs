@@ -218,12 +218,11 @@ fn terrain(st: &mut BorgState, at: Grid, up_allowed: bool, seek_recall_light: bo
     tile
 }
 
-/// Ends recovery. A stopped Borg relinquishes control with the reason logged.
-/// The legacy fallback instead returns the turn to the ordinary thinker.
-fn handoff(st: &mut BorgState, reason: &str) -> bool {
-    // borg-reborn-rs (#1359): with `lightless_fallback`, give the level back
-    // to the ordinary think instead of stopping the Borg.
-    if param(Param::lightless_fallback) != 0 && param(Param::lightless_stop_without_exit) == 0 {
+/// Ends recovery. An exhausted exit search can stop the Borg. Temporary
+/// confusion still hands the turn to the ordinary thinker with the fallback on.
+fn handoff(st: &mut BorgState, reason: &str, exit_search_exhausted: bool) -> bool {
+    let stop = exit_search_exhausted && param(Param::lightless_stop_without_exit) != 0;
+    if param(Param::lightless_fallback) != 0 && !stop {
         crate::borg_io::borg_note(st, &format!("# Lightless recovery gives up ({reason}); ordinary play"));
         st.think_dungeon.lightless.gave_up = true;
         return false;
@@ -289,7 +288,7 @@ pub(crate) fn recover(st: &mut BorgState) -> bool {
     let at = (st.borg.c.x, st.borg.c.y);
     st.think_dungeon.lightless.observe(at);
     if st.think_dungeon.lightless.actions_left == 0 {
-        return handoff(st, "lightless recovery action limit reached");
+        return handoff(st, "lightless recovery action limit reached", true);
     }
     if prepare_for_return(st) {
         st.think_dungeon.lightless.actions_left -= 1;
@@ -299,7 +298,7 @@ pub(crate) fn recover(st: &mut BorgState) -> bool {
         if borg_recall(st) {
             st.think_dungeon.lightless.actions_left -= 1;
         } else {
-            return handoff(st, "lightless recovery cannot navigate while confused");
+            return handoff(st, "lightless recovery cannot navigate while confused", false);
         }
         return true;
     }
@@ -341,7 +340,7 @@ pub(crate) fn recover(st: &mut BorgState) -> bool {
                 borg_keypress(st, direction);
             }
         }
-        Decision::Stop(reason) => return handoff(st, reason),
+        Decision::Stop(reason) => return handoff(st, reason, true),
     }
     true
 }
@@ -419,6 +418,14 @@ pub(crate) fn run_low_light_regression(st: &mut BorgState) -> ! {
     st.cave.grid_mut(38, 20).feat = FEAT_LESS as u8;
     st.stairs.less.x[0] = 38;
     st.borg.status.active = true;
+    st.borg.trait_[BI_ISCONFUSED as usize] = 1;
+    assert!(update(st));
+    assert!(!recover(st), "temporary confusion hands back to ordinary play");
+    assert!(st.borg.status.active);
+    assert!(st.io.queued_keys().is_empty());
+
+    st.borg.trait_[BI_ISCONFUSED as usize] = 0;
+    st.think_dungeon.lightless = Recovery::default();
     assert!(update(st));
     assert!(recover(st));
     assert!(!st.borg.status.active, "stop when dark recovery has no safe exit");

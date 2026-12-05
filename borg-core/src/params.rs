@@ -1301,7 +1301,7 @@ parameters! {
     // borg-reborn-rs (#221): recovery source lines at 30ab9d66.
     recover_danger_horizon => (1, "turns", 1, 10, "borg_recover.rs:249", "Sets danger horizon, in turns, in the existing recovery rule."),
     recover_danger_divisor => (4, "divisor", 1, 1000, "borg_recover.rs:252", "Sets danger divisor, in divisor, in the existing recovery rule."),
-    lightless_stop_without_exit => (1, "flag", 0, 1, "borg_lightless.rs:230", "#1758 (owner): stop automation and log the cause when bounded lightless recovery gives up, before ordinary play can resume the same loop. Lightless recovery can use up stairs or Recall. 0 permits the earlier handoff to ordinary play when lightless_fallback is on."; 0),
+    lightless_stop_without_exit => (1, "flag", 0, 1, "borg_lightless.rs:230", "#1758 (owner): stop automation and log the cause when the lightless exit search finds no route or reaches its budget. Temporary confusion still uses lightless_fallback. Lightless recovery can use up stairs or Recall. 0 permits the earlier handoff to ordinary play when lightless_fallback is on."; 0),
     lightless_recovery_actions => (250, "actions", 1, 1000, "borg_lightless.rs:80", "#811: action budget per lightless episode on one dungeon level."),
     lightless_search_actions => (32, "actions", 0, 250, "borg_lightless.rs:69", "#811: action budget for walking to and probing map edges without a known return route. 0 disables probes."),
     lightless_door_attempts => (3, "attempts", 1, 10, "borg_lightless.rs:70", "#811: attempts from one approach to open a closed door during lightless recovery."),
