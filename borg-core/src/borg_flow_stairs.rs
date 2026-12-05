@@ -2178,6 +2178,9 @@ pub(crate) fn run_handoff_regression(st: &mut BorgState, case: &str) -> ! {
     if case == "stair-scum-loot-routes" {
         crate::borg_stair_scum::run_loot_route_regression(st);
     }
+    if case == "low-light-return" {
+        crate::borg_lightless::run_low_light_regression(st);
+    }
     if let Some(case) = case.strip_prefix("town-recall-") {
         crate::borg_think_dungeon_util::check_town_recall(st, case);
     }
