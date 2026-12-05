@@ -8568,8 +8568,8 @@ not count.
 
 The current profile and compiled defaults set `borg_param_stair_scum_max_hp`
 to 24 and `borg_param_stair_scum_max_level` to 4. The level setting is
-inclusive and uses the highest character level reached. Both forms of
-stair-scumming stop when the Borg reaches level 5 at the shipped setting.
+inclusive and uses the highest character level reached. Low-HP
+stair-scumming stops when the Borg reaches level 5 at the shipped setting.
 Changing either setting in `pborg.yaml` changes the corresponding limit.
 The level cap is an owner-selected hypothesis pending Zoo measurement. For
 replays, 0 removes the cap. The early light return uses 250 fuel turns as a

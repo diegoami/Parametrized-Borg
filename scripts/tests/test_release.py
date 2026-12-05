@@ -71,9 +71,9 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("if: needs.setup.outputs.macos == 'true'", text)
         self.assertFalse((ROOT / 'scripts/release/watch-borg.sh').exists())
         self.assertFalse((ROOT / 'scripts/release/windows/watch-borg.cmd').exists())
-        shipped = (ROOT / 'scripts/release/package.sh').read_text().split('# The short guide.')[1].split('cp "$ROOT/README.md"')[0]
+        shipped = (ROOT / 'scripts/release/package.sh').read_text().split('# The short guide.')[1].split('# The README players get')[0]
         for launcher in ('watch-borg', 'play-headless.sh"', 'play-headless.ps1 ', 'install -m'):
-            self.assertNotIn(launcher, shipped.split('\nif [')[1], launcher)
+            self.assertNotIn(launcher, shipped, launcher)
 
     def test_the_shipped_readme_is_angbands_with_the_borg(self):
         # Owner: players get upstream Angband's README with the Borg added,

@@ -705,7 +705,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     crate::borg_loop::observe(st); // borg-reborn-rs (#1153)
     crate::borg_blind::observe(st); // borg-reborn-rs (#1714)
     crate::borg_chest::expire(st); // borg-reborn-rs (#1726)
-    let past_stair_scum_level_limit = crate::borg_stair_scum::end_if_past_level_limit(st);
+    crate::borg_stair_scum::end_if_past_level_limit(st);
     let mut b_j = -1;
     let lightless = crate::borg_lightless::update(st);
 
@@ -786,8 +786,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         /* Try to grab a close item while I'm down here */
         // borg-reborn-rs (#549): not while threatened
         // (`caution_stair_scum_threat`) or during a committed return (#1260).
-        if !past_stair_scum_level_limit
-            && !crate::borg_stair_scum::returning_to_stairs(st)
+        if !crate::borg_stair_scum::returning_to_stairs(st)
             && !crate::borg_caution::stair_scum_threatened(st)
             && borg_think_stair_scum(st)
         {
