@@ -2612,18 +2612,19 @@ mod tests {
         assert_eq!(seen, 4);
     }
 
-    /// #1763 (owner, 2026-12-05: Detect Invisible as the same staple): the first
-    /// Scroll of Detect Invisible at 100 percent of the escape weight
+    /// #1763 (owner, 2026-12-05: Detect Invisible as the same staple, "a little
+    /// less, say 80"): the first Scroll of Detect Invisible at 80 percent of the escape weight
     /// (`town_first_invisible_percent`) on its own row, no tail, at two first
     /// visits where the Alchemist has it (15 gold): seed 808 (Ranger, 138 gold)
     /// and seed 303 (Rogue, 201 gold), recorded with the first Neutralize Poison
     /// on. One copy is bought at each, and only one. The Rogue then gives up the
     /// Neutralize Poison bought at birth for it, a third CLW and oil: the two
-    /// staples compete for a small purse, as the issue's measurement must show.
+    /// staples compete for a small purse (any value from about 18 percent tips it),
+    /// as the issue's measurement must show.
     #[test]
     fn the_first_detect_invisible_is_bought_on_the_first_visit() {
         let shipped = crate::params::SPECS.iter().find(|s| s.name == "town_first_invisible_percent").unwrap().default;
-        assert_eq!(shipped, 100);
+        assert_eq!(shipped, 80);
         let has = |b: &[(u8, u8, i32)], tval: u8, sval: u8| b.iter().filter(|x| x.0 == tval && x.1 == sval).map(|x| x.2).sum::<i32>();
         let records = include_str!("testdata/1763-detect-invisible-first-visits.jsonl");
         for (line, seed) in records.lines().zip([808, 303]) {
