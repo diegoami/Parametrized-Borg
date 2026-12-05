@@ -373,6 +373,7 @@ borg_param_town_prepared_invisible: 4
 borg_param_town_prepared_neutralize: 0
 borg_param_town_prepared_neutralize_percent: 0
 borg_param_town_first_neutralize: 0
+borg_param_town_first_invisible: 0
 borg_param_town_prepared_percent: 0
 borg_param_town_prepared_poison: 3
 borg_param_town_prepared_tail_percent: 0

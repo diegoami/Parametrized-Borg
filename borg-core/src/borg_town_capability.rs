@@ -702,7 +702,14 @@ pub(crate) const OFFER: usize = ACTION + 1;
 /// device rows what the engine's split gives `n` copies, not `n` times one copy.
 /// Recorded with the model, so a replay sees the same split.
 pub(crate) const DEVICE_STACK: usize = OFFER + 1;
-const _: () = assert!(DEVICE_STACK + 1 == NAMES.len());
+/// borg-reborn-rs (#1763, owner: Detect Invisible as the same staple as
+/// Neutralize Poison): the first `town_first_invisible` copies of anything that
+/// reveals invisible monsters (a Scroll of Detect Invisible, a staff's or rod's
+/// charges), a requirement worth `town_first_invisible_percent` of the trip's
+/// escape weight each, from the first visit, with no tail (#1433). Absent while
+/// it is off, so a model without it keeps its shape (and a recorded plan its rows).
+pub(crate) const FIRST_INVISIBLE: usize = DEVICE_STACK + 1;
+const _: () = assert!(FIRST_INVISIBLE + 1 == NAMES.len());
 const _: () = assert!(GATE_COUNT == crate::borg_prepared::CONSUMABLE_REQUIREMENTS.len());
 /// The most extra afflictions the bonus pays for: a Staff or Rod of Curing
 /// (blindness, cuts, poison, stun, confusion) answers five, four after the first.
@@ -714,7 +721,7 @@ const AFFLICTIONS: [usize; 6] = [POISON, CONFUSION, BLIND, FEAR, CUT, STUN];
 /// (a plan recorded before) scores Detect Invisible with the shared tail, as
 /// then, so a replay does not change an old plan's values.
 pub(crate) const INVISIBLE_UNTAILED: i64 = 1 << 40;
-pub const NAMES: [&str; 99] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
+pub const NAMES: [&str; 100] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
     "ranged damage", "teleport", "level escape", "teleport other", "digging", "trap/door detection",
     "monster detection", "invisible detection", "mapping", "illumination", "speed", "resist fire",
     "resist cold", "resist poison", "resist acid", "resist electricity", "combat buff", "mana",
@@ -727,7 +734,7 @@ pub const NAMES: [&str; 99] = ["light turns", "nutrition", "healing HP", "poison
     "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus", "wealth policy",
     "gate: Recall", "gate: food", "gate: fuel", "gate: teleports", "gate: cures", "gate: Cure Critical Wounds",
     "gate: Cure Serious or Critical Wounds", "action now",
-    "offer before the weight cap", "device stack"];
+    "offer before the weight cap", "device stack", "first: Detect Invisible"];
 
 /// Curves: [capability, weight in utility thousandths, demand, carried, Home].
 /// Supplies: [scope (shop 0..7, pack 8, Home 9), slot, capability, units/copy].
@@ -1848,6 +1855,11 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
     if first_cure_count() > 0 && tval == TV_POTION && out.iter().any(|&(id, _)| id == HEAL) {
         out.push((FIRST_CURE, UNIT));
     }
+    // borg-reborn-rs (#1763): a copy (a charge) that reveals invisible monsters
+    // is one copy on the first-Detect-Invisible row.
+    if first_invisible_count() > 0 && out.iter().any(|&(id, n)| id == INVISIBLE && n > 0) {
+        out.push((FIRST_INVISIBLE, UNIT));
+    }
     let uses = if tval == TV_WAND || tval == TV_STAFF { i64::from(item.pval).max(0) * UNIT / qty }
         else if tval == TV_ROD {
             // MINIMISE/AVERAGE are pure; the rod's physical cooldown is not a level gate.
@@ -2296,7 +2308,11 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     let mut curves = curves;
     // borg-reborn-rs (#895): the same with the device rows (`town_device_percent`).
     // Preserve the existing row counts when the restore-stat reserve is off.
-    let full = if multicure_on() { MULTI_CURE + 1 }
+    // borg-reborn-rs (#1763): the first-Detect-Invisible row is the last row, so
+    // with it on the model holds every row (the markers and gates stay weight 0
+    // until they are set).
+    let full = if first_invisible_count() > 0 { FIRST_INVISIBLE + 1 }
+        else if multicure_on() { MULTI_CURE + 1 }
         else if restore_stat { RESTORE_STAT_RESERVE + 1 }
         else if prepared_ccw_on(st) || prepared_neutralize_on(st) || first_neutralize_count() > 0 { PREP_NEUTRALIZE + 1 }
         else if first_cure > 0 || devices { DEV_CONTROL + 1 } else { 0 };
@@ -2551,6 +2567,18 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     if first_neutralize > 0 {
         curve(PREP_NEUTRALIZE, scale_percent(risk(BORG_TOWN_W_ESCAPE), param(Param::town_first_neutralize_percent)) * first_neutralize,
             -(first_neutralize * UNIT));
+    }
+    // borg-reborn-rs (#1763, owner: Detect Invisible as the same staple): the
+    // first `town_first_invisible` copies, each worth
+    // `town_first_invisible_percent` of the trip's escape weight, from the first
+    // visit; nothing to a Borg that sees invisible (BI_SINV) or casts a spell
+    // that reveals invisible monsters. Its own curve (#831) and, from
+    // `town_variety_min_depth`, its prepared row stay as they are.
+    let first_invisible = first_invisible_count();
+    if first_invisible > 0 {
+        let sees = t(crate::borg_headers::borg_trait_h::BI_SINV) > 0 || crate::borg_magic::detects_invisible(st);
+        let weight = if sees { 0 } else { scale_percent(risk(BORG_TOWN_W_ESCAPE), param(Param::town_first_invisible_percent)) * first_invisible };
+        curve(FIRST_INVISIBLE, weight, -(first_invisible * UNIT));
     }
     let damage_scale = journey.level * 2 + 4;
     curve(ATTACK, risk(BORG_TOWN_W_ATTACK), damage_scale * journey.turns * UNIT / cfg(BORG_TOWN_ATTACK_TURNS).max(1));
@@ -6339,6 +6367,10 @@ fn ccw_floor(on: bool, depth: i64, band_depth: i64, clevel: i32, until_clevel: i
 /// borg-reborn-rs (#1763): the Potions of Neutralize Poison the first-neutralize
 /// row requires (`town_first_neutralize`, 0 = off: the gated #1137 row).
 fn first_neutralize_count() -> i64 { i64::from(param(Param::town_first_neutralize)).max(0) }
+
+/// borg-reborn-rs (#1763): the Detect Invisible copies the first-invisible row
+/// requires (`town_first_invisible`, 0 = off: no row).
+fn first_invisible_count() -> i64 { i64::from(param(Param::town_first_invisible)).max(0) }
 
 /// borg-reborn-rs (#1137): whether the Neutralize Poison row exists.
 fn prepared_neutralize_on(st: &BorgState) -> bool { prepared_on(st) && param(Param::town_prepared_neutralize) > 0 }

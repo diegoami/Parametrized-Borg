@@ -1693,6 +1693,15 @@ borg_param_town_first_cure_percent: 200
 # #1763 (the gated row). Hypothesis, not measured.
 borg_param_town_first_neutralize: 1
 borg_param_town_first_neutralize_percent: 100
+# Detect Invisible as the same staple (#1763, owner 2026-12-05): the first
+# town_first_invisible copies of what reveals invisible monsters (a scroll, a
+# staff's or rod's charges) are a requirement from the first visit, each worth
+# town_first_invisible_percent of the escape weight (the same 100); no tail
+# (#1433); none for a Borg that sees invisible or has the spell. Its curve
+# (town_invisible_percent) and its prepared row stay on top. Shipped on before
+# a zoo measurement (RULES 28); 0 = the earlier play (no row).
+borg_param_town_first_invisible: 1
+borg_param_town_first_invisible_percent: 100
 
 # #789: reserve of oil available to throw and missiles for the equipped
 # launcher, counted together. Use __<class> for a class override.

@@ -2555,9 +2555,16 @@ mod tests {
     /// Poison required on their own row at `weight` (a copy of the ware feeding
     /// it), and the kinds (tval, sval, copies) it buys. None: none on the shelf.
     fn with_neutralize_row(line: &str, weight: i64) -> Option<(StepOutput, Vec<(u8, u8, i32)>)> {
+        with_kind_row(line, (26, 14), weight)
+    }
+
+    /// `with_neutralize_row` for any kind (tval, sval); a Scroll of Detect
+    /// Invisible (25, 6) on its own row (#1763), the rest on Neutralize Poison's.
+    fn with_kind_row(line: &str, kind: (u8, u8), weight: i64) -> Option<(StepOutput, Vec<(u8, u8, i32)>)> {
         let (mut rec, parts) = replay_parts(line).unwrap();
-        let np = parts.candidates.iter().position(|c| c.tval == 26 && c.sval == 14)?;
-        let row = crate::borg_town_capability::NAMES.iter().position(|n| *n == "prepared: Neutralize Poison").unwrap();
+        let np = parts.candidates.iter().position(|c| (c.tval, c.sval) == kind)?;
+        let name = if kind == (25, 6) { "first: Detect Invisible" } else { "prepared: Neutralize Poison" };
+        let row = crate::borg_town_capability::NAMES.iter().position(|n| *n == name).unwrap();
         let m = rec.capability.as_mut().unwrap();
         while m.curves.len() <= row { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
         m.curves[row] = [row as i64, weight, -1000, 0, 0];
@@ -2605,6 +2612,33 @@ mod tests {
         assert_eq!(seen, 4);
     }
 
+    /// #1763 (owner, 2026-12-05: Detect Invisible as the same staple): the first
+    /// Scroll of Detect Invisible at 100 percent of the escape weight
+    /// (`town_first_invisible_percent`) on its own row, no tail, at two first
+    /// visits where the Alchemist has it (15 gold): seed 808 (Ranger, 138 gold)
+    /// and seed 303 (Rogue, 201 gold), recorded with the first Neutralize Poison
+    /// on. One copy is bought at each, and only one. The Rogue then gives up the
+    /// Neutralize Poison bought at birth for it, a third CLW and oil: the two
+    /// staples compete for a small purse, as the issue's measurement must show.
+    #[test]
+    fn the_first_detect_invisible_is_bought_on_the_first_visit() {
+        let shipped = crate::params::SPECS.iter().find(|s| s.name == "town_first_invisible_percent").unwrap().default;
+        assert_eq!(shipped, 100);
+        let has = |b: &[(u8, u8, i32)], tval: u8, sval: u8| b.iter().filter(|x| x.0 == tval && x.1 == sval).map(|x| x.2).sum::<i32>();
+        let records = include_str!("testdata/1763-detect-invisible-first-visits.jsonl");
+        for (line, seed) in records.lines().zip([808, 303]) {
+            let (rec, base) = replay(line).unwrap();
+            assert_eq!(base.plan, rec.plan, "{seed}: the record replays");
+            let escape = rec.capability.as_ref().unwrap().curves[7][1];
+            let (_, off) = with_kind_row(line, (25, 6), 0).unwrap();
+            assert_eq!(has(&off, 25, 6), 0, "{seed}: not bought without the row");
+            let (_, on) = with_kind_row(line, (25, 6), escape * i64::from(shipped) / 100).unwrap();
+            assert_eq!(has(&on, 25, 6), 1, "{seed}: one copy: {on:?}");
+            if seed == 303 { assert_eq!((has(&off, 26, 14), has(&on, 26, 14)), (1, 0), "the Rogue's Neutralize Poison gives way"); }
+            if seed == 808 { assert_eq!((has(&off, 25, 1), has(&on, 25, 1)), (1, 0), "the Ranger gives up a Phase Door"); }
+        }
+    }
+
     /// #1763 evaluation (by hand): `PLAN_RECORD_FILE=... EVAL_SEQS=4,647
     /// cargo test --release -p borg-core -- --ignored --nocapture neutralize_staple_sweep`.
     /// Each ware's value for one copy, then the solve with a one-copy
@@ -2629,7 +2663,8 @@ mod tests {
                 println!("ware {i} shop {} slot {} tval {} sval {} price {} qty {} v1 {} v2 {}", c.shop, c.slot, c.tval, c.sval, c.price, c.qty, v1, model.ware(c.shop, c.slot, 2));
             }
             for &w in &weights {
-                let Some((out, bought)) = with_neutralize_row(&lines[seq], w) else { println!("no Neutralize Poison on the shelf"); break };
+                let kind = std::env::var("EVAL_KIND").map_or((26, 14), |k| { let v: Vec<u8> = k.split(':').map(|x| x.parse().unwrap()).collect(); (v[0], v[1]) });
+                let Some((out, bought)) = with_kind_row(&lines[seq], kind, w) else { println!("no Neutralize Poison on the shelf"); break };
                 let bought: Vec<String> = bought.iter().map(|(t, v, k)| format!("{k}x{t}:{v}")).collect();
                 println!("W {w} solve {:?} bought {}", out.solve, bought.join(" "));
             }
