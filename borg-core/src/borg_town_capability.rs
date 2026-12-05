@@ -31,7 +31,7 @@ const OTHER: usize = 9;
 const DIG: usize = 10;
 const TRAPS: usize = 11;
 const MONSTERS: usize = 12;
-const INVISIBLE: usize = 13;
+pub(crate) const INVISIBLE: usize = 13;
 const MAP: usize = 14;
 const ILLUMINATE: usize = 15;
 const SPEED: usize = 16;
@@ -709,6 +709,8 @@ pub(crate) const DEVICE_STACK: usize = OFFER + 1;
 /// escape weight each, from the first visit, with no tail (#1433). Absent while
 /// it is off, so a model without it keeps its shape (and a recorded plan its rows).
 pub(crate) const FIRST_INVISIBLE: usize = DEVICE_STACK + 1;
+/// borg-reborn-rs (#1763): every row a Detect Invisible read supplies.
+pub(crate) const INVISIBLE_ROWS: [usize; 3] = [INVISIBLE, PREP_INVISIBLE, FIRST_INVISIBLE];
 const _: () = assert!(FIRST_INVISIBLE + 1 == NAMES.len());
 const _: () = assert!(GATE_COUNT == crate::borg_prepared::CONSUMABLE_REQUIREMENTS.len());
 /// The most extra afflictions the bonus pays for: a Staff or Rod of Curing
@@ -990,11 +992,20 @@ impl Model {
         self.units(i64::from(shop), i64::from(slot), 1).iter().any(|&(cap, n)| cap == id && n > 0)
     }
     /// borg-reborn-rs (#1763, owner: "Dropping neutralize poison? That is
-    /// definitely not what I want"): the first-Detect-Invisible row is valued
-    /// and the first-Neutralize-Poison requirement is still short.
+    /// definitely not what I want"): a Detect Invisible row is valued (the
+    /// #831 curve, the prepared row or the first-copy row) and the
+    /// first-Neutralize-Poison requirement is still short.
     pub(crate) fn invisible_before_neutralize(&self) -> bool {
-        let (Some(di), Some(np)) = (self.curves.get(FIRST_INVISIBLE), self.curves.get(PREP_NEUTRALIZE)) else { return false };
-        di[1] > 0 && np[1] > 0 && np[2] < 0 && np[3] + np[4] < -np[2]
+        let Some(np) = self.curves.get(PREP_NEUTRALIZE) else { return false };
+        let di = INVISIBLE_ROWS.iter().any(|&id| self.curves.get(id).is_some_and(|row| row[1] > 0));
+        di && np[1] > 0 && np[2] < 0 && np[3] + np[4] < -np[2]
+    }
+    /// borg-reborn-rs (#1763): this model with every Detect Invisible row
+    /// unvalued, for the re-solve that keeps the potion first.
+    pub(crate) fn without_invisible(&self) -> Model {
+        let mut m = self.clone();
+        for id in INVISIBLE_ROWS { if let Some(row) = m.curves.get_mut(id) { row[1] = 0; } }
+        m
     }
     pub fn ware(&self, shop: u8, slot: u8, count: i32) -> i64 {
         self.gain(&self.units(i64::from(shop), i64::from(slot), i64::from(count)))
@@ -2475,6 +2486,9 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
             (PREP_FEAR, Param::town_prepared_fear, percent)] {
             // Not the poison row (see `wealth_category`): the confusion and fear remedies only.
             let more = if matches!(row, PREP_CONFUSION | PREP_FEAR) { rich } else { 0 };
+            // borg-reborn-rs (#1763, owner: "no floor"): 0 copies is no row
+            // (only `town_prepared_invisible` may be 0).
+            if param(copies) + more <= 0 { curve(row, 0, UNIT); continue; }
             let (weight, demand) = prepared_row(trip_weight, row_percent, param(copies) + more);
             curve(row, weight, demand);
         }
@@ -2661,11 +2675,11 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         cfg(BORG_TOWN_SUPPORT_TURNS).max(1) * UNIT,
     ).map(|(w, d)| {
         // borg-reborn-rs (#1763, owner: "If I have already many phase doors or
-        // flasks, it is time to buy a DI scroll"): with the first-Detect-Invisible
-        // staple on, the reads past it are worth `town_first_invisible_curve_percent`
-        // of the #831 curve, so the next scroll comes before the next of many
-        // flasks or Phase Doors.
-        if first_invisible_count() > 0 { (scale_percent(w, param(Param::town_first_invisible_curve_percent)), d) } else { (w, d) }
+        // flasks, it is time to buy a DI scroll"; then "no floor"): the reads
+        // are worth `town_invisible_curve_percent` of the #831 curve, so a
+        // scroll comes before the next of many flasks or Phase Doors, with no
+        // copy required.
+        (scale_percent(w, param(Param::town_invisible_curve_percent)), d)
     }).unwrap_or((low_value(ordinary), journey.turns * UNIT));
     curve(INVISIBLE, invisible_weight, invisible_demand);
     curve(MANA, if t(BI_MAXSP) > 0 { risk(BORG_TOWN_W_MAGIC) } else { 0 }, t(BI_MAXSP).max(1) * exposure);

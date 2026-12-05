@@ -343,7 +343,10 @@ borg_param_town_prepared_percent: 8
 borg_param_town_prepared_poison: 2
 # #1433 (owner, 2026-11-29: Detect Invisible worth less overall, "but it must be
 # there"): 4 -> 3 copies, and its read curve below 20/10/3 -> 15/8/2 percent.
-borg_param_town_prepared_invisible: 3
+# #1763 (owner, 2026-12-05: Detect Invisible with "no floor"): 3 -> 0, no row.
+# No scroll is required at any depth; the #831 curve, at
+# town_invisible_curve_percent, values every one. Hypothesis, not measured.
+borg_param_town_prepared_invisible: 0
 borg_param_town_prepared_curse: 2
 borg_param_town_prepared_confusion: 2
 borg_param_town_prepared_fear: 2
@@ -1693,23 +1696,21 @@ borg_param_town_first_cure_percent: 200
 # #1763 (the gated row). Hypothesis, not measured.
 borg_param_town_first_neutralize: 1
 borg_param_town_first_neutralize_percent: 100
-# Detect Invisible as the same staple (#1763, owner 2026-12-05): the first
-# town_first_invisible copies of what reveals invisible monsters (a scroll, a
-# staff's or rod's charges) are a requirement from the first visit, each worth
-# town_first_invisible_percent of the escape weight (owner: "a little less,
-# say 80" than Neutralize Poison's 100); no tail
-# (#1433); none for a Borg that sees invisible or has the spell. Its curve
-# (town_invisible_percent) and its prepared row stay on top. Shipped on before
-# a zoo measurement (RULES 28); 0 = the earlier play (no row).
-borg_param_town_first_invisible: 1
+# Detect Invisible (#1763, owner 2026-12-05): first shipped as the same staple
+# as Neutralize Poison (a required first copy at 80 percent of the escape
+# weight), then "no floor": off. No copy is required; the curve below values
+# every scroll. 0 = no row; the staple's value stays for the zoo's arms.
+borg_param_town_first_invisible: 0
 borg_param_town_first_invisible_percent: 80
-# The reads past the first (owner: "If I have already many phase doors or
-# flasks, it is time to buy a DI scroll"): with the staple on, the #831 curve is
-# worth town_first_invisible_curve_percent of itself. 200 (owner: 300 "seems
-# too steep, reduce that"): the 2nd scroll comes before the flask from about
-# the 14th (Ranger) to the 31st-36th (Blackguard, Priest, Druid), and before
-# the 2nd to 4th Phase Door (#1763). 100 = the #831 curve.
-borg_param_town_first_invisible_curve_percent: 200
+# The Detect Invisible curve (owner: "If I have already many phase doors or
+# flasks, it is time to buy a DI scroll"): the #831 curve is worth
+# town_invisible_curve_percent of itself, for every Borg. 200 (owner: 300
+# "seems too steep, reduce that"). With no floor, on ten recorded first
+# visits where the Alchemist had it, 200 buys a first scroll in three (289 to
+# 363 gold, in place of about 5 flasks or a Phase Door) and 100 in none; the
+# 121-gold Ranger of #1763 buys none in any record of its game. 100 = the #831
+# curve. Hypothesis, not measured.
+borg_param_town_invisible_curve_percent: 200
 
 # #789: reserve of oil available to throw and missiles for the equipped
 # launcher, counted together. Use __<class> for a class override.

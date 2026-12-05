@@ -99,6 +99,38 @@ weights. The thresholds and what each purchase displaces are in the
   - The ignored `neutralize_staple_sweep` is the by-hand evaluation.
   - Both fixtures are declared ours in `scripts/borg-core-vendor.py`.
 
+### Detect Invisible: "no floor" (owner, 2026-12-05, after the first push)
+
+The owner asked whether Detect Invisible has a floor, then said "no floor",
+and chose to drop both the staple and the prepared row, keeping the curve at 200.
+
+- **`town_first_invisible` 1 -> 0.** No first scroll is required. The row
+  and its percent (80) stay, off, for the zoo's arms.
+- **`town_prepared_invisible` 3 -> 0** (its minimum is now 0, and 0 means no
+  row). No scroll is required from max depth 2 either. `town_invisible_max`
+  (5) still caps the scrolls.
+- **`town_invisible_curve_percent` 200** (renamed from
+  `town_first_invisible_curve_percent`). It now scales the #831 curve for every
+  Borg, not only with the staple on.
+- **The potion still comes first.** `step`'s re-solve now covers every
+  Detect Invisible row (the curve, the prepared row and the first-copy row,
+  `INVISIBLE_ROWS`). At 400 percent, a plain solve gives up the Rogue of
+  seed 303's Neutralize Poison for a scroll; `step` keeps the potion.
+- **What it buys** (`invisible_curve_sweep`, by hand):
+  - First visits with the scroll on the shelf: at 200 percent, 3 of 10 buy
+    one (289 to 363 gold), in place of about 5 flasks or a Phase Door. At
+    100 percent, none of the 10 buy one.
+  - The 121-gold Ranger of #1763: none, in any record of its game, at either
+    percent.
+  - With no floor, small purses go without Detect Invisible until they are
+    richer. That is the trade-off of "no floor".
+- **Test.** `detect_invisible_has_no_floor` replaces the staple's test and
+  replays three first visits (seeds 808, 202, 303).
+- **Not changed.** No Resist Poison floor was added. The shared poison row
+  (`town_prepared_poison`, from depth 2, where a Resist Poison counts as one
+  copy) and the C Borg's DL40 depth gate (`prepared_dl40_min_resist_poison`)
+  are as before.
+
 ### Checked
 
 - `cargo fmt --check -p borg-reborn-rs`, `cargo clippy --workspace
