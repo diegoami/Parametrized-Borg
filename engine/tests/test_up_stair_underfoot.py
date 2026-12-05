@@ -45,6 +45,7 @@ class UpStairUnderfootTest(unittest.TestCase):
             # before it.
             pinned = ";".join([
                 "borg_param_explore_mixed_not_in_stair_scum=0",
+                "borg_param_stair_scum_max_hp=28",
                 "borg_param_junk_keep_unlaunched_ammo=0",
                 "borg_param_attack_throw_unlaunched_ammo=0",
             ])

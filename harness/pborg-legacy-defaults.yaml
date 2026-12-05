@@ -166,6 +166,7 @@ borg_param_light_hallway_repeat_guard: 0
 borg_param_light_scroll_idle_spend: 0
 borg_param_light_spare_lanterns: 0
 borg_param_lightless_fallback: 0
+borg_param_lightless_stop_without_exit: 0
 borg_param_lone_slow_attack: 0
 borg_param_loop_breaker: 0
 borg_param_prepared_deep_caster_ramp_max_clevel: 44
@@ -304,9 +305,12 @@ borg_param_restock_dl65_min_healing: 1
 borg_param_restock_dl6_min_phase_door: 1
 borg_param_restock_healing: 0
 borg_param_restock_healing_repeat_turns: 0
+borg_param_restock_light_turns: 0
 borg_param_restock_return_route_fallback: 0
 borg_param_stair_scum: 0
 borg_param_stair_scum_max_hp: 25
+borg_param_stair_scum_max_level: 0
+borg_param_stair_scum_restock_light_turns: 0
 borg_param_stair_scum_slack_steps: 0
 borg_param_stairs_bounce_without_upstair: 0
 borg_param_stairs_descent_gates_without_upstair: 0

@@ -491,9 +491,12 @@ pub fn borg_think_stair_scum(st: &mut BorgState) -> bool {
     /* examine equipment and swaps */
     crate::borg_trait::borg_notice(st, true);
 
-    /* No scumming mode if starving or in town */
-    if st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_ISWEAK) != 0 {
-        borg_note(st, "# Leaving Scumming Mode. (Town or Weak)");
+    /* A return to town for supplies takes priority over nearby loot. */
+    if st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_ISWEAK) != 0
+        || crate::borg_stair_scum::short_on_supplies(st)
+    {
+        crate::borg_stair_scum::cancel_owned_flow(st);
+        borg_note(st, "# Leaving Scumming Mode. (Town, weak, or short on supplies)");
         return false;
     }
 
@@ -555,7 +558,9 @@ pub fn borg_think_stair_scum(st: &mut BorgState) -> bool {
     if need == BorgNeed::MetNeed {
         return true;
     } else if need == BorgNeed::UnmetNeed {
-        borg_note(st, "# Scum. (need fuel)");
+        crate::borg_stair_scum::cancel_owned_flow(st);
+        borg_note(st, "# Leaving Scumming Mode. (need fuel)");
+        return false;
     }
 
     /* Track down some interesting gear */
@@ -1006,13 +1011,22 @@ fn leave_level_choice(st: &mut BorgState, mut bored: bool, healing: bool) -> boo
         g = -1;
     }
 
+    let low_light = crate::borg_prepared::low_light_return(st).is_some();
+    if low_light {
+        borg_note(st, "# Returning to town before the light goes out.");
+        g = -1;
+        st.borg.goal.rising = true;
+        need_restock = true;
+    }
+
     /* if returning to town, try to go upstairs */
     if g == 0 && st.borg.goal.rising {
         g = -1;
     }
 
     /* Mega-Hack -- spend time on the first level to rotate shops */
-    if st.borg.tr(BI_CLEVEL) > 10
+    if !low_light
+        && st.borg.tr(BI_CLEVEL) > 10
         && st.borg.tr(BI_CDEPTH) == 1
         && borg_timer(st, st.borg.time.level) < 200
         && g < 0

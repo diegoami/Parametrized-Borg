@@ -88,7 +88,8 @@ fn update_with(st: &mut BorgState, fallback: bool) -> bool {
     // think. Otherwise a step that worked and was undone in combat reads, at the
     // next recover(), as a move that never happened (failed at the start square).
     let at = (st.borg.c.x, st.borg.c.y);
-    st.think_dungeon.lightless.observe(at);
+    let confused = st.borg.tr(BI_ISCONFUSED) != 0;
+    st.think_dungeon.lightless.observe(at, confused);
     // #1359: a monster in contact is the ordinary think's (caution, attack),
     // as in borg-rs; recovery's routes treat monsters as walls.
     !(fallback && monster_adjacent(st))
@@ -113,10 +114,11 @@ enum Route {
 }
 
 impl Recovery {
-    fn observe(&mut self, at: Grid) {
+    fn observe(&mut self, at: Grid, confused: bool) {
         self.stood_on.insert(at);
         if let Some((from, step)) = self.pending.take() {
-            if at == from {
+            // Confusion can randomize movement; its result cannot invalidate a route.
+            if !confused && at == from {
                 // An opened door will now be a Floor, so it can be entered.
                 *self.failed.entry((from, step)).or_default() += 1;
             }
@@ -218,14 +220,9 @@ fn terrain(st: &mut BorgState, at: Grid, up_allowed: bool, seek_recall_light: bo
     tile
 }
 
-/// Ends recovery. Returns whether the turn was spent: `false` when, with
-/// `lightless_fallback`, the level is given back to the ordinary think and no
-/// key is queued, so the caller must go on thinking (an empty queue would end
-/// the turn in `borg_oops("normal abort")`).
+/// Ends recovery after the exit search is exhausted, or when fallback is off.
 fn handoff(st: &mut BorgState, reason: &str) -> bool {
-    // borg-reborn-rs (#1359): with `lightless_fallback`, give the level back
-    // to the ordinary think instead of stopping the Borg.
-    if param(Param::lightless_fallback) != 0 {
+    if param(Param::lightless_fallback) != 0 && param(Param::lightless_stop_without_exit) == 0 {
         crate::borg_io::borg_note(st, &format!("# Lightless recovery gives up ({reason}); ordinary play"));
         st.think_dungeon.lightless.gave_up = true;
         return false;
@@ -289,7 +286,8 @@ fn prepare_for_return(st: &mut BorgState) -> bool {
 pub(crate) fn recover(st: &mut BorgState) -> bool {
     st.borg.goal.type_0 = 0;
     let at = (st.borg.c.x, st.borg.c.y);
-    st.think_dungeon.lightless.observe(at);
+    let confused = st.borg.tr(BI_ISCONFUSED) != 0;
+    st.think_dungeon.lightless.observe(at, confused);
     if st.think_dungeon.lightless.actions_left == 0 {
         return handoff(st, "lightless recovery action limit reached");
     }
@@ -297,13 +295,16 @@ pub(crate) fn recover(st: &mut BorgState) -> bool {
         st.think_dungeon.lightless.actions_left -= 1;
         return true;
     }
-    if st.borg.tr(BI_ISCONFUSED) != 0 {
+    if confused {
         if borg_recall(st) {
             st.think_dungeon.lightless.actions_left -= 1;
-        } else {
-            return handoff(st, "lightless recovery cannot navigate while confused");
+            return true;
         }
-        return true;
+        if param(Param::lightless_fallback) != 0 {
+            // Yield this turn so recovery can resume when confusion clears.
+            return false;
+        }
+        return handoff(st, "lightless recovery cannot navigate while confused");
     }
 
     let up_allowed = !engine::player_opt(OPT_birth_force_descend);
@@ -346,6 +347,103 @@ pub(crate) fn recover(st: &mut BorgState) -> bool {
         Decision::Stop(reason) => return handoff(st, reason),
     }
     true
+}
+
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn run_low_light_regression(st: &mut BorgState) -> ! {
+    use crate::borg_headers::borg_trait_h::{BI_CLEVEL, BI_FOOD, BI_GOLD, BI_MAXCLEVEL};
+    use crate::headers::list_object_flags_h::OF_LIGHT_2;
+    use crate::headers::list_terrain_h::FEAT_GRANITE;
+    use crate::headers::list_tvals_h::TV_LIGHT;
+    use crate::headers::z_type_h::loc;
+
+    assert!(engine::option_set(c"birth_force_descend", false));
+    crate::borg_cave::borg_init_cave(st);
+    st.borg.c = loc { x: 40, y: 20 };
+    for y in 18..=22 {
+        for x in 37..=43 {
+            st.cave.grid_mut(x, y).feat = FEAT_GRANITE as u8;
+        }
+    }
+    st.cave.grid_mut(40, 20).feat = FEAT_LESS as u8;
+    st.stairs.less.x[0] = 40;
+    st.stairs.less.y[0] = 20;
+    st.stairs.less.num = 1;
+    st.borg.trait_[BI_CDEPTH as usize] = 1;
+    st.borg.trait_[BI_CLEVEL as usize] = 20;
+    st.borg.trait_[BI_MAXCLEVEL as usize] = 20;
+    st.borg.trait_[BI_GOLD as usize] = 0;
+    st.borg.trait_[BI_FOOD as usize] = 2;
+    st.borg.trait_[BI_RECALL as usize] = 0;
+    st.borg.trait_[BI_LIGHT as usize] = 2;
+    let restock_delay = param(Param::caution_restock_town_delay);
+    st.borg.time.now = st.borg.time.town + restock_delay + 1;
+
+    let light_slot = crate::borg_light::inven_light() as usize;
+    st.items.items[..crate::borg_item::inven_wield() as usize].fill(crate::borg_item::blank_item());
+    let mut torch = crate::borg_item::blank_item();
+    torch.iqty = 1;
+    torch.tval = TV_LIGHT as u8;
+    torch.sval = st.item_val.sv_light_torch as u8;
+    let bit = (OF_LIGHT_2 as i32 - engine::FLAG_START) as usize;
+    torch.flags[bit / 8] |= 1 << (bit % 8);
+    torch.timeout = 251;
+    st.items.items[light_slot] = torch;
+    assert!(crate::borg_prepared::low_light_return(st).is_none());
+    st.items.items[light_slot].timeout = 250;
+    st.items.items[0] = torch;
+    assert!(crate::borg_prepared::low_light_return(st).is_none(), "a spare covers the reserve");
+    st.items.items[0] = crate::borg_item::blank_item();
+    assert!(engine::option_set(c"birth_force_descend", true));
+    assert!(crate::borg_prepared::low_light_return(st).is_none(), "forced descent forbids the climb");
+    assert!(engine::option_set(c"birth_force_descend", false));
+    assert!(crate::borg_prepared::low_light_return(st).is_some(), "CL20 and no gold do not prevent a return");
+    assert!(crate::borg_think_dungeon_util::borg_leave_level(st, false));
+    assert_eq!(st.io.queued_keys(), [u32::from(b'<')]);
+    crate::borg_io::borg_inkey(st, true);
+
+    // Visit town without enough gold to replace the torch, then re-enter.
+    st.borg.trait_[BI_CDEPTH as usize] = 0;
+    st.borg.time.town = st.borg.time.now;
+    st.borg.goal.rising = false;
+    assert!(crate::borg_prepared::low_light_return(st).is_none());
+    st.borg.trait_[BI_CDEPTH as usize] = 1;
+    st.borg.time.now += restock_delay;
+    assert!(crate::borg_prepared::low_light_return(st).is_none(), "the same low torch cannot bounce back immediately");
+    st.borg.time.now += 1;
+    assert!(crate::borg_prepared::low_light_return(st).is_some(), "the usual restock delay has elapsed");
+
+    // The light went out. The known up stair lies across a wall, there is
+    // no Recall, and the Borg is standing on a down stair.
+    st.borg.trait_[BI_LIGHT as usize] = 0;
+    st.borg.trait_[BI_FOOD as usize] = 0;
+    st.items.items[light_slot] = crate::borg_item::blank_item();
+    st.cave.grid_mut(40, 20).feat = FEAT_MORE as u8;
+    st.cave.grid_mut(38, 20).feat = FEAT_LESS as u8;
+    st.stairs.less.x[0] = 38;
+    st.borg.status.active = true;
+    assert!(update(st));
+    let at = (40, 20);
+    let step = Step { to: (41, 20), tile: Tile::Floor };
+    st.think_dungeon.lightless.pending = Some((at, step));
+    let actions_left = st.think_dungeon.lightless.actions_left;
+    st.borg.trait_[BI_ISCONFUSED as usize] = 1;
+    assert!(update(st));
+    assert!(st.think_dungeon.lightless.pending.is_none());
+    assert!(st.think_dungeon.lightless.failed.is_empty(), "confusion does not invalidate a route");
+    assert!(!recover(st), "temporary confusion hands back to ordinary play");
+    assert!(st.borg.status.active);
+    assert!(st.io.queued_keys().is_empty());
+    assert_eq!(st.think_dungeon.lightless.actions_left, actions_left);
+
+    st.borg.trait_[BI_ISCONFUSED as usize] = 0;
+    assert!(update(st));
+    assert!(recover(st));
+    assert!(!st.borg.status.active, "stop when dark recovery has no safe exit");
+    assert_eq!(st.io.queued_keys(), [ESCAPE]);
+
+    println!("low-light return and recovery passed (#1758)");
+    std::process::exit(0);
 }
 
 #[cfg(test)]
@@ -454,7 +552,7 @@ mod tests {
         let mut recovery = recovery();
         assert_eq!(recovery.route(start, map), Some(Route::Return(door)));
         recovery.pending = Some((start, door));
-        recovery.observe(start);
+        recovery.observe(start, false);
         // Opening a door changes the action even when our position is unchanged.
         assert_eq!(
             recovery.route(start, |g| if g == door.to { Tile::Floor } else { map(g) }),
@@ -494,7 +592,7 @@ mod tests {
         // The probe hits a wall with no visible terrain update. Walking
         // east again would only put us back in the old loop.
         recovery.pending = Some((west, probe));
-        recovery.observe(west);
+        recovery.observe(west, false);
         assert_eq!(recovery.route(west, map), None);
         assert_eq!(recovery.route(east, map), None);
     }
@@ -526,7 +624,7 @@ mod tests {
                 },
             );
             recovery.pending = Some((at, door));
-            recovery.observe(at);
+            recovery.observe(at, false);
         }
         assert_eq!(recovery.route(at, map), None);
     }
