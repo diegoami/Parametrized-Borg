@@ -23,6 +23,9 @@ and controls.
 
 A game the Borg has played is marked as such, as with Angband's own Borg.
 
+On Windows, see PLAYING.txt for adding inventory and messages panes inside
+the console.
+
 PBorg is selected at launch. At the Ctrl-Z prompt, press **?** to see the
 commands, including **B** to switch Borgs. CBorg settings live in
 `lib/user/borg.txt`.
