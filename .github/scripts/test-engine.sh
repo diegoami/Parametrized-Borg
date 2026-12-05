@@ -14,6 +14,7 @@ test_combat_heal.py
 test_horde_wait.py
 test_blind_heal.py
 test_dead_end.py
+test_slow_walk_away.py
 test_town_loadout.py
 test_exploration_pack.py
 test_town_arrival_unload.py

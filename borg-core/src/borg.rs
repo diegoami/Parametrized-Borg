@@ -390,18 +390,26 @@ pub struct BorgMonInfo {
     /// allowed again (the last resort).
     pub walk_away_cornered: Option<BorgTime>,
     /// borg-reborn-rs (#1762, `caution_walk_away_slow_hit`): the slow
-    /// walk-away monsters within three grids at the last `walk_away_step`, as
-    /// (kill index, x, y), and the game turn of that look. A monster on
-    /// another grid now, next to the Borg, came in on its own turn since.
-    pub slow_seen: [(u16, i32, i32); 8],
+    /// walk-away monsters within three grids at the last look, nearest
+    /// first, as (kill index, race, x, y), and the game turn of that look.
+    /// The same record of the same race, on another grid now and next to the
+    /// Borg, came in on its own turn since. Emptied when a record is
+    /// forgotten (its slot can be reused, review of #1764, finding 4).
+    pub slow_seen: [(u16, u16, i32, i32); 16],
     pub slow_seen_len: u8,
     pub slow_seen_turn: Option<i32>,
     /// #1762: the kill indices of the slow walk-away monsters that stepped
     /// since the Borg's previous action, by the look of the game turn
     /// `slow_arrived_turn` (`slow_walk_away_look`).
-    pub slow_arrived: [u16; 8],
+    pub slow_arrived: [u16; 16],
     pub slow_arrived_len: u8,
     pub slow_arrived_turn: Option<i32>,
+    /// #1762 (review of #1764, finding 3): set only while a check about the
+    /// Borg's very next action asks `borg_danger` (`with_slow_timing`). Only
+    /// then does `caution_walk_away_slow_timing` price a slow monster that
+    /// has just stepped in at 0; forecasts of later turns, the flows and
+    /// their caches, the escapes and the combat-heal reply never see it.
+    pub slow_timing_now: bool,
     /// borg-reborn-rs (#1727, `caution_walk_away_dead_end`): the level and
     /// the grid of the walk-away monster the Borg
     /// melees as the last resort, while the conditions hold.
