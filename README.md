@@ -8,19 +8,35 @@ of thresholds, weights, and class-specific settings in repeatable runs to
 find configurations that improve survivability and play across a full run. The engine revision is
 recorded in [engine/UPSTREAM](engine/UPSTREAM).
 
-**To play**, build the game from this branch using the steps below, then follow
-the [play guide](docs/user/GUIDE.md) for commands, settings and saves.
+**To play**, download a release package or build from source. See the
+[play guide](docs/user/GUIDE.md) for commands, settings and saves.
 **To contribute**, start with the [contributor guide](docs/contributing/README.md)
 for the development setup, tests, and review process.
 
 ## Get the game
 
-Check [Releases](https://github.com/diegoami/Parametrized-Borg/releases) for
-published downloads. If a package is available, follow its `PLAYING.txt`
-for that version's requirements and controls. The instructions below build
-the version on `track-p`.
+### Start from a release package
+
+Download and unpack the archive for your system from
+[Releases](https://github.com/diegoami/Parametrized-Borg/releases). Start
+the game from the unpacked folder.
+
+- **Linux:** run `./angband` for a window, or `./angband -mgcu` for a
+  terminal game.
+- **Windows:** double-click `angband.exe` to open the console game.
+
+Create or load a character. Press **Ctrl+Z**, confirm with **y** if asked,
+then press **z** at the PBorg prompt. Any key stops the Borg so you can take
+over. See `PLAYING.txt` for package requirements.
+
+For full speed, stop the Borg, press **=** to open Angband's options, choose
+**d** (**Set base delay factor**), and enter **0**. Press **Esc** to return to
+the game. PBorg's own delay already ships at `borg_delay_factor: 0` in
+`lib/user/pborg.yaml`. If you change that file, restart the game to apply it.
 
 ### Clone the sources
+
+The source build instructions below use `track-p`.
 
 Track P carries a byte-for-byte copy of Angband at the commit recorded in
 [engine/UPSTREAM](engine/UPSTREAM). For a regular source build, the following checkout includes the engine:
