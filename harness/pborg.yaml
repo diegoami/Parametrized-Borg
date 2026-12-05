@@ -340,10 +340,16 @@ borg_param_town_prepared_percent: 8
 # once it is covered"): the shared poison row 3 -> 2 copies. A Neutralize
 # Poison, a Cure Critical Wounds, a Cure Poison mushroom or a device charge is
 # one copy on it, and the Neutralize Poison's own row below counts it again.
-borg_param_town_prepared_poison: 2
+# #1763 (owner, 2026-12-05: "I do not want floors there either"): 2 -> 0, no
+# row. No poison remedy is required at any depth; the Neutralize Poison curve
+# (town_neutralize_curve_percent) values the potions. Hypothesis, not measured.
+borg_param_town_prepared_poison: 0
 # #1433 (owner, 2026-11-29: Detect Invisible worth less overall, "but it must be
 # there"): 4 -> 3 copies, and its read curve below 20/10/3 -> 15/8/2 percent.
-borg_param_town_prepared_invisible: 3
+# #1763 (owner, 2026-12-05: Detect Invisible with "no floor"): 3 -> 0, no row.
+# No scroll is required at any depth; the #831 curve, at
+# town_invisible_curve_percent, values every one. Hypothesis, not measured.
+borg_param_town_prepared_invisible: 0
 borg_param_town_prepared_curse: 2
 borg_param_town_prepared_confusion: 2
 borg_param_town_prepared_fear: 2
@@ -1676,6 +1682,74 @@ borg_param_town_phase_reserve_percent: 150
 # the other classes 0 until the zoo measures it (#1006).
 borg_param_town_first_cure: 0
 borg_param_town_first_cure_percent: 200
+
+# A poison cure as a staple (#1763, owner 2026-12-05: "get a poison cure early
+# on as a staple", "in a lesser quantity but it should be there"). Ranger
+# 494434901 died of poison at DL1, in town, never having owned one: the
+# Alchemist had it in every record, but it was worth 0 (no prepared rows
+# below max depth 2, and the gated #1137 row above). With
+# town_first_neutralize > 0 the first that many Potions of Neutralize Poison
+# are a requirement from the first visit, each worth
+# town_first_neutralize_percent of the trip's escape weight (the first cure's
+# unit), with no depth or Recall gate; it replaces the gated
+# town_prepared_neutralize row. A Borg whose poison is covered needs none.
+# 100 (owner): the lowest value at which that Ranger buys it in place of its
+# second Cure Serious Wounds. It does not displace a 121-gold first visit's
+# healing. Shipped on before a zoo measurement (RULES 28); 0 = the play before
+# #1763 (the gated row). Hypothesis, not measured.
+# Owner, 2026-12-05, after the requirement above shipped in this PR: "No
+# neutralize potions floor, just the curve". The requirement is off (0); the
+# curve below values every potion. Kept for the zoo's arms.
+borg_param_town_first_neutralize: 0
+borg_param_town_first_neutralize_percent: 100
+# The Neutralize Poison curve (#1763): every potion on a diminishing curve, as
+# Detect Invisible's (#831), from the first visit, with no depth or Recall gate.
+# Its first value per potion is town_neutralize_curve_percent of the escape
+# weight, half its most at town_neutralize_curve_count potions: at 200 and 1 the
+# first potion is worth the escape weight. On the records of the Ranger of
+# #1763 it is bought in place of the second Cure Serious Wounds and at 105 gold,
+# not in place of the first CSW or the first visit's healing; at 150 it is bought
+# at neither. Every poison cure carried counts on the curve: the potion, a
+# Cure Critical Wounds, a Mushroom of Purging, a staff's or rod's charges (owner:
+# "What if I have other gear to ... cure poison"). Nothing is required; a Borg
+# whose poison is covered (verified resistance) values none.
+# Shipped before a zoo measurement (RULES 28); 0 = off. Hypothesis, not measured.
+borg_param_town_neutralize_curve_percent: 200
+borg_param_town_neutralize_curve_count: 1
+# A Borg that can repeat a poison cure (a worn item's activation the poison
+# response uses, such as the Boots of Dal-i-thalion's, or a Cure Poison or Herbal
+# Curing spell within its failure limits) values the potions at this percent of
+# the curve: a backup against the recharge or a failed cast (#1763, re-review of
+# 58fe5448). 100 = no change. Hypothesis, not measured.
+borg_param_town_neutralize_repeatable_percent: 25
+# The potion before the scroll (#1763, owner: "Dropping neutralize poison? That
+# is definitely not what I want"): with a Neutralize Poison row from the first
+# visit, a plan that buys Detect Invisible and leaves without a Neutralize Poison
+# (bought, kept in the pack or taken from the Home) is solved again without the
+# scroll's value; if that plan leaves with the potion, it stands. 0 = off.
+borg_param_town_neutralize_before_invisible: 1
+# Detect Invisible (#1763, owner 2026-12-05): first shipped as the same staple
+# as Neutralize Poison (a required first copy at 80 percent of the escape
+# weight), then "no floor": off. No copy is required; the curve below values
+# every scroll. 0 = no row; the staple's value stays for the zoo's arms.
+borg_param_town_first_invisible: 0
+borg_param_town_first_invisible_percent: 80
+# The Detect Invisible curve (owner: "If I have already many phase doors or
+# flasks, it is time to buy a DI scroll"): the #831 curve is worth
+# town_invisible_curve_percent of itself, for every Borg. 200 (owner: 300
+# "seems too steep, reduce that"), then 150 (owner: the curves "seem a little
+# steep"; at 200 a Paladin bought 10 scrolls in 100,000 turns). With no floor,
+# on ten recorded first visits where the Alchemist had it, 150 buys a first
+# scroll in one (289 gold), 200 in three and 100 in none; the 121-gold Ranger
+# of #1763 buys none in any record of its game. 100 = the #831 curve. Hypothesis, not measured.
+borg_param_town_invisible_curve_percent: 150
+# A Borg that sees invisible (race, gear or form) values the reads at
+# town_invisible_spell_percent, as a class with a spell that reveals invisible
+# monsters (#1763, owner: the purchases should fall with see invisible; a
+# scroll still detects beyond sight). Neutralize Poison already does: with
+# verified poison resistance (town_covered_cures) a potion is worth nothing.
+# 0 = off. Hypothesis, not measured.
+borg_param_town_invisible_see_as_spell: 1
 
 # #789: reserve of oil available to throw and missiles for the equipped
 # launcher, counted together. Use __<class> for a class override.

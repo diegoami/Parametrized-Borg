@@ -722,6 +722,7 @@ impl PlanRecord {
 // --- the step: the one core the producer and the replay share ------------
 
 /// What a step reads.
+#[derive(Clone)]
 pub struct StepInput<'a> {
     /// Shopping is finished. Keep urgent needs available while shedding surplus.
     pub departure: bool,
@@ -863,7 +864,37 @@ fn runner_up(groups: &[Group], s: &Solution) -> Option<PlanEntry> {
 
 /// One plan step: the groups, the solve, the ranked plan and the runner-up.
 pub fn step(input: &StepInput) -> StepOutput {
-    step_with(input, true)
+    let out = step_with(input, true);
+    // borg-reborn-rs (#1763, owner: "Dropping neutralize poison? That is
+    // definitely not what I want"; Detect Invisible "rather than the next flask
+    // or phase door"): the first Detect Invisible never takes the place of the
+    // first Neutralize Poison. When this plan buys one and not the other while
+    // the potion is still short, the step is solved again with every Detect
+    // Invisible row unvalued; if that plan buys the potion, it stands. The next
+    // step, with the potion carried, values the scroll again. Deterministic, so
+    // a replay reaches the same plan.
+    if let Some(model) = input.capability.filter(|m| m.invisible_before_neutralize()) {
+        use crate::borg_town_capability::{INVISIBLE_ROWS, Model, PREP_NEUTRALIZE};
+        let buys = |o: &StepOutput, m: &Model, id: usize| o.solution.chosen.iter().enumerate()
+            .flat_map(|(g, &k)| &o.groups[g].options[k].picks)
+            .any(|&(i, n)| n > 0 && { let c = &input.candidates[i]; m.serves(c.shop, c.slot, id) });
+        // The plan leaves with a potion: bought, kept in the pack or taken from
+        // the Home (review of 4388a96e, F2).
+        let carries = |o: &StepOutput, m: &Model| buys(o, m, PREP_NEUTRALIZE)
+            || input.kit.iter().zip(&o.dispositions).any(|(it, d)| {
+                let leaves = match it.place {
+                    Place::Pack => *d == Disposition::Keep,
+                    _ => *d == Disposition::Take,
+                };
+                leaves && m.units(Model::scope(it), i64::from(it.slot), 1).iter().any(|&(id, n)| id == PREP_NEUTRALIZE && n > 0)
+            });
+        if INVISIBLE_ROWS.iter().any(|&id| buys(&out, model, id)) && !carries(&out, model) {
+            let without = model.without_invisible();
+            let alt = step_with(&StepInput { capability: Some(&without), ..input.clone() }, true);
+            if carries(&alt, &without) { return alt; }
+        }
+    }
+    out
 }
 
 /// borg-reborn-rs (#1556, review of 7c8caf28, P1): `step`, with the make-way rule
@@ -2550,4 +2581,320 @@ mod tests {
         assert_eq!(first_executable_action(&stock.candidates,&urgent,&out,&[],&kit,1,1,w-1).0,action::LEAVE, "no room to make: never overweight");
     }
 
+
+    /// #1763: the solve of a plan record with `copies` Potions of Neutralize
+    /// Poison required on their own row at `weight` (a copy of the ware feeding
+    /// it), and the kinds (tval, sval, copies) it buys. None: none on the shelf.
+    fn with_neutralize_row(line: &str, weight: i64) -> Option<(StepOutput, Vec<(u8, u8, i32)>)> {
+        with_kind_row(line, (26, 14), weight)
+    }
+
+    /// #1763: `with_neutralize_row` with the potion on a curve (no
+    /// requirement): `first` per potion, half its most at `half` potions.
+    fn with_neutralize_curve(line: &str, first: i64, half: i64) -> Option<(StepOutput, Vec<(u8, u8, i32)>)> {
+        with_kind_row_demand(line, (26, 14), first * half, half * 1000)
+    }
+
+    /// `with_neutralize_row` for any kind (tval, sval); a Scroll of Detect
+    /// Invisible (25, 6) on its own row (#1763), the rest on Neutralize Poison's.
+    fn with_kind_row(line: &str, kind: (u8, u8), weight: i64) -> Option<(StepOutput, Vec<(u8, u8, i32)>)> {
+        with_kind_row_demand(line, kind, weight, -1000)
+    }
+
+    fn with_kind_row_demand(line: &str, kind: (u8, u8), weight: i64, demand: i64) -> Option<(StepOutput, Vec<(u8, u8, i32)>)> {
+        let (mut rec, parts) = replay_parts(line).unwrap();
+        let np = parts.candidates.iter().position(|c| (c.tval, c.sval) == kind)?;
+        let name = if kind == (25, 6) { "first: Detect Invisible" } else { "prepared: Neutralize Poison" };
+        let row = crate::borg_town_capability::NAMES.iter().position(|n| *n == name).unwrap();
+        let m = rec.capability.as_mut().unwrap();
+        while m.curves.len() <= row { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
+        m.curves[row] = [row as i64, weight, demand, 0, 0];
+        let c = &parts.candidates[np];
+        m.supplies.push([i64::from(c.shop), i64::from(c.slot), row as i64, 1000]);
+        let out = step(&parts.input(&rec));
+        let mut bought = Vec::new();
+        for (g, &o) in out.solution.chosen.iter().enumerate() {
+            for &(ci, k) in &out.groups[g].options[o].picks {
+                bought.push((parts.candidates[ci].tval, parts.candidates[ci].sval, k));
+            }
+        }
+        Some((out, bought))
+    }
+
+    /// #1763 (owner, 2026-12-05: "No neutralize potions floor, just the
+    /// curve"): the Potions of Neutralize Poison on a curve whose first value
+    /// per potion is 200 percent of the escape weight (`town_neutralize_curve_percent`),
+    /// half its most at 1 potion (`town_neutralize_curve_count`), so the first
+    /// potion is worth the escape weight; nothing is required. On the records
+    /// of Ranger 494434901 (seed 494434901, `-race 1 -class 7`, `fec275c1`), who
+    /// died of poison never having owned one, it is bought in place of the
+    /// second Cure Serious Wounds (turn 26,028, 75 gold) and at turn 18,894
+    /// (105 gold); it does not take the first CSW (turn 24,287, 87 gold) or
+    /// half the healing of the first visit (turn 551, 121 gold). At 150 percent
+    /// it is bought at neither. The escape weight is the teleport row's
+    /// (`risk(BORG_TOWN_W_ESCAPE)`).
+    #[test]
+    fn the_neutralize_poison_curve_replaces_the_second_cure_serious_wounds() {
+        let default = |name: &str| i64::from(crate::params::SPECS.iter().find(|s| s.name == name).unwrap().default);
+        let (percent, half) = (default("town_neutralize_curve_percent"), default("town_neutralize_curve_count"));
+        assert_eq!((percent, half, default("town_first_neutralize"), default("town_prepared_poison")), (200, 1, 0, 0), "a curve, no floor");
+        let records = include_str!("testdata/1763-ranger-494434901-plans.jsonl");
+        let has = |b: &[(u8, u8, i32)], tval: u8, sval: u8| b.iter().filter(|x| x.0 == tval && x.1 == sval).map(|x| x.2).sum::<i32>();
+        let mut seen = 0;
+        for (line, gturn, buys) in records.lines().zip([551, 18_894, 24_287, 26_028]).map(|(l, t)| (l, t, matches!(t, 18_894 | 26_028))) {
+            let (rec, base) = replay(line).unwrap();
+            assert_eq!(base.plan, rec.plan, "{gturn}: the record replays");
+            assert_eq!(rec.gturn, gturn);
+            let escape = rec.capability.as_ref().unwrap().curves[7][1];
+            let (_, off) = with_neutralize_row(line, 0).unwrap();
+            assert_eq!(has(&off, 26, 14), 0, "{gturn}: worth nothing, never bought (the death)");
+            let (_, on) = with_neutralize_curve(line, escape * percent / 100, half).unwrap();
+            assert_eq!(has(&on, 26, 14), i32::from(buys), "{gturn}: bought {buys}: {on:?}");
+            let (_, lower) = with_neutralize_curve(line, escape * 150 / 100, half).unwrap();
+            assert_eq!(has(&lower, 26, 14), 0, "{gturn}: none at 150");
+            if gturn == 24_287 { assert_eq!(has(&on, 26, 9), 1, "the first Cure Serious Wounds is kept"); }
+            if gturn == 26_028 { assert_eq!((has(&off, 26, 9), has(&on, 26, 9)), (1, 0), "in place of the second CSW"); }
+            if gturn == 551 { assert_eq!(has(&on, 26, 8), 4, "the first visit keeps its 4 Cure Light Wounds"); }
+            seen += 1;
+        }
+        assert_eq!(seen, 4);
+    }
+
+    /// #1763 (owner, 2026-12-05: Detect Invisible "rather than the next flask
+    /// or phase door", then "no floor"): no Scroll of Detect Invisible is
+    /// required (`town_first_invisible` 0, `town_prepared_invisible` 0); the #831
+    /// curve values every one, at `town_invisible_curve_percent` (150; owner:
+    /// 200 "seems a little steep") of itself. Four first visits where the
+    /// Alchemist has it (15 gold), recorded at the #831 curve with the first
+    /// Neutralize Poison on:
+    /// - seed 808 (Ranger, 138 gold): no scroll at 100 or 150, no floor; at 150
+    ///   the 1st scroll between the 2nd and 3rd Phase Door, the 2nd between
+    ///   the 3rd and 4th and more than the 18th to 22nd flasks;
+    /// - seed 202 (363 gold): none at 100 or 150 (one at 200);
+    /// - seed 707 (289 gold): none at 100, one at 150;
+    /// - seed 303 (Rogue, 201 gold): at 150 the potion and no scroll; at 400 a
+    ///   plain solve buys the scroll in place of the potion, and `step` solves
+    ///   again without the scroll's rows (owner: "Dropping neutralize poison?
+    ///   That is definitely not what I want").
+    #[test]
+    fn detect_invisible_has_no_floor() {
+        use crate::borg_town_capability::{FIRST_INVISIBLE, INVISIBLE};
+        assert_eq!(crate::params::SPECS.iter().find(|s| s.name == "town_neutralize_before_invisible").unwrap().default, 1);
+        let default = |name: &str| crate::params::SPECS.iter().find(|s| s.name == name).unwrap().default;
+        assert_eq!((default("town_first_invisible"), default("town_prepared_invisible")), (0, 0), "no floor");
+        let curve = i64::from(default("town_invisible_curve_percent"));
+        assert_eq!(curve, 150);
+        let prep = crate::borg_town_capability::NAMES.iter().position(|n| *n == "prepared: detect invisible").unwrap();
+        let records = include_str!("testdata/1763-detect-invisible-first-visits.jsonl");
+        // The recorded model with no Detect Invisible floor and the curve at `percent`.
+        let at = |line: &str, percent: i64| {
+            let (mut rec, parts) = replay_parts(line).unwrap();
+            let m = rec.capability.as_mut().unwrap();
+            for id in [prep, FIRST_INVISIBLE] { if let Some(r) = m.curves.get_mut(id) { r[1] = 0; } }
+            m.curves[INVISIBLE][1] = m.curves[INVISIBLE][1] * percent / 100;
+            (rec, parts)
+        };
+        let bought = |parts: &ReplayParts, o: &StepOutput| {
+            let mut v: Vec<(u8, u8, i32)> = Vec::new();
+            for (g, &k) in o.solution.chosen.iter().enumerate() {
+                for &(ci, n) in &o.groups[g].options[k].picks { v.push((parts.candidates[ci].tval, parts.candidates[ci].sval, n)); }
+            }
+            v.sort();
+            v
+        };
+        let has = |b: &[(u8, u8, i32)], tval: u8, sval: u8| b.iter().filter(|x| x.0 == tval && x.1 == sval).map(|x| x.2).sum::<i32>();
+        let mut seen = 0;
+        for (line, seed) in records.lines().zip([808, 303, 202, 707]) {
+            let (rec, base) = replay(line).unwrap();
+            assert_eq!(base.plan, rec.plan, "{seed}: the record replays");
+            let (r100, parts) = at(line, 100);
+            let off = bought(&parts, &step(&parts.input(&r100)));
+            let (r200, _) = at(line, curve);
+            let on = bought(&parts, &step(&parts.input(&r200)));
+            assert_eq!(has(&off, 25, 6), 0, "{seed}: none at the #831 curve");
+            match seed {
+                808 => {
+                    assert_eq!(has(&on, 25, 6), 0, "{seed}: no floor: {on:?}");
+                    let m = r200.capability.as_ref().unwrap();
+                    let ware = |tval: u8, sval: u8| parts.candidates.iter().find(|c| (c.tval, c.sval) == (tval, sval)).unwrap();
+                    let nth = |c: &Candidate, n: i32| m.ware(c.shop, c.slot, n) - m.ware(c.shop, c.slot, n - 1);
+                    let (scroll, phase, oil) = (ware(25, 6), ware(25, 1), ware(27, 1));
+                    let first = nth(scroll, 1);
+                    assert!(nth(phase, 2) > first && first > nth(phase, 3), "the 1st scroll {first} between the 2nd and 3rd Phase Door");
+                    let second = nth(scroll, 2);
+                    assert!(nth(phase, 3) > second && second > nth(phase, 4), "the 2nd scroll {second} between the 3rd and 4th Phase Door");
+                    let five: i64 = (18..23).map(|n| nth(oil, n)).sum();
+                    assert!(second > five, "the 2nd scroll {second} before the 18th to 22nd flasks {five}");
+                }
+                202 => {
+                    assert_eq!(has(&on, 25, 6), 0, "{seed}: none at {curve}: {on:?}");
+                    let (r200, _) = at(line, 200);
+                    let at200 = bought(&parts, &step(&parts.input(&r200)));
+                    assert_eq!((has(&at200, 25, 6), has(&off, 27, 1), has(&at200, 27, 1)), (1, 28, 23), "one at 200, in place of 5 flasks");
+                }
+                707 => assert_eq!(has(&on, 25, 6), 1, "{seed}: one scroll at {curve}: {on:?}"),
+                _ => {
+                    assert_eq!(on, off, "{seed}: the same plan at {curve}");
+                    assert_eq!((has(&on, 26, 14), has(&on, 25, 6)), (1, 0), "{seed}: the potion, no scroll");
+                    // The rule's mark: a model built with
+                    // `town_neutralize_before_invisible` marks its appended row.
+                    use crate::borg_town_capability::{NEUTRALIZE_FIRST, NEUTRALIZE_FIRST_MARK};
+                    let padded = |mut rec: PlanRecord, last: usize| {
+                        let m = rec.capability.as_mut().unwrap();
+                        while m.curves.len() <= last { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
+                        rec
+                    };
+                    let marked = |rec: PlanRecord| {
+                        let mut rec = padded(rec, NEUTRALIZE_FIRST);
+                        rec.capability.as_mut().unwrap().curves[NEUTRALIZE_FIRST][2] = NEUTRALIZE_FIRST_MARK;
+                        rec
+                    };
+                    let (r400, _) = at(line, 400);
+                    let plain = bought(&parts, &step_with(&parts.input(&r400), true));
+                    assert_eq!((has(&plain, 26, 14), has(&plain, 25, 6)), (0, 1), "a plain solve gives up the potion: {plain:?}");
+                    // Review of 4388a96e, F1: a record without the mark (before
+                    // #1763, or the earlier play) replays without the rule.
+                    assert!(!r400.capability.as_ref().unwrap().invisible_before_neutralize(), "no mark: no rule");
+                    assert_eq!(bought(&parts, &step(&parts.input(&r400))), plain, "{seed}: unmarked, the plain plan");
+                    // Re-review of baa0a50e: the first-copy row (and the mark's
+                    // row, unmarked) with the rule off is no mark either.
+                    let unmarked = padded(r400.clone(), NEUTRALIZE_FIRST);
+                    assert!(!unmarked.capability.as_ref().unwrap().invisible_before_neutralize(), "the rows without the mark: no rule");
+                    assert_eq!(bought(&parts, &step(&parts.input(&unmarked))), plain, "{seed}: the first-copy row, rule off: the plain plan");
+                    let r400 = marked(r400);
+                    let kept = bought(&parts, &step(&parts.input(&r400)));
+                    assert_eq!(kept, on, "{seed}: `step` keeps the potion");
+                    // The same with the potion on its curve (no requirement):
+                    // a Borg without one still buys it before the scroll.
+                    let np = crate::borg_town_capability::PREP_NEUTRALIZE;
+                    let curved = |home: i64| {
+                        let mut rec = marked(at(line, 400).0);
+                        let m = rec.capability.as_mut().unwrap();
+                        let escape = m.curves[7][1];
+                        m.curves[np] = [np as i64, escape * 2, 1000, m.curves[np][3], m.curves[np][4] + home];
+                        rec
+                    };
+                    let rec = curved(0);
+                    assert!(rec.capability.as_ref().unwrap().invisible_before_neutralize(), "no potion carried: short");
+                    let kept = bought(&parts, &step(&parts.input(&rec)));
+                    assert_eq!((has(&kept, 26, 14), has(&kept, 25, 6)), (1, 0), "on the curve the potion stands: {kept:?}");
+                    // Review of 4388a96e, F2: a potion at Home that the plan
+                    // leaves there is not carried: still short, the potion stands.
+                    let rec = curved(1000);
+                    assert!(rec.capability.as_ref().unwrap().invisible_before_neutralize(), "a potion at Home: still short");
+                    let kept = bought(&parts, &step(&parts.input(&rec)));
+                    assert_eq!((has(&kept, 26, 14), has(&kept, 25, 6)), (1, 0), "a Home potion left there: {kept:?}");
+                    // A potion at Home the plan takes is carried: the plan stands
+                    // as solved, the potion taken and nothing solved again.
+                    let mut rec = curved(1000);
+                    let slot = rec.kit.iter().filter(|k| k.place == Place::Home).map(|k| k.slot + 1).max().unwrap_or(0);
+                    let mut potion = *rec.kit.iter().find(|k| k.place == Place::Pack).unwrap();
+                    (potion.place, potion.slot, potion.qty, potion.weight, potion.power, potion.proceeds) = (Place::Home, slot, 1, 4, 0, 0);
+                    (potion.need, potion.reduction, potion.serves, potion.unknown, potion.unknown_flavour) = (-1, 0, 0, false, false);
+                    rec.kit.push(potion);
+                    rec.capability.as_mut().unwrap().supplies.push([crate::borg_town_capability::HOME, i64::from(slot), np as i64, 1000]);
+                    let input = parts.input(&rec);
+                    let out = step(&input);
+                    let taken = input.kit.iter().zip(&out.dispositions).any(|(k, d)| k.place == Place::Home && k.slot == slot && *d == Disposition::Take);
+                    assert!(taken, "the Home potion is taken: {:?}", bought(&parts, &out));
+                    assert_eq!(has(&bought(&parts, &out), 26, 14), 0, "none bought beside it");
+                    assert_eq!(bought(&parts, &out), bought(&parts, &step_with(&input, true)), "taken: nothing solved again");
+                }
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 4);
+    }
+
+    /// #1763 evaluation (by hand, owner: Detect Invisible with "no floor"):
+    /// `PLAN_RECORD_FILE=... cargo test --release -p borg-core -- --ignored
+    /// --nocapture invisible_curve_sweep`. Each record solved with no Detect
+    /// Invisible floor (the first-copy and prepared rows unvalued) and the #831
+    /// curve at each of `EVAL_CURVES` percent (default 100,200) of the
+    /// recorded one; the scrolls bought, and what differs from the first.
+    #[test]
+    #[ignore]
+    fn invisible_curve_sweep() {
+        use crate::borg_town_capability::{FIRST_INVISIBLE, INVISIBLE};
+        let path = std::env::var("PLAN_RECORD_FILE").expect("PLAN_RECORD_FILE");
+        let curves: Vec<i64> = std::env::var("EVAL_CURVES").unwrap_or("100,200".into()).split(',').map(|s| s.parse().unwrap()).collect();
+        let prep = crate::borg_town_capability::NAMES.iter().position(|n| *n == "prepared: detect invisible").unwrap();
+        for line in std::fs::read_to_string(&path).unwrap().lines() {
+            let Ok((rec, parts)) = replay_parts(line) else { continue };
+            if !parts.candidates.iter().any(|c| (c.tval, c.sval) == (25, 6)) { continue; }
+            let model = rec.capability.clone().unwrap();
+            let carried = model.curves.get(INVISIBLE).map_or(0, |r| (r[3] + r[4]) / 1000);
+            let mut first: Option<Vec<(u8, u8, i32)>> = None;
+            let mut cells = Vec::new();
+            for &p in &curves {
+                let mut m = model.clone();
+                for id in [prep, FIRST_INVISIBLE] { if let Some(r) = m.curves.get_mut(id) { r[1] = 0; } }
+                m.curves[INVISIBLE][1] = m.curves[INVISIBLE][1] * p / 100;
+                let mut r2 = rec.clone();
+                r2.capability = Some(m);
+                let out = step(&parts.input(&r2));
+                let mut bought: Vec<(u8, u8, i32)> = Vec::new();
+                for (g, &o) in out.solution.chosen.iter().enumerate() {
+                    for &(ci, k) in &out.groups[g].options[o].picks { bought.push((parts.candidates[ci].tval, parts.candidates[ci].sval, k)); }
+                }
+                bought.sort();
+                let di: i32 = bought.iter().filter(|b| (b.0, b.1) == (25, 6)).map(|b| b.2).sum();
+                let diff = first.as_ref().map(|f| {
+                    let lost: Vec<String> = f.iter().filter(|x| !bought.contains(x)).map(|(t, v, k)| format!("-{k}x{t}:{v}")).collect();
+                    let won: Vec<String> = bought.iter().filter(|x| !f.contains(x)).map(|(t, v, k)| format!("+{k}x{t}:{v}")).collect();
+                    format!("{} {}", lost.join(" "), won.join(" "))
+                }).unwrap_or_default();
+                cells.push(format!("{p}%: {di} {diff}"));
+                if first.is_none() { first = Some(bought); }
+            }
+            println!("visit {} step {} gturn {} gold {} carried {carried} | {}", rec.visit, rec.step, rec.gturn, parts.limits.gold, cells.join(" | "));
+        }
+    }
+
+    /// #1763 evaluation (by hand): `PLAN_RECORD_FILE=... EVAL_SEQS=4,647
+    /// cargo test --release -p borg-core -- --ignored --nocapture neutralize_staple_sweep`.
+    /// Each ware's value for one copy, then the solve with a one-copy
+    /// Neutralize Poison requirement row (PREP_NEUTRALIZE) at each weight.
+    #[test]
+    #[ignore]
+    fn neutralize_staple_sweep() {
+        let path = std::env::var("PLAN_RECORD_FILE").expect("PLAN_RECORD_FILE");
+        let seqs: Vec<usize> = std::env::var("EVAL_SEQS").unwrap().split(',').map(|s| s.parse().unwrap()).collect();
+        let weights: Vec<i64> = std::env::var("EVAL_WEIGHTS").unwrap_or("0,30000,60000,120000,180000,240000,360000,480000,720000,1000000".into())
+            .split(',').map(|s| s.parse().unwrap()).collect();
+        let lines: Vec<String> = std::fs::read_to_string(&path).unwrap().lines().map(String::from).collect();
+        for &seq in &seqs {
+            let (rec, parts) = replay_parts(&lines[seq]).unwrap();
+            let base = step(&parts.input(&rec));
+            assert_eq!(base.plan, rec.plan, "seq {seq}: replay");
+            let model = rec.capability.clone().unwrap();
+            println!("== seq {seq} gturn {} gold {}", rec.gturn, parts.limits.gold);
+            for (i, c) in parts.candidates.iter().enumerate() {
+                let v1 = model.ware(c.shop, c.slot, 1);
+                if v1 == 0 { continue; }
+                println!("ware {i} shop {} slot {} tval {} sval {} price {} qty {} v1 {} v2 {}", c.shop, c.slot, c.tval, c.sval, c.price, c.qty, v1, model.ware(c.shop, c.slot, 2));
+            }
+            for &w in &weights {
+                let kind = std::env::var("EVAL_KIND").map_or((26, 14), |k| { let v: Vec<u8> = k.split(':').map(|x| x.parse().unwrap()).collect(); (v[0], v[1]) });
+                let Some((out, bought)) = with_kind_row(&lines[seq], kind, w) else { println!("no Neutralize Poison on the shelf"); break };
+                let bought: Vec<String> = bought.iter().map(|(t, v, k)| format!("{k}x{t}:{v}")).collect();
+                println!("W {w} solve {:?} bought {}", out.solve, bought.join(" "));
+                if std::env::var("EVAL_MARGINALS").is_ok() {
+                    // The marginal value of each copy, carried first, of the
+                    // scroll, oil and Phase Door, with the row at `w`.
+                    let (mut rec2, _) = replay_parts(&lines[seq]).unwrap();
+                    let m = rec2.capability.as_mut().unwrap();
+                    let row = crate::borg_town_capability::FIRST_INVISIBLE;
+                    while m.curves.len() <= row { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
+                    m.curves[row] = [row as i64, w, -1000, 0, 0];
+                    if let Ok(scale) = std::env::var("EVAL_CURVE_PERCENT") { m.curves[13][1] = m.curves[13][1] * scale.parse::<i64>().unwrap() / 100; }
+                    for c in parts.candidates.iter().filter(|c| matches!((c.tval, c.sval), (25, 6) | (27, 1) | (25, 1))) {
+                        if (c.tval, c.sval) == (25, 6) { m.supplies.push([i64::from(c.shop), i64::from(c.slot), row as i64, 1000]); }
+                        let v: Vec<i64> = (1..=40).map(|n| m.ware(c.shop, c.slot, n) - m.ware(c.shop, c.slot, n - 1)).collect();
+                        println!("  marg {}:{} price {} {:?}", c.tval, c.sval, c.price, &v[..]);
+                    }
+                }
+            }
+        }
+    }
 }

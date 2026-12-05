@@ -1390,6 +1390,10 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     {
         borg_note(st, "# Nothing to sell in town (leaving).");
         st.borg.goal.leaving = true;
+        // borg-reborn-rs (#1438, #1763): a purse spent below 10 gold leaves
+        // town here, not through `leave_town`; the Cure Critical Wounds
+        // shortage is reported on this way out too (once a visit).
+        crate::borg_town_live::note_ccw_shortage(st);
 
         /* Continue fleeing the level */
         if borg_flow_old(st, GOAL_FLEE) {
