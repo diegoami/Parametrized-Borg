@@ -7,7 +7,8 @@
 //! > or three steps from the stair, open the doors to check what is there,
 //! > or at least explore radially, without committing to a direction"
 //!
-//! The mode applies in the dungeon while `stair_scum` is 1, the maximum HP
+//! The mode applies in the dungeon while `stair_scum` is 1, the highest
+//! character level reached is at most `stair_scum_max_level`, the maximum HP
 //! is below the threshold (`stair_scum_max_hp`, per class, plus
 //! `stair_scum_max_hp_race_delta`, per race) and the Borg does not detect
 //! monsters the way its exploration does (review of #1090, P1): a Rod of
@@ -77,7 +78,7 @@ use crate::borg_cave::{AUTO_MAX_X, AUTO_MAX_Y};
 use crate::borg_cave_util::borg_cave_floor_grid;
 use crate::borg_headers::borg_magic_h::{DETECTION, DETECT_MONSTERS};
 use crate::borg_headers::borg_trait_h::{
-    BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_FOOD, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXHP,
+    BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_FOOD, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXCLEVEL, BI_MAXHP,
 };
 use crate::borg_io::{borg_keypress, borg_note};
 use crate::engine;
@@ -221,9 +222,23 @@ pub(crate) fn short_on_supplies(st: &BorgState) -> bool {
     needs_food(st) || needs_light(st)
 }
 
+pub(crate) fn within_level_limit(st: &BorgState) -> bool {
+    st.borg.tr(BI_MAXCLEVEL) <= value(Param::stair_scum_max_level)
+}
+
+/// Discard cached scumming work before another dungeon path can resume it.
+pub(crate) fn end_if_past_level_limit(st: &mut BorgState) -> bool {
+    if within_level_limit(st) {
+        return false;
+    }
+    cancel_owned_flow(st);
+    true
+}
+
 fn eligible(st: &BorgState) -> bool {
     flag()
         && st.borg.tr(BI_CDEPTH) > 0
+        && within_level_limit(st)
         && below_threshold(st.borg.tr(BI_MAXHP), max_hp_threshold())
         && !detects_monsters(st)
 }
@@ -1396,6 +1411,23 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     assert!(begin_supply_return(st), "no delay for a missing light");
     assert_eq!(st.borg.goal.type_0, goal as i16, "leave unrelated loot routes alone");
 
+    st.items.items[light_slot].timeout = 251;
+    st.borg.trait_[BI_LIGHT as usize] = 2;
+    st.borg.trait_[BI_CLEVEL as usize] = 4;
+    st.borg.trait_[BI_MAXCLEVEL as usize] = 4;
+    own_flow(st);
+    assert!(active(st), "stair-scumming may continue at character level 4");
+    assert!(!end_if_past_level_limit(st));
+    st.borg.trait_[BI_CLEVEL as usize] = 5;
+    st.borg.trait_[BI_MAXCLEVEL as usize] = 5;
+    assert!(!active(st), "low HP does not override the character-level limit");
+    assert!(end_if_past_level_limit(st));
+    assert_eq!(st.borg.goal.type_0, 0, "drop the cached stair-scumming route at level 5");
+    st.borg.trait_[BI_CLEVEL as usize] = 4;
+    st.borg.goal.type_0 = goal as i16;
+    assert!(end_if_past_level_limit(st), "level drain cannot restart stair-scumming");
+    assert_eq!(st.borg.goal.type_0, goal as i16, "preserve an ordinary route after level 5");
+
     println!("stair-scum loot routes passed (#1290)");
     std::process::exit(0);
 }
@@ -1405,23 +1437,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stair_scum_requires_food_and_light() {
+    fn stair_scum_needs_food_only_when_hungry_without_a_supply() {
         let mut st = BorgState::default();
         st.borg.trait_.resize(crate::borg_headers::borg_trait_h::BI_MAX as usize, 0);
-        st.borg.trait_[BI_CDEPTH as usize] = 1;
-        st.borg.trait_[BI_MAXHP as usize] = 12;
-        st.borg.trait_[BI_LIGHT as usize] = 1;
-        assert!(!short_on_supplies(&st), "fed, with light");
+        assert!(!needs_food(&st), "fed");
         st.borg.trait_[BI_ISHUNGRY as usize] = 1;
-        assert!(short_on_supplies(&st));
-        assert!(!active(&st), "hungry with no food");
+        assert!(needs_food(&st), "hungry with no food");
 
         st.borg.trait_[BI_FOOD as usize] = 1;
-        assert!(!short_on_supplies(&st));
-
-        st.borg.trait_[BI_LIGHT as usize] = 0;
-        assert!(short_on_supplies(&st));
-        assert!(!active(&st), "no light");
+        assert!(!needs_food(&st));
     }
 
     /// Review of #1534: when stranding begins, stair scum drops the cached

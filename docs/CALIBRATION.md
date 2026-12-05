@@ -8549,9 +8549,9 @@ engine's light, every step checked, the unplaced door sound).
 | `stair_scum_max_hp_race_delta` | 0 | HP | -100–100 | `borg_stair_scum.rs:168` |
 | `stair_scum_speed_ratio` | 2 | actions per player action | 1–10 | `borg_stair_scum.rs:619` |
 | `stair_scum_contact_damage` | 4 | HP per attack | 1–1000 | `borg_stair_scum.rs:621` |
-| `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:604` |
-| `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:605` |
-| `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:607` |
+| `stair_scum_slack_steps` | 0 | steps | 0–50 | `borg_stair_scum.rs:642` |
+| `stair_scum_slack_per_hp_tenths` | 0 | tenths of a step per max HP | 0–100 | `borg_stair_scum.rs:643` |
+| `stair_scum_slack_per_level_percent` | 50 | percent of a step per level | 0–1000 | `borg_stair_scum.rs:645` |
 | `stair_scum_alarm_turns` | 100 | game turns | 0–10000 | `borg_stair_scum.rs:1090` |
 
 **When.** In the dungeon, max HP below `stair_scum_max_hp` (the class's value)
@@ -8563,6 +8563,12 @@ Detect Monsters from `light_detect_evil_spell_min_level` on (the Mage's 10 in
 the shipped `borg.txt`; or with `light_detect_dark_entry`). Reveal Monsters
 (cast only against an invisible attacker), Detect Invisible and Detect Life do
 not count.
+
+The current profile and compiled defaults set `borg_param_stair_scum_max_hp`
+to 24 and `borg_param_stair_scum_max_level` to 4. The level setting is
+inclusive and uses the highest character level reached. Both forms of
+stair-scumming stop when the Borg reaches level 5 at the shipped setting.
+Changing either setting in `pborg.yaml` changes the corresponding limit.
 
 **Safe grids** (`borg_stair_scum.rs`, `Map`). *s(g)* is the walk from *g* to
 the nearest known staircase the Borg will take (up unless descent is forced;

@@ -20,7 +20,10 @@ and without a usable spare, and ownership of loot routes. Historical fixtures
 pin the 28 HP cutoff they were recorded with.
 
 The owner requested a common cutoff of 24 max HP, down from the 28 in #1208.
-The YAML and compiled value agree. Food and light handling and the cutoff
+The owner also set the maximum character level to 4. At level 5, both the
+low-HP mode and the DL1 loot shortcut stop and discard their cached routes.
+Level drain cannot re-enable them. The YAML and compiled values agree.
+Food and light handling and the cutoff
 are measured together under [Zoo #990](https://github.com/diegoami/borg-zoo/issues/990).
 The earlier pilot ran on `d65390f3`, before the review changes to resupply.
 The current gameplay pin needs a new exact-build pilot before advancing.
