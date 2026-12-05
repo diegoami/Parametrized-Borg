@@ -1,202 +1,173 @@
 <!-- Cemetery ownership: normal death dossiers now live in diegoami/borg-cemetery. -->
 
-# borg-reborn-rs
+# Parametrized-Borg
 
-An automatic player (a "Borg") for [Angband](https://github.com/angband/angband)
-4.2.6, in Rust. The game is upstream Angband at
-`574b618c3bfec595f3503a58f8e488b1c4ae3a46`, byte for byte, entered through
-upstream's own Borg command (**Ctrl-Z**). The Borg that plays is the
-**borg-rs core**: a line-by-line Rust translation of the original C Borg,
-vendored in `borg-core/`, with named settings, errands and a decision trace
-added here. [borg-zoo](https://diegoami.github.io/borg-zoo/) measures it.
+Parametrized-Borg is a Rust automatic player for [Angband](https://github.com/angband/angband). The project makes
+as many gameplay decisions configurable as possible. We test combinations
+of thresholds, weights, and class-specific settings in repeatable runs to
+find configurations that improve survivability and play across a full run. The engine revision is
+recorded in [engine/UPSTREAM](engine/UPSTREAM).
 
-**Status (2026-11-21):** the borg-rs core plays every class from birth and
-is the default core (#479, #606). Its thresholds are being turned into named
-settings (track P, P1–P5 on `main`, P6 under review) and its decisions are
-being redesigned on a separate branch (track R, R4 in progress). Our own
-first-principles core (`BORG_CORE=reborn`) is frozen. Details:
-[docs/architecture/reborn-plan.md](docs/architecture/reborn-plan.md).
+**To play**, build the game from this branch using the steps below, then follow
+the [play guide](docs/user/GUIDE.md) for commands, settings and saves.
+**To contribute**, start with the [contributor guide](docs/contributing/README.md)
+for the development setup, tests, and review process.
 
-This page is for **playing**: setting up, building, watching the Borg and
-changing what it does. For how it works, see
-[docs/architecture/](docs/architecture/README.md); for the game knowledge it
-and its developers use, [docs/GAME-KNOWLEDGE.md](docs/GAME-KNOWLEDGE.md);
-for working on the repository, [AGENTS.md](AGENTS.md). This repository is
-the central place for our Borg documentation, including our
-[Angband Strategy Manual](docs/strategy/README.md); what is ours and what is
-other authors' is in [docs/DOCUMENTATION-MAP.md](docs/DOCUMENTATION-MAP.md).
+## Get the game
 
-**Without building:** a release's Linux or Windows package plays as it is:
-unpack it and start the game from its folder (`./angband`, or `angband.exe`),
-then Ctrl-Z, z; see its `PLAYING.txt`.
-[docs/RELEASING.md](docs/RELEASING.md) says how to install one and how
-releases are made.
+Check [Releases](https://github.com/diegoami/Parametrized-Borg/releases) for
+published downloads. If a package is available, follow its `PLAYING.txt`
+for that version's requirements and controls. The instructions below build
+the version on `track-p`.
 
-## 1. Requirements
+### Clone the sources
 
-A Linux machine (the commands below were checked on Ubuntu) with:
+Track P carries a byte-for-byte copy of Angband at the commit recorded in
+[engine/UPSTREAM](engine/UPSTREAM). For a regular source build, the following checkout includes the engine:
 
-| What | Why | Debian/Ubuntu |
-| --- | --- | --- |
-| git, Python 3, CMake, a C compiler | the build and the harness | `git python3 cmake build-essential` |
-| Rust (stable, with cargo) | the Borg | [rustup](https://rustup.rs/) |
-| OpenSSL's crypto library | the engine links libcrypto | `libssl-dev` |
-| X11 headers and bitmap fonts, a display | only to **watch** the Borg in a window | `libx11-dev xfonts-base` |
-| a UTF-8 locale | the game refuses to start without one ("Angband requires UTF-8 support") | e.g. `export LANG=C.UTF-8` |
-
-```bash
-sudo apt-get install -y git python3 cmake build-essential libssl-dev libx11-dev xfonts-base
+```sh
+git clone --config core.autocrlf=false --branch track-p https://github.com/diegoami/Parametrized-Borg.git
+cd Parametrized-Borg
 ```
 
-## 2. Get the code
+Continue with the build steps for your platform. If you want an independent
+upstream checkout at the pinned revision, use the alternative below.
 
-```bash
-git clone https://github.com/diegoami/borg-reborn-rs.git
+<details>
+<summary>Clone the engine directly from upstream</summary>
+
+To get that source directly from upstream,
+run these commands in Bash or PowerShell. The sparse checkout makes room
+under `engine/angband/` for the upstream clone.
+
+```sh
+git clone --config core.autocrlf=false --sparse --branch track-p https://github.com/diegoami/Parametrized-Borg.git
+cd Parametrized-Borg
+git sparse-checkout set --no-cone '/*' '!/engine/angband/'
+git clone --config core.autocrlf=false --no-checkout https://github.com/angband/angband.git engine/angband
 ```
 
-```bash
-cd borg-reborn-rs && bash scripts/setup.sh
-```
+From the repository root, check out the engine revision recorded in
+`engine/UPSTREAM` before building.
 
-`scripts/setup.sh` checks the tools above and clones the related
-repositories into `vendor/` at their pins (the original Angband, the C Borg,
-borg-rs, borg-zoo, ...). Playing does not need them; developing does. It is
-safe to rerun.
-
-**For headless runs**, run `scripts/setup.sh` once: it keeps
-[borg-cemetery](https://github.com/diegoami/borg-cemetery) in `vendor/` at the
-commit named in `death-tools-pin.txt` (about 1.2 GB). Every run ends by handing
-a death (if any) to its tools, and `harness/run.sh` fails without them.
+**Bash**
 
 ```bash
-bash scripts/setup.sh
+git -C engine/angband checkout --detach "$(sed -n 's/^commit=//p' engine/UPSTREAM)"
 ```
 
-A borg-cemetery checkout next to this repository is used instead when its
-tools match the pin, and `BORG_CEMETERY_DIR` names a checkout explicitly; see
-[tools/README.md](tools/README.md#cemetery-owned-death-tools).
+**PowerShell**
 
-## 3. Watch the Borg play
+```powershell
+$engineCommit = ((Get-Content engine/UPSTREAM) -match '^commit=') -replace '^commit='
+git -C engine/angband checkout --detach $engineCommit
+```
+
+Return to a full checkout so future Track P updates keep the engine files.
+
+```sh
+git sparse-checkout disable
+```
+
+</details>
+
+The build applies the [Borg patches](engine/patches/) to a copy of
+`engine/angband/` and links the Rust Borg into the game. See
+[the engine integration guide](docs/ENGINE.md) for details.
+
+### Build on Linux
+
+On Ubuntu or Debian, install [Rust with rustup](https://rustup.rs/) and
+the build tools below. Run the build from the repository root to enable
+the X11 game window.
 
 ```bash
-./watch-borg.sh --build-only
+sudo apt-get install -y git python3 cmake build-essential patch libssl-dev libx11-dev xfonts-base
+CC=gcc BORG_X11=ON bash harness/build.sh
+mkdir -p build/rust/game/lib/{save,user,archive,panic,scores}
+bash harness/prepare-pborg-config.sh build/rust/game/lib/user
 ```
 
-builds the game with the X11 window into `build/watch/` (about a minute).
-The game's user directory for watched games is `.angband-reborn/user/`. On
-its first start `watch-borg.sh` writes the shipped settings there
-(`harness/borg.txt` and its scary list, prepared as a headless run's, #826),
-so the borg-rs core plays them. Later starts keep that `borg.txt`, yours to
-edit, and say when it differs from the shipped one. After updating the
-repository, take the new shipped settings with:
+To open Angband on an X11 display, run this from the repository root.
 
 ```bash
-./watch-borg.sh --reset-settings --name MyBorg
+(cd build/rust/game && LANG=C.UTF-8 ./angband -mx11 \
+    -duser=lib/user -dsave=lib/save -darchive=lib/archive -dpanic=lib/panic -dscores=lib/scores)
 ```
+
+Use the X11 launcher to watch a named game and reopen the same save later.
+It stores settings and saves in `.angband-reborn/`.
 
 ```bash
 LANG=C.UTF-8 ./watch-borg.sh --name MyBorg
 ```
 
-1. The game opens. Create a character (Enter through the birth screens), or
-   load `MyBorg` if it exists: the same `--name` reloads the same save.
-2. In the game, press **Ctrl-Z**. Dismiss the two warnings (Enter) and
-   answer **y** to "Are you sure you want to use the borg commands?".
-3. At `Borg command (? for help):` press **z**. The Borg plays.
-4. Any key stops it. Ctrl-Z, z starts it again.
+### Build on Windows from PowerShell
 
-Saves and settings stay in `.angband-reborn/` (ignored by git).
-`BORG_PLAY_DATA_DIR` moves them elsewhere. A watched game is not a measured
-run: its death is not recorded (to record one, reproduce it with
-`harness/run.sh`).
+Install [Git for Windows](https://gitforwindows.org/) and
+[MSYS2](https://www.msys2.org/). Update MSYS2 with `pacman -Syu` in its
+UCRT64 terminal. If it asks you to close the terminal, reopen it and repeat
+the update. The commands below assume MSYS2 is installed in `C:\msys64`.
+From the repository root, use PowerShell to install the UCRT64 tools and
+run the build in MSYS2 Bash.
 
-## 4. A headless run
-
-```bash
-BORG_IMPL=rust harness/build.sh
+```powershell
+$bash = 'C:\msys64\usr\bin\bash.exe'
+$env:MSYSTEM = 'UCRT64'
+$env:CHERE_INVOKING = '1'
+& $bash -lc 'pacman -S --needed git patch diffutils mingw-w64-ucrt-x86_64-{cmake,ninja,gcc,pkgconf,openssl,ncurses,rust,python}'
+& $bash -lc 'CMAKE_GENERATOR=Ninja BORG_GCU=ON bash harness/build.sh'
+& $bash -lc 'mkdir -p build/rust/game/lib/{save,user,archive,panic,scores} && bash harness/prepare-pborg-config.sh build/rust/game/lib/user'
 ```
 
-builds the headless game into `build/rust/` (the zoo's entry point,
-[docs/ZOO-INTERFACE.md](docs/ZOO-INTERFACE.md)). Then:
+To open the Angband game UI in the Windows console, run this from the
+repository root.
 
-```bash
-harness/run.sh /tmp/run1 1 0 0 5000 menu
+```powershell
+Push-Location .\build\rust\game
+try {
+    .\angband.exe -mgcu -duser=lib/user -dsave=lib/save -darchive=lib/archive -dpanic=lib/panic -dscores=lib/scores
+} finally {
+    Pop-Location
+}
 ```
 
-plays seed 1, race 0 (Human), class 0 (Warrior; indices in the order of the
-game's `p_race.txt` and `class.txt`) for 5,000 game turns, deterministically.
-The output directory holds `keys.log`, `messages.log`, `state.log`,
-`summary.json` (the outcome), `trace-core.jsonl` (one line per decision),
-`params-core.json` and `settings-resolved.json` (the settings it played
-with). Flags and environment variables are listed at the top of
-[harness/run.sh](harness/run.sh) and in [harness/README.md](harness/README.md).
-A suite of runs: `harness/suite.sh smoke OUTDIR`.
+## Start PBorg in Angband
 
-## 5. Which core plays
+1. Open Angband using the launch command for your platform. In the game UI,
+   create a character or load a saved game and enter the world.
+2. Press **Ctrl-Z**. Dismiss the warnings with **Enter**, then press **y**
+   when Angband asks whether to use the Borg commands.
+3. At the `PBorg command` prompt, press **z** to let PBorg take over.
+4. Press any key to take back control. To resume PBorg, press **Ctrl-Z**,
+   then **z**.
 
-| Core | What | How to select |
-| --- | --- | --- |
-| **borg-rs** (default) | borg-rs's core in `borg-core/`, with our settings, errands and trace | `borg_reborn_core = borg-rs` in `borg.txt` (shipped) |
-| reborn (frozen) | this repository's own first-principles core | `BORG_CORE=reborn` in the environment, or `borg_reborn_core = reborn` |
+At the prompt, **?** lists the Borg's commands and **B** switches between
+two Borgs:
+- **PBorg**: this project's Borg, the default.
+- **CBorg**: Angband's own C Borg.
 
-`BORG_CORE` in the environment wins over the file. The reborn core reads
-`harness/profiles/reborn-default.txt`, not `borg.txt`, and none of the
-settings below apply to it.
+A game the Borg has played is marked as such, as with Angband's own Borg.
 
-## 6. Changing what the Borg does
+## Read next
 
-Everything is in **`borg.txt`**: `harness/borg.txt` for headless runs (each
-run copies it), `.angband-reborn/user/borg.txt` for a watched game. Each
-setting is commented: what it does, what raising or lowering it does, and
-how many short test games it changed. The values shipped are the ones the
-zoo measures; a change you make is your own experiment.
-
-| To change | Where |
+| If you want to | Read |
 | --- | --- |
-| the C Borg's own settings (`borg_stop_dlevel`, `borg_no_deeper`, `borg_plays_risky`, ...) | their lines in `borg.txt` |
-| a named threshold of the core | its `borg_param_<name>` line in `borg.txt`; the full list with units, ranges and the code each one reaches is [docs/CALIBRATION.md](docs/CALIBRATION.md) |
-| one class only | `harness/borg_<class>.txt`, then `python3 scripts/borg-class-files.py fold` (folds them into `borg.txt`'s CLASS FILES block); or a line `borg_param_<name>@<class> = value` |
-| a setting for one run | `BORG_PARAM_<NAME>=value` (or `BORG_PARAM_<NAME>__<CLASS>`) in the environment; `BORG_TXT_SET="name=value;..."` for `harness/run.sh` |
-| the monsters that make a level "scary" | `harness/scary_monsters.txt` (format in its header), selected by `borg_scary_list` |
-| a long-term goal: go to town, dive to a depth, a ladder, a trip plan | an **errand**: `borg_reborn_errand` in `borg.txt`, `BORG_ERRAND`, or in the game (below); [docs/ERRANDS.md](docs/ERRANDS.md) |
-| a whole game plan by class and level | a plan file ([docs/GAME-PLAN-LANGUAGE.md](docs/GAME-PLAN-LANGUAGE.md); examples in `harness/plans/`), `borg_plan = FILE` or `BORG_ERRANDS_PLAN` |
-| when the Borg hands control back to you | `borg_reborn_stopscared` (off, a percent of HP, or `flee`) |
+| watch, change the Borg's settings, record a game, see how it dies and how it is measured | **[the play guide](docs/user/GUIDE.md)** |
+| help: build and test, change how the Borg plays, investigate a game, measure with the zoo | **[the contributor guide](docs/contributing/README.md)** |
+| understand how the Borg works: the original C Borg, the core we ship, the redesign | [docs/architecture/](docs/architecture/README.md) |
+| learn the game itself, as the Borg sees it | [the Angband Strategy Manual](docs/strategy/README.md), and [the official Angband manual](engine/angband/docs/) |
+| see every document | [docs/README.md](docs/README.md) |
+| work on the repository as a session (the rules, the plan, the handover) | [AGENTS.md](AGENTS.md) |
 
-**In the game**, Ctrl-Z then **/** opens the Borg's command line
-([docs/ERRANDS.md](docs/ERRANDS.md)): `/town`, `/dive 5`, `/ladder`,
-`/explore-level`, `/stopscared flee`, `/stopscared off`, `/stop`, several
-joined with `;`. Ctrl-Z then **?** lists the C Borg's other commands
-(**$** reloads `borg.txt`'s C settings; the `borg_param_*` values are read
-once per game process).
+How well the Borg plays is measured by
+[borg-zoo](https://diegoami.github.io/borg-zoo/), and every recorded death is
+kept in [borg-cemetery](https://github.com/diegoami/borg-cemetery). The
+other related projects are listed in
+[the contributor guide](docs/contributing/repositories.md).
 
-## 7. Deaths and measurement
+## Licence
 
-- **Deaths.** A headless run that dies is exported as a dossier (the trace's
-  tail, the settings, the keys) to
-  [borg-cemetery](https://github.com/diegoami/borg-cemetery), the registry of
-  every recorded death, its investigations and replayable scenarios.
-  [tools/README.md](tools/README.md) explains the tools and how to rerun a
-  death.
-- **Measurement.** Whether a change makes the Borg better is decided by
-  [borg-zoo](https://diegoami.github.io/borg-zoo/), which plays frozen seed
-  suites with a given build and settings and compares Borgs, not by a few
-  local games ([docs/ZOO-INTERFACE.md](docs/ZOO-INTERFACE.md)).
-
-## Related repositories
-
-| Repository | Role here |
-| --- | --- |
-| [angband/angband](https://github.com/angband/angband) | The game and the original C Borg (`src/borg/`), at the pin above. Read only. |
-| [better-borg-c](https://github.com/diegoami/patched-borg-c) | The C Borg with verified bug fixes: the C ancestor the architecture documents cite. |
-| [borg-rs](https://github.com/diegoami/borg-rs) | The faithful Rust port; its decision core is vendored in `borg-core/` at a pin ([docs/architecture/borg-core.md](docs/architecture/borg-core.md)). |
-| [borg-zoo](https://github.com/diegoami/borg-zoo) | Measures Borg versions on frozen seed suites. Our yardstick. |
-| [borg-cemetery](https://github.com/diegoami/borg-cemetery) | The death registry: recorded runs, investigations, scenarios. |
-| [neo-angband-tracker](https://github.com/diegoami/neo-angband-tracker) | Where the C Borg specification, the Angband Strategy Manual and the C Borg defect catalogue were written; they are kept in `docs/` now. |
-| [borg-runner](https://github.com/diegoami/borg-runner) | Language-model agents playing from the screen; what they learn is a source of game knowledge. |
-| [borg-agent](https://github.com/diegoami/borg-agent) | Retired 2026-11-11. |
-
-More on each: [docs/SOURCES.md](docs/SOURCES.md).
-
-Licence: GPLv2 (see `LICENSE`), as borg-rs. Angband itself is dual-licensed
-GPLv2 / Angband licence; files copied from other projects keep their
-headers and are listed with their provenance ([docs/PROVENANCE.md](docs/PROVENANCE.md)).
+Licensed under GPLv2 (see `LICENSE`), like borg-rs. Angband itself is dual-licensed: GPLv2 or the
+Angband licence. Files copied from other projects keep their headers and
+their provenance is listed in [docs/PROVENANCE.md](docs/PROVENANCE.md).

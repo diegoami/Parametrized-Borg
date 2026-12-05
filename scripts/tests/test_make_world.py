@@ -37,6 +37,29 @@ rarity:1
 flags:RAND_50 | MULTIPLY
 '''
 
+TRAPS = '''# header
+name:glyph of warding:glyph of warding
+appear:0:0:0
+flags:RUNE
+
+name:strange rune:teleport rune
+appear:1:1:0
+flags:TRAP | FLOOR | MAGICAL
+
+name:discolored spot:fire trap
+appear:2:3:0
+flags:TRAP | FLOOR
+
+name:pit:pit
+appear:1:2:0
+flags:TRAP | FLOOR
+'''
+
+
+def appear(text, desc):
+    rec = [r for r in mw.records(text) if r[0].strip().endswith(':' + desc)][0]
+    return [line for line in rec if line.startswith('appear:')][0].strip()
+
 
 def field(text, name, key):
     rec = [r for r in mw.records(text) if r[0].strip() == f'name:{name}'][0]
@@ -52,6 +75,7 @@ class MakeWorldTest(unittest.TestCase):
         (self.lib / 'gamedata' / 'monster.txt').write_text(MONSTERS)
         (self.lib / 'gamedata' / 'constants.txt').write_text('mon-gen:repro-max:100\nworld:max-depth:128\n')
         (self.lib / 'gamedata' / 'object.txt').write_text('untouched\n')
+        (self.lib / 'gamedata' / 'trap.txt').write_text(TRAPS)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -59,7 +83,10 @@ class MakeWorldTest(unittest.TestCase):
     def make(self, config):
         cfg = Path(self.tmp.name) / 'w.txt'
         cfg.write_text(config)
-        out = Path(self.tmp.name) / 'out'
+        # A fresh output directory per call: with one shared `out`, every
+        # call after a refusal failed on "out exists" instead of what it tests.
+        self.calls = getattr(self, 'calls', 0) + 1
+        out = Path(self.tmp.name) / ('out' if self.calls == 1 else f'out{self.calls}')
         so, se = io.StringIO(), io.StringIO()
         with redirect_stdout(so), redirect_stderr(se):
             mw.main(['--config', str(cfg), '--lib', str(self.lib), '--out', str(out)])
@@ -91,6 +118,51 @@ class MakeWorldTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as so, redirect_stderr(io.StringIO()):
             mw.main(['--config', str(Path(self.tmp.name) / 'w.txt'), '--lib', str(self.lib), '--out', str(out2)])
         self.assertEqual(so.getvalue().strip(), sha, 'the data hash is deterministic')
+
+    def test_favour_names_any_race(self):
+        out, _ = self.make('favour = Soldier\nfavour_weight = 8\n')
+        m = (out / 'gamedata' / 'monster.txt').read_text()
+        self.assertEqual(field(m, 'soldier', 'rarity'), 1, 'the named race keeps its rarity')
+        self.assertEqual(field(m, 'white worm mass', 'rarity'), 8, 'a breeder not named: weighted like the rest')
+        self.assertEqual(field(m, 'yellow worm mass', 'rarity'), 16)
+        self.assertEqual(field(m, 'yellow worm mass', 'depth'), 3, 'depths unchanged')
+
+    def test_favour_refusals(self):
+        for bad in ('favour = soldir\nfavour_weight = 4\n', 'favour_weight = 4\n',
+                    'favour = soldier\nfavour_weight = 4\nbreeder_weight = 2\n',
+                    'favour = soldier\nfavour_weight = 4\nbreeder_depth_shift = 1\n',
+                    'favour = soldier\nfavour_weight = 51\n',
+                    'favour = , ,\nbreeder_weight = 4\n',   # review of #971: an empty list is not "no favour"
+                    'favour =\nfavour_weight = 4\n',
+                    # review of #971: favour alone (weight 1) changed nothing
+                    # and reported success; a weight of 1 is no world either.
+                    'favour = soldier\n',
+                    'favour = soldier\nfavour_weight = 1\n'):
+            with self.assertRaises(SystemExit, msg=bad):
+                self.make(bad)
+
+    def test_trap_favour_makes_the_named_trap_likelier(self):
+        out, _ = self.make('trap_favour = Teleport Rune\ntrap_favour_weight = 8\n')
+        t = (out / 'gamedata' / 'trap.txt').read_text()
+        self.assertEqual(appear(t, 'teleport rune'), 'appear:1:1:0', 'the named trap keeps its rarity')
+        self.assertEqual(appear(t, 'fire trap'), 'appear:16:3:0', 'others rarer, depth unchanged')
+        self.assertEqual(appear(t, 'pit'), 'appear:8:2:0')
+        self.assertEqual(appear(t, 'glyph of warding'), 'appear:0:0:0', 'never generated: untouched')
+        self.assertEqual((out / 'gamedata' / 'monster.txt').read_text(), MONSTERS, 'monsters untouched')
+
+    def test_no_trap_setting_leaves_traps(self):
+        out, _ = self.make('breeder_weight = 2\n')
+        self.assertEqual((out / 'gamedata' / 'trap.txt').read_text(), TRAPS)
+
+    def test_trap_favour_refusals(self):
+        for bad in ('trap_favour = teleport rune\n', 'trap_favour_weight = 4\n',
+                    'trap_favour = teleport rune\ntrap_favour_weight = 1\n',
+                    'trap_favour = teleprot rune\ntrap_favour_weight = 4\n',
+                    'trap_favour = glyph of warding\ntrap_favour_weight = 4\n',  # never generated
+                    'trap_favour = teleport rune\ntrap_favour_weight = 51\n',  # fire trap: 2 x 51 > 100
+                    'trap_favour = , ,\ntrap_favour_weight = 4\n'):
+            with self.assertRaises(SystemExit, msg=bad):
+                self.make(bad)
 
     def test_refusals(self):
         with self.assertRaises(SystemExit):

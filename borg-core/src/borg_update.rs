@@ -31,7 +31,7 @@ use crate::borg_cave_view::{borg_forget_view, borg_update_view, BORG_VIEW};
 use crate::borg_danger::borg_danger;
 use crate::borg_flow::{borg_can_dig, borg_ddxy_ddd, copy_data, zero_data};
 use crate::borg_flow_kill::{
-    borg_count_death, borg_create_kill, borg_delete_kill, borg_follow_kill, borg_locate_kill,
+    borg_count_death, borg_create_kill, borg_delete_kill, borg_follow_kill, borg_locate_kill, grouped_count,
     borg_race_name, borg_sleep_kill, observe_kill_diff, observe_kill_move, BorgKill,
 };
 use crate::borg_flow_stairs::StairTrack;
@@ -41,11 +41,12 @@ use crate::borg_flow_take::{
 use crate::borg_io::{borg_note, borg_note_bytes};
 use crate::borg_item_wear::borg_clear_best;
 use crate::borg_projection::{borg_los, borg_target_unknown_wall};
+use crate::params::{value as param, Param};
 use crate::engine;
 use crate::headers::__stddef_wchar_t_h::wchar_t;
 use crate::borg_headers::borg_h::BORG_AUTOSAVE;
 use crate::borg_headers::borg_trait_h::{
-    BI_CDEPTH, BI_CLEVEL, BI_CURHP, BI_CURSP, BI_HLIFE, BI_IACID, BI_ICOLD, BI_IELEC, BI_IFIRE,
+    BI_CDEPTH, BI_CLEVEL, BI_CURHP, BI_CURSP, BI_ESP, BI_HLIFE, BI_IACID, BI_ICOLD, BI_IELEC, BI_IFIRE,
     BI_IPOIS, BI_ISAFRAID, BI_ISBLIND, BI_ISCONFUSED, BI_ISCUT, BI_ISHEAVYSTUN, BI_ISIMAGE,
     BI_ISPOISONED, BI_ISSTUN, BI_ISWEAK, BI_KING, BI_LIGHT, BI_MAXSP, BI_RBLIND, BI_RCONF,
     BI_RDARK, BI_RDIS, BI_RKAOS, BI_RLITE, BI_RNTHR, BI_RNXUS, BI_RPOIS, BI_RSHRD, BI_RSND,
@@ -112,8 +113,12 @@ pub struct UpdateState {
     pub wank_num: i32,
     /// `borg_wanks` (`AUTO_VIEW_MAX` entries; empty = NULL)
     pub wanks: Vec<BorgWank>,
+    /// The current panel shows a monster rather than a remembered position.
+    pub monster_in_sight: bool,
     /// `borg_failure`: the last command failed (set by borg-messages.c)
     pub failure: bool,
+    /// The door targeted by the previous flow's melee Alter, if any.
+    alter_door_attack: Option<AlterDoorAttack>,
     /// `borg_detect_wall`: panels where walls were detected
     pub detect_wall: Vec<Vec<bool>>,
     /// `borg_detect_trap`
@@ -143,7 +148,9 @@ impl Default for UpdateState {
         UpdateState {
             wank_num: 0,
             wanks: Vec::new(),
+            monster_in_sight: false,
             failure: false,
+            alter_door_attack: None,
             detect_wall: Vec::new(),
             detect_trap: Vec::new(),
             detect_door: Vec::new(),
@@ -155,6 +162,72 @@ impl Default for UpdateState {
             o_w_x: -1,
             o_w_y: -1,
             old_c: loc { x: -1, y: -1 },
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AlterDoorAttack {
+    target: loc,
+    kill: u8,
+    before: u32,
+    lock_failed: bool,
+}
+
+/// #1229: the monster memory can make a doorway look like floor to a flow.
+/// Use the player-visible map to remember what Alter is actually aimed at.
+pub(crate) fn note_alter_door_attack(st: &mut BorgState, target: loc, kill: u8) {
+    if st.borg.tr(BI_ISCONFUSED) != 0 || st.borg.tr(BI_ISBLIND) != 0 || st.borg.tr(BI_ISIMAGE) != 0 {
+        return;
+    }
+    let grid = engine::map_info(target.x, target.y);
+    if grid.in_view && grid.m_idx == 0 && matches!(grid.f_idx, FEAT_CLOSED | FEAT_OPEN) {
+        st.update.alter_door_attack = Some(AlterDoorAttack { target, kill, before: grid.f_idx, lock_failed: false });
+    }
+}
+
+pub(crate) fn note_alter_lock_failure(st: &mut BorgState) {
+    if let Some(attack) = &mut st.update.alter_door_attack {
+        attack.lock_failed = true;
+    }
+}
+
+/// #1229: `do_cmd_alter_aux` attacks an occupant before touching the terrain
+/// (`cmd-cave.c:950-994` at 574b618c). A door toggle or failed pick means
+/// the Alter reached the door. Reconcile it before the stale kill can
+/// overwrite the observed terrain with floor.
+fn observe_alter_door(st: &mut BorgState, at: loc, grid: engine::MapGrid) {
+    let Some(attack) = st.update.alter_door_attack.filter(|attack| attack.target == at) else {
+        return;
+    };
+    st.update.alter_door_attack = None;
+    let toggled = matches!((attack.before, grid.f_idx), (FEAT_CLOSED, FEAT_OPEN) | (FEAT_OPEN, FEAT_CLOSED));
+    let lock_failed = attack.lock_failed && attack.before == FEAT_CLOSED && grid.f_idx == FEAT_CLOSED;
+    if grid.m_idx != 0 || !(toggled || lock_failed) {
+        return;
+    }
+
+    if st.cave.grid(at.x, at.y).kill == attack.kill {
+        let kill = st.kills.kills[usize::from(attack.kill)];
+        if kill.r_idx != 0 && kill.pos == at {
+            borg_delete_kill(st, i32::from(attack.kill));
+        } else {
+            // The slot was cleared or reused after a reset. Remove the old
+            // grid link while preserving any monster at the slot's new grid.
+            st.cave.grid_mut(at.x, at.y).kill = 0;
+            st.danger.wipe = true;
+        }
+    }
+
+    if grid.f_idx == FEAT_OPEN && !attack.lock_failed {
+        // Remove just our opening. Other doors may have been opened by a
+        // monster on this same turn, and a later close can re-add this door.
+        let track = &mut st.flow.track_closed;
+        let len = track.num as usize;
+        if let Some(i) = (0..len).find(|&i| track.at(i) == (at.y, at.x)) {
+            track.x.copy_within(i + 1..len, i);
+            track.y.copy_within(i + 1..len, i);
+            track.num -= 1;
         }
     }
 }
@@ -239,6 +312,20 @@ fn atoi(s: &[u8]) -> i32 {
     crate::borg_formulas::c_strtol(s).0 as i32
 }
 
+/// Record the latest observation while keeping at most 75 positions.
+pub(crate) fn record_step(track: &mut StairTrack, grid: loc) {
+    const LIMIT: usize = 75;
+    let mut index = track.num as usize;
+    if index == LIMIT {
+        track.x.copy_within(1..LIMIT, 0);
+        track.y.copy_within(1..LIMIT, 0);
+        index -= 1;
+    }
+    track.x[index] = grid.x;
+    track.y[index] = grid.y;
+    track.num = index as i16 + 1;
+}
+
 /// Add (x, y) to a track list unless it is there already or the list is
 /// full (the copied C loop). Returns whether it was added.
 fn track_add(t: &mut StairTrack, x: i32, y: i32) -> bool {
@@ -312,7 +399,21 @@ fn borg_forget_map(st: &mut BorgState) {
 /// monster on them), `BORG_MARK` observed grids, `BORG_OKAY` grids on the
 /// current panel. When a grid changes between blocking and not blocking
 /// motion it is removed from any flow, and the view/light are redone.
+/// borg-reborn-rs (#1706): the grid is seen on the current map scan
+/// (`map_info.in_view`, `square_isseen`, src/cave-map.c:118-139), so it is in
+/// the engine's view (`SQUARE_SEEN` implies `SQUARE_VIEW`,
+/// src/cave-view.c:become_viewable:730-760). Cleared on every grid before
+/// each scan, since the scan covers only the panel.
+pub const BORG_SEEN_NOW: u16 = 0x200;
+
 fn borg_update_map(st: &mut BorgState) {
+    st.update.monster_in_sight = false;
+    // borg-reborn-rs (#1706): no grid is seen until this scan says so.
+    for y in 0..AUTO_MAX_Y {
+        for x in 0..AUTO_MAX_X {
+            st.cave.grid_mut(x, y).info &= !BORG_SEEN_NOW;
+        }
+    }
     // Analyze the current map panel
     let mut dy = 0;
     while dy < screen_hgt() {
@@ -324,6 +425,44 @@ fn borg_update_map(st: &mut BorgState) {
         }
         dy += 1;
     }
+    st.update.alter_door_attack = None;
+}
+
+/// A floor grid the engine shows neither glowing nor lit: `BORG_DARK`, and
+/// not `BORG_GLOW`. borg-reborn-rs (#885): with `clear_light`
+/// (`update_dark_clears_light` = 1) it also loses `BORG_LIGHT`. C keeps the
+/// mark, and `borg_update_light` clears only the grids of the Borg's own
+/// light list. So a grid the engine lit some other way (a monster's light)
+/// stays `BORG_LIGHT` after it goes dark, and `borg_follow_kill_aux` expects
+/// an unseen monster there to be visible: the record is deleted, and the
+/// position belief (#879) refuses it. A cleared mark asks for
+/// `borg_update_light`, which runs after the map scan (`borg_update`), so the
+/// Borg's own light grids are marked again in the same think (at
+/// `cave_light_engine_radius` 0 its list holds grids the engine leaves dark).
+fn dark_floor_info(info: u16, clear_light: bool) -> u16 {
+    let info = (info | BORG_DARK) & !BORG_GLOW;
+    if clear_light {
+        info & !BORG_LIGHT
+    } else {
+        info
+    }
+}
+
+/// borg-reborn-rs (#917, review of #1128 F2): whether a grid in view
+/// changed whether sight passes it (`sight_grid`), so the view is redone.
+/// With `view_rubble_blocks_sight` 0 sight is the walk test, and the wall
+/// test of `update_map_grid` already asks for it (C's behaviour).
+fn view_needs_update(old_sight: bool, new_sight: bool, info: u16) -> bool {
+    old_sight != new_sight && info & BORG_VIEW != 0
+}
+
+/// Whether the map pass writes the screen's feature `f_idx` over the
+/// Borg's grid (`update_map_grid`): a feature the player remembers, unless
+/// the grid is out of view and marked `BORG_IGNORE_MAP` (stone to mud). An
+/// unknown screen grid (`FEAT_NONE`) never overwrites, so a guessed wall on
+/// a grid the player has not seen stays until the player sees it.
+fn screen_overwrites(f_idx: u32, in_view: bool, info: u16) -> bool {
+    f_idx != FEAT_NONE && (in_view || info & BORG_IGNORE_MAP == 0)
 }
 
 /// One grid of `borg_update_map` (the body of its loop; a C `continue` is
@@ -337,6 +476,7 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
 
     // Cheat the exact information from the screen
     let g = engine::map_info(x, y);
+    observe_alter_door(st, loc { x, y }, g);
 
     let ag = st.cave.grid_mut(x, y);
 
@@ -346,16 +486,26 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
     // Save the old "wall" or "door", before the feature below is
     // overwritten with what the game shows now
     let old_wall = !borg_cave_floor_grid(ag);
+    // borg-reborn-rs (#917, review of #1128 F2): and whether sight passes,
+    // which differs from the walk test for passable rubble under
+    // view_rubble_blocks_sight.
+    let rubble_blocks = param(Param::view_rubble_blocks_sight) != 0;
+    let old_sight = crate::borg_cave_view::sight_grid(ag, rubble_blocks);
 
     // Notice "knowledge": if this square is not in view and the borg
     // previously cast stone to mud here, ignore the map info so repeated
     // stone to mud aren't cast
-    if g.f_idx != FEAT_NONE && (g.in_view || ag.info & BORG_IGNORE_MAP == 0) {
+    if screen_overwrites(g.f_idx, g.in_view, ag.info) {
         if g.in_view {
             ag.info &= !BORG_IGNORE_MAP;
         }
         ag.info |= BORG_MARK;
         ag.feat = g.f_idx as u8;
+    }
+    // borg-reborn-rs (#1706): what the player remembers, untouched by guesses
+    ag.seen_feat = g.f_idx as u8;
+    if g.in_view {
+        ag.info |= BORG_SEEN_NOW;
     }
 
     // default store to HOME
@@ -415,11 +565,17 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
         // Handle "dark" floors
         let glow = engine::square_isglow(x, y);
         let lit = engine::square_islit(x, y);
+        let clear_light = param(Param::update_dark_clears_light) != 0;
         let ag = st.cave.grid_mut(x, y);
         if !glow && !lit {
             // Dark floor grid
-            ag.info |= BORG_DARK;
-            ag.info &= !BORG_GLOW;
+            let was_lit = ag.info & BORG_LIGHT != 0;
+            ag.info = dark_floor_info(ag.info, clear_light);
+            // borg-reborn-rs (#885): the own light set is re-marked this
+            // think, even when the Borg has not moved.
+            if clear_light && was_lit {
+                st.update.do_update_lite = true;
+            }
         } else if glow {
             // Perma Glowing Grid
             ag.info |= BORG_GLOW;
@@ -471,7 +627,9 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
         }
     } else if g.f_idx == FEAT_CLOSED {
         // Doors, only while low level (do not overflow)
-        if st.borg.tr(BI_CLEVEL) <= 5
+        // borg-reborn-rs (#1061, re-review of #1090): and while stair_scum
+        // applies, which may outlast CL5, so a quiet door opening is seen.
+        if (st.borg.tr(BI_CLEVEL) <= 5 || crate::borg_stair_scum::active(st))
             && track_add(&mut st.flow.track_closed, x, y)
             && st.flow.track_closed.num > 254
         {
@@ -479,10 +637,15 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
         }
     } else if g.f_idx == FEAT_LESS {
         // Up stairs
-        track_add(&mut st.stairs.less, x, y);
+        // borg-reborn-rs (#1085): a new one re-plans breadth-first exploration.
+        if track_add(&mut st.stairs.less, x, y) {
+            crate::borg_flow_dark::replan_on_new_stair(st);
+        }
     } else if g.f_idx == FEAT_MORE {
         // Down stairs
-        track_add(&mut st.stairs.more, x, y);
+        if track_add(&mut st.stairs.more, x, y) {
+            crate::borg_flow_dark::replan_on_new_stair(st);
+        }
     }
 
     let web = u32::from(st.cave.grid(x, y).feat) == FEAT_FLOOR && engine::square_iswebbed(x, y);
@@ -536,12 +699,21 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
         }
         wank.is_take = g.first_kind.is_some() || is_mimic;
         wank.is_kill = g.m_idx != 0 && !is_mimic;
+        // A sleeping mimic still appears to the Borg as an object.
+        st.update.monster_in_sight |= wank.is_kill;
         st.update.wanks[idx(n)] = wank;
     }
 
     // Save the new "wall" or "door"
     let ag = *st.cave.grid(x, y);
     let new_wall = !borg_cave_floor_grid(&ag);
+
+    // borg-reborn-rs (#917, review of #1128 F2): an unknown grid found to be
+    // passable rubble stays walkable, so the test below misses it; under
+    // view_rubble_blocks_sight it now stops sight, and the view is redone.
+    if view_needs_update(old_sight, crate::borg_cave_view::sight_grid(&ag, rubble_blocks), ag.info) {
+        st.update.do_update_view = true;
+    }
 
     // Notice wall changes
     if old_wall != new_wall {
@@ -1153,6 +1325,9 @@ fn kill_found(st: &mut BorgState, k: i32, i: i32, used: i16, count: bool) {
         // borg-reborn-rs (#590): a scary monster's death, for the unlatch.
         let r_idx = st.kills.kills[k as usize].r_idx;
         crate::borg_caution::note_kill(&mut st.borg.mon, r_idx);
+        // borg-reborn-rs (#981): a caster's or shooter's death may end an
+        // episode of unseen hits.
+        crate::borg_recover::unseen_monster_died(st, k);
         borg_count_death(st, k);
     }
     borg_delete_kill(st, k);
@@ -1197,6 +1372,69 @@ fn track_wanks(
             }
         }
         i -= 1;
+    }
+}
+
+pub(crate) fn mark_monster_terrain(st: &mut BorgState) {
+    // make sure features that have monsters on them that can't passwall
+    // are marked FEAT_FLOOR
+    let mut i = 1;
+    while i < i32::from(st.kills.nxt) {
+        let kill = st.kills.kills[idx(i)];
+        i += 1;
+
+        // Skip dead monsters
+        if kill.r_idx == 0 {
+            continue;
+        }
+
+        // Ignore monsters who can pass through walls
+        if engine::race_flag_has(usize::from(kill.r_idx), RF_PASS_WALL) {
+            continue;
+        }
+
+        // Make sure this grid keeps Floor grid
+        st.cave.grid_mut(kill.pos.x, kill.pos.y).feat = FEAT_FLOOR as u8;
+    }
+}
+
+fn check_opened_doors(st: &mut BorgState) {
+    // Examine changing doors while shallow
+    // borg-reborn-rs (#503): only with caution_scary_named_monsters
+    if st.borg.tr(BI_CLEVEL) <= 5
+        && st.borg.tr(BI_CDEPTH) != 0
+        && st.flow.track_closed.num != 0
+        && crate::borg_caution::scary_named_monsters()
+    {
+        // Scan all known closed doors
+        let mut i = 0;
+        while i < i32::from(st.flow.track_closed.num) {
+            let x = st.flow.track_closed.x[idx(i)];
+            let y = st.flow.track_closed.y[idx(i)];
+            i += 1;
+
+            let feat = u32::from(st.cave.grid(x, y).feat);
+            if feat == FEAT_OPEN || feat == FEAT_BROKEN {
+                // This door was not opened by me
+                borg_note(
+                    st,
+                    &format!("# Monster opened door at {y},{x}.  That's scary."),
+                );
+                st.borg.mon.scary = true;
+                st.borg.mon.scary_door = true; // borg-reborn-rs (#530)
+            }
+        }
+    }
+
+    // borg-reborn-rs (#1061): stair_scum, a known closed door now open that
+    // the Borg did not open (its own opening clears the list).
+    if crate::borg_stair_scum::active(st) {
+        for i in 0..usize::try_from(st.flow.track_closed.num).unwrap_or(0) {
+            let (x, y) = (st.flow.track_closed.x[i], st.flow.track_closed.y[i]);
+            if matches!(u32::from(st.cave.grid(x, y).feat), FEAT_OPEN | FEAT_BROKEN) {
+                crate::borg_stair_scum::door_opened_by_monster(st, y, x);
+            }
+        }
     }
 }
 
@@ -1248,6 +1486,10 @@ pub fn borg_update(st: &mut BorgState) {
     // *** Handle messages ***
     let hit_dist = handle_messages(st);
 
+    // borg-reborn-rs (#1664): the depth, for the carry price on leaving
+    // town (read apart from old_depth, which a map reset overwrites).
+    crate::borg_town_live::observe_depth(st);
+
     // *** Handle new levels ***
     if i32::from(st.borg.status.old_depth) != st.borg.tr(BI_CDEPTH) {
         new_level(st);
@@ -1278,22 +1520,11 @@ pub fn borg_update(st: &mut BorgState) {
     // Update the map
     borg_update_map(st);
 
-    // Mark this grid as having been stepped on
-    let step = &mut st.flow.track_step;
-    step.x[idx(i32::from(step.num))] = st.borg.c.x;
-    step.y[idx(i32::from(step.num))] = st.borg.c.y;
-    step.num += 1;
+    // Keep the observed grid in the step history.
+    record_step(&mut st.flow.track_step, st.borg.c);
 
-    // Clean the steps every so often
-    if step.num >= 75 {
-        for i in 0..=75 {
-            // Move each step down one position
-            step.x[i] = step.x[i + 1];
-            step.y[i] = step.y[i + 1];
-        }
-        // reset the count
-        step.num = 75;
-    }
+    // borg-reborn-rs (#1062): the leash's arrival grid and jumps.
+    crate::borg_leash::update(st);
 
     // Reset
     if reset {
@@ -1330,26 +1561,7 @@ pub fn borg_update(st: &mut BorgState) {
         st.update.do_update_lite = false;
     }
 
-    // make sure features that have monsters on them that can't passwall
-    // are marked FEAT_FLOOR
-    let mut i = 1;
-    while i < i32::from(st.kills.nxt) {
-        let kill = st.kills.kills[idx(i)];
-        i += 1;
-
-        // Skip dead monsters
-        if kill.r_idx == 0 {
-            continue;
-        }
-
-        // Ignore monsters who can pass through walls
-        if engine::race_flag_has(usize::from(kill.r_idx), RF_PASS_WALL) {
-            continue;
-        }
-
-        // Make sure this grid keeps Floor grid
-        st.cave.grid_mut(kill.pos.x, kill.pos.y).feat = FEAT_FLOOR as u8;
-    }
+    mark_monster_terrain(st);
 
     // Let me know if I am correctly positioned for special Morgoth
     // routines; sea of runes (the 24 grids around me hold glyphs)
@@ -1400,32 +1612,7 @@ pub fn borg_update(st: &mut BorgState) {
     // Number of perfect grids
     st.borg.status.anti_summon = floor_grid == 1;
 
-    // Examine changing doors while shallow
-    // borg-reborn-rs (#503): only with caution_scary_named_monsters
-    if st.borg.tr(BI_CLEVEL) <= 5
-        && st.borg.tr(BI_CDEPTH) != 0
-        && st.flow.track_closed.num != 0
-        && crate::borg_caution::scary_named_monsters()
-    {
-        // Scan all known closed doors
-        let mut i = 0;
-        while i < i32::from(st.flow.track_closed.num) {
-            let x = st.flow.track_closed.x[idx(i)];
-            let y = st.flow.track_closed.y[idx(i)];
-            i += 1;
-
-            let feat = u32::from(st.cave.grid(x, y).feat);
-            if feat == FEAT_OPEN || feat == FEAT_BROKEN {
-                // This door was not opened by me
-                borg_note(
-                    st,
-                    &format!("# Monster opened door at {y},{x}.  That's scary."),
-                );
-                st.borg.mon.scary = true;
-                st.borg.mon.scary_door = true; // borg-reborn-rs (#530)
-            }
-        }
-    }
+    check_opened_doors(st);
 
     // *** Track objects and monsters ***
     let y = |w: BorgWank| i32::from(w.y);
@@ -1531,6 +1718,8 @@ pub fn borg_update(st: &mut BorgState) {
     // Save the hit points
     st.borg.oldchp = st.borg.tr(BI_CURHP) as i16;
 
+    crate::borg_light::finish_room_lighting(st);
+
     // Forget failure
     st.update.failure = false;
 
@@ -1573,7 +1762,9 @@ fn expire_kills(st: &mut BorgState) {
             // Skip recently seen monsters (unless hallucinating and afraid)
             let recent = borg_timer(st, kill.when) < 2000
                 && !(st.borg.tr(BI_ISIMAGE) != 0 && st.borg.tr(BI_ISAFRAID) != 0);
-            if !recent {
+            // borg-reborn-rs (#1125, `caution_remember_never_move`): a
+            // monster that never moves is still where it was seen.
+            if !recent && !crate::borg_caution::remember_record(st, usize::from(kill.r_idx)) {
                 let mut note = b"# Expiring a monster '".to_vec();
                 note.extend_from_slice(pct_s(borg_race_name(i32::from(kill.r_idx)).to_bytes()));
                 note.extend_from_slice(
@@ -1636,8 +1827,16 @@ fn handle_messages(st: &mut BorgState) -> i32 {
     // Process messages: note them
     let mut i = 0;
     while i < i32::from(st.msgs.num) {
+        let msg = msg_text(st, i);
+        // If Alter attacked an unseen occupant, a subsequent opening was
+        // not its terrain action (`do_cmd_alter_aux` chooses only one).
+        if st.update.alter_door_attack.is_some()
+            && (msg.starts_with(b"HIT:") || msg.starts_with(b"MISS:") || msg.starts_with(b"KILL:"))
+        {
+            st.update.alter_door_attack = None;
+        }
         let mut note = b"# ".to_vec();
-        note.extend_from_slice(pct_s(&msg_text(st, i)));
+        note.extend_from_slice(pct_s(&msg));
         note.extend_from_slice(b" (+)");
         borg_note_bytes(st, &note);
         i += 1;
@@ -1658,6 +1857,8 @@ fn handle_messages(st: &mut BorgState) -> i32 {
             } else if msg.starts_with(b"FEELING_DANGER:") {
                 // Handle "You feel..."
                 st.think_dungeon.feeling_danger = atoi(args(what));
+                // borg-reborn-rs (#1701): the feeling's own level.
+                st.think_dungeon.feeling_danger_time = Some(st.borg.time.now);
                 set_msg_use(st, i, 1);
             } else if msg.starts_with(b"FEELING_STUFF:") {
                 // Handle "You feel..."
@@ -1732,13 +1933,111 @@ fn handle_messages(st: &mut BorgState) -> i32 {
     // borg to attempt another shot. A low number on successful_target
     // prohibits a ranged attack.
     if st.fight_attack.successful_target < 0 && st.fight_attack.successful_target > -10 {
+        // borg-reborn-rs (#1425): -2 is a fired or thrown missile (`aim_key(st,
+        // -2)`), the only ranged attack that can miss without a message.
+        let missile = st.fight_attack.successful_target == -2;
         st.fight_attack.successful_target -= 10;
-        if borg_target_unknown_wall(st, st.borg.goal.g.y, st.borg.goal.g.x) {
+        // borg-reborn-rs (#929): with update_miss_wall_guess = 1 a miss at
+        // a monster in view is not a wall, and no guess lands on the
+        // Borg's own grid.
+        let guard = param(Param::update_miss_wall_guess) != 0;
+        let missed = if guard { missed_visible_target(st, missile) } else { None };
+        if let Some(age) = missed {
+            let g = st.borg.goal.g;
+            borg_note(st, &format!("# Missed a monster in view at ({},{}), seen {} ago: a miss, not a wall (#929)", g.y, g.x, age));
+            st.fight_attack.successful_target = 2;
+        } else if borg_target_unknown_wall(st, st.borg.goal.g.y, st.borg.goal.g.x, guard) {
             st.fight_attack.successful_target = 2;
         }
     }
 
     hit_dist
+}
+
+/// borg-reborn-rs (#929): the targeted grid holds a monster the Borg saw
+/// at the shot (`when` at most one think ago) and has in view. The engine
+/// stops a missile only before a grid that is neither passable nor
+/// projectable (player-attack.c:1101-1108), so the shot reached that grid;
+/// a thrown or fired miss (`make_ranged_throw`, player-attack.c:1278-1280:
+/// `test_hit` failed) prints no message. Returns how many thinks ago the
+/// monster was seen.
+///
+/// borg-reborn-rs (#1425): only for a `missile`. A spell, wand, rod,
+/// activation or breath has no hit roll: its path stops at the first wall or
+/// monster (`project_path`, project.c:205-218), and a ball bursts on the
+/// last open grid before a wall (`project`, project.c:693-696, 730-734), so
+/// a cast that did no damage stopped short. `BORG_VIEW` passes through
+/// unknown grids (`sight_grid`), and a monster sensed by ESP is seen every
+/// think, so without this test a wall the Borg has never seen was taken for
+/// a miss after every cast (Hobbit Druid `Borg261128174030`: 3,490 Stinking
+/// Clouds at a gallant behind granite at (162,30), three grids from the
+/// Druid, on DL7).
+fn missed_visible_target(st: &BorgState, missile: bool) -> Option<BorgTime> {
+    let g = st.borg.goal.g;
+    let ag = *st.cave.grid(g.x, g.y);
+    let kill = (ag.kill != 0).then(|| {
+        let kill = &st.kills.kills[usize::from(ag.kill)];
+        (kill.r_idx, borg_timer(st, kill.when))
+    });
+    // borg-reborn-rs (#1430): with ESP, only along a path the Borg knows
+    // to be open.
+    let c = st.borg.c;
+    let esp = st.borg.tr(BI_ESP) != 0;
+    let open = |n: loc| {
+        let ag = st.cave.grid(n.x, n.y);
+        u32::from(ag.feat) != FEAT_NONE && borg_cave_floor_grid(ag)
+    };
+    let path_ok = !esp || known_open_path(c, g, i32::from(engine::z_info().max_range), open);
+    silent_miss(missile && path_ok, in_view_target_age(g, c, &ag, kill))
+}
+
+/// borg-reborn-rs (#1425): a shot with no message is a miss only for a
+/// fired or thrown `missile` (`successful_target` -2), the one ranged
+/// attack that can miss its target silently.
+///
+/// borg-reborn-rs (#1430): and, while the Borg has ESP, only when the path
+/// to the goal is known to be open (`known_open_path`). ESP shows a monster
+/// behind walls the Borg has never seen, and `BORG_VIEW` passes through
+/// unknown grids, so without this a missile stopped by an unseen wall
+/// (`ranged_helper`, player-attack.c:1101-1108, also prints nothing) was
+/// taken for a miss after every throw, as the casts of #1425 were. Without
+/// ESP a monster on screen is seen by sight, infravision or detection, and
+/// a miss there is an ordinary miss even across unknown dark floor (smoke
+/// mage 102, turn 2501: a flask at a rock lizard). The callers pass
+/// `missile` already narrowed by this test.
+fn silent_miss(missile: bool, in_view_age: Option<BorgTime>) -> Option<BorgTime> {
+    in_view_age.filter(|_| missile)
+}
+
+/// borg-reborn-rs (#1430): whether the Borg knows the path from its grid
+/// `c` to the goal `t` (`borg_inc_motion`, the walk every Borg aim test
+/// uses) to be open: every grid after `c` and before `t` is `open` (known,
+/// and not a wall or door). The goal's own grid is not asked, since a monster
+/// stands there. False when the walk does not reach `t` within `range` steps.
+fn known_open_path(c: loc, t: loc, range: i32, open: impl Fn(loc) -> bool) -> bool {
+    let (mut y, mut x) = (c.y, c.x);
+    for _ in 0..=range {
+        if x == t.x && y == t.y {
+            return true;
+        }
+        if (x != c.x || y != c.y) && !open(loc { x, y }) {
+            return false;
+        }
+        crate::borg_projection::borg_inc_motion(&mut y, &mut x, c.y, c.x, t.y, t.x);
+    }
+    false
+}
+
+/// `missed_visible_target` on the targeted grid `ag` at `goal`, the Borg at
+/// `c`, and the grid's monster as (`r_idx`, thinks since seen), `None` when
+/// the grid holds none: a monster in view, seen at most one think ago (the
+/// think that shot), not on the Borg's grid.
+fn in_view_target_age(goal: loc, c: loc, ag: &BorgGrid, kill: Option<(u16, BorgTime)>) -> Option<BorgTime> {
+    if goal == c {
+        return None;
+    }
+    let (r_idx, age) = kill?;
+    (ag.info & BORG_VIEW != 0 && r_idx != 0 && (0..=1).contains(&age)).then_some(age)
 }
 
 /// One message of the "monsters at the goal" pass (use 2).
@@ -1748,7 +2047,16 @@ fn goal_message(st: &mut BorgState, i: i32, msg: &[u8]) {
 
     if msg.starts_with(b"HIT:") || msg.starts_with(b"MISS:") {
         // Handle "You hit xxx." / "You miss xxx."
-        locate(st, args(what), g, 0, i, 2);
+        // borg-reborn-rs (review of #1431): a melee blow at the goal's
+        // monster reached it. Leap into Battle (`successful_target` -1)
+        // (effect MOVE_ATTACK) moves the player and swings
+        // (`effect_handler_MOVE_ATTACK`, effect-handler-attack.c:1787-1854,
+        // `py_attack_real`; "You miss", player-attack.c:767), so its miss is
+        // no wall.
+        let k = locate(st, args(what), g, 0, i, 2);
+        if goal_reached(msg, k > 0, param(Param::update_miss_wall_guess) != 0) {
+            target_worked(st);
+        }
     } else if msg.starts_with(b"AFRAID:") {
         // Handle "You too afraid of xxx."
         if st.cave.grid(g.x, g.y).kill > 0 {
@@ -1765,15 +2073,22 @@ fn goal_message(st: &mut BorgState, i: i32, msg: &[u8]) {
         target_worked(st);
     } else if msg.starts_with(b"BLINK:") {
         // Handle "The xxx disappears!" via teleport other, and blinks away
-        let k = borg_locate_kill(st, args(what), g, 0);
-        if k > 0 {
+        // (#915: up to N monsters for "N <plural>")
+        for _ in 0..grouped_count(args(what)) {
+            let k = borg_locate_kill(st, args(what), g, 0);
+            if k <= 0 {
+                break;
+            }
             kill_found(st, k, i, 2, false);
         }
         target_worked(st);
     } else if msg.starts_with(b"DIED:") {
-        // Handle "xxx dies."
-        let k = borg_locate_kill(st, args(what), g, 3);
-        if k > 0 {
+        // Handle "xxx dies." (#915: up to N monsters for "N <plural>")
+        for _ in 0..grouped_count(args(what)) {
+            let k = borg_locate_kill(st, args(what), g, 3);
+            if k <= 0 {
+                break;
+            }
             kill_found(st, k, i, 2, true);
         }
         target_worked(st);
@@ -1789,6 +2104,20 @@ fn goal_message(st: &mut BorgState, i: i32, msg: &[u8]) {
         // reached, C bug 46)
         target_worked(st);
     }
+}
+
+/// borg-reborn-rs (review of #1431): whether a goal-pass message that names
+/// the monster on the goal grid (`located`) shows that the last attack
+/// reached it, beyond the C set (`PAIN`, `KILL`, `DIED`, `BLINK`,
+/// `STATE_SLEEP`, `STATE_CONFUSED`, which call `target_worked` themselves):
+/// a melee blow (`HIT`, `MISS`), since Leap into Battle (`successful_target`
+/// -1) moves the player and swings at the target. Only under `guard`
+/// (`update_miss_wall_guess` = 1); at 0 a Leap miss takes C's wall guess, as
+/// in C. A fear message needs no rule: "flees in terror!" is one of the
+/// engine's standard monster messages the Borg reads as `PAIN`
+/// (borg_messages.rs, `MON_MSG_REPOSITORY`).
+fn goal_reached(msg: &[u8], located: bool, guard: bool) -> bool {
+    guard && located && (msg.starts_with(b"HIT:") || msg.starts_with(b"MISS:"))
 }
 
 /// One message of the "monsters near the old location" pass (use 3).
@@ -1810,8 +2139,12 @@ fn old_location_message(st: &mut BorgState, i: i32, msg: &[u8], hit_dist: i32) -
         target_worked(st);
     } else if msg.starts_with(b"BLINK:") {
         // Handle "The xxx disappears!" via teleport other, and blinks away
-        let k = borg_locate_kill(st, args(what), g, 1);
-        if k > 0 {
+        // (#915: up to N monsters for "N <plural>")
+        for _ in 0..grouped_count(args(what)) {
+            let k = borg_locate_kill(st, args(what), g, 1);
+            if k <= 0 {
+                break;
+            }
             kill_found(st, k, i, 3, false);
         }
         // Shooting through darkness worked
@@ -1819,9 +2152,12 @@ fn old_location_message(st: &mut BorgState, i: i32, msg: &[u8], hit_dist: i32) -
             st.fight_attack.successful_target = 2;
         }
     } else if msg.starts_with(b"DIED:") {
-        // Handle "xxx dies."
-        let k = borg_locate_kill(st, args(what), old_c, 20);
-        if k > 0 {
+        // Handle "xxx dies." (#915: up to N monsters for "N <plural>")
+        for _ in 0..grouped_count(args(what)) {
+            let k = borg_locate_kill(st, args(what), old_c, 20);
+            if k <= 0 {
+                break;
+            }
             kill_found(st, k, i, 3, true);
         }
         target_worked(st);
@@ -1898,10 +2234,15 @@ fn created_traps_here(st: &mut BorgState) {
 
 /// The level changed: reset the clocks, goals, lists and the map.
 fn new_level(st: &mut BorgState) {
+    st.update.alter_door_attack = None;
     st.light.detected_entries.clear();
+    st.light.detect_life_attempts.clear();
+    st.light.detect_life_last_attempt = None;
+    st.light.room_lighting = Default::default();
     let b = &mut st.borg;
     // Restart the clock
     b.time.level = b.time.now;
+    b.bat_form_attempt = None;
     b.time.morgoth = 0;
     b.time.antisummon = 0;
 
@@ -1929,10 +2270,13 @@ fn new_level(st: &mut BorgState) {
     b.breeders_lost = false;
     b.breeders_lost_turn = 0;
     b.breeders_behind = 0;
+    b.breeders_leave_behind = 0; // borg-reborn-rs (#1740)
+    b.breeder_rate_leaving = false;
     b.flee_path_noted = false; // borg-reborn-rs (#743)
 
     // reset our need to see inviso clock
     b.need_see_invis = 0;
+    b.hallway_beams = Default::default();
 
     // reset our 'shoot in the dark' flag
     st.fight_attack.successful_target = 0;
@@ -2029,6 +2373,7 @@ fn new_level(st: &mut BorgState) {
     b.goal.leaving = false;
     b.breeder_leaving = false; // borg-reborn-rs (#644, re-review of #656)
     b.unseen_turn = 0; // borg-reborn-rs (#697)
+    b.unseen_blow_turn = 0; // borg-reborn-rs (#1713)
     b.unseen_bumps = Default::default(); // borg-reborn-rs (#781): new level
     b.unseen_followed = false;
     // borg-reborn-rs (#831): a new level ends the invisible-attacker mode.
@@ -2038,6 +2383,7 @@ fn new_level(st: &mut BorgState) {
     b.unseen_probe = None;
     b.unseen_empty.clear();
     b.unseen_found = None;
+    b.unseen_shot_only = false; // borg-reborn-rs (#981)
 
     // Assume not fleeing the level
     b.goal.fleeing = false;
@@ -2068,7 +2414,12 @@ fn new_level(st: &mut BorgState) {
     st.flow.track_step.num = 0;
     st.flow.track_door.num = 0;
     st.flow.track_closed.num = 0;
+    // borg-reborn-rs (#1206): a new level has no recently opened doors.
+    st.flow.opened_doors.clear();
+    st.flow.escape_last_disarm = 0;
     st.flow_misc.track_vein.num = 0;
+    st.flow_misc.spastic_local = false;
+    st.flow_misc.spastic_approach = None;
 
     // No artifacts swapping in and out
     st.wear.track_worn_num = 0;
@@ -2376,13 +2727,17 @@ fn handle_late_messages(st: &mut BorgState, hit_dist: i32) {
             let c = st.borg.c;
 
             if msg.starts_with(b"DIED:") {
-                // Handle "xxx dies."
-                let k = borg_locate_kill(st, args(what), c, 20);
-                if k > 0 {
+                // Handle "xxx dies." (#915: up to N monsters for "N <plural>")
+                for _ in 0..grouped_count(args(what)) {
+                    let k = borg_locate_kill(st, args(what), c, 20);
+                    if k <= 0 {
+                        break;
+                    }
                     // borg-reborn-rs (#590, review of #592): a death in this
                     // pass counts for the unlatch too.
                     let r_idx = st.kills.kills[k as usize].r_idx;
                     crate::borg_caution::note_kill(&mut st.borg.mon, r_idx);
+                    crate::borg_recover::unseen_monster_died(st, k); // #981
                     borg_count_death(st, k);
                     borg_delete_kill(st, k);
                     set_msg_use(st, i, 4);
@@ -2390,6 +2745,12 @@ fn handle_late_messages(st: &mut BorgState, hit_dist: i32) {
             } else if msg.starts_with(b"PAIN:") {
                 // Handle "xxx screams in pain."
                 locate(st, args(what), c, 20, i, 4);
+            } else if msg.starts_with(b"SHOT_BY:") {
+                // borg-reborn-rs (#981): an unseen monster's bolt hit the
+                // Borg (`recover_unseen_shot`); there is no monster to
+                // locate, only the unseen attack to remember.
+                crate::borg_recover::note_unseen_shot(st);
+                set_msg_use(st, i, 4);
             } else if msg.starts_with(b"HIT_BY:") || msg.starts_with(b"MISS_BY:") {
                 // borg-reborn-rs (#697): remember an attack by a monster the
                 // Borg cannot see; it reads no setting and draws nothing.
@@ -2593,4 +2954,619 @@ pub fn borg_init_update(st: &mut BorgState) {
 /// Free the tracking list (`borg_free_update`).
 pub fn borg_free_update(st: &mut BorgState) {
     st.update.wanks = Vec::new();
+}
+
+#[cfg(test)]
+mod miss_wall_guess_tests {
+    use super::*;
+
+    /// #929: the Fang misses (Paladin 1194051723, Druid 1024822556) were
+    /// at a monster in view, seen at the think that threw: a miss, not a
+    /// wall. A monster out of view (detected, remembered) or seen long ago
+    /// still takes C's guess.
+    #[test]
+    fn a_miss_at_a_monster_in_view_is_not_a_wall() {
+        let at = |y, x| loc { x, y };
+        let (borg, fang) = (at(50, 87), at(51, 88));
+        let in_view = BorgGrid { info: BORG_VIEW, kill: 1, ..BorgGrid::default() };
+        let out_of_view = BorgGrid { kill: 1, ..BorgGrid::default() };
+        // Seen at the think that shot (1), or this think (0).
+        assert_eq!(in_view_target_age(fang, borg, &in_view, Some((54, 1))), Some(1));
+        assert_eq!(in_view_target_age(fang, borg, &in_view, Some((54, 0))), Some(0));
+        // Seen long ago, no race, no monster on the grid, out of view,
+        // or the goal on the Borg's own grid: C's guess.
+        assert_eq!(in_view_target_age(fang, borg, &in_view, Some((54, 2))), None);
+        assert_eq!(in_view_target_age(fang, borg, &in_view, Some((0, 1))), None);
+        assert_eq!(in_view_target_age(fang, borg, &in_view, None), None);
+        assert_eq!(in_view_target_age(fang, borg, &out_of_view, Some((54, 1))), None);
+        assert_eq!(in_view_target_age(borg, borg, &in_view, Some((54, 1))), None);
+    }
+
+    /// #1425: Hobbit Druid `Borg261128174030` at (159,31) on DL7 cast
+    /// Stinking Cloud 3,490 times at a gallant at (175,23) that it sensed by
+    /// ESP. The Borg knew (160,31) and (161,30) as floor and (162,30) not at
+    /// all. The engine's `project_path` from the save (a probe, not
+    /// committed) is (160,31), (161,30), then granite at (162,30), which
+    /// stops the ball 14 grids short. The Borg's own path walk matches the
+    /// engine's here.
+    const DRUID: loc = loc { x: 159, y: 31 };
+    const GALLANT: loc = loc { x: 175, y: 23 };
+    const BLOCKER: loc = loc { x: 162, y: 30 };
+    fn druid_known(g: loc) -> bool {
+        [loc { x: 160, y: 31 }, loc { x: 161, y: 30 }, loc { x: 161, y: 31 }, loc { x: 160, y: 30 }].contains(&g)
+    }
+
+    #[test]
+    fn the_borg_walks_the_engines_path_to_the_gallant() {
+        let (mut y, mut x) = (DRUID.y, DRUID.x);
+        let mut steps = Vec::new();
+        for _ in 0..3 {
+            crate::borg_projection::borg_inc_motion(&mut y, &mut x, DRUID.y, DRUID.x, GALLANT.y, GALLANT.x);
+            steps.push(loc { x, y });
+        }
+        assert_eq!(steps, [loc { x: 160, y: 31 }, loc { x: 161, y: 30 }, BLOCKER]);
+    }
+
+    /// #1425: a cast that did no damage is never a miss, even at a monster
+    /// in view seen at the shot (the gallant, by ESP); a missile there still
+    /// is (the #929 Fang misses, the reachable control).
+    #[test]
+    fn a_wasted_cast_is_not_a_miss() {
+        let in_view = BorgGrid { info: BORG_VIEW, kill: 1, ..BorgGrid::default() };
+        let age = in_view_target_age(GALLANT, DRUID, &in_view, Some((54, 1)));
+        assert_eq!(age, Some(1));
+        assert_eq!(silent_miss(false, age), None);
+        assert_eq!(silent_miss(true, age), Some(1));
+        assert_eq!(silent_miss(true, None), None);
+    }
+
+    /// #1430: with ESP, a missile's silent miss needs a path the Borg knows
+    /// to be open. The gallant's path crosses the unknown (162,30), so a
+    /// throw there takes the guess; a fully known path, or an adjacent
+    /// target (the #929 Fang misses), stays a miss.
+    #[test]
+    fn with_esp_a_silent_miss_needs_a_known_open_path() {
+        assert!(!known_open_path(DRUID, GALLANT, 20, druid_known));
+        assert!(known_open_path(DRUID, GALLANT, 20, |_| true));
+        // A known wall on the way, or a goal out of range, is not open.
+        assert!(!known_open_path(DRUID, GALLANT, 20, |g| g != loc { x: 161, y: 30 }));
+        assert!(!known_open_path(DRUID, GALLANT, 10, |_| true));
+        // The goal's own grid is never asked (a monster stands there).
+        assert!(known_open_path(DRUID, GALLANT, 20, |g| g != GALLANT));
+        let (borg, fang) = (loc { x: 87, y: 50 }, loc { x: 88, y: 51 });
+        assert!(known_open_path(borg, fang, 20, |_| false));
+    }
+
+    /// #1425: with the miss refused, the no-damage cast takes C's guess,
+    /// under the #929 guard: the first unknown grid of the path is the
+    /// engine's own blocker. Granite there stops the next ball path at the
+    /// Borg's map (`borg_launch_bolt_at_location` scores a ball that stops
+    /// at a wall 0), and the map pass never writes an unknown screen grid
+    /// back (`update_map_grid`), so the Borg stops casting from this grid.
+    #[test]
+    fn a_wasted_cloud_guesses_the_engines_blocker() {
+        let guess = crate::borg_projection::wall_guess_walk(
+            DRUID,
+            GALLANT,
+            (false, false),
+            true,
+            |_| false,
+            |g| !druid_known(g),
+        );
+        assert_eq!(guess, crate::borg_projection::WallGuess::Unknown(BLOCKER));
+    }
+
+    /// Review of #1431: a melee hit or miss at the goal's monster shows the
+    /// attack reached it (Leap into Battle, `successful_target` -1), only
+    /// with `update_miss_wall_guess` = 1; at 0 C's wall guess is kept
+    /// (re-review). An unmatched name, a monster's own blow, fear, or
+    /// recovering courage add nothing here (fear arrives as `PAIN`).
+    #[test]
+    fn a_melee_swing_shows_the_shot_reached_only_under_the_guard() {
+        for msg in [&b"MISS:the gallant"[..], b"HIT:the gallant"] {
+            assert!(goal_reached(msg, true, true), "{}", String::from_utf8_lossy(msg));
+            assert!(!goal_reached(msg, true, false), "{}", String::from_utf8_lossy(msg));
+            assert!(!goal_reached(msg, false, true), "{}", String::from_utf8_lossy(msg));
+        }
+        for msg in [&b"STATE__FEAR:the gallant"[..], b"STATE__BOLD:the gallant", b"STATE_AWAKE:the gallant", b"HIT_BY:the gallant"] {
+            assert!(!goal_reached(msg, true, true), "{}", String::from_utf8_lossy(msg));
+        }
+    }
+
+    /// Review of #1432: a target straight down the Borg's corridor. The
+    /// hallway rule passes over the unknown grids in the Borg's column, and
+    /// C's walk then guesses the step back from the target, (54,29) here,
+    /// which the player remembers as floor. The map pass writes that floor
+    /// back (`screen_overwrites`), so the next aim is open again and the
+    /// shot is chosen again. With the guard, the guess is the first unknown
+    /// grid, (54,26), which the map pass keeps, and the next aim stops there.
+    #[test]
+    fn a_corridor_guess_survives_the_map_pass_and_stops_the_next_aim() {
+        use crate::borg_projection::{wall_guess_grid, wall_guess_walk, WallGuess};
+        use std::collections::HashMap;
+        let borg = loc { x: 54, y: 20 };
+        let target = loc { x: 54, y: 30 };
+        // The Borg's map: known floor (54,21..=25), unknown (54,26..=28),
+        // remembered floor (54,29), the target's grid unknown (ESP).
+        let mut map: HashMap<(i32, i32), u32> = HashMap::new();
+        for y in 21..=25 {
+            map.insert((54, y), FEAT_FLOOR);
+        }
+        map.insert((54, 29), FEAT_FLOOR);
+        let screen = map.clone();
+        let feat = |m: &HashMap<(i32, i32), u32>, g: loc| *m.get(&(g.x, g.y)).unwrap_or(&FEAT_NONE);
+        let unknown = |g: loc| feat(&screen, g) == FEAT_NONE;
+        // Guess, write granite, then the map pass of the same update.
+        let after = |guess: &WallGuess| {
+            let mut m = map.clone();
+            let g = wall_guess_grid(guess).expect("a wall is guessed");
+            m.insert((g.x, g.y), FEAT_GRANITE);
+            for (&g, &f) in &screen {
+                if screen_overwrites(f, true, 0) {
+                    m.insert(g, f);
+                }
+            }
+            m
+        };
+        // The next aim walks the same path and stops at a known wall.
+        let next_aim_blocked = |m: &HashMap<(i32, i32), u32>| {
+            let (mut y, mut x) = (borg.y, borg.x);
+            loop {
+                crate::borg_projection::borg_inc_motion(&mut y, &mut x, borg.y, borg.x, target.y, target.x);
+                if x == target.x && y == target.y {
+                    return false;
+                }
+                if feat(m, loc { x, y }) == FEAT_GRANITE {
+                    return true;
+                }
+            }
+        };
+        let c_walk = wall_guess_walk(borg, target, (true, false), false, |_| false, unknown);
+        assert_eq!(c_walk, WallGuess::BeforeTarget(loc { x: 54, y: 29 }));
+        assert!(!next_aim_blocked(&after(&c_walk)), "C's guess is written back over");
+        let guarded = wall_guess_walk(borg, target, (true, false), true, |_| false, unknown);
+        assert_eq!(guarded, WallGuess::Unknown(loc { x: 54, y: 26 }));
+        assert!(next_aim_blocked(&after(&guarded)));
+        // An unknown screen grid never overwrites the guess.
+        assert!(!screen_overwrites(FEAT_NONE, true, 0));
+    }
+
+    /// #1425, the recurrence at turn 3,511,372 (borg-cemetery#168): the same
+    /// Druid at (54,27), in a north-south corridor, cast Stinking Cloud 2,772
+    /// times at a soldier at (55,46) sensed by ESP. The engine's path from
+    /// that save (probe, not committed): (54,28) to (54,34) known floor,
+    /// (54,35) and (54,36) floor the player has not seen, then granite at
+    /// (55,37), unknown. The Borg walks the same ten steps, and C's hallway
+    /// rule (`x_hall`: no guess in the Borg's own column) skips the two
+    /// unknown floor grids, so the guess is the real blocker.
+    #[test]
+    fn the_corridor_cloud_guesses_the_engines_blocker() {
+        let druid = loc { x: 54, y: 27 };
+        let soldier = loc { x: 55, y: 46 };
+        let blocker = loc { x: 55, y: 37 };
+        let (mut y, mut x) = (druid.y, druid.x);
+        let mut steps = Vec::new();
+        for _ in 0..10 {
+            crate::borg_projection::borg_inc_motion(&mut y, &mut x, druid.y, druid.x, soldier.y, soldier.x);
+            steps.push(loc { x, y });
+        }
+        let mut engine: Vec<loc> = (28..=36).map(|y| loc { x: 54, y }).collect();
+        engine.push(blocker);
+        assert_eq!(steps, engine);
+        // Known on the Borg's map: the corridor (53..=55, 25..=34).
+        let known = |g: loc| (53..=55).contains(&g.x) && (25..=34).contains(&g.y);
+        let guess = crate::borg_projection::wall_guess_walk(druid, soldier, (true, false), true, |_| false, |g| !known(g));
+        assert_eq!(guess, crate::borg_projection::WallGuess::Unknown(blocker));
+    }
+}
+
+#[cfg(test)]
+mod dark_floor_tests {
+    use super::*;
+
+    /// #885: a floor grid that goes dark loses a stale BORG_LIGHT under the
+    /// switch, and keeps C's marks without it. BORG_DARK is set and
+    /// BORG_GLOW cleared either way; other bits are untouched.
+    #[test]
+    fn a_dark_floor_loses_a_stale_light_mark_only_under_the_switch() {
+        let stale = BORG_LIGHT | BORG_GLOW | BORG_VIEW | BORG_OKAY;
+        assert_eq!(dark_floor_info(stale, false), BORG_LIGHT | BORG_VIEW | BORG_OKAY | BORG_DARK);
+        assert_eq!(dark_floor_info(stale, true), BORG_VIEW | BORG_OKAY | BORG_DARK);
+        assert_eq!(dark_floor_info(0, true), BORG_DARK);
+        assert_eq!(dark_floor_info(0, false), BORG_DARK);
+    }
+
+    /// #917 (review of #1128 F2): an unknown grid in view found to be
+    /// passable rubble changes sight under the switch, not the walk test:
+    /// the view is redone. Out of view, or no change, nothing.
+    #[test]
+    fn rubble_found_in_view_redoes_the_view_under_the_switch() {
+        use crate::headers::list_terrain_h::{FEAT_NONE, FEAT_PASS_RUBBLE};
+        let grid = |feat: u32| BorgGrid { feat: feat as u8, info: BORG_VIEW, ..BorgGrid::default() };
+        let (unknown, rubble) = (grid(FEAT_NONE), grid(FEAT_PASS_RUBBLE));
+        let sight = crate::borg_cave_view::sight_grid;
+        assert_eq!(borg_cave_floor_grid(&unknown), borg_cave_floor_grid(&rubble), "the walk test sees no change");
+        assert!(view_needs_update(sight(&unknown, true), sight(&rubble, true), BORG_VIEW));
+        assert!(!view_needs_update(sight(&unknown, false), sight(&rubble, false), BORG_VIEW), "switch off: C");
+        assert!(!view_needs_update(sight(&unknown, true), sight(&rubble, true), 0), "not in view");
+    }
+}
+
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) mod stale_kobold_door_fixture {
+    use super::*;
+    use crate::borg_flow::{borg_flow_clear, borg_flow_commit, borg_flow_enqueue_grid, borg_flow_spread, borg_play_step};
+    use crate::borg_flow_stairs::GOAL_FLEE;
+    use crate::borg_headers::borg_trait_h::{BI_FOOD, BI_MAXCLEVEL, BI_MAXHP};
+    use crate::borg_io::{borg_get_queued_direction, borg_inkey};
+    use crate::borg_messages_react::borg_react;
+    use crate::borg_think_dungeon::borg_think_dungeon;
+
+    pub(super) fn set_door(st: &mut BorgState, at: loc, feat: u32) {
+        engine::set_test_terrain(st, at, feat);
+        update_map_grid(st, at.x, at.y);
+    }
+
+    pub(super) fn expect_think(st: &mut BorgState, expected: &[u8]) {
+        assert!(borg_think_dungeon(st), "the stair route should act");
+        let keys: Vec<_> = st.io.queued_keys().into_iter().map(|key| key as u8).collect();
+        assert_eq!(keys, expected);
+        while !st.io.queued_keys().is_empty() {
+            borg_inkey(st, true);
+        }
+        st.borg.time.now += 1;
+    }
+
+    fn watch_doors(st: &mut BorgState) {
+        // Keep the production order. An active record can mask the door
+        // restored by map_info before the watcher examines its terrain.
+        mark_monster_terrain(st);
+        check_opened_doors(st);
+    }
+
+    /// Feed both possible door transitions through the real map observer,
+    /// then drive the dungeon decision until the Borg is past the doorway.
+    pub(crate) fn run(st: &mut BorgState) -> ! {
+        let start = engine::player_grid();
+        let door = loc { x: start.x - 1, y: start.y };
+        let side = loc { x: start.x, y: start.y - 1 };
+        let stairs = loc { x: start.x - 3, y: start.y };
+        for at in [door, side, stairs] {
+            assert!(engine::square_in_bounds_fully(at.x, at.y));
+        }
+        let race = (1..usize::from(engine::r_max()))
+            .find(|&race| engine::race_name(race) == b"small kobold")
+            .expect("the small kobold race");
+
+        assert!(engine::option_set(c"birth_force_descend", false));
+        let (width, height) = engine::cave_size();
+        for (before, after, active) in [
+            (FEAT_CLOSED, FEAT_OPEN, true),
+            (FEAT_OPEN, FEAT_CLOSED, true),
+            (FEAT_CLOSED, FEAT_OPEN, false),
+        ] {
+            crate::borg_cave::borg_init_cave(st);
+            for y in 0..height {
+                for x in 0..width {
+                    st.cave.grid_mut(x, y).feat = FEAT_GRANITE as u8;
+                }
+            }
+            for x in stairs.x..=start.x {
+                st.cave.grid_mut(x, start.y).feat = FEAT_FLOOR as u8;
+            }
+            st.cave.grid_mut(stairs.x, stairs.y).feat = FEAT_LESS as u8;
+            st.borg.c = start;
+            st.borg.goal.leaving = true;
+            st.borg.goal.fleeing = true;
+            st.borg.goal.less = false;
+            st.borg.mon.scary = false;
+            st.borg.mon.scary_door = false;
+            st.borg.time.level = st.borg.time.now;
+            st.borg.avoidance = 39;
+            st.borg.power = i32::MAX / 2;
+            for (index, value) in [(BI_CLEVEL, 5), (BI_MAXCLEVEL, 5), (BI_CURHP, 39), (BI_MAXHP, 39), (BI_LIGHT, 2), (BI_FOOD, 6)] {
+                st.borg.trait_[index as usize] = value;
+            }
+            st.danger = Default::default();
+            st.kills.cnt = i16::from(active);
+            st.kills.nxt = st.kills.cnt + 1;
+            st.takes.nxt = 1;
+            st.takes.cnt = 0;
+            st.stairs.less.num = 0;
+            track_add(&mut st.stairs.less, stairs.x, stairs.y);
+            st.stairs.more.num = 0;
+            st.flow.track_closed.num = 0;
+            st.flow_misc.track_vein.num = 0;
+            set_door(st, side, FEAT_CLOSED);
+            set_door(st, door, before);
+            let actual = engine::map_info(door.x, door.y);
+            assert!(actual.in_view && actual.m_idx == 0 && actual.f_idx == before, "the engine shows the empty doorway: {actual:?}");
+            st.kills.kills[1] = BorgKill { r_idx: race as u16, pos: door, ..BorgKill::BLANK };
+            st.cave.grid_mut(door.x, door.y).kill = 1;
+
+            // Before a queued Alter, show what the legacy map and door watch
+            // do with this record. Only the out-of-range slot leaves the open
+            // door visible to the watch while the grid still points to it.
+            if before == FEAT_CLOSED {
+                set_door(st, door, FEAT_OPEN);
+                watch_doors(st);
+                assert_eq!(st.borg.mon.scary_door, !active);
+                assert_eq!(st.cave.grid(door.x, door.y).kill, 1);
+                set_door(st, door, before);
+                crate::borg_caution::forget_scary(&mut st.borg.mon);
+            }
+            mark_monster_terrain(st);
+            borg_flow_clear(st);
+            borg_flow_enqueue_grid(st, stairs.y, stairs.x);
+            borg_flow_spread(st, 20, true, false, false, -1, false);
+            assert!(borg_flow_commit(st, c"up-stairs", GOAL_FLEE));
+
+            expect_think(st, b"+4");
+            assert_eq!(st.update.alter_door_attack.map(|attack| attack.target), Some(door));
+            set_door(st, door, after);
+            watch_doors(st);
+            assert_eq!(st.cave.grid(door.x, door.y).kill, 0, "the door action disproves the kobold target");
+            assert_eq!(st.kills.cnt, 0, "forgetting the target preserves the active count");
+            assert!(!st.borg.mon.scary_door, "opening our own door must not set a scare");
+            assert_eq!(st.flow.track_closed.at(0), (side.y, side.x), "an unrelated closed door stays tracked");
+
+            if after == FEAT_CLOSED {
+                expect_think(st, b"o");
+                assert_eq!(borg_get_queued_direction(st), u32::from(b'4'));
+                set_door(st, door, FEAT_OPEN);
+                check_opened_doors(st);
+                assert!(!st.borg.mon.scary_door);
+            }
+            expect_think(st, b"4");
+            st.borg.c = door;
+            expect_think(st, b"4");
+            st.borg.c.x -= 1;
+
+            if before == FEAT_CLOSED && active {
+                set_door(st, side, FEAT_OPEN);
+                check_opened_doors(st);
+                assert!(st.borg.mon.scary_door, "a monster opening another tracked door still sets the scare");
+            }
+        }
+
+        st.borg.c = start;
+        for (after, failed_lockpick) in [(FEAT_OPEN, false), (FEAT_CLOSED, true), (FEAT_OPEN, true)] {
+            // A reset left the doorway link in place and the slot now
+            // contains a different monster at the side grid.
+            crate::borg_caution::forget_scary(&mut st.borg.mon);
+            st.kills.nxt = 2;
+            st.kills.cnt = 1;
+            st.kills.kills[1] = BorgKill { r_idx: race as u16, pos: side, ..BorgKill::BLANK };
+            st.cave.grid_mut(side.x, side.y).kill = 1;
+            st.cave.grid_mut(door.x, door.y).kill = 1;
+            set_door(st, door, FEAT_CLOSED);
+            assert!(borg_play_step(st, door.y, door.x));
+            assert_eq!(borg_inkey(st, true), u32::from(b'+'));
+            assert_eq!(borg_inkey(st, true), u32::from(b'4'));
+            if failed_lockpick {
+                crate::borg_messages::borg_parse(st, Some(b"You failed to pick the lock."));
+                crate::borg_messages::borg_parse(st, None);
+            }
+            set_door(st, door, after);
+            watch_doors(st);
+            assert_eq!(st.cave.grid(door.x, door.y).kill, 0);
+            assert_eq!(st.cave.grid(side.x, side.y).kill, 1);
+            assert_eq!(st.kills.kills[1].pos, side);
+            assert_eq!(st.kills.cnt, 1);
+            assert_eq!(st.borg.mon.scary_door, failed_lockpick && after == FEAT_OPEN);
+        }
+
+        st.kills.nxt = 2;
+        st.kills.cnt = 1;
+        st.kills.kills[1] = BorgKill { r_idx: race as u16, pos: door, ..BorgKill::BLANK };
+        st.cave.grid_mut(side.x, side.y).kill = 0;
+        st.cave.grid_mut(door.x, door.y).kill = 1;
+
+        // A hit takes precedence over a simultaneous door observation.
+        set_door(st, door, FEAT_CLOSED);
+        assert!(borg_play_step(st, door.y, door.x));
+        assert_eq!(borg_inkey(st, true), u32::from(b'+'));
+        assert_eq!(borg_inkey(st, true), u32::from(b'4'));
+        assert!(st.update.alter_door_attack.is_some());
+        borg_react(st, b"You hit the small kobold.", b"HIT:the small kobold");
+        handle_messages(st);
+        assert!(st.update.alter_door_attack.is_none(), "combat feedback cancels the door attribution");
+        set_door(st, door, FEAT_OPEN);
+        assert_eq!(st.cave.grid(door.x, door.y).kill, 1, "a hit leaves the monster record in place");
+
+        // The empty-door step armed attribution above. The same step on
+        // a visible occupant must still queue melee and leave it unarmed.
+        engine::place_test_monster(st, door, race);
+        let m_idx = engine::map_info(door.x, door.y).m_idx;
+        assert_ne!(m_idx, 0);
+        let hp = engine::cave_monster(m_idx as i32).hp;
+        assert!(borg_play_step(st, door.y, door.x));
+        assert_eq!(borg_inkey(st, true), u32::from(b'+'));
+        let direction = borg_inkey(st, true);
+        assert_eq!(direction, u32::from(b'4'));
+        assert!(st.update.alter_door_attack.is_none());
+        engine::alter_test_grid(st, (direction - u32::from(b'0')) as i32);
+        let after = engine::map_info(door.x, door.y);
+        assert_eq!(after.f_idx, FEAT_OPEN, "the native attack leaves the occupied door open");
+        assert!(after.m_idx == 0 || engine::cave_monster(m_idx as i32).hp < hp ||
+            engine::message_str(0).starts_with(b"You miss"), "Alter attacks a live occupant");
+
+        println!("stale-kobold-door passed (#1229)");
+        std::process::exit(0);
+    }
+}
+
+/// borg-reborn-rs (#1587): the two granite digging loops, against the
+/// engine's own terrain and messages.
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) mod futile_dig_fixture {
+    use super::stale_kobold_door_fixture::{expect_think, set_door};
+    use super::*;
+    use crate::borg_flow::{borg_flow_clear, borg_flow_commit, borg_flow_enqueue_grid, borg_flow_spread};
+    use crate::borg_flow_stairs::GOAL_FLEE;
+    use crate::borg_headers::borg_trait_h::{BI_DIG, BI_FOOD, BI_MAXCLEVEL, BI_MAXHP};
+    use crate::borg_io::borg_inkey;
+    use crate::borg_think_dungeon::borg_think_dungeon;
+    use crate::headers::list_terrain_h::FEAT_PERM;
+
+    /// Case A: a stair flight whose first step is `+4` at a remembered
+    /// kobold, in a grid the engine holds as granite. With the switch on the
+    /// first "You chip away futilely" forgets the record and the flight
+    /// replans; with it off the record stays, as in the recorded 577 repeats.
+    pub(crate) fn stale_kobold_granite(st: &mut BorgState, on: bool) -> ! {
+        let start = engine::player_grid();
+        let target = loc { x: start.x - 1, y: start.y };
+        let stairs = loc { x: start.x - 3, y: start.y };
+        for at in [target, stairs] {
+            assert!(engine::square_in_bounds_fully(at.x, at.y));
+        }
+        let race = (1..usize::from(engine::r_max()))
+            .find(|&race| engine::race_name(race) == b"small kobold")
+            .expect("the small kobold race");
+        assert!(engine::option_set(c"birth_force_descend", false));
+        assert_eq!(crate::params::value(crate::params::Param::futile_dig_forgets_target), i32::from(on));
+
+        crate::borg_cave::borg_init_cave(st);
+        let (width, height) = engine::cave_size();
+        for y in 0..height {
+            for x in 0..width {
+                st.cave.grid_mut(x, y).feat = FEAT_GRANITE as u8;
+            }
+        }
+        for x in stairs.x..=start.x {
+            st.cave.grid_mut(x, start.y).feat = FEAT_FLOOR as u8;
+        }
+        st.cave.grid_mut(stairs.x, stairs.y).feat = FEAT_LESS as u8;
+        st.borg.c = start;
+        st.borg.goal.leaving = true;
+        st.borg.goal.fleeing = true;
+        st.borg.goal.less = false;
+        st.borg.mon.scary = false;
+        st.borg.mon.scary_door = false;
+        st.borg.time.level = st.borg.time.now;
+        st.borg.avoidance = 39;
+        st.borg.power = i32::MAX / 2;
+        for (index, value) in [(BI_CLEVEL, 5), (BI_MAXCLEVEL, 5), (BI_CURHP, 39), (BI_MAXHP, 39), (BI_LIGHT, 2), (BI_FOOD, 6)] {
+            st.borg.trait_[index as usize] = value;
+        }
+        st.danger = Default::default();
+        st.takes.nxt = 1;
+        st.takes.cnt = 0;
+        st.stairs.less.num = 0;
+        track_add(&mut st.stairs.less, stairs.x, stairs.y);
+        st.stairs.more.num = 0;
+        st.flow.track_closed.num = 0;
+        st.flow_misc.track_vein.num = 0;
+
+        // The engine's grid is granite; the Borg remembers a kobold there,
+        // and a grid with a monster is a floor in its map.
+        set_door(st, target, FEAT_GRANITE);
+        let actual = engine::map_info(target.x, target.y);
+        assert!(actual.m_idx == 0 && actual.f_idx == FEAT_GRANITE, "the engine shows granite: {actual:?}");
+        st.kills.nxt = 2;
+        st.kills.cnt = 1;
+        st.kills.kills[1] = BorgKill { r_idx: race as u16, pos: target, ..BorgKill::BLANK };
+        st.cave.grid_mut(target.x, target.y).kill = 1;
+        st.cave.grid_mut(target.x, target.y).feat = FEAT_FLOOR as u8;
+
+        borg_flow_clear(st);
+        borg_flow_enqueue_grid(st, stairs.y, stairs.x);
+        borg_flow_spread(st, 20, true, false, false, -1, false);
+        assert!(borg_flow_commit(st, c"up-stairs", GOAL_FLEE));
+        expect_think(st, b"+4");
+        engine::alter_test_grid(st, 4);
+        let msg = engine::message_str(0).to_vec();
+        assert!(msg.starts_with(b"You chip away futilely "), "no chance to dig granite: {}", String::from_utf8_lossy(&msg));
+        crate::borg_messages::borg_parse(st, Some(&msg));
+        crate::borg_messages::borg_parse(st, None);
+        if on {
+            assert_eq!(st.cave.grid(target.x, target.y).kill, 0, "the zero chance disproves the kobold");
+            assert_eq!(st.kills.cnt, 0);
+        } else {
+            // Inherited: only a GOAL_KILL flow forgets it, so the stair
+            // flight's record stays and the next think attacks it again.
+            assert_eq!(st.cave.grid(target.x, target.y).kill, 1, "without the switch the record stays");
+            assert_eq!(st.kills.cnt, 1);
+        }
+
+        if on {
+            assert_eq!(st.borg.goal.type_0, 0, "the flight is replanned");
+            // What the map observer shows for the grid in view.
+            st.cave.grid_mut(target.x, target.y).feat = FEAT_GRANITE as u8;
+            for _ in 0..3 {
+                if borg_think_dungeon(st) {
+                    let keys: Vec<_> = st.io.queued_keys().into_iter().map(|key| key as u8).collect();
+                    assert_ne!(keys, b"+4", "the stale target is not attacked again");
+                    while !st.io.queued_keys().is_empty() {
+                        borg_inkey(st, true);
+                    }
+                }
+                st.borg.time.now += 1;
+            }
+        }
+
+        println!("stale-kobold-granite passed: {} (#1587)", if on { "on" } else { "off" });
+        std::process::exit(0);
+    }
+
+    /// Case B: vault excavation at one granite wall the Borg can dig (a
+    /// nonzero chance, so the engine never reports it futile). Every think
+    /// issues `T6`; with a budget the grid is left after that many commands
+    /// and the vault flow ends, with none the dig repeats for ever.
+    pub(crate) fn vault_dig_budget(st: &mut BorgState, on: bool) -> ! {
+        let start = engine::player_grid();
+        let wall = loc { x: start.x + 1, y: start.y };
+        let perma = loc { x: start.x + 2, y: start.y };
+        for at in [wall, perma] {
+            assert!(engine::square_in_bounds_fully(at.x, at.y));
+        }
+        let budget = crate::params::value(crate::params::Param::vault_dig_max_commands);
+        assert_eq!(budget, if on { 10 } else { 0 });
+
+        crate::borg_cave::borg_init_cave(st);
+        st.cave.grid_mut(start.x, start.y).feat = FEAT_FLOOR as u8;
+        st.cave.grid_mut(wall.x, wall.y).feat = FEAT_GRANITE as u8;
+        st.cave.grid_mut(perma.x, perma.y).feat = FEAT_PERM as u8;
+        st.borg.c = start;
+        st.borg.status.vault = true;
+        st.borg.time.level = st.borg.time.now;
+        st.borg.power = i32::MAX / 2;
+        for (index, value) in [(BI_CLEVEL, 20), (BI_MAXCLEVEL, 20), (BI_CURHP, 150), (BI_MAXHP, 150), (BI_LIGHT, 2), (BI_FOOD, 6), (BI_DIG, 1000)] {
+            st.borg.trait_[index as usize] = value;
+        }
+        st.danger = Default::default();
+        st.kills.nxt = 1;
+        st.kills.cnt = 0;
+        st.takes.nxt = 1;
+        st.takes.cnt = 0;
+
+        let mut commands = 0;
+        let mut ended_at = None;
+        for think in 0..60 {
+            if !crate::borg_flow_misc::borg_flow_vault(st, 20) {
+                ended_at = Some(think);
+                break;
+            }
+            let keys: Vec<_> = st.io.queued_keys().into_iter().map(|key| key as u8).collect();
+            assert_eq!(keys, b"T6", "think {think}: the dig is eastward");
+            commands += 1;
+            while !st.io.queued_keys().is_empty() {
+                borg_inkey(st, true);
+            }
+            st.borg.time.now += 1;
+        }
+        if on {
+            assert_eq!((commands, ended_at), (10, Some(10)), "ten commands, then the wall is left");
+            assert!(crate::borg_flow_misc::vault_dig_exhausted(st, wall));
+            // The budget is per grid and per level: another level digs again.
+            st.borg.time.level += 1;
+            assert!(!crate::borg_flow_misc::vault_dig_exhausted(st, wall));
+            assert!(crate::borg_flow_misc::borg_flow_vault(st, 20), "a new level may dig the wall");
+        } else {
+            assert_eq!((commands, ended_at), (60, None), "no budget: the dig repeats at every think");
+        }
+
+        println!("vault-dig-budget passed: {} (#1587)", if on { "on" } else { "off" });
+        std::process::exit(0);
+    }
 }

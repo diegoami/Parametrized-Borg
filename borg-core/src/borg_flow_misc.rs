@@ -30,7 +30,7 @@ use crate::borg_flow::{
     borg_can_dig, borg_flow_clear, borg_flow_commit, borg_flow_enqueue_grid, borg_flow_old,
     borg_flow_spread, flow_commit,
 };
-use crate::borg_flow_stairs::{borg_flow_cost_stair, StairTrack};
+use crate::borg_flow_stairs::StairTrack;
 use crate::borg_io::{borg_keypress, borg_note, KC_ENTER};
 use crate::borg_item_use::{borg_activate_item, borg_read_scroll};
 use crate::borg_magic::{borg_primarily_caster, borg_spell_fail};
@@ -44,9 +44,9 @@ use crate::borg_headers::borg_trait_h::{
 use crate::headers::list_mon_race_flags_h::{RF_KILL_WALL, RF_MULTIPLY, RF_NEVER_MOVE, RF_PASS_WALL};
 use crate::headers::list_player_flags_h::PF_COMBAT_REGEN;
 use crate::headers::list_terrain_h::{
-    FEAT_BROKEN, FEAT_CLOSED, FEAT_GRANITE, FEAT_LAVA, FEAT_LESS, FEAT_MAGMA, FEAT_MAGMA_K,
-    FEAT_MORE, FEAT_NONE, FEAT_OPEN, FEAT_PASS_RUBBLE, FEAT_PERM, FEAT_QUARTZ, FEAT_QUARTZ_K,
-    FEAT_RUBBLE, FEAT_SECRET,
+    FEAT_BROKEN, FEAT_CLOSED, FEAT_FLOOR, FEAT_GRANITE, FEAT_LAVA, FEAT_LESS, FEAT_MAGMA,
+    FEAT_MAGMA_K, FEAT_MORE, FEAT_NONE, FEAT_OPEN, FEAT_PASS_RUBBLE, FEAT_PERM, FEAT_QUARTZ,
+    FEAT_QUARTZ_K, FEAT_RUBBLE, FEAT_SECRET,
 };
 use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
@@ -56,7 +56,7 @@ use crate::engine;
 /// Goals (borg-flow.h).
 const GOAL_TAKE: i32 = 2;
 const GOAL_MISC: i32 = 3;
-const GOAL_XTRA: i32 = 5;
+pub(crate) const GOAL_XTRA: i32 = 5;
 const GOAL_VAULT: i32 = 8;
 const GOAL_RECOVER: i32 = 9;
 
@@ -68,6 +68,9 @@ const TRACK_SHOP_SIZE: usize = 9;
 
 /// `track_vein` allocation size (`borg_init_flow_misc()`).
 const TRACK_VEIN_SIZE: i16 = 100;
+
+/// The recorded floor-search loop spanned three squares (#1131).
+const FLOOR_SEARCH_REVERSAL_MAX_STEPS: u8 = 2;
 
 /// borg-flow-misc.c globals and file statics.
 #[derive(Default)]
@@ -83,6 +86,48 @@ pub struct FlowMiscState {
     pub spastic_x: u8,
     /// `spastic_y`
     pub spastic_y: u8,
+    /// Whether the search started within two flow steps of its target.
+    pub spastic_local: bool,
+    /// The square a local search flow tried to enter its target from.
+    pub spastic_approach: Option<loc>,
+    /// The rubble grid the last `T`unnel keypress aimed at (#1353): the
+    /// "You have removed the rubble" message clears only this grid.
+    pub dug_rubble: Option<loc>,
+    /// borg-reborn-rs (#1587): the `T`unnel commands vault excavation has
+    /// spent on each wall grid of the level `vault_digs_level` (`time.level`).
+    /// No cap: a level's map bounds the grids, so no spent budget is ever
+    /// forgotten while the Borg stays on the level.
+    pub vault_digs: std::collections::HashMap<(i32, i32), i32>,
+    pub vault_digs_level: BorgTime,
+}
+
+impl FlowMiscState {
+    /// The `T`unnel commands spent at `at` on the level `level`.
+    pub fn vault_dig_commands(&self, at: loc, level: BorgTime) -> i32 {
+        if self.vault_digs_level != level {
+            return 0;
+        }
+        self.vault_digs.get(&(at.x, at.y)).copied().unwrap_or(0)
+    }
+
+    /// Count one more `T`unnel command at `at` on `level`; the counts of
+    /// another level are dropped. Returns the commands spent there so far.
+    pub fn vault_dig_spend(&mut self, at: loc, level: BorgTime) -> i32 {
+        if self.vault_digs_level != level {
+            self.vault_digs.clear();
+            self.vault_digs_level = level;
+        }
+        let spent = self.vault_digs.entry((at.x, at.y)).or_insert(0);
+        *spent += 1;
+        *spent
+    }
+}
+
+/// borg-reborn-rs (#1587): has vault excavation spent its budget
+/// (`vault_dig_max_commands`, 0 = no budget) on the wall grid `at`?
+pub fn vault_dig_exhausted(st: &BorgState, at: loc) -> bool {
+    let max = crate::params::value(crate::params::Param::vault_dig_max_commands);
+    max > 0 && st.flow_misc.vault_dig_commands(at, st.borg.time.level) >= max
 }
 
 /// `borg_timer(t)`: game turns since `t`.
@@ -189,6 +234,11 @@ pub fn borg_flow_reverse(
 /// returning to the stairs and trying to explore in anohter direction.
 /// The leash is different for exploring vs trying to get something.
 pub fn borg_get_leash(st: &BorgState, pick_up: bool) -> i32 {
+    // borg-reborn-rs (`explore_stair_exit_stranded`): teleported, or the up
+    // staircases unreachable: no leash.
+    if crate::borg_leash::stranded(st) {
+        return crate::borg_flow::c_leash().unbounded;
+    }
     // borg-reborn-rs (#732): C's numbers are parameters (`c_leash`).
     let c = crate::borg_flow::c_leash();
     let twitch = i32::from(st.borg.times_twitch);
@@ -350,6 +400,19 @@ pub fn borg_happy_grid_bold(st: &BorgState, y: i32, x: i32) -> bool {
     false
 }
 
+/// #1118: a route to rest has run its course when the breeder policy
+/// requires hunting or leaving. Release it before taking another step.
+pub(crate) fn borg_continue_recovery(st: &mut BorgState) -> bool {
+    if i32::from(st.borg.goal.type_0) != GOAL_RECOVER {
+        return false;
+    }
+    if crate::borg_recover::hold_for_breeders(st) {
+        st.borg.goal.type_0 = 0;
+        return false;
+    }
+    borg_flow_old(st, GOAL_RECOVER)
+}
+
 /// Attempt to flow to a safe grid in order to rest up properly.  Following a
 /// battle, a borg needs to heal up. He will attempt to heal up right where the
 /// fight was, but if he cannot, then he needs to retreat a bit. This will help
@@ -426,7 +489,7 @@ pub fn borg_flow_recover(st: &mut BorgState, dist: i32) -> bool {
     }
 
     /* Nothing to kill */
-    if st.flow.temp_n == 0 {
+    if st.flow.temp_n == 0 || crate::borg_recover::hold_for_breeders(st) {
         return false;
     }
 
@@ -505,6 +568,9 @@ pub fn borg_flow_vein(st: &mut BorgState, viewable: bool, nearness: i32) -> bool
     /* Check distance away from stairs, used later */
     let b_stair = farthest_up_stair(st);
 
+    // borg-reborn-rs (#1061): stair_scum digs only veins inside its safe area.
+    let scum = crate::borg_stair_scum::Map::of(st);
+
     /* Scan the vein list */
     let mut i = 0;
     while i < i32::from(st.flow_misc.track_vein.num) {
@@ -521,16 +587,21 @@ pub fn borg_flow_vein(st: &mut BorgState, viewable: bool, nearness: i32) -> bool
             continue;
         }
 
+        // borg-reborn-rs (#1061): outside stair_scum's safe area.
+        if scum.as_ref().is_some_and(|m| !crate::borg_stair_scum::admit(st, m, y, x)) {
+            continue;
+        }
+
         /* Clear the flow codes */
         borg_flow_clear(st);
 
         /* obtain the number of steps from this take to the stairs */
         if nearness > 5 && st.borg.tr(BI_CLEVEL) < 20 {
-            let cost = borg_flow_cost_stair(st, y, x, b_stair);
-
             /* Check the distance to stair for this proposed grid, unless i am
              * looking for very close items (leash) */
-            if cost > leash {
+            // borg-reborn-rs (#1062): C's `borg_flow_cost_stair(..) > leash`
+            // with its switches off.
+            if crate::borg_leash::beyond(st, y, x, b_stair, leash) {
                 continue;
             }
         }
@@ -641,6 +712,66 @@ fn spastic_value(st: &BorgState, nb: &[BorgGrid; 8], xtra: u8, cost: i32, bored:
     Some(v)
 }
 
+/// Count a reached floor search when exploration doubles back (#1131).
+/// At an up staircase, count the observed arrival when a dark action targets
+/// the previous grid. The queued action can take a turn in place (#1106).
+pub(crate) fn notice_interrupted_spastic_search(st: &mut BorgState, next: loc) {
+    let here = (st.borg.c.y, st.borg.c.x);
+    let feat = u32::from(st.cave.grid(here.1, here.0).feat);
+    if feat == FEAT_FLOOR {
+        if st.flow_misc.spastic_approach == Some(next) {
+            notice_spastic_arrival(st);
+        }
+        return;
+    }
+
+    let trail = &st.flow.track_step;
+    let n = trail.num as usize;
+    if feat == FEAT_LESS && n >= 3
+        && trail.at(n - 1) == here && trail.at(n - 3) == here
+        && trail.at(n - 2) == (next.y, next.x)
+    {
+        notice_spastic_arrival(st);
+    }
+}
+
+fn is_spastic_target(st: &BorgState, grid: loc) -> bool {
+    st.flow_misc.spastic_x != 0
+        && i32::from(st.flow_misc.spastic_x) == grid.x
+        && i32::from(st.flow_misc.spastic_y) == grid.y
+}
+
+/// Remember the last step into a secret-door search target.
+pub(crate) fn record_spastic_approach(st: &mut BorgState, next: loc) {
+    if st.flow_misc.spastic_local && is_spastic_target(st, next) {
+        st.flow_misc.spastic_approach = Some(st.borg.c);
+    }
+}
+
+/// Record arrival at the secret-door search destination.
+fn notice_spastic_arrival(st: &mut BorgState) -> bool {
+    if !is_spastic_target(st, st.borg.c) {
+        return false;
+    }
+    let (x, y) = (st.borg.c.x, st.borg.c.y);
+
+    st.flow_misc.spastic_x = 0;
+    st.flow_misc.spastic_y = 0;
+    st.flow_misc.spastic_approach = None;
+    let xtra = st.cave.grid(x, y).xtra;
+    borg_note(st, &format!("# Spastic Searching at ({x},{y})...value:{xtra}"));
+
+    for yy in y - 1..=y + 1 {
+        for xx in x - 1..=x + 1 {
+            let grid = st.cave.grid_mut(xx, yy);
+            if grid.xtra < 100 {
+                grid.xtra += 5;
+            }
+        }
+    }
+    true
+}
+
 /// Search carefully for secret doors and such
 pub fn borg_flow_spastic(st: &mut BorgState, bored: bool) -> bool {
     let mut b_x = st.borg.c.x;
@@ -676,36 +807,7 @@ pub fn borg_flow_spastic(st: &mut BorgState, bored: bool) -> bool {
     /* Check distance away from stairs, used later */
     let b_stair = farthest_up_stair(st);
 
-    /* We have arrived */
-    if i32::from(st.flow_misc.spastic_x) == st.borg.c.x
-        && i32::from(st.flow_misc.spastic_y) == st.borg.c.y
-    {
-        /* Cancel */
-        st.flow_misc.spastic_x = 0;
-        st.flow_misc.spastic_y = 0;
-
-        let (cx, cy) = (st.borg.c.x, st.borg.c.y);
-        let xtra = st.cave.grid(cx, cy).xtra;
-
-        /* Take note */
-        borg_note(st, &format!("# Spastic Searching at ({cx},{cy})...value:{xtra}"));
-
-        /* Count searching */
-        for i in 0..9 {
-            /* Extract the location */
-            let xx = cx + i32::from(engine::ddx_ddd(i));
-            let yy = cy + i32::from(engine::ddy_ddd(i));
-
-            /* Current grid */
-            let ag = st.cave.grid_mut(xx, yy);
-
-            /* Tweak -- Remember the search */
-            if ag.xtra < 100 {
-                ag.xtra += 5;
-            }
-        }
-
-        /* we searched here */
+    if notice_spastic_arrival(st) {
         return false;
     }
 
@@ -775,7 +877,11 @@ pub fn borg_flow_spastic(st: &mut BorgState, bored: bool) -> bool {
             }
 
             /* Skip ones that make me wander too far unless twitchy (Leash)*/
-            if b_stair != -1 && clevel < 15 && i32::from(st.borg.avoidance) <= st.borg.tr(BI_CURHP) {
+            if b_stair != -1
+                && clevel < 15
+                && i32::from(st.borg.avoidance) <= st.borg.tr(BI_CURHP)
+                && !crate::borg_leash::stranded(st) // borg-reborn-rs (`explore_stair_exit_stranded`)
+            {
                 let (sy, sx) = (st.stairs.less.y[b_stair as usize], st.stairs.less.x[b_stair as usize]);
 
                 /* Check the distance of this grid to the stair */
@@ -842,6 +948,7 @@ pub fn borg_flow_spastic(st: &mut BorgState, bored: bool) -> bool {
     /* Memorize */
     st.flow_misc.spastic_x = b_x as u8;
     st.flow_misc.spastic_y = b_y as u8;
+    st.flow_misc.spastic_approach = None;
 
     /* Enqueue the grid */
     borg_flow_enqueue_grid(st, b_y, b_x);
@@ -849,6 +956,10 @@ pub fn borg_flow_spastic(st: &mut BorgState, bored: bool) -> bool {
     /* Spread the flow */
     borg_flow_spread(st, 250, true, false, false, -1, false);
 
+    // Counting every departure changed ordinary search routing. Count the
+    // short return over the approach step that closes the recorded loop.
+    st.flow_misc.spastic_local =
+        st.flow.cost_at(st.borg.c.y, st.borg.c.x) <= FLOOR_SEARCH_REVERSAL_MAX_STEPS;
     commit_and_step(st, c"spastic", GOAL_XTRA)
 }
 
@@ -990,6 +1101,12 @@ pub fn borg_flow_vault(st: &mut BorgState, nearness: i32) -> bool {
 
             let feat = u32::from(st.cave.grid(x, y).feat);
 
+            // borg-reborn-rs (#1587): a wall already dug at for its budget
+            // is left, whatever the chance of the engine's last turn.
+            if vault_dig_exhausted(st, loc { x, y }) {
+                continue;
+            }
+
             /* only deal with excavatable walls */
             if feat != FEAT_RUBBLE
                 && feat != FEAT_QUARTZ
@@ -1104,6 +1221,12 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
             continue;
         }
 
+        // borg-reborn-rs (#1727, `caution_walk_away_no_bypass`): nor into a
+        // walk-away monster's reach.
+        if crate::borg_caution::walk_away_bypass_refuses(st, st.borg.goal.g.x, st.borg.goal.g.y) {
+            continue;
+        }
+
         /* monsters count as walls if afraid */
         if grid.kill != 0 && afraid(st) {
             continue;
@@ -1152,6 +1275,13 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
                 continue;
             }
 
+            // borg-reborn-rs (#1727): a walk-away reach counts as a wall: with
+            // no other square, the Borg rests below instead.
+            if crate::borg_caution::walk_away_bypass_refuses(st, lx, ly) {
+                dir += 1;
+                continue;
+            }
+
             /* monsters count as walls if afraid */
             if grid.kill != 0 && afraid(st) {
                 dir += 1;
@@ -1179,11 +1309,14 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
     let x = st.borg.c.x + i32::from(engine::ddx(dir as usize));
     let y = st.borg.c.y + i32::from(engine::ddy(dir as usize));
     if crate::borg_caution::unseen_bump_blocked(st, x, y) { return false; }
+    // borg-reborn-rs (#1153, review of #1158): nor onto a grid the loop breaker closed.
+    if crate::borg_loop::step_banned(st, y, x) { return false; }
 
     /* if afraid, we need to try to dig. We have tried everything else */
     /* digging will at least take an action so maybe give time to not be */
     /* afraid */
-    if afraid(st) {
+    // borg-reborn-rs (#1726): no Alter while confused next to a trapped chest.
+    if afraid(st) && !crate::borg_chest::confused_near_chest(st) {
         borg_keypress(st, key(b'+'));
     }
 
@@ -1339,13 +1472,20 @@ pub fn borg_goto_dir(st: &BorgState, y1: i32, x1: i32, y2: i32, x2: i32) -> i32 
 
 /// check to make sure there are no monsters around that should prevent resting
 pub fn borg_check_rest(st: &mut BorgState, y: i32, x: i32) -> bool {
-    let mut borg_in_vault = false;
-
-    /* never rest to recover SP (if HP at max) if you only recover */
-    /* sp in combat */
     if st.borg.tr(BI_CURHP) == st.borg.tr(BI_MAXHP) && engine::player_has(PF_COMBAT_REGEN) {
         return false;
     }
+    borg_rest_safe(st, y, x)
+}
+
+/// Shared safety checks for ordinary rests and recovery from timed conditions.
+/// Keep the full-HP combat-regeneration guard in `borg_check_rest` so the
+/// complete recovery rest can use these checks directly.
+/// Complete rest permits full-HP combat regenerators to wait for timed effects
+/// (player-util.c:player_resting_complete_special:1495-1510 and
+/// player-timed.c:player_timed_continues_rest:1142-1153).
+pub(crate) fn borg_rest_safe(st: &mut BorgState, y: i32, x: i32) -> bool {
+    let mut borg_in_vault = false;
 
     /* Do not rest recently after killing a multiplier */
     /* This will avoid the problem of resting next to */
@@ -1524,15 +1664,19 @@ pub fn borg_flow_far_from_stairs_dist(
     distance: i32,
 ) -> bool {
     let c = crate::borg_flow::c_leash(); // borg-reborn-rs (#732)
+    // borg-reborn-rs (`explore_stair_exit_stranded`): no leash.
+    if crate::borg_leash::stranded(st) {
+        return false;
+    }
     // borg-reborn-rs (#840): a short kit puts the stair check on at any depth.
     if (st.borg.tr(BI_CDEPTH) >= st.borg.tr(BI_CLEVEL) - c.depth_margin && st.borg.tr(BI_CLEVEL) < c.stairs_max_level)
         || crate::borg_kit::leash_active(st)
     {
         /* obtain the number of steps from this take to the stairs */
-        let cost = borg_flow_cost_stair(st, y, x, b_stair);
-
         /* Check the distance to stair for this proposed grid */
-        if cost > distance {
+        // borg-reborn-rs (#1062): `borg_leash::beyond` is C's
+        // `borg_flow_cost_stair(..) > distance` with its switches off.
+        if crate::borg_leash::beyond(st, y, x, b_stair, distance) {
             return true;
         }
     }
@@ -1634,5 +1778,24 @@ mod tests {
         assert_eq!(st.flow_misc.track_vein.x.len(), 100);
         borg_free_flow_misc(&mut st);
         assert!(st.flow_misc.track_shop_x.is_empty() && st.flow_misc.track_vein.x.is_empty());
+    }
+
+    /// #1587: the vault dig budget counts per grid and per level, and no
+    /// spent budget is forgotten on the level.
+    #[test]
+    fn vault_digs_count_per_grid_and_level() {
+        let mut f = FlowMiscState::default();
+        let (a, b) = (loc { x: 40, y: 20 }, loc { x: 41, y: 20 });
+        assert_eq!(f.vault_dig_commands(a, 7), 0);
+        assert_eq!((f.vault_dig_spend(a, 7), f.vault_dig_spend(a, 7), f.vault_dig_spend(b, 7)), (1, 2, 1));
+        assert_eq!((f.vault_dig_commands(a, 7), f.vault_dig_commands(b, 7)), (2, 1));
+        assert_eq!(f.vault_dig_commands(a, 8), 0, "another level starts again");
+        assert_eq!(f.vault_dig_spend(a, 8), 1);
+        assert_eq!(f.vault_digs.len(), 1, "the old level's grids are dropped");
+        for x in 0..200 {
+            f.vault_dig_spend(loc { x, y: 1 }, 8);
+        }
+        assert_eq!(f.vault_dig_commands(a, 8), 1, "a spent count is kept however many grids follow");
+        assert_eq!(f.vault_digs.len(), 201);
     }
 }

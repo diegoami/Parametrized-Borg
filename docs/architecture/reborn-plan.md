@@ -4,7 +4,7 @@ What "reborn" means today, how the work is split into tracks, and how the
 tracks hand over. The milestones, their exit criteria and their state are
 kept in [PLAN.md](../../PLAN.md); the owner's decisions in
 [GOALS.md](../GOALS.md); the contract in [SPEC.md](../SPEC.md). This page
-is the map between them. State as of 2026-11-21. A first playable release outside the tracks, milestone S1, is proposed in PR #820.
+is the map between them. The [release plan](../../PLAN.md#releases-owner-2026-11-21) covers packaging milestones.
 
 ## Where it started, and the repivot
 
@@ -20,12 +20,13 @@ faithful Rust port of the C Borg. On **2026-11-14 the owner repivoted**
 - the repository now hosts **borg-rs's decision core**, vendored at a pin
   in `borg-core/` with our declared files and hooks around it
   ([borg-core.md](borg-core.md));
-- **errands** run over that core: goals such as "go to town", "dive to
+- **errands** ran over that core: goals such as "go to town", "dive to
   10", a ladder or a trip plan, given in the game or in `borg.txt`
-  ([ERRANDS.md](../ERRANDS.md), [GAME-PLAN-LANGUAGE.md](../GAME-PLAN-LANGUAGE.md));
+  ([ERRANDS.md](../archive/ERRANDS.md), [GAME-PLAN-LANGUAGE.md](../archive/GAME-PLAN-LANGUAGE.md));
+  they and the plans were retired on 2026-11-27 (#1339);
 - our own core (`borg-reborn-rs/`, `BORG_CORE=reborn`) is **frozen**, and
   its milestones M5–M7 are paused with their issues kept. Since #479 the
-  borg-rs core is the one shipped in `harness/borg.txt`, and since #606 it
+  borg-rs core is the one selected by the shipped settings (now `harness/pborg.yaml`), and since #606 it
   is the one a run plays when `BORG_CORE` is unset;
 - the redesign continues as two tracks over the shipped core.
 
@@ -48,14 +49,13 @@ faithful Rust port of the C Borg. On **2026-11-14 the owner repivoted**
 parameters** (default, unit, range, the line that reads it, evidence) and
 add a **decision trace**, without changing play at the defaults. With
 those, the zoo can measure what each setting does, and a setting can be
-changed in `harness/borg.txt` instead of in code.
+changed in [the shipped settings](../../harness/pborg.yaml).
 
 What it built, as the shipped core has it now:
 
 - the registry `borg-core/src/params.rs` (more than 2,000 entries) and
   its record [CALIBRATION.md](../CALIBRATION.md);
-- `borg_param_*` lines in `harness/borg.txt`, per-class values in
-  `harness/borg_<class>.txt`, environment and zoo-profile overrides
+- `borg_param_*` keys and class-specific overrides in `harness/pborg.yaml`, environment and zoo-profile overrides
   ([borg-core.md §3](borg-core.md#3-the-parameter-registry),
   [ZOO-INTERFACE.md](../ZOO-INTERFACE.md));
 - the trace `trace-core.jsonl` in every run and death dossier
@@ -65,15 +65,9 @@ What it built, as the shipped core has it now:
   validation receipts ([VALIDATION-RECEIPTS.md](../VALIDATION-RECEIPTS.md),
   [REFERENCE-RECEIPTS.md](../REFERENCE-RECEIPTS.md)).
 
-| Milestone | What | State (2026-11-21) |
-| --- | --- | --- |
-| P1 | fight-or-flee parameters (caution, danger, escape, recovery) and the trace | on `main`; retrospective review #259 accepted |
-| P2 | attack, defence, item use, power parameters | on `main`; same review |
-| P3 | parameters as zoo profile settings; an owner sweep prompt ([CORE-SWEEP.md](../CORE-SWEEP.md)) | on `main`; same review |
-| P4 | M13 inventory calibration (#433) | promoted to `main` (#477) |
-| P5 | validation reproducibility and evidence receipts | promoted to `main` (#626) |
-| P6 | enchant and decurse calibration (#707) | integrated in `track-p`; milestone review and promotion PR #822 (`track-p` → `main`) open |
-| P7 | through the first five levels: what keeps a Borg from descending to DL5, changed one class at a time, with a descent endpoint of its own | added to PLAN 2026-11-21 (#799) and accepted by the owner the same day; in progress (PR #820); issues #795–#798 |
+For milestone scope and progress, see [Track P in the plan](../../PLAN.md#track-p-calibration-of-borg-rss-core-epic-218).
+P6 reached `main` through [#822](https://github.com/diegoami/borg-reborn-rs/pull/822).
+The owner folded P7 into P8 for a joint review.
 
 **How P works** (AGENTS.md *Track P integration and review gate*): task
 PRs target the integration branch `track-p`; each milestone stops for an
@@ -100,7 +94,7 @@ layer at a time instead of inside a translated C function.
 **Method.**
 
 - A new crate `borg-next/`, on the branch
-  [`feature/track-r`](https://github.com/diegoami/borg-reborn-rs/tree/feature/track-r)
+  [`feature/track-r`](https://github.com/diegoami/Parametrized-Borg/tree/feature/track-r)
   (not on `main`: the whole unfinished redesign stays there until the
   owner approves its promotion; owner, 2026-11-15).
 - Each ported subsystem runs **beside** borg-rs's original every think
@@ -113,14 +107,9 @@ layer at a time instead of inside a translated C function.
   ported part such a change shows up as a shadow mismatch to re-port (the
   **carry**).
 
-| Milestone | What | State (2026-11-21) |
-| --- | --- | --- |
-| R1 | the frame: `borg-next`, the typed view, the shadow-check harness, the carry procedure | accepted (#266) |
-| R2 | fight or flee: danger, caution, escape, recovery | accepted |
-| R3 | attack and defence | accepted |
-| R4 | items: power, wearing, item use and activations, shopping | in progress; final checkpoint #438 |
-| R5 | paths and the think: flows, and `borg_think_dungeon`'s priority list into modes and goals | not started |
-| R6 | our perception in place of borg-rs's screen reading (optional) | not started |
+The owner accepted R4 at `40cbaf27` (#1093) and R4.5 at `e898abb5`
+(#1286). R5 is in progress. The [Track R plan](https://github.com/diegoami/borg-reborn-rs/blob/d74c8a98a68f6821e92389e0c05bf49e776e23dc/PLAN.md)
+records the acceptance evidence and R5 preflight for this snapshot.
 
 ## Track Q: the query surface
 
@@ -152,6 +141,6 @@ started.
 | If you want to … | read |
 | --- | --- |
 | understand why the Borg did something in a game | its run's `trace-core.jsonl`, then the function it names in `borg-core/src/` ([borg-core.md](borg-core.md)), then the C original ([original-c-borg.md](original-c-borg.md)) |
-| change a threshold | its `borg_param_*` line in `harness/borg.txt` (or a class file), not the code ([borg-core.md §3](borg-core.md#3-the-parameter-registry)) |
+| change a threshold | its `borg_param_*` key or class override in `harness/pborg.yaml` ([borg-core.md §3](borg-core.md#3-the-parameter-registry)) |
 | change a decision rule | a task in the track the owner names, on its integration branch |
 | see the redesigned code | `borg-next/` on `feature/track-r` |

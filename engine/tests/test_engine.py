@@ -22,7 +22,8 @@ def git(*args):
 
 def strip_guarded(text):
     """The file as a compiler sees it with the harness guards undefined."""
-    return re.sub(r'#ifdef (?:%s)\n(?:.*\n)*?#endif[^\n]*\n' % '|'.join(GUARDS), '', text)
+    pattern = r'#ifdef (?:%s)\n(.*?)(?:^#else\n(.*?))?^#endif[^\n]*\n' % '|'.join(GUARDS)
+    return re.sub(pattern, lambda match: match[2] or '', text, flags=re.M | re.S)
 
 
 def code(text):
@@ -33,7 +34,7 @@ def code(text):
 class EngineTreeTest(unittest.TestCase):
     def test_the_tree_is_upstreams_bytes(self):
         tree = git('rev-parse', 'HEAD:engine/angband').stdout.strip()
-        self.assertEqual(tree, UPSTREAM['tree'], 'engine/angband/ differs from upstream 574b618c at HEAD')
+        self.assertEqual(tree, UPSTREAM['tree'], 'engine/angband/ differs from upstream c14fa18b at HEAD')
         dirty = git('status', '--porcelain', '--', 'engine/angband').stdout.strip()
         self.assertEqual(dirty, '', 'engine/angband/ has local changes')
 

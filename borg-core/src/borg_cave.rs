@@ -36,6 +36,12 @@ pub struct BorgGrid {
     pub take: u8,
     pub kill: u8,
     pub xtra: u8,
+    /// borg-reborn-rs (#1706): the feature the player remembers here, as the
+    /// last map scan read it (`map_info.f_idx`, the known cave,
+    /// src/cave-map.c:100-103); `FEAT_NONE` before any. Only the scan writes
+    /// it: `feat` is also rewritten to floor under monsters (borg_flow_kill.rs,
+    /// `mark_monster_terrain`), which may hide passable rubble or an open door.
+    pub seen_feat: u8,
 }
 
 /// The map (`borg_grids`). In C, an array of `AUTO_MAX_Y` row pointers,
@@ -46,6 +52,12 @@ pub struct CaveState {
 }
 
 impl CaveState {
+    /// Allocate empty knowledge without starting the engine (#1119).
+    #[cfg(test)]
+    pub(crate) fn empty_for_test() -> Self {
+        Self { grids: vec![BorgGrid::default(); (AUTO_MAX_X * AUTO_MAX_Y) as usize] }
+    }
+
     fn index(x: i32, y: i32) -> usize {
         assert!((0..AUTO_MAX_X).contains(&x) && (0..AUTO_MAX_Y).contains(&y));
         (y * AUTO_MAX_X + x) as usize

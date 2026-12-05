@@ -18,7 +18,7 @@ use crate::borg_io::{borg_keypress, borg_note, borg_note_bytes};
 use crate::borg_magic::{borg_spell, BorgMagic, BORG_MAGIC_OKAY, BORG_MAGIC_TEST};
 use crate::engine;
 use crate::borg_headers::borg_magic_h::{
-    COMMAND, CURSE, DECOY, FORCEFUL_BLOW, GLYPH_OF_WARDING, GRONDS_BLOW, LIGHTNING_STRIKE,
+    BAT_FORM, COMMAND, CURSE, DECOY, FORCEFUL_BLOW, GLYPH_OF_WARDING, GRONDS_BLOW, LIGHTNING_STRIKE,
     MAIM_FOE, REMOVE_CURSE, SINGLE_COMBAT, TAP_MAGICAL_ENERGY, TAP_UNLIFE, TREMOR,
     VAMPIRE_STRIKE, WORD_OF_DESTRUCTION,
 };
@@ -77,6 +77,9 @@ fn menu_letter(i: i32) -> keycode_t {
 fn borg_can_play_spell(as_: &BorgMagic) -> bool {
     // There are some spells not worth testing
     // they can just be used when the borg is ready to use it.
+    if as_.spell_enum == BAT_FORM && crate::borg_escape::bat_form_on() {
+        return false;
+    }
     match as_.spell_enum {
         LIGHTNING_STRIKE | TAP_UNLIFE | TAP_MAGICAL_ENERGY | REMOVE_CURSE | TREMOR
         | WORD_OF_DESTRUCTION | GRONDS_BLOW | DECOY | GLYPH_OF_WARDING | SINGLE_COMBAT

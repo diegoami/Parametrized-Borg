@@ -6,3 +6,6 @@ since 42cd156ac9f95ddf4311e88dd7ad462292d6d1d6
 007bea95 carried borg-core/src/borg_trait.rs: the largest slay multiplier across slots (max, not borg-rs's |=; play identical, every read is on/off) (#724)
 b5747369 carried borg-core/src/borg_caution.rs: borg-rs patch 0092, the healing-chance adjustments in their stated direction (borg-rs's docs/c-bugs.md)
 95387b06 carried borg-core/src/borg_escape.rs lacks_teleport: the landing check with either teleport, behind escape_teleport_landing_either (compiled and shipped 0) (#724)
+fd411b29 carried borg-core/src/borg_item_wear.rs borg_backup_swap: the ring swap picks a slot only when both are occupied (borg-rs v16, #1585)
+894e9741 carried borg-core/src/borg_reincarnate.rs: rebirth names the character with the game's random-name command, not its own name tables (borg-rs v16, #1585)
+186b37d5 n/a borg-core/src/borg_escape.rs try_escape already tries borg_escape_stair first and returns Escaped on it (one || chain); the rest is C's borg_caution_phase -> borg_safe_to_phase rename, where borg-core has its own phase_door (#1585)

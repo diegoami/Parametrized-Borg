@@ -16,13 +16,15 @@ concurrency:
 permissions:
   contents: read
 
-# Every Linux job runs its steps in the CI container (ci/README.md):
-# Ubuntu, GCC, Rust and bindgen at pinned versions, built from
-# ci/Dockerfile, the same image `ci/run.sh` runs locally. Each job builds it
-# from the Actions cache and starts it (.github/actions/ci-container); its
-# run steps go through ci/gha-shell.sh, which runs them in it with the
-# runner's default `bash -e` (no pipefail). Steps before the container is
-# up name their own shell. No registry: a fork's pull request runs the same.
+# The jobs that build or test run their steps in the CI container
+# (ci/README.md): Ubuntu, GCC, Rust and bindgen at pinned versions, built
+# from ci/Dockerfile, the same image `ci/run.sh` runs locally. Each such job
+# builds it from the Actions cache and starts it
+# (.github/actions/ci-container); its run steps go through ci/gha-shell.sh,
+# which runs them in it with the runner's default `bash -e` (no pipefail).
+# Steps before the container is up name their own shell. Actions (`uses:`)
+# run on the runner, on the same files. No registry: a fork's pull request
+# runs the same.
 jobs:
   image:
     # Builds the image once per run and writes its layers to the Actions
@@ -42,6 +44,7 @@ jobs:
   rust:
     needs: image
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash ci/gha-shell.sh {0}
@@ -52,6 +55,10 @@ jobs:
       # ci/Dockerfile and rust-toolchain.toml agree (ci/README.md).
       - run: ci/check-toolchain.sh --tools
       - uses: ./.github/actions/cemetery-tools
+      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          cache-bin: false
+          cache-workspace-crates: true
       # borg-core is borg-rs vendored at its pin (#207): kept in borg-rs's
       # own formatting, and tested as borg-rs tests it (release: the unit
       # tests link without the engine only when unused engine calls are
@@ -79,14 +86,32 @@ jobs:
           commit=$(sed -n 's/^commit=//p' engine/UPSTREAM)
           git init -q vendor/angband
           git -C vendor/angband fetch -q --depth 1 --filter=tree:0 https://github.com/angband/angband "$commit"
-      - run: ENGINE_UPSTREAM_REQUIRED=1 python3 -m unittest discover -s engine/tests
+      - run: ENGINE_UPSTREAM_REQUIRED=1 bash .github/scripts/test-engine.sh
 
   engine:
-    # Builds the Rust Borg on our own integration (engine/, docs/SPEC.md §3,
-    # TE.4) and runs it. Deaths in CI go to a temporary registry, never to
-    # docs/deaths.
-    needs: image
+    # Preserve the required check and report failures from either core.
+    needs: [engine-scope, engine-reborn, engine-borg-rs]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - env:
+          SCOPE_RESULT: ${{ needs.engine-scope.result }}
+          ENGINE: ${{ needs.engine-scope.outputs.engine }}
+          REBORN_RESULT: ${{ needs.engine-reborn.result }}
+          BORG_RS_RESULT: ${{ needs.engine-borg-rs.result }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$ENGINE:$REBORN_RESULT:$BORG_RS_RESULT" in
+            0:skipped:skipped|1:success:success) ;;
+            *) echo "Unexpected engine result: $ENGINE:$REBORN_RESULT:$BORG_RS_RESULT"; exit 1 ;;
+          esac
+
+  engine-reborn:
+    needs: [image, engine-scope]
+    if: needs.engine-scope.outputs.engine == '1'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash ci/gha-shell.sh {0}
@@ -94,138 +119,27 @@ jobs:
       - run: echo "BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/deaths" >> "$GITHUB_ENV"
         shell: bash -e {0}
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
       - uses: ./.github/actions/ci-container
-      # #577: the full test suite (8 of this job's 12 minutes) plays the
-      # reborn core only (BORG_CORE=reborn; #606 made borg-rs the harness
-      # default). A pull request whose files are all docs, the
-      # vendored borg-rs core or its settings cannot change that core's play,
-      # and skips it. Those files can change the borg-rs core's play, which
-      # this suite never measures: the borg-rs steps below do (the default
-      # core's smoke against smoke-borg-rs, #606, plays the shipped
-      # harness/borg.txt), and they run on every PR; the zoo measures more.
-      # #1389: so do scripts/ (reference tooling and checks; only
-      # scripts/make-world.py is run by harness/run.sh, so it stays a full
-      # run), .gitattributes and the pr-base workflow. Any other file
-      # (ci.yml included), and every push to main or track-p, runs the full
-      # suite. On a pull request HEAD is the merge commit and HEAD^1 the base.
-      - id: scope
-        run: |
-          full=1
-          if [ "${{ github.event_name }}" = pull_request ] \
-              && ! git diff --name-only HEAD^1 HEAD \
-                | grep -qvE '^(docs/|reference/|borg-core/|harness/borg(_[a-z]+)?\.txt$|harness/scary_monsters[a-z_]*\.txt$|harness/plans/|[^/]+\.md$|scripts/|\.gitattributes$|\.github/workflows/pr-base\.yml$)' \
-              && ! git diff --name-only HEAD^1 HEAD | grep -qx scripts/make-world.py; then
-              full=0
-          fi
-          echo "full=$full" >> "$GITHUB_OUTPUT"
-          echo "full test suite: $full"
       - uses: ./.github/actions/cemetery-tools
-      # Canonical gameplay evidence is separate from the death-tool pin and
-      # from the temporary registry produced by this CI run.
-      - id: incident-evidence
-        run: |
-          python3 - <<'PYEVIDENCE'
-          import json, os, pathlib
-          f = json.loads(pathlib.Path('harness/fixtures/planmage-wild-cat.json').read_text())
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write('commit=' + f['commit'] + '\n')
-          PYEVIDENCE
-      - uses: actions/checkout@v4
+      - uses: ./.github/actions/engine-evidence
         with:
-          repository: diegoami/borg-cemetery
-          ref: ${{ steps.incident-evidence.outputs.commit }}
-          path: vendor/cemetery-evidence
-          persist-credentials: false
-          sparse-checkout: |
+          incident-fixtures: |
             scenarios/planmage-wild-cat-fixtures
             scenarios/planmage-town-phase-407718
-            validation/borg-reborn-rs/native-controls
-      # #403: new parameter provenance changes the encounter identity even
-      # when neutral play is identical. Reconcile against retained, immutable
-      # Cemetery evidence, never against the registry produced by this run.
-      - id: attack-evidence
-        run: |
-          python3 - <<'PYATTACK'
-          import json, os, pathlib
-          f = json.loads(pathlib.Path('harness/fixtures/attack-preferences.json').read_text())
-          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              output.write('commit=' + f['commit'] + '\n')
-          PYATTACK
-      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
-          repository: diegoami/borg-cemetery
-          ref: ${{ steps.attack-evidence.outputs.commit }}
-          path: vendor/attack-preference-evidence
-          persist-credentials: false
-          sparse-checkout: |
-            validation/borg-reborn-rs/class-attack-preferences/deaths
-      - run: |
-          python3 - <<'PYREGISTRY'
-          import os, pathlib
-          known = pathlib.Path(os.environ['RUNNER_TEMP']) / 'known-deaths'
-          known.mkdir()
-          for root in [pathlib.Path('docs/deaths'), pathlib.Path('vendor/cemetery-evidence/validation/borg-reborn-rs/native-controls/deaths'), pathlib.Path('vendor/attack-preference-evidence/validation/borg-reborn-rs/class-attack-preferences/deaths')]:
-              for case in sorted(root.glob('D*')):
-                  if case.is_dir() and (case / 'record.json').is_file():
-                      (known / case.name).symlink_to(case.resolve(), target_is_directory=True)
-          PYREGISTRY
+          cache-bin: false
+          cache-workspace-crates: true
+          workspaces: |
+            . -> build/rust/cargo
+            . -> build/rust-test/cargo
+            . -> target
+      - uses: ./.github/actions/ccache
+        with:
+          variant: engine
       - run: ci/check-toolchain.sh --tools
       - run: BORG_IMPL=rust harness/build.sh
       - run: harness/identity.sh binary-impl build/rust/game/angband | grep -qx rust
-      # Track P (#219): exercise the vendored core's real initialization,
-      # not only the pure parser. Its named trace has a separate registry;
-      # original-core dossiers below retain their trace.jsonl contract.
-      - run: BORG_CORE=borg-rs BORG_CORE_OVERRIDES=off BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/core-deaths harness/run.sh harness/out/core-params 1010 0 0 3000 menu
-      - run: |
-          python3 - <<'PYCORE'
-          import hashlib, json, pathlib
-          run = pathlib.Path('harness/out/core-params')
-          data = (run / 'params-core.json').read_bytes()
-          settings = json.loads(data)
-          assert settings and all(p['value'] == p['default'] and p['origin'] == 'default' for p in settings)
-          assert 'params_core_sha256=' + hashlib.sha256(data).hexdigest() in (run / 'config.txt').read_text()
-          rows = [json.loads(l) for l in (run / 'trace-core.jsonl').read_text().splitlines()]
-          assert rows and [r['think'] for r in rows] == list(range(1, len(rows) + 1))
-          assert all(r['schema'] == 'borg-reborn-rs/core-trace@2' and r['check'] != 'unclassified' for r in rows)
-          assert all(isinstance(r['keys'], list) and set(r['goals']) == {'leaving', 'fleeing', 'fleeing_to_town', 'rising'} for r in rows)
-          PYCORE
-          if BORG_CORE=borg-rs BORG_PARAM_CAUTION_CLW_MIN_LOSS=101 harness/run.sh harness/out/core-invalid 1010 0 0 3000 menu; then
-            echo 'invalid core parameter was accepted'; exit 1
-          fi
-          grep -q 'caution_clw_min_loss: 101 outside 0..=100' harness/out/core-invalid/stderr.log
-      # P1.4: recording leaves the game unchanged, and the final thinks of
-      # a real death survive in the named core trace's dossier tail.
-      # #470: seed 1016 (seed 1011's Mage now lives to the turn cap).
-      - run: |
-          BORG_CORE=borg-rs BORG_CORE_OVERRIDES=off BORG_CORE_TRACE=off BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/core-deaths harness/run.sh harness/out/core-trace-off 1010 0 0 3000 menu
-          for f in keys.log messages.log state.log; do cmp "harness/out/core-params/$f" "harness/out/core-trace-off/$f"; done
-          test ! -e harness/out/core-trace-off/trace-core.jsonl
-          BORG_CORE=borg-rs BORG_CORE_OVERRIDES=off BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/core-deaths harness/run.sh harness/out/core-trace-death 1016 2 1 100000 menu
-          python3 tools/reconcile-deaths.py "$RUNNER_TEMP/core-deaths" --registry "$RUNNER_TEMP/known-deaths" --runs harness/out/core-params harness/out/core-trace-off harness/out/core-trace-death
-          python3 - "$RUNNER_TEMP/core-deaths" <<'PYCORE'
-          import json, pathlib, sys
-          cases = list(pathlib.Path(sys.argv[1]).glob('D-*'))
-          assert cases
-          for case in cases:
-              rows = [json.loads(l) for l in (case / 'trace-core-tail.jsonl').read_text().splitlines()]
-              assert rows and len(rows) <= 200 and all(r['check'] != 'unclassified' for r in rows)
-              assert json.loads((case / 'record.json').read_text())['core_decision_trace']['lines'] == len(rows)
-          PYCORE
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ci-core-death-registry
-          path: ${{ runner.temp }}/core-deaths
-          if-no-files-found: ignore
-      # P3: exercise the actual profile serializer and run_cell at our zoo pin.
-      - run: |
-          zoo_pin=$(python3 -c "import json; print(json.load(open('pins.json'))['pins']['borg-zoo']['commit'])")
-          git init -q vendor/borg-zoo
-          git -C vendor/borg-zoo fetch -q --depth 1 https://github.com/diegoami/borg-zoo "$zoo_pin"
-          git -C vendor/borg-zoo checkout -q --detach "$zoo_pin"
-          echo "BORG_ZOO_CONTRACT_REQUIRED=1" >> "$GITHUB_ENV"
       # Native preference tests use their own death registry. The original
       # core's observation/replay check below must continue to select one of
       # that core's deaths, rather than a differently configured native run.
@@ -250,7 +164,7 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as env:
               env.write('BORG_PHASE_STOCK_FIXTURE_ZIP=' + str(target) + '\nBORG_PHASE_STOCK_FIXTURE_REQUIRED=1\n')
           PYPHASE
-      - run: python3 -m unittest discover -s engine/tests
+      - run: bash .github/scripts/test-engine.sh test_core_profile_contract.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -259,53 +173,14 @@ jobs:
           if-no-files-found: ignore
       - run: python3 tools/reconcile-deaths.py "$RUNNER_TEMP/attack-preference-deaths" --registry vendor/attack-preference-evidence/validation/borg-reborn-rs/class-attack-preferences/deaths
       # The reborn Borg plays (T1.5): smoke twice, same keys both times.
-      # #606: these reborn-core steps say BORG_CORE=reborn; the harness
-      # default is the borg-rs core (its smoke check follows them).
       - run: BORG_CORE=reborn BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-rust-1
       - run: BORG_CORE=reborn BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-rust-2
       - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-rust-1 harness/out/smoke-rust-2
       # ... and the same keys, messages and states as the reference (TE.5).
       - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-rust-1 harness/reference/smoke-rust
-      # The decision trace and the parameter table are in the run outputs (T2.4).
-      # #606: the harness default, the borg-rs core (it reads harness/borg.txt),
-      # plays smoke twice with the same keys, and the same keys, messages and
-      # states as its own reference.
-      - run: BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-borg-rs-1
-      - run: BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-borg-rs-2
-      - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-borg-rs-1 harness/out/smoke-borg-rs-2
-      - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-borg-rs-1 harness/reference/smoke-borg-rs
-      - id: ranger-phase
-        run: python3 harness/check-ranger-phase.py --out "$RUNNER_TEMP/ranger-phase"
-      - uses: actions/upload-artifact@v4
-        if: failure() && steps.ranger-phase.outcome == 'failure'
-        with:
-          name: ranger-phase-failure
-          path: ${{ runner.temp }}/ranger-phase
       - run: for r in harness/out/smoke-rust-1/*/; do test -s "$r/trace.jsonl" && python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$r/params.json" && grep -q '^profile_sha256=' "$r/config.txt" || { echo "no trace or params in $r"; exit 1; }; done
       # A save loaded through run.sh's extra options resumes like save=NAME (re-review S1, S2).
       - run: BORG_CORE=reborn BORG_IMPL=rust harness/check-extra-load.sh
-      - name: Resume saved Mages with pending message prompts
-        run: |
-          for case in \
-            "mage-overweight-cursed-kit-9221204|0cca725f4f59bd70f91467ba6af6c6fa8604a1e6|236b0cf1c376a47788489e3acb92d5870c84ec8fde7af4c7721c2a7de66b2255|9221204" \
-            "mage-rubble-10815143|66f46d20df273fd6c9b005c424d0079a3298c9d1|f2afdb7352d96106eff40534613fd06fa6a38e08b53a374627459ba424a3aeb1|10815143"; do
-            IFS='|' read -r name commit sha turn <<< "$case"
-            fixture="$RUNNER_TEMP/$name"
-            out="harness/out/load-more-$name"
-            mkdir -p "$fixture"
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/diegoami/borg-cemetery/$commit/scenarios/$name/start.save.gz" -o "$fixture/start.save.gz"
-            gzip -dc "$fixture/start.save.gz" > "$fixture/start.save"
-            echo "$sha  $fixture/start.save" | sha256sum --check
-            SAVE_ROOT="$fixture" RUN_TIMEOUT_SECONDS=30 BORGH_DEBUG=1 harness/run.sh "$out" 1 4 1 "$((turn + 100))" save=start.save,keep-load-rng
-            grep -Fxq -- "borgh: acknowledging load -more- prompt" "$out/stderr.log"
-            python3 - "$out" "$turn" <<'PYLOAD'
-          import json, pathlib, sys
-          out, turn = pathlib.Path(sys.argv[1]), int(sys.argv[2])
-          run = json.loads((out / 'summary.json').read_text())
-          assert run['loaded'] and run['loaded_turn'] == turn, run
-          assert run['stop_reason'] == 'turns' and run['game_turns'] >= turn + 100 and run['keys'] > 0, run
-          PYLOAD
-          done
       # Recorded observations round-trip through their log lines (T2.1);
       # replayed without the game they rebuild the live world model (T2.2);
       # the knowledge read from the game matches its data files, and the
@@ -316,22 +191,16 @@ jobs:
       # the game's RNG, nor change what is observed; each think asserts it
       # (feature test-hallucinate). Perception against the engine (T2.5): each
       # think writes its comparison to truth.jsonl (feature test-perception).
-      - run: BORG_IMPL=rust BORG_TEST_FEATURES=test-hallucinate,test-perception,test-stair-handoff harness/build.sh
-      - run: python3 engine/tests/test_stair_handoff.py EmergencyStairHandoffTest
+      - run: BORG_IMPL=rust BORG_TEST_FEATURES=test-hallucinate,test-perception,test-stair-handoff,test-combat-heal,test-horde-wait,test-town-loadout,test-cursed-spares,test-town-review,test-junk-consumables harness/build.sh
+      - run: bash .github/scripts/test-engine.sh --fixtures
       # A test build's deaths are not natural deaths of an arm: own registry.
       - run: BORG_CORE=reborn BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/test-deaths ANGBAND_BIN=$PWD/build/rust-test/game/angband BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-hallucinate
-      # Full too: smoke has too few monsters to meet every case (T2.5 found
-      # one only in full). The test build plays the reference's games, and
-      # perception agrees with the engine on every think.
-      - if: steps.scope.outputs.full == '1'
-        run: BORG_CORE=reborn BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/test-deaths ANGBAND_BIN=$PWD/build/rust-test/game/angband BORG_IMPL=rust harness/suite.sh full harness/out/full-test
+      # The full suite on the test build is the engine-full job's (#1400).
       - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-hallucinate harness/reference/smoke-rust
-      - if: steps.scope.outputs.full == '1'
-        run: harness/diff --suite full --expect-impl rust harness/out/full-test harness/reference/full-rust
-      - run: python3 tools/check-perception.py harness/out/smoke-hallucinate ${{ steps.scope.outputs.full == '1' && 'harness/out/full-test' || '' }}
+      - run: python3 tools/check-perception.py harness/out/smoke-hallucinate
       # No-time loops are visible too: level generation may not exceed its
       # declared cap at one game turn (M3 review, PR #135 finding 1).
-      - run: python3 tools/check-no-time.py harness/out/smoke-rust-1 ${{ steps.scope.outputs.full == '1' && 'harness/out/full-test' || '' }}
+      - run: python3 tools/check-no-time.py harness/out/smoke-rust-1
       # The run contract on the Rust arm (T1.4, T1.8).
       - run: BORG_CORE=reborn BORG_IMPL=rust harness/suite.sh smoke-exact harness/out/smoke-exact-rust
       - run: harness/check-boundary.py harness/out/smoke-exact-rust harness/out/smoke-rust-1
@@ -357,7 +226,7 @@ jobs:
           path: ${{ runner.temp }}/deaths
           if-no-files-found: ignore
       # Every natural death in the run outputs has a dossier (E review, finding 3).
-      - run: python3 tools/reconcile-deaths.py "$RUNNER_TEMP/deaths" --registry "$RUNNER_TEMP/known-deaths" --runs harness/out/smoke-rust-1 harness/out/smoke-rust-2 harness/out/smoke-borg-rs-1 harness/out/smoke-borg-rs-2 harness/out/observations harness/out/check-extra-load harness/out/load-more-mage-overweight-cursed-kit-9221204 harness/out/load-more-mage-rubble-10815143 harness/out/smoke-exact-rust harness/out/rerun-source
+      - run: python3 tools/reconcile-deaths.py "$RUNNER_TEMP/deaths" --registry "$RUNNER_TEMP/known-deaths" --runs harness/out/smoke-rust-1 harness/out/smoke-rust-2 harness/out/observations harness/out/check-extra-load harness/out/smoke-exact-rust harness/out/rerun-source
       # ... and the dossiers carry their core's trace and parameters (T2.4):
       # the reborn core's trace-tail.jsonl and params.json, or the borg-rs
       # core's trace-core-tail.jsonl and params-core.json (#606). A borg-rs
@@ -370,17 +239,321 @@ jobs:
       # A death reruns from its dossier with the Borg's logs, same keys (TE.6).
       - run: python3 tools/rerun-death.py "$(ls -d "$RUNNER_TEMP"/deaths/D-* | head -1)" "$RUNNER_TEMP/rerun"
 
-  recorder:
-    needs: image
+  engine-borg-rs:
+    needs: [image, engine-scope]
+    if: needs.engine-scope.outputs.engine == '1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash ci/gha-shell.sh {0}
     steps:
+      - run: echo "BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/deaths" >> "$GITHUB_ENV"
+        shell: bash -e {0}
       - uses: actions/checkout@v4
       - uses: ./.github/actions/ci-container
       - uses: ./.github/actions/cemetery-tools
-      - run: cmake -S engine -B build/recorder -DSUPPORT_BORG_RECORDING=ON -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build/recorder -j4
-      - run: python3 harness/check-recorder.py --binary build/recorder/game/angband --output "$RUNNER_TEMP/recorder-check"
+      - uses: ./.github/actions/engine-evidence
+      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          cache-bin: false
+          cache-workspace-crates: true
+          workspaces: |
+            . -> build/rust/cargo
+      - uses: ./.github/actions/ccache
+        with:
+          variant: engine
+          save: 'false'
+      - run: ci/check-toolchain.sh --tools
+      - run: BORG_IMPL=rust harness/build.sh
+      - run: harness/identity.sh binary-impl build/rust/game/angband | grep -qx rust
+      # P3: exercise the actual profile serializer and run_cell at our zoo pin.
+      - run: |
+          zoo_pin=$(cat harness/zoo-adapter-pin.txt)
+          git init -q vendor/borg-zoo-adapter
+          git -C vendor/borg-zoo-adapter fetch -q --depth 1 https://github.com/diegoami/borg-zoo "$zoo_pin"
+          git -C vendor/borg-zoo-adapter checkout -q --detach "$zoo_pin"
+      - run: BORG_ZOO_CONTRACT_REQUIRED=1 python3 .github/scripts/run-engine-test.py engine/tests/test_core_profile_contract.py
+      # Track P (#219): exercise the vendored core's real initialization,
+      # not only the pure parser. Its named trace has a separate registry;
+      # original-core dossiers below retain their trace.jsonl contract.
+      - run: BORG_CORE=borg-rs BORG_CORE_OVERRIDES=off BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/core-deaths harness/run.sh harness/out/core-params 1010 0 0 3000 menu
+      - run: |
+          python3 - <<'PYCORE'
+          import hashlib, json, pathlib
+          run = pathlib.Path('harness/out/core-params')
+          data = (run / 'params-core.json').read_bytes()
+          settings = json.loads(data)
+          legacy = {}
+          for line in pathlib.Path('harness/pborg-legacy-defaults.yaml').read_text().splitlines():
+              if line.startswith('borg_param_'):
+                  name, value = line.split(': ')
+                  if '__' not in name:
+                      legacy[name.removeprefix('borg_param_')] = int(value)
+          assert settings and legacy.keys() <= {p['name'] for p in settings}
+          for p in settings:
+              assert p['value'] == legacy.get(p['name'], p['default']), p
+              assert p['origin'] == ('borg.txt' if p['name'] in legacy else 'default'), p
+          assert 'params_core_sha256=' + hashlib.sha256(data).hexdigest() in (run / 'config.txt').read_text()
+          rows = [json.loads(l) for l in (run / 'trace-core.jsonl').read_text().splitlines()]
+          assert rows and [r['think'] for r in rows] == list(range(1, len(rows) + 1))
+          assert all(r['schema'] == 'borg-reborn-rs/core-trace@2' and r['check'] != 'unclassified' for r in rows)
+          assert all(isinstance(r['keys'], list) and set(r['goals']) == {'leaving', 'fleeing', 'fleeing_to_town', 'rising'} for r in rows)
+          PYCORE
+          if BORG_CORE=borg-rs BORG_PARAM_CAUTION_CLW_MIN_LOSS=101 harness/run.sh harness/out/core-invalid 1010 0 0 3000 menu; then
+            echo 'invalid core parameter was accepted'; exit 1
+          fi
+          grep -q 'caution_clw_min_loss: 101 outside 0..=100' harness/out/core-invalid/stderr.log
+      # P1.4: recording leaves the game unchanged, and the final thinks of
+      # a real death survive in the named core trace's dossier tail.
+      # #470: seed 1016 (seed 1011's Mage now lives to the turn cap).
+      - run: |
+          BORG_CORE=borg-rs BORG_CORE_OVERRIDES=off BORG_CORE_TRACE=off BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/core-deaths harness/run.sh harness/out/core-trace-off 1010 0 0 3000 menu
+          for f in keys.log messages.log state.log; do cmp "harness/out/core-params/$f" "harness/out/core-trace-off/$f"; done
+          test ! -e harness/out/core-trace-off/trace-core.jsonl
+          BORG_CORE=borg-rs BORG_CORE_OVERRIDES=off BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/core-deaths harness/run.sh harness/out/core-trace-death 1021 2 1 100000 menu
+          python3 tools/reconcile-deaths.py "$RUNNER_TEMP/core-deaths" --registry "$RUNNER_TEMP/known-deaths" --runs harness/out/core-params harness/out/core-trace-off harness/out/core-trace-death
+          python3 - "$RUNNER_TEMP/core-deaths" <<'PYCORE'
+          import json, pathlib, sys
+          cases = list(pathlib.Path(sys.argv[1]).glob('D-*'))
+          assert cases
+          for case in cases:
+              rows = [json.loads(l) for l in (case / 'trace-core-tail.jsonl').read_text().splitlines()]
+              assert rows and len(rows) <= 200 and all(r['check'] != 'unclassified' for r in rows)
+              assert json.loads((case / 'record.json').read_text())['core_decision_trace']['lines'] == len(rows)
+          PYCORE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-core-death-registry
+          path: ${{ runner.temp }}/core-deaths
+          if-no-files-found: ignore
+      # The decision trace and the parameter table are in the run outputs (T2.4).
+      # #606: the harness default, the borg-rs core (it reads harness/pborg.yaml),
+      # plays smoke twice with the same keys, and the same keys, messages and
+      # states as its own reference.
+      - run: BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-borg-rs-1
+      - run: BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-borg-rs-2
+      - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-borg-rs-1 harness/out/smoke-borg-rs-2
+      - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-borg-rs-1 harness/reference/smoke-borg-rs
+      # #1357: keep the original borg-rs smoke baselines with explicit
+      # historical overrides. The compiled defaults now match shipped play.
+      - run: BORG_CORE_OVERRIDES=off BORG_IMPL=rust harness/suite.sh smoke harness/out/smoke-borg-rs-defaults
+      - run: harness/diff --suite smoke --expect-impl rust harness/out/smoke-borg-rs-defaults harness/reference/smoke-borg-rs-defaults
+      - id: ranger-phase
+        run: python3 harness/check-ranger-phase.py --out "$RUNNER_TEMP/ranger-phase"
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.ranger-phase.outcome == 'failure'
+        with:
+          name: ranger-phase-failure
+          path: ${{ runner.temp }}/ranger-phase
+      - name: Resume saved Mages with pending message prompts
+        run: |
+          for case in \
+            "mage-overweight-cursed-kit-9221204|0cca725f4f59bd70f91467ba6af6c6fa8604a1e6|236b0cf1c376a47788489e3acb92d5870c84ec8fde7af4c7721c2a7de66b2255|9221204" \
+            "mage-rubble-10815143|66f46d20df273fd6c9b005c424d0079a3298c9d1|f2afdb7352d96106eff40534613fd06fa6a38e08b53a374627459ba424a3aeb1|10815143"; do
+            IFS='|' read -r name commit sha turn <<< "$case"
+            fixture="$RUNNER_TEMP/$name"
+            out="harness/out/load-more-$name"
+            mkdir -p "$fixture"
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/diegoami/borg-cemetery/$commit/scenarios/$name/start.save.gz" -o "$fixture/start.save.gz"
+            gzip -dc "$fixture/start.save.gz" > "$fixture/start.save"
+            echo "$sha  $fixture/start.save" | sha256sum --check
+            SAVE_ROOT="$fixture" RUN_TIMEOUT_SECONDS=30 BORGH_DEBUG=1 harness/run.sh "$out" 1 4 1 "$((turn + 100))" save=start.save,keep-load-rng
+            grep -Fxq -- "borgh: acknowledging load -more- prompt" "$out/stderr.log"
+            python3 - "$out" "$turn" <<'PYLOAD'
+          import json, pathlib, sys
+          out, turn = pathlib.Path(sys.argv[1]), int(sys.argv[2])
+          run = json.loads((out / 'summary.json').read_text())
+          assert run['loaded'] and run['loaded_turn'] == turn, run
+          assert run['stop_reason'] == 'turns' and run['game_turns'] >= turn + 100 and run['keys'] > 0, run
+          PYLOAD
+          done
+      # Deaths (RULES 12, M1 review): keep CI's registry, and fail if a run
+      # died a death that docs/deaths/ does not record.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-borg-rs-death-registry
+          path: ${{ runner.temp }}/deaths
+          if-no-files-found: ignore
+      - run: python3 tools/reconcile-deaths.py "$RUNNER_TEMP/deaths" --registry "$RUNNER_TEMP/known-deaths" --runs harness/out/smoke-borg-rs-1 harness/out/smoke-borg-rs-2 harness/out/smoke-borg-rs-defaults harness/out/load-more-mage-overweight-cursed-kit-9221204 harness/out/load-more-mage-rubble-10815143
+      - run: shopt -s nullglob; for d in "$RUNNER_TEMP"/deaths/D-*/; do { test -s "$d/trace-tail.jsonl" && test -s "$d/params.json"; } || { test -s "$d/trace-core-tail.jsonl" && test -s "$d/params-core.json"; } || { echo "no trace or params in $d"; exit 1; }; done
+
+  engine-scope:
+    runs-on: ubuntu-latest
+    outputs:
+      engine: ${{ steps.scope.outputs.engine }}
+      full: ${{ steps.scope.outputs.full }}
+      recorder: ${{ steps.scope.outputs.recorder }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: scope
+        run: |
+          python3 - <<'PYSCOPE'
+          import os
+          import re
+          import subprocess
+
+          engine = full = recorder = True
+          if os.environ['GITHUB_EVENT_NAME'] == 'pull_request':
+              # HEAD is the test merge commit and HEAD^1 is the base.
+              # Check both paths of renames and keep filenames NUL-delimited.
+              changed = subprocess.check_output(
+                  ['git', 'diff', '--no-renames', '--name-only', '-z', 'HEAD^1', 'HEAD']
+              ).split(b'\0')[:-1]
+
+              def docs_only(path):
+                  return (path.startswith(b'docs/') and not path.startswith(b'docs/deaths/')
+                          or re.fullmatch(rb'[^/]+\.md', path) is not None)
+
+              # The full suite plays reborn only (#577, #1389). The borg-rs
+              # core, its settings and unrelated tooling do not affect it.
+              full_skip = re.compile(
+                  rb'(?:docs/|reference/|borg-core/|scripts/).*|[^/]+\.md|harness/pborg\.yaml|'
+                  rb'harness/scary_monsters[a-z_]*\.txt|\.gitattributes|\.github/workflows/pr-base\.yml',
+                  re.DOTALL,
+              )
+              recorder = any(not docs_only(path) for path in changed)
+              # Engine scope includes recorder changes and the docs its tests consume.
+              engine = recorder or any(
+                  path == b'docs/ENGINE-READS.md' or path.startswith(b'docs/examples/')
+                  for path in changed
+              )
+              full = any(path == b'scripts/make-world.py' or not full_skip.fullmatch(path)
+                         for path in changed)
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'engine={int(engine)}\nfull={int(full)}\nrecorder={int(recorder)}\n')
+          print(f'engine: {int(engine)}, full test suite: {int(full)}, recorder: {int(recorder)}')
+          PYSCOPE
+
+  engine-full-shard:
+    needs: [image, engine-scope]
+    if: needs.engine-scope.outputs.full == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/ci-container
+      - name: Prepare full-suite shard and matching reference
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ strategy.job-total }}
+        run: |
+          python3 - <<'PYSHARD'
+          import os
+          from pathlib import Path
+
+          suite = Path('harness/suites/full')
+          reference = Path('harness/reference/full-rust').resolve()
+          work = Path(os.environ['RUNNER_TEMP'])
+          index = int(os.environ['SHARD']) - 1
+          count = int(os.environ['SHARD_COUNT'])
+          rows = [line.split('#', 1)[0].strip() for line in suite.read_text().splitlines()]
+          rows = [row for row in rows if row]
+          names = {row.split()[0] for row in rows}
+          references = {run.name for run in reference.iterdir() if run.is_dir()}
+          if len(names) != len(rows) or names != references or len(rows) < count:
+              raise SystemExit(f'Invalid full suite inventory: missing references {sorted(names - references)}, '
+                               f'extra references {sorted(references - names)}, {len(rows)} rows, '
+                               f'{len(names)} unique names, {count} shards')
+
+          # Round robin spreads seeds from the same class across the runners.
+          shard = rows[index::count]
+          (work / f'full-shard-{index + 1}').write_text(''.join(row + '\n' for row in shard))
+          subset = work / 'full-reference'
+          subset.mkdir()
+          for row in shard:
+              name = row.split()[0]
+              (subset / name).symlink_to(reference / name, target_is_directory=True)
+          PYSHARD
+      - uses: ./.github/actions/cemetery-tools
+      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          cache-bin: false
+          cache-workspace-crates: true
+          # The job ID keeps this target separate from the reborn fixture build.
+          workspaces: |
+            . -> build/rust-test/cargo
+          save-if: ${{ matrix.shard == 1 }}
+      - uses: ./.github/actions/ccache
+        with:
+          variant: engine-test
+          save: ${{ matrix.shard == 1 }}
+      # Perception against the engine and the RNG isolation asserts use the test build.
+      - run: BORG_IMPL=rust BORG_TEST_FEATURES=test-hallucinate,test-perception,test-stair-handoff harness/build.sh
+      - run: BORG_CORE=reborn BORG_DEATH_RECORDS_DIR=$RUNNER_TEMP/test-deaths ANGBAND_BIN=$PWD/build/rust-test/game/angband BORG_IMPL=rust harness/suite.sh "$RUNNER_TEMP/full-shard-${{ matrix.shard }}" harness/out/full-test
+      - run: harness/diff --suite "$RUNNER_TEMP/full-shard-${{ matrix.shard }}" --expect-impl rust harness/out/full-test "$RUNNER_TEMP/full-reference"
+      - run: python3 tools/check-perception.py harness/out/full-test
+      - run: python3 tools/check-no-time.py harness/out/full-test
+
+  engine-full:
+    # Track-p requires this check. A scope failure or an incomplete shard fails it.
+    needs: [engine-scope, engine-full-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - env:
+          SCOPE_RESULT: ${{ needs.engine-scope.result }}
+          FULL: ${{ needs.engine-scope.outputs.full }}
+          SHARD_RESULT: ${{ needs.engine-full-shard.result }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$FULL:$SHARD_RESULT" in
+            0:skipped|1:success) ;;
+            *) echo "Unexpected full suite result: $FULL:$SHARD_RESULT"; exit 1 ;;
+          esac
+
+  recorder:
+    needs: [image, engine-scope]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    if: always()
+    defaults:
+      run:
+        shell: bash ci/gha-shell.sh {0}
+    steps:
+      - env:
+          SCOPE_RESULT: ${{ needs.engine-scope.result }}
+          RECORDER: ${{ needs.engine-scope.outputs.recorder }}
+        shell: bash -e {0}
+        run: |
+          test "$SCOPE_RESULT" = success
+          case "$RECORDER" in
+            0|1) ;;
+            *) echo "Unexpected recorder scope: $RECORDER"; exit 1 ;;
+          esac
+      - if: needs.engine-scope.outputs.recorder == '1'
+        uses: actions/checkout@v4
+      - if: needs.engine-scope.outputs.recorder == '1'
+        uses: ./.github/actions/ci-container
+      - if: needs.engine-scope.outputs.recorder == '1'
+        uses: ./.github/actions/cemetery-tools
+      - if: needs.engine-scope.outputs.recorder == '1'
+        uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          cache-bin: false
+          cache-workspace-crates: true
+          workspaces: |
+            . -> build/recorder/cargo
+      - if: needs.engine-scope.outputs.recorder == '1'
+        uses: ./.github/actions/ccache
+        with:
+          variant: recorder
+      - if: needs.engine-scope.outputs.recorder == '1'
+        run: cmake -S engine -B build/recorder -DSUPPORT_BORG_RECORDING=ON -DCMAKE_BUILD_TYPE=Release
+      - if: needs.engine-scope.outputs.recorder == '1'
+        run: cmake --build build/recorder -j4
+      - if: needs.engine-scope.outputs.recorder == '1'
+        run: python3 harness/check-recorder.py --binary build/recorder/game/angband --output "$RUNNER_TEMP/recorder-check"

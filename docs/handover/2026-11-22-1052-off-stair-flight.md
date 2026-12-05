@@ -14,7 +14,7 @@ move limit, so a blocked nearby stair cannot send it toward a farther one.
 A unit check exercises a fresh threat and a failed move.
 
 The uninterrupted recording and the native reload are linked from
-[#1052](https://github.com/diegoami/borg-reborn-rs/issues/1052). The
+[#1052](https://github.com/diegoami/Parametrized-Borg/issues/1052). The
 reload starts with fresh Borg memory. The regression exercises the
 movement sequence from the uninterrupted trace.
 

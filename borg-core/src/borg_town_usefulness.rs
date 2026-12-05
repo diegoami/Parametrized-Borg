@@ -326,7 +326,9 @@ pub fn carried_lights(st: &BorgState) -> i32 {
     st.items
         .items
         .iter()
-        .filter(|it| it.iqty != 0 && u32::from(it.tval) == TV_LIGHT)
+        .filter(|it| it.iqty != 0 && u32::from(it.tval) == TV_LIGHT
+            // borg-reborn-rs (#1589): a light that gives the class no light is none.
+            && crate::borg_light::counts_as_light(st, it))
         .map(|it| i32::from(it.iqty))
         .sum()
 }
@@ -485,7 +487,9 @@ mod tests {
 
     #[test]
     fn weights_read_the_settings() {
-        let w = Weights::of(&cfg());
+        let mut cfg = cfg();
+        cfg[BORG_TRIP_POLICY as usize] = 0;
+        let w = Weights::of(&cfg);
         assert_eq!(Need::ALL.len(), 8);
         assert_eq!(w.get(Need::Light), 100);
         assert_eq!(w.get(Need::Food), 100);

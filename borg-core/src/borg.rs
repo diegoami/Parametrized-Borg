@@ -59,6 +59,7 @@ pub struct Borg {
     pub status: BorgStatus,
     pub time: BorgTimes,
     pub need_see_invis: BorgTime,
+    pub hallway_beams: crate::borg_light::HallwayBeams,
     pub see_inv: i16,
     pub need_shift_panel: bool,
     pub when_shift_panel: BorgTime,
@@ -69,16 +70,17 @@ pub struct Borg {
     pub no_rest_prep: i32,
     pub times_twitch: i16,
     pub escapes: i16,
-    pub trying_unknown: bool,
     /// `borg.dont_react`: the reaction gate (set while knocked out or
     /// paralyzed, cleared on every message pump).
     pub dont_react: bool,
-    /// borg-reborn-rs (#551): the Borg queued its own change back from fox
-    /// shape (to fight, or the end of a flight): the game's "Change back
+    /// borg-reborn-rs (#551): the Borg queued its own change back from a
+    /// temporary shape (to fight, or the end of a flight): the game's "Change back
     /// and ...?" prompt is answered `r`, not `y`. It lives as long as the
     /// queued `v`: consumed by the prompt, cleared by `borg_flush` and when
     /// the player is no longer shapechanged.
-    pub fox_revert: bool,
+    pub shape_revert: bool,
+    /// #1526: grid, think and HP before the most recent Bat Form attempt.
+    pub(crate) bat_form_attempt: Option<(loc, BorgTime, i32)>,
     /// borg-reborn-rs (#644): the think that last noted a rest held for
     /// breeders (one note a think).
     pub breeder_rest_noted: Option<BorgTime>,
@@ -92,6 +94,13 @@ pub struct Borg {
     pub unseen_turn: i32,
     pub unseen_x: i32,
     pub unseen_y: i32,
+    /// borg-reborn-rs (#1713): the last unseen monster's blow (not a
+    /// projection's hit): its game turn (0: none on this level) and the
+    /// Borg's grid (x, y) then (`borg_blind::unseen_adjacent`).
+    pub unseen_blow_turn: i32,
+    pub unseen_blow_at: (i32, i32),
+    /// borg-reborn-rs (#1714): the HP lost between thinks (`borg_blind`).
+    pub damage_watch: crate::borg_blind::DamageWatch,
     pub unseen_followed: bool,
     /// #697: the think that last noted a rest held for an unseen attacker.
     pub unseen_rest_noted: Option<BorgTime>,
@@ -109,6 +118,11 @@ pub struct Borg {
     pub unseen_probe: Option<loc>,
     pub unseen_empty: Vec<loc>,
     pub unseen_found: Option<loc>,
+    /// borg-reborn-rs (#981, review of #998): every unseen attack of the
+    /// episode so far was a projection's hit ("You are hit by ...!",
+    /// `SHOT_BY:`), not a blow. Set when the episode starts, cleared by a blow
+    /// and when the episode ends.
+    pub unseen_shot_only: bool,
     /// borg-reborn-rs (#567): the game turn and depth at which an awake
     /// monster was last known within `caution_recall_rest_monster_distance`
     /// (recorded each dungeon think while the switch is on). A monster out of
@@ -143,9 +157,50 @@ pub struct Borg {
     /// was tried): decided once at the first site that asks, used by every
     /// later site, acted on once by `borg_caution` after `borg_escape`.
     pub phase_rule: Option<(BorgTime, crate::borg_escape::PhaseVerdict, bool)>,
+    /// borg-reborn-rs (#1066, re-review of #1075): the never-seen count of
+    /// the last Phase Door landing check under the policy, as (the think's
+    /// `time.now`, the Borg's grid, the count, that site's tolerance). The
+    /// gate of the sites without a landing check reuses it in the same think
+    /// and grid instead of drawing again, judged by the stricter of the two
+    /// tolerances (#1094).
+    pub phase_unknown_seen: Option<(BorgTime, crate::headers::z_type_h::loc, i32, i32)>,
+    /// borg-reborn-rs (#1498, review of #1499): the think's `time.now` when
+    /// the blind-cure chain of `borg_heal` ran (its `caution_blind_cure_chance`
+    /// roll passed, no extreme-danger Teleportation staff, no ESP Warrior) and
+    /// none of its cures was used; `None` otherwise. `borg_caution` reads it
+    /// after the stair logic to ask for a Potion of True Seeing as the chain's
+    /// last item (`caution_blind_true_seeing`).
+    pub blind_cures_dry: Option<BorgTime>,
+    /// borg-reborn-rs (#1094, review of #1096): the think's `time.now` when
+    /// the last `phase_door` call was refused by the never-seen gate (`None`
+    /// when it was not). The twitchy think then still tries its longer-range
+    /// teleports, which the gate does not judge.
+    pub phase_gate_refused: Option<BorgTime>,
+    /// borg-reborn-rs (#1130): a stair walk started under boosted bravery
+    /// (`boost_bravery`, "Goal_less, brave"), committed so that the next
+    /// thinks continue it with the same avoidance instead of undoing its step
+    /// (`borg_flow::brave_walk_avoidance`).
+    pub brave_walk: Option<crate::borg_flow::BraveWalk>,
+    /// borg-reborn-rs (#1098, review of #1117): the think (`time.now`) whose
+    /// stair-anchored exploration (breadth-first or mixed) found nothing it
+    /// may reach left: the area it may cover is done, so `borg_leave_level`
+    /// takes the stairs then, before the secret-door search and the other
+    /// fallbacks (owner, 2026-11-23: "once there is nothing to explore, take
+    /// the stairs").
+    pub stair_explore_exhausted: Option<BorgTime>,
+    /// borg-reborn-rs (#1098): the level (`time.level`) on which leaving
+    /// after that failed in every allowed direction (no usable staircase
+    /// known, say while rising with no up staircase): both stair-anchored
+    /// modes stand down there and C explores, so the Borg can find one.
+    pub stair_explore_released: Option<BorgTime>,
     /// borg-reborn-rs (#556): the grids where a breeder was last known on
     /// this level, with when (the kill's `when`); cleared on a new level.
     pub breeder_marks: Vec<(crate::headers::z_type_h::loc, BorgTime)>,
+    /// borg-reborn-rs (#1727, review of #1734): the search for a firing grid
+    /// (the level, `time.level`, the blocker's kill index and grid) and the
+    /// dead-end grids with a line of fire from which the attack found no
+    /// shot in it: the walk tries the others. Cleared when the search ends.
+    pub dead_end_no_shot: (Option<(BorgTime, usize, crate::headers::z_type_h::loc)>, Vec<crate::headers::z_type_h::loc>),
     /// borg-reborn-rs (#556): per grid (`y * AUTO_MAX_X + x`), within
     /// `caution_breeder_avoid_radius` of a fresh mark; rebuilt each think,
     /// empty with `caution_breeder_avoid` 0.
@@ -166,6 +221,13 @@ pub struct Borg {
     /// borg-reborn-rs (#556): the judged thinks in a row on which the breeding
     /// outpaced the kills (`caution_breeder_stoppable_confirm` lose the level).
     pub breeders_behind: i32,
+    /// borg-reborn-rs (#1740): with caution_breeder_rate_leave, the judged
+    /// thinks in a row on which the breeding reached the leave threshold.
+    pub breeders_leave_behind: i32,
+    /// borg-reborn-rs (#1740): the level's `goal.leaving` was set by the
+    /// breeder rate leave (withdrawn when no breeder is known); cleared on a
+    /// new level.
+    pub breeder_rate_leaving: bool,
     /// borg-reborn-rs (#743): a flight to the stairs was refused for a
     /// blocked path on this level (the note is once per level); cleared on a
     /// new level.
@@ -196,12 +258,13 @@ pub struct Borg {
 }
 
 #[derive(Copy, Clone, Default)]
-#[repr(C)]
 pub struct BorgBest {
     pub home: bool,
     pub tval: u8,
     pub sval: u8,
     pub pval: i16,
+    /// borg-reborn-rs (#1235): keep the chosen brightness when finding the torch again.
+    pub torch_radius: Option<i32>,
 }
 
 #[derive(Copy, Clone, Default)]
@@ -321,13 +384,39 @@ pub struct BorgMonInfo {
     /// borg-reborn-rs (#593): this scan knows a monster of one of those
     /// races hurt or afraid.
     pub scary_calmed: bool,
-    /// borg-reborn-rs (#646, reviews of #659): the immobile attackers the Borg
-    /// stepped away from this level, by grid (y, x), with the confused steps
-    /// and the ranged steps counted apart (kill indices are reused), and the
-    /// level's arrival time they belong to: a bounded number of steps each,
-    /// so a flow that passes them again does not loop.
-    pub immobile_stepped: [[u8; 4]; 16],
-    pub immobile_stepped_level: BorgTime,
+    /// borg-reborn-rs (#1147, `caution_walk_away_immobile`): the think
+    /// (`time.now`) in which the Borg stood next to a walk-away monster with
+    /// no grid out of its reach to step to; in that think a blow at it is
+    /// allowed again (the last resort).
+    pub walk_away_cornered: Option<BorgTime>,
+    /// borg-reborn-rs (#1727, `caution_walk_away_dead_end`): the level and
+    /// the grid of the walk-away monster the Borg
+    /// melees as the last resort, while the conditions hold.
+    pub dead_end_melee: Option<(BorgTime, loc)>,
+    /// #1727: the level on which the dead end was last noted (once a level).
+    pub dead_end_noted: Option<BorgTime>,
+    /// borg-reborn-rs (#1705, `stairs_bounce_without_upstair`): the depth a
+    /// stair bounce went down from; one level below it, on the connected up
+    /// staircase, the Borg goes straight back up.
+    pub stair_bounce_from: Option<i32>,
+    /// borg-reborn-rs (#1705): set while a stair bounce asks `more_refused`;
+    /// the preparation gate alone is then skipped.
+    pub stair_bounce_gate: bool,
+    /// borg-reborn-rs (#932): the last strategic retreat: the think it was
+    /// taken (`time.now`), the level's arrival time, the grid it left, and
+    /// how many retreats in a row left that place (each within
+    /// `caution_retreat_oscillation_thinks` of the last, from a grid next
+    /// to or on the last one left).
+    pub retreat_last: BorgTime,
+    pub retreat_level: BorgTime,
+    pub retreat_from: loc,
+    /// borg-reborn-rs (#1023, review of #966): the grid that move stepped
+    /// to, whether a later think found the Borg on it (the landing
+    /// confirmed), and the think of the last veto note (one per think).
+    pub retreat_to: loc,
+    pub retreat_landed: bool,
+    pub retreat_noted: BorgTime,
+    pub retreat_run: u16,
     pub morgoth_panel: loc,
     pub unique: u32,
 }
@@ -632,6 +721,10 @@ fn generate_keypress(st: &mut BorgState, flush_first: bool) -> keypress {
         return key;
     }
 
+    if st.fight_attack.pending_unseen.has_targets() && engine::inkey_flag() {
+        crate::borg_unseen_belief::confirm_attack(st);
+    }
+
     if user_abort(st) {
         key.code = ESCAPE;
         return key;
@@ -659,6 +752,10 @@ fn generate_keypress(st: &mut BorgState, flush_first: bool) -> keypress {
     }
 
     st.borg.targeting = false;
+
+    // borg-reborn-rs (#939): a think is not a repeat, so the activation that
+    // owned a remembered item answer (borg_recharging) is over.
+    crate::borg_io::borg_clear_queued_item(st);
 
     // Swap in the Borg's own RNG around thinking
     let (rand_quick, rand_value) = engine::rand_state();

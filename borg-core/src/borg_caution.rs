@@ -25,7 +25,7 @@ use crate::borg_escape::{
 };
 use crate::borg_fight_defend::borg_defend;
 use crate::borg_flow_stairs::{
-    borg_flow_stair_less, borg_flow_stair_more, borg_prep_leave_level_spells,
+    borg_flow_stair_less, borg_flow_stair_more, borg_prep_leave_level_spells, more_refused,
 };
 use crate::borg_headers::borg_h::BORG_PLAYS_RISKY;
 use crate::borg_headers::borg_magic_h::{
@@ -33,29 +33,29 @@ use crate::borg_headers::borg_magic_h::{
     PHASE_DOOR, PORTAL, REMOVE_HUNGER, TELEPORT_LEVEL,
 };
 use crate::borg_headers::borg_trait_h::{
-    BI_ACCW, BI_AESCAPE, BI_AEZHEAL, BI_AFUEL, BI_AHEAL, BI_AMISSILES, BI_APHASE, BI_ATELEPORT, BI_ATELEPORTLVL, BI_CDEPTH,
-    BI_CLASS, BI_CLEVEL, BI_CRSFEAR, BI_CURHP, BI_CURSP, BI_ESP, BI_FOOD, BI_FRACT, BI_GOLD, BI_IFIRE,
-    BI_ISAFRAID, BI_ISBLIND, BI_ISCONFUSED, BI_ISCUT, BI_ISFIXCON, BI_ISFIXDEX, BI_ISFIXINT,
-    BI_ISFIXSTR, BI_ISFIXWIS, BI_ISHEAVYSTUN, BI_ISHUNGRY, BI_ISIMAGE, BI_ISPOISONED, BI_ISSTUN,
-    BI_ISWEAK, BI_KING, BI_LIGHT, BI_MAXCLEVEL, BI_MAXDEPTH, BI_MAXHP, BI_MAXSP, BI_RBLIND, BI_RCONF, BI_RECALL, BI_RFEAR,
-    BI_RPOIS, BI_SPEED,
+    BI_ACCW, BI_ACUREPOIS, BI_AESCAPE, BI_AEZHEAL, BI_AFUEL, BI_AHEAL, BI_ALIFE, BI_AMISSILES,
+    BI_APHASE, BI_ATELEPORT, BI_ATELEPORTLVL, BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CRSFEAR, BI_CURHP,
+    BI_CURSP, BI_DAM_RED, BI_ESP, BI_FOOD, BI_FRACT, BI_GOLD, BI_IFIRE, BI_ISAFRAID, BI_ISBLIND, BI_ISCONFUSED,
+    BI_ISCUT, BI_ISFIXCON, BI_ISFIXDEX, BI_ISFIXINT, BI_ISFIXSTR, BI_ISFIXWIS, BI_ISHEAVYSTUN,
+    BI_ISHUNGRY, BI_ISIMAGE, BI_ISPOISONED, BI_ISSTUN, BI_ISWEAK, BI_KING, BI_LIGHT, BI_MAXCLEVEL,
+    BI_MAXDEPTH, BI_MAXHP, BI_MAXSP, BI_RBLIND, BI_RCONF, BI_RECALL, BI_RFEAR, BI_RPOIS, BI_SPEED,
 };
 use crate::borg_inventory::borg_slot;
 use crate::borg_io::{borg_keypress, borg_note, borg_note_bytes, KC_ENTER};
 use crate::borg_item_use::{
-    borg_activate_failure, borg_activate_item, borg_eat, borg_eat_food_any, borg_try_planned_hunger_spells,
+    borg_activate_failure, borg_activate_item, borg_eat, try_in_order, UseKind::{Consumable, Device, Other}, borg_eat_food_any, borg_try_planned_hunger_spells,
     borg_equips_staff_fail, borg_quaff_crit, borg_quaff_potion, borg_read_scroll, borg_use_staff, borg_use_staff_fail, borg_zap_rod,
 };
 use crate::borg_item_val::borg_lookup_kind;
 use crate::borg_item_wear::borg_backup_swap;
 use crate::borg_light::{borg_maintain_light, BorgNeed};
-use crate::borg_magic::{borg_spell, borg_spell_fail, borg_spell_legal};
+use crate::borg_magic::{borg_heroism_level, borg_spell, borg_spell_fail, borg_spell_legal};
 use crate::borg_store_sell::borg_count_sell;
 use crate::engine;
 use crate::headers::list_mon_race_flags_h::{RF_MULTIPLY, RF_NEVER_MOVE, RF_NO_CONF, RF_UNIQUE};
 use crate::headers::list_options_h::OPT_birth_force_descend;
 use crate::headers::list_player_timed_h::{TMD_ATT_CONF, TMD_OPP_ACID};
-use crate::headers::list_terrain_h::{FEAT_LAVA, FEAT_LESS, FEAT_MORE, FEAT_NONE};
+use crate::headers::list_terrain_h::{FEAT_CLOSED, FEAT_LAVA, FEAT_LESS, FEAT_MORE, FEAT_NONE, FEAT_RUBBLE};
 use crate::headers::list_tvals_h::{TV_MUSHROOM, TV_POTION, TV_ROD, TV_STAFF};
 use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
@@ -127,12 +127,31 @@ pub(crate) fn start_leaving(st: &mut BorgState, why: &str) {
     }
 }
 
+/// Poison alone is handled by poison triage. This test needs local danger.
+fn excessive_danger(danger: i32, hp: i32, pending: i32, multiplier: i32) -> bool {
+    danger > (hp - pending).max(0) * multiplier
+}
+
 /// `borg.goal.fleeing = true` with its note, if not fleeing yet.
 fn start_fleeing(st: &mut BorgState, why: &str) {
     if !st.borg.goal.fleeing {
         borg_note(st, why);
         st.borg.goal.fleeing = true;
     }
+}
+
+/// borg-reborn-rs (#1509): the HP an Emergency mushroom heals (object.txt:
+/// `HEAL_HP` dice 200).
+const EMERGENCY_HEAL: i32 = 200;
+
+/// borg-reborn-rs (#1509, `item_use_emergency_mushroom`): whether the
+/// Emergency mushroom is eaten as step one of `borg_heal`: the switch is on,
+/// the Borg is not already hallucinating (the mushroom adds `TIMED_INC:IMAGE`
+/// for 25+5d5 turns) and the danger is below the HP the Borg can reach: the
+/// HP it has plus the 200 it heals, at most its maximum (review of #1519: at
+/// 60 of 100 HP, danger 150 is not outlived by a heal that stops at 100).
+fn emergency_mushroom_wanted(on: bool, hallucinating: bool, danger: i32, curhp: i32, maxhp: i32) -> bool {
+    on && !hallucinating && danger < maxhp.min(curhp + EMERGENCY_HEAL)
 }
 
 /// `*_heal = (hp_down * pct / 100)`, at least `min`.
@@ -203,20 +222,20 @@ fn stats_needing_fix(st: &BorgState) -> i32 {
 /// borg-reborn-rs (#457): the outmatched-healing test, apart from the
 /// engine so it can be unit tested. True when the flag is on, the Borg is
 /// hurt by at least `min_loss` percent of its maximum HP, and the danger
-/// estimate reaches its current HP (so the ordinary `borg_heal` tiers, which
-/// need `danger < curhp + heal`, cannot have fired).
+/// estimate plus any charged poison reaches its current HP.
 fn outmatched_heal_applies(
     enabled: i32,
     curhp: i32,
     maxhp: i32,
     danger: i32,
     min_loss: i32,
+    pending: i32,
 ) -> bool {
     enabled != 0
         && maxhp > 0
         && curhp < maxhp
         && (maxhp - curhp) * 100 / maxhp >= min_loss
-        && danger >= curhp
+        && danger + pending >= curhp
 }
 
 /// borg-reborn-rs (#457): the last stop before `borg_attack`. Reached only
@@ -227,12 +246,16 @@ fn outmatched_heal_applies(
 /// estimate is a pessimistic worst case; the potion buys a turn.
 /// Off (`caution_heal_when_outmatched` = 0) it does nothing.
 fn borg_heal_outmatched(st: &mut BorgState, danger: i32) -> bool {
+    if crate::borg_combat_heal::enabled(st) {
+        return crate::borg_combat_heal::quaff(st);
+    }
     if !outmatched_heal_applies(
         p(Param::caution_heal_when_outmatched),
         st.borg.tr(BI_CURHP),
         st.borg.tr(BI_MAXHP),
         danger,
         p(Param::caution_heal_outmatched_min_loss),
+        crate::borg_poison::decision_pending_hp(st),
     ) {
         return false;
     }
@@ -250,6 +273,58 @@ fn borg_heal_outmatched(st: &mut BorgState, danger: i32) -> bool {
     false
 }
 
+/// Whether `caution_blind_true_seeing` lets the Borg drink a Potion of True
+/// Seeing to cure blindness. 0 keeps today's play.
+fn true_seeing_cures_blind(flag: i32) -> bool {
+    flag != 0
+}
+
+/// borg-reborn-rs (#1498): a Potion of True Seeing cures blindness
+/// (`object.txt`: `effect:CURE:BLIND`), though the Borg used it only as
+/// Detect Invisible; a Warrior died blind holding three. Behind
+/// `caution_blind_true_seeing` it is the last item of the blind-cure chain of
+/// `borg_heal`: `borg_caution` asks it after the stair logic, only in a think
+/// where that chain ran (the `caution_blind_cure_chance` roll passed, no
+/// extreme-danger Teleportation staff, no ESP Warrior) and used no cure
+/// (`blind_cures_dry`). The potion restores no HP, so a staircase the stair
+/// logic takes is taken first (review of #1499; that logic needs flags it
+/// sets itself, so no copy of it is kept here).
+fn borg_true_seeing_cure(st: &mut BorgState) -> bool {
+    if !true_seeing_cures_blind(p(Param::caution_blind_true_seeing))
+        || st.borg.tr(BI_ISBLIND) == 0
+        || st.borg.blind_cures_dry != Some(st.borg.time.now)
+    {
+        return false;
+    }
+    if borg_quaff_potion(st, st.item_val.sv_potion_detect_invis) {
+        borg_note(st, "# Fixing Blindness (True Seeing).");
+        return true;
+    }
+    false
+}
+
+/// borg-reborn-rs (#1712): `caution_blind_rod_curing`.
+pub(crate) fn rod_curing_place() -> i32 {
+    p(Param::caution_blind_rod_curing)
+}
+
+/// borg-reborn-rs (#1712, `caution_blind_rod_curing`): zap the Rod of Curing
+/// (CURE:BLIND, CUT, POISONED, STUN, CONFUSED; time 100, object.txt) when the
+/// setting puts it at `place` (1: before the potions of the blindness and
+/// confusion cures, outside `try_in_order` so `item_use_consumables_first`
+/// cannot move the potions ahead of it; 2: after every option) and it would
+/// fire. 0: never (today's play). At place 1 the rod takes a potion's place,
+/// and a cure potion also heals, so the rod goes first only when the Borg
+/// outlasts the next round without that heal (`danger`, against the HP:
+/// `borg_blind::rod_survives`; review of #1716, finding 2). Also read by
+/// `borg_recover`'s costly blindness and confusion cures.
+pub(crate) fn rod_of_curing(st: &mut BorgState, place: i32, danger: i32) -> bool {
+    rod_curing_place() == place
+        && (place != 1 || crate::borg_blind::rod_survives(crate::borg_blind::rod_danger(st, danger), st.borg.tr(BI_CURHP)))
+        && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)
+        && borg_zap_rod(st, st.item_val.sv_rod_curing)
+}
+
 /// Try healing.
 ///
 /// This function tries to heal the borg before trying to flee.
@@ -260,6 +335,17 @@ fn borg_heal_outmatched(st: &mut BorgState, danger: i32) -> bool {
 ///
 /// Divides by `BI_MAXHP` like C (0 panics where C would trap).
 fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
+    // borg-reborn-rs (#1714, `blind_heal_rounds`): blind, with at most that
+    // many rounds of the observed damage left, heal (a cure that also cures
+    // the blindness) or escape first.
+    if crate::borg_blind::blind_heal(st) {
+        return true;
+    }
+    // borg-reborn-rs (#1714, review of #1716, finding 4): blind, the rest of
+    // `borg_heal` (its confusion and blindness cures and its Healing Levels)
+    // reads the observed damage, not the fear sum the unseen monsters pin at
+    // `danger_maximum`.
+    let danger = crate::borg_blind::heal_level_danger(st, danger);
     let allow_fail = p(Param::caution_heal_spell_fail);
     let avoidance = |st: &BorgState| i32::from(st.borg.avoidance);
 
@@ -306,12 +392,9 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // This is checked twice, once, here, to see if he is in low danger
     // and again at the end of borg_caution, when all other avenues have
     // failed
-    // borg-reborn-rs (#646): no cure next to an immobile confuser, which
-    // confuses again at once (borg-cemetery#75), unless the monsters that
-    // move are as dangerous as the HP left.
-    let hold_cure = confusion_cure_held(st);
+    let hold_cure = cure_held_for_attack(st);
     if hold_cure {
-        borg_note(st, "# Not fixing Confusion next to an immobile attacker (#646)");
+        borg_note(st, "# Not fixing Confusion next to an immobile confuser: attacking first (#867)");
     }
     if st.borg.tr(BI_ISCONFUSED) != 0 && !hold_cure {
         if pct_down >= p(Param::caution_confused_heal_loss)
@@ -329,17 +412,31 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             borg_note(st, "# Fixing Confusion. Level 1.a");
             return true;
         }
+        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 1, danger) {
+            borg_note(st, "# Fixing Confusion. Level 2 (Rod of Curing, #1712)");
+            return true;
+        }
         if danger < st.borg.tr(BI_CURHP) + csw_heal
-            && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)
-                || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-                || borg_quaff_crit(st, false)
-                || (confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
-                || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-                || borg_activate_item(st, st.act.cure_confusion)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_curing))
+            // borg-reborn-rs (#1558): the Potion of Healing before the staffs.
+            && try_in_order(st, &[
+                (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+                (Consumable, &|st| borg_quaff_crit(st, false)),
+                (Consumable, &|st| confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
+                // borg-reborn-rs (#1510): the Staff of Cure Light Wounds takes
+                // off the same 20 turns of confusion as the potion.
+                (Device(&|st| confusion_clw_cure() && crate::borg_item_use::cure_light_staff_fires(st)), &|st| confusion_clw_cure() && crate::borg_item_use::borg_use_cure_light_staff(st)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+                (Other, &|st| borg_activate_item(st, st.act.cure_confusion)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            ])
         {
             borg_note(st, "# Fixing Confusion. Level 2");
+            return true;
+        }
+        if danger < st.borg.tr(BI_CURHP) + csw_heal && rod_of_curing(st, 2, danger) {
+            borg_note(st, "# Fixing Confusion. Level 2 (Rod of Curing, #1712)");
             return true;
         }
 
@@ -369,12 +466,22 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         } else {
             // If I do not have a staff to teleport, take the potion
             // and try to fix the confusion
+            // borg-reborn-rs (#1712, review of #1716, finding 5): the Rod of
+            // Curing first or last, as in Level 2.
+            if rod_of_curing(st, 1, danger) {
+                borg_note(st, "# Fixing Confusion. Level 5 (Rod of Curing, #1712)");
+                return true;
+            }
             if borg_quaff_crit(st, true)
                 || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
                 || (confusion_clw_cure() && borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
                 || borg_quaff_potion(st, st.item_val.sv_potion_healing)
             {
                 borg_note(st, "# Fixing Confusion. Level 5");
+                return true;
+            }
+            if rod_of_curing(st, 2, danger) {
+                borg_note(st, "# Fixing Confusion. Level 5 (Rod of Curing, #1712)");
                 return true;
             }
         }
@@ -395,20 +502,47 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             return true;
         }
         // Warriors with ESP won't need it so quickly
-        if !(st.borg.tr(BI_CLASS) == CLASS_WARRIOR
+        let esp_warrior = st.borg.tr(BI_CLASS) == CLASS_WARRIOR
             && st.borg.tr(BI_CURHP)
                 > st.borg.tr(BI_MAXHP) / p(Param::caution_blind_warrior_hp_divisor)
-            && st.borg.tr(BI_ESP) != 0)
-            && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
-                || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
-                || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-                || borg_quaff_crit(st, true)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-                || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-                || borg_quaff_potion(st, st.item_val.sv_potion_healing))
+            && st.borg.tr(BI_ESP) != 0;
+        // borg-reborn-rs (#1712, `caution_blind_rod_curing` 1): the Rod of
+        // Curing (CURE:BLIND, time 100, object.txt) before the potions.
+        if !esp_warrior && rod_of_curing(st, 1, danger) {
+            borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
+            return true;
+        }
+        // borg-reborn-rs (#1558, review of #1569): the Potion of Healing heals
+        // and cures blindness as the Staff of Healing does, so it is a
+        // consumable like the others and comes before the staffs.
+        if !esp_warrior
+            && try_in_order(st, &[
+                (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
+                // borg-reborn-rs (#1509): CURE:BLIND, then telepathy.
+                (Consumable, &|st| crate::borg_item_use::borg_eat_second_sight(st)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
+                // borg-reborn-rs (#1510): CURE:BLIND, as the potion's.
+                (Device(&|st| crate::borg_item_use::cure_light_staff_fires(st)), &|st| crate::borg_item_use::borg_use_cure_light_staff(st)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+                (Consumable, &|st| borg_quaff_crit(st, true)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+                (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+                (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+            ])
         {
             borg_note(st, "# Fixing Blindness.");
             return true;
+        }
+        // borg-reborn-rs (#1712, `caution_blind_rod_curing` 2): the rod as
+        // the fallback, after every potion and staff.
+        if !esp_warrior && rod_of_curing(st, 2, danger) {
+            borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
+            return true;
+        }
+        // borg-reborn-rs (#1498): the chain ran and had no cure; `borg_caution`
+        // asks True Seeing next, after the stair logic.
+        if !esp_warrior {
+            st.borg.blind_cures_dry = Some(st.borg.time.now);
         }
     }
 
@@ -485,6 +619,18 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         return false;
     }
 
+    // #1194: decide wound potions against the monster reply, including
+    // during Recall. Known pull exposure can matter even at a safe grid.
+    let legacy_wound_potions = if st.borg.near.unique < 10 {
+        match crate::borg_combat_heal::quaff_in_combat(st) {
+            Some(true) => return true,
+            Some(false) => false,
+            None => true,
+        }
+    } else {
+        true
+    };
+
     // Don't bother healing if not in danger
     if danger == 0 && st.borg.tr(BI_ISPOISONED) == 0 && st.borg.tr(BI_ISCUT) == 0 {
         return false;
@@ -510,6 +656,12 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // borg-reborn-rs (#842): no cure in contact with a fast-fragile monster.
     if crate::borg_fast_fragile::heal_banned(st) {
         return false;
+    }
+
+    // borg-reborn-rs (#1140, `deal_with_poison`): poisoned and safe, the
+    // held Cure Light Wounds is drunk at the line.
+    if legacy_wound_potions && crate::borg_poison::late_drink(st, danger) {
+        return true;
     }
 
     // Heal when wounded a percent of the time
@@ -561,8 +713,10 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         && (pct_down <= p(Param::caution_clw_max_loss) || st.borg.tr(BI_CLEVEL) < p(Param::caution_clw_max_level))
         && danger < st.borg.tr(BI_CURHP) + clw_heal
         && clw_heal > danger / p(Param::caution_clw_danger_divisor) // No rope-a-doping
+        // borg-reborn-rs (#1140, `deal_with_poison`): poisoned and safe, late.
+        && !crate::borg_poison::late_drink_holds(st, danger, crate::borg_poison::CLW_HEAL)
         && (borg_spell_fail(st, MINOR_HEALING, allow_fail)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
+            || (legacy_wound_potions && borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
             || borg_activate_item(st, st.act.cure_light))
     {
         borg_note(st, "# Healing Level 1.");
@@ -573,7 +727,9 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         && (pct_down <= p(Param::caution_csw_max_loss) || st.borg.tr(BI_CLEVEL) < p(Param::caution_csw_max_level))
         && danger < st.borg.tr(BI_CURHP) + csw_heal
         && csw_heal > danger / p(Param::caution_csw_danger_divisor) // No rope-a-doping
-        && (borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
+        // borg-reborn-rs (#1140, `deal_with_poison`): poisoned and safe, late.
+        && !crate::borg_poison::late_drink_holds(st, danger, crate::borg_poison::CSW_HEAL)
+        && ((legacy_wound_potions && borg_quaff_potion(st, st.item_val.sv_potion_cure_serious))
             || borg_activate_item(st, st.act.cure_serious))
     {
         borg_note(st, "# Healing Level 2.");
@@ -584,14 +740,15 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     if (p(Param::caution_ccw_min_loss)..=p(Param::caution_ccw_max_loss)).contains(&pct_down)
         && danger < st.borg.tr(BI_CURHP) + ccw_heal
         && ccw_heal > danger / p(Param::caution_ccw_danger_divisor) // No rope-a-doping
-        && (borg_activate_item(st, st.act.cure_critical) || borg_quaff_crit(st, false))
+        && (borg_activate_item(st, st.act.cure_critical)
+            || (legacy_wound_potions && borg_quaff_crit(st, false)))
     {
         borg_note(st, "# Healing Level 3.");
         return true;
     }
 
     // If in danger try  one more Cure Critical if it will help
-    if danger >= st.borg.tr(BI_CURHP)
+    if legacy_wound_potions && danger >= st.borg.tr(BI_CURHP)
         && danger < st.borg.tr(BI_MAXHP)
         && st.borg.tr(BI_CURHP) < p(Param::caution_emergency_ccw_hp)
         && danger < ccw_heal
@@ -603,7 +760,7 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
 
     // if deep, and low on HP, but in a zero danger spot, drink some CCW to
     // add a few HP before resting
-    if st.borg.tr(BI_CDEPTH) >= p(Param::caution_deep_ccw_depth)
+    if legacy_wound_potions && st.borg.tr(BI_CDEPTH) >= p(Param::caution_deep_ccw_depth)
         && danger < p(Param::caution_deep_ccw_danger)
         && pct_down >= p(Param::caution_deep_ccw_loss)
         && borg_quaff_potion(st, st.item_val.sv_potion_cure_critical)
@@ -611,6 +768,24 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
         borg_note(st, "# Healing Level 5B.");
         return true;
     }
+
+    // Generally continue to heal.  But if we are preparing for the end
+    // game uniques, then bail out (below, after Level 6) in order to save our
+    // heal pots. (unless morgoth is dead)
+    // Priests won't need to bail, they have good heal spells.
+    let conserve_heal_pots = st.borg.tr(BI_MAXDEPTH) >= p(Param::caution_conserve_heal_depth)
+        && st.borg.tr(BI_KING) == 0
+        && st.borg.near.unique == 0
+        && st.borg.tr(BI_CLASS) != CLASS_PRIEST;
+    // borg-reborn-rs (#1558, review of #1569): the Potion of Healing is the
+    // Staff of Healing's equal (object.txt: HEAL_HP 300+m35 and the same six
+    // cures), so under `item_use_consumables_first` Level 6 drinks it before
+    // the staff, when Level 7 could: its loss gate
+    // (`caution_heal_potion_min_loss`) and the reserve above. The Rod of
+    // Healing (HEAL_HP 500, only CUT and STUN) and the 200-HP Emergency
+    // mushroom (#1509) are not its equals and keep their places.
+    let potion_before_staff = level6_potion_eligible(crate::borg_item_use::consumables_first(),
+        conserve_heal_pots, pct_down, p(Param::caution_heal_potion_min_loss));
 
     // Heal step one (200hp)
     if pct_down >= p(Param::caution_heal_device_min_loss)
@@ -622,21 +797,30 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
             || borg_activate_item(st, st.act.heal1)
             || borg_activate_item(st, st.act.heal2)
             || borg_activate_item(st, st.act.heal3)
+            // Re-review of #1569: only when the staff would fire too (carried,
+            // charged, within its failure limit), so a potion is never spent
+            // early in place of the Healing spell that would have acted.
+            || (level6_potion_before_staff(potion_before_staff,
+                    crate::borg_item_use::device_would_fire(st, TV_STAFF, st.item_val.sv_staff_healing))
+                && borg_quaff_potion(st, st.item_val.sv_potion_healing))
             || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || borg_spell_fail(st, HEALING, allow_fail))
+            || borg_spell_fail(st, HEALING, allow_fail)
+            // borg-reborn-rs (#1509): a 200-HP mushroom, after the rest.
+            || (emergency_mushroom_wanted(
+                    crate::borg_item_use::emergency_mushroom_on(),
+                    st.borg.tr(BI_ISIMAGE) != 0,
+                    danger,
+                    st.borg.tr(BI_CURHP),
+                    st.borg.tr(BI_MAXHP),
+                )
+                && borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_emergency)))
     {
         borg_note(st, "# Healing Level 6.");
         return true;
     }
 
-    // Generally continue to heal.  But if we are preparing for the end
-    // game uniques, then bail out here in order to save our heal pots.
-    // (unless morgoth is dead)
-    // Priests won't need to bail, they have good heal spells.
-    if st.borg.tr(BI_MAXDEPTH) >= p(Param::caution_conserve_heal_depth)
-        && st.borg.tr(BI_KING) == 0
-        && st.borg.near.unique == 0
-        && st.borg.tr(BI_CLASS) != CLASS_PRIEST
+    // Bail out here to save the heal pots (`conserve_heal_pots`, above).
+    if conserve_heal_pots
     {
         // Bail out to save the heal pots for Morgoth
         return false;
@@ -645,12 +829,16 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // Heal step two (300hp)
     if pct_down > p(Param::caution_heal_potion_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
-        && (borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || (st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail))
-            || borg_spell_fail(st, HEALING, allow_fail)
-            || (rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing))
-            || borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing))
+        // borg-reborn-rs (#1558, re-review of #1569): the Potion of Healing
+        // takes the Staff of Healing's place under `item_use_consumables_first`.
+        && try_in_order(st, &[
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
+            (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
+            (Device(&|st| rod_ok(st, rod_good) && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+        ])
     {
         borg_note(st, "# Healing Level 7.");
         return true;
@@ -659,17 +847,21 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // Healing step three (300hp).
     if pct_down > p(Param::caution_heal_all_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
-        && ((st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail))
-            || (rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing))
-            || borg_spell_fail(st, HEALING, allow_fail)
-            || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-            || borg_activate_item(st, st.act.cure_full)
-            || borg_activate_item(st, st.act.cure_full2)
-            || borg_activate_item(st, st.act.cure_nonorlybig)
-            || borg_activate_item(st, st.act.heal1)
-            || borg_activate_item(st, st.act.heal2)
-            || borg_activate_item(st, st.act.heal3))
+        // borg-reborn-rs (#1558, re-review of #1569): the potion takes the
+        // rod's place.
+        && try_in_order(st, &[
+            (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
+            (Device(&|st| rod_ok(st, rod_good) && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
+            (Other, &|st| borg_activate_item(st, st.act.heal1)),
+            (Other, &|st| borg_activate_item(st, st.act.heal2)),
+            (Other, &|st| borg_activate_item(st, st.act.heal3)),
+        ])
     {
         borg_note(st, "# Healing Level 8.");
         return true;
@@ -678,21 +870,26 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     // Healing.  First use of EZ_Heals
     if pct_down > p(Param::caution_heal_unique_reserve_min_loss)
         && danger < st.borg.tr(BI_CURHP) + heal_heal
-        && ((st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail))
-            || borg_spell_fail(st, HEALING, allow_fail)
-            || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
-            || (rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing))
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-            || borg_activate_item(st, st.act.cure_full)
-            || borg_activate_item(st, st.act.cure_full2)
-            || borg_activate_item(st, st.act.cure_nonorlybig)
-            || borg_activate_item(st, st.act.heal1)
-            || borg_activate_item(st, st.act.heal2)
-            || borg_activate_item(st, st.act.heal3)
-            || (st.borg.near.unique != 0
+        // borg-reborn-rs (#1558, re-review of #1569): the potion takes the
+        // staff's place; the unique's reserve potions keep their own gate,
+        // last (`Other`).
+        && try_in_order(st, &[
+            (Other, &|st| st.borg.near.evil_unique && borg_spell_fail(st, HOLY_WORD, allow_fail)),
+            (Other, &|st| borg_spell_fail(st, HEALING, allow_fail)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+            (Device(&|st| rod_ok(st, rod_good) && crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| rod_ok(st, rod_good) && borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_healing)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
+            (Other, &|st| borg_activate_item(st, st.act.heal1)),
+            (Other, &|st| borg_activate_item(st, st.act.heal2)),
+            (Other, &|st| borg_activate_item(st, st.act.heal3)),
+            (Other, &|st| st.borg.near.unique != 0
                 && (borg_quaff_potion(st, st.item_val.sv_potion_star_healing)
                     || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-                    || borg_quaff_potion(st, st.item_val.sv_potion_life))))
+                    || borg_quaff_potion(st, st.item_val.sv_potion_life))),
+        ])
     {
         borg_note(st, "# Healing Level 9.");
         return true;
@@ -725,25 +922,30 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
     if st.borg.tr(BI_ISPOISONED) != 0
         && st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP) / p(Param::caution_poison_cure_hp_divisor)
     {
-        if borg_spell_fail(st, CURE_POISON, p(Param::caution_poison_cure_fail))
-            || borg_spell_fail(st, HERBAL_CURING, p(Param::caution_poison_herbal_fail))
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_poison)
-            || borg_activate_item(st, st.act.cure_body)
-            || borg_activate_item(st, st.act.cure_critical)
-            || borg_activate_item(st, st.act.cure_temp)
-            || borg_activate_item(st, st.act.rem_fear_pois)
-            || borg_activate_item(st, st.act.cure_full)
-            || borg_activate_item(st, st.act.cure_full2)
-            || borg_activate_item(st, st.act.cure_nonorlybig)
-            || borg_use_staff(st, st.item_val.sv_staff_curing)
-            || borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
-            || borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_purging)
-            || borg_activate_item(st, st.act.shroom_purging)
+        // borg-reborn-rs (#1558): spells and activations are `Other`: they
+        // keep their places; the Staff of Curing moves behind the mushrooms
+        // and the CCW under `item_use_consumables_first`.
+        if try_in_order(st, &[
+            (Other, &|st| borg_spell_fail(st, CURE_POISON, p(Param::caution_poison_cure_fail))),
+            (Other, &|st| borg_spell_fail(st, HERBAL_CURING, p(Param::caution_poison_herbal_fail))),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_poison)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_body)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_critical)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_temp)),
+            (Other, &|st| borg_activate_item(st, st.act.rem_fear_pois)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_full2)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_nonorlybig)),
+            (Device(&|st| crate::borg_item_use::staff_charged(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff(st, st.item_val.sv_staff_curing)),
+            (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
+            (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_purging)),
+            (Other, &|st| borg_activate_item(st, st.act.shroom_purging)),
             // buy time
-            || borg_quaff_crit(st, true)
-            || borg_spell_fail(st, HEALING, p(Param::caution_poison_healing_fail))
-            || borg_spell_fail(st, HOLY_WORD, p(Param::caution_poison_holy_fail))
-            || borg_use_staff_fail(st, st.item_val.sv_staff_healing)
+            (Consumable, &|st| borg_quaff_crit(st, true)),
+            (Other, &|st| borg_spell_fail(st, HEALING, p(Param::caution_poison_healing_fail))),
+            (Other, &|st| borg_spell_fail(st, HOLY_WORD, p(Param::caution_poison_holy_fail))),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_healing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_healing)),
+        ])
         {
             borg_note(st, "# Curing.");
             return true;
@@ -889,6 +1091,14 @@ fn borg_heal(st: &mut BorgState, danger: i32) -> bool {
 /// `(on_upstair, on_dnstair)`, which C sets to `false` when the Borg stands
 /// on such stairs (and leaves `false` otherwise).
 fn note_standing(st: &mut BorgState) -> (bool, bool) {
+    // borg-reborn-rs (#1176): C declares these `false` and only ever
+    // assigns `false` — even standing on the tracked staircase leaves them
+    // false (borg-caution.c:805, 983, 996), so the danger+standing-on-stair
+    // trigger and the `|| on_*stair` disjuncts of the standing stair takes
+    // are dead code. caution_note_standing_on_stairs restores the flags'
+    // evident intent (true when the Borg stands on the tracked staircase);
+    // 0 keeps C.
+    let standing_flag = p(Param::caution_note_standing_on_stairs) != 0;
     let mut on_upstair = false;
     let mut on_dnstair = false;
 
@@ -909,7 +1119,7 @@ fn note_standing(st: &mut BorgState) -> (bool, bool) {
         if st.stairs.less.y[iu] == st.borg.c.y && st.stairs.less.x[iu] == st.borg.c.x {
             // if standing on one
             borg_note(st, "# Standing on up-stairs");
-            on_upstair = false;
+            on_upstair = standing_flag;
         }
         i += 1;
     }
@@ -920,7 +1130,7 @@ fn note_standing(st: &mut BorgState) -> (bool, bool) {
         if st.stairs.more.y[iu] == st.borg.c.y && st.stairs.more.x[iu] == st.borg.c.x {
             // if standing on one
             borg_note(st, "# Standing on dn-stairs");
-            on_dnstair = false;
+            on_dnstair = standing_flag;
         }
         i += 1;
     }
@@ -972,7 +1182,19 @@ fn awake_monster_adjacent(st: &BorgState) -> bool {
 
 /// `borg_flow_stair_less/more(GOAL_FLEE, ...)` with `borg.status.desperate`
 /// set around the call; notes `why` when it worked.
-fn desperate_flow(st: &mut BorgState, up: bool, range: DesperateStairRange, why: &str) -> bool {
+fn desperate_flow(
+    st: &mut BorgState, up: bool, range: DesperateStairRange, why: &str,
+    budget: Option<&mut DesperateWalkBudget>,
+) -> bool {
+    crate::borg_flow::with_retreat_avoidance(st, GOAL_FLEE, |st| {
+        desperate_flow_with_route_guard(st, up, range, why, budget)
+    })
+}
+
+fn desperate_flow_with_route_guard(
+    st: &mut BorgState, up: bool, range: DesperateStairRange, why: &str,
+    budget: Option<&mut DesperateWalkBudget>,
+) -> bool {
     let weight = stair_flight_weight(GOAL_FLEE, false);
     // borg-reborn-rs (#736, owner): stairs whose path a dangerous monster is
     // on, or next to, are not reachable: the escapes and the attack decide
@@ -980,7 +1202,7 @@ fn desperate_flow(st: &mut BorgState, up: bool, range: DesperateStairRange, why:
     if p(Param::caution_stairs_clean_path) != 0 && weight == 0 {
         let percent = p(Param::caution_stairs_block_danger_percent);
         if let Some(k) = crate::borg_flow_stairs::stair_path_blocker(st, up, percent) {
-            let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+            let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
             borg_note(st, &format!("# Stairs not reachable: {} in the way ({})", String::from_utf8_lossy(&name), why.trim_start_matches("# ")));
             return false;
         }
@@ -1000,16 +1222,16 @@ fn desperate_flow(st: &mut BorgState, up: bool, range: DesperateStairRange, why:
     if weight == 0 && ranged_reach > 0 {
         let percent = p(Param::caution_stairs_block_danger_percent);
         if let Some(k) = crate::borg_flow_stairs::stair_path_ahead(st, up, percent, reach) {
-            let name = engine::race_name(usize::from(st.kills.kills[k].r_idx));
+            let name = crate::borg_flow_kill::borg_race_name(i32::from(st.kills.kills[k].r_idx)).to_bytes();
             borg_note(st, &format!("# Stairs not reachable: {} ahead, fighting at range ({})", String::from_utf8_lossy(&name), why.trim_start_matches("# ")));
             return false;
         }
     }
     st.borg.status.desperate = true;
-    let ok = if weight > 0 || matches!(range, DesperateStairRange::Remaining(_)) {
+    let ok = if weight > 0 || matches!(range, DesperateStairRange::Remaining(_)) || budget.is_some() {
         // A stair that is close across the map may be far away on foot.
         // Keep the proximity limit on the route, including any detour.
-        crate::borg_flow_stairs::bounded_desperate_flight(st, up, range.moves(), ranged_reach)
+        crate::borg_flow_stairs::bounded_desperate_flight(st, up, range.moves(), ranged_reach, budget)
     } else if up {
         borg_flow_stair_less(st, GOAL_FLEE, false)
     } else {
@@ -1030,17 +1252,17 @@ fn desperate_flow(st: &mut BorgState, up: bool, range: DesperateStairRange, why:
 /// `borg_caution`). If you are low level and near the stairs and you can
 /// hop onto them in very few steps, try to head to them out of
 /// desperation.
-fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
+pub(crate) fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
     // borg-reborn-rs (#837, owner): "while confused, don't start a Desperate
     // for Stairs walk": 75% of its steps go astray (`player_confuse_dir`,
     // `player-util.c:1353`; the walk into the wall of the Necromancer's last
     // turns). With a cure in the pack the cures at the end of `borg_caution`
-    // come first, unless it is held next to an immobile attacker (#646).
+    // come first. The #867 hold can still give the turn to an attack.
     // At 2, no confused walk at all, cure or not.
     let walk_mode = p(Param::caution_confused_cure_before_walk);
     if walk_mode != 0
         && st.borg.tr(BI_ISCONFUSED) != 0
-        && (walk_mode >= 2 || (confusion_cure_carried(st) && !confusion_cure_held(st)))
+        && (walk_mode >= 2 || confusion_cure_carried(st))
     {
         borg_note(st, "# Confused: no walk to the stairs (#837)");
         return false;
@@ -1058,7 +1280,7 @@ fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
     if b_j <= near_up
         && b_j != -1
         && pos_danger < st.borg.tr(BI_CURHP)
-        && desperate_flow(st, true, DesperateStairRange::Nearby(near_up), "# Desperate for Stairs (one)")
+        && desperate_flow(st, true, DesperateStairRange::Nearby(near_up), "# Desperate for Stairs (one)", None)
     {
         return true;
     }
@@ -1067,11 +1289,12 @@ fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
     let adjacent_up = p(Param::caution_desperate_adjacent_up_distance);
     if b_j <= adjacent_up
         && b_j != -1
-        && desperate_flow(st, true, DesperateStairRange::Nearby(adjacent_up), "# Desperate for Stairs (two)")
+        && desperate_flow(st, true, DesperateStairRange::Nearby(adjacent_up), "# Desperate for Stairs (two)", None)
     {
         return true;
     }
 
+    let mut pursuit = None;
     // Low level guys tend to waste money reading the recall scrolls
     let scary_up = p(Param::caution_desperate_scary_distance) - 1;
     if b_j <= scary_up
@@ -1080,6 +1303,8 @@ fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
         && st.borg.tr(BI_CLEVEL) < p(Param::caution_desperate_scary_level)
     {
         let mut safe = true;
+        let current_speed = p(Param::caution_desperate_fast_haste) != 0;
+        let player_speed = if current_speed { engine::player_combat_speed() } else { st.borg.tr(BI_SPEED) };
 
         // do not attempt it if an adjacent monster is faster than me
         for i in 0..8 {
@@ -1101,7 +1326,7 @@ fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
             // borg-reborn-rs (#747): with caution_desperate_fast_danger_percent,
             // only a faster monster that is also dangerous (a fruit bat
             // next to the Borg is not a reason to stay).
-            if i32::from(st.kills.kills[usize::from(kill)].speed) > st.borg.tr(BI_SPEED)
+            if desperate_neighbour_faster(&st.kills.kills[usize::from(kill)], player_speed, current_speed)
                 && fast_neighbour_counts(st, usize::from(kill))
             {
                 safe = false;
@@ -1115,8 +1340,14 @@ fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
             || !safe
         {
             // try to take them on, you cant outrun them
-        } else if desperate_flow(st, true, DesperateStairRange::Nearby(scary_up), "# Desperate for Stairs (three)") {
-            return true;
+        } else {
+            pursuit = DesperateWalkBudget::for_contact(st);
+            if desperate_flow(
+                st, true, DesperateStairRange::Nearby(scary_up),
+                "# Desperate for Stairs (three)", pursuit.as_mut(),
+            ) {
+                return true;
+            }
         }
     }
 
@@ -1124,7 +1355,9 @@ fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
     let adjacent_down = p(Param::caution_desperate_adjacent_down_distance);
     if b_m <= adjacent_down
         && b_m != -1
-        && (crate::borg_flow_stairs::resume_known_up_stair_flight(st, pos_danger) || desperate_flow(st, false, DesperateStairRange::Nearby(adjacent_down), "# Desperate for Stairs (four)"))
+        && ((!pursuit.is_some_and(|budget| budget.refused)
+            && crate::borg_flow_stairs::resume_known_up_stair_flight(st, pos_danger))
+            || desperate_flow(st, false, DesperateStairRange::Nearby(adjacent_down), "# Desperate for Stairs (four)", None))
     {
         return true;
     }
@@ -1146,6 +1379,8 @@ fn desperate_for_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
 /// Strategic retreat to a "happy" grid in view (the first "Retreat" block
 /// of `borg_caution`).
 fn retreat(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
+    // borg-reborn-rs (#881): no retreat into a dead end near breeders.
+    let exits = RetreatExits::for_think(st);
     let mut b_r = -1;
     let mut b_p = -1;
     let mut p1 = -1;
@@ -1179,6 +1414,11 @@ fn retreat(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
 
         // Require "happy" grids (most of the time)
         if !crate::borg_flow_misc::borg_happy_grid_bold(st, y2, x2) {
+            continue;
+        }
+
+        // borg-reborn-rs (#881): not into a dead end (`caution_retreat_dead_end`)
+        if exits.as_ref().is_some_and(|e| e.refuses(x2, y2)) {
             continue;
         }
 
@@ -1244,6 +1484,11 @@ fn retreat(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
                 break;
             }
 
+            // borg-reborn-rs (#881): nor a first step into one.
+            if r == 1 && exits.as_ref().is_some_and(|e| e.refuses(x1, y1)) {
+                break;
+            }
+
             // make sure it is not dangerous to take the first step; unless
             // surrounded.
             if r == 1 {
@@ -1276,30 +1521,21 @@ fn retreat(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
                     }
                 }
 
-                // "Skip this grid if it is adjacent to a monster": the
-                // `break` only leaves this scan, so the test has no effect
-                // (kept, as in C).
-                for ii in 1..i32::from(st.kills.nxt).max(1) {
-                    let kill = &st.kills.kills[ii as usize];
-
-                    // Skip dead monsters
-                    if kill.r_idx == 0 {
-                        continue;
-                    }
-
-                    // Require current knowledge
-                    if borg_timer(st, kill.when) > p(Param::caution_retreat_monster_age) {
-                        continue;
-                    }
-
-                    // Check distance -- 1 grid away
-                    if engine::distance(kill.pos, loc { x: x1, y: y1 }) <= 1
-                        && i32::from(kill.speed) > st.borg.tr(BI_SPEED)
-                        && !borg_surround
-                    {
-                        break;
-                    }
+                // borg-reborn-rs (#1353): borg-rs v15R (5e6cd07) makes the
+                // test below act: a faster monster adjacent to the first
+                // step can hit us there, so this direction is given up.
+                let age = p(Param::caution_retreat_monster_age);
+                if !borg_surround
+                    && st.kills.kills[1..st.kills.nxt.max(1) as usize].iter().any(|kill| {
+                        kill.r_idx != 0
+                            && borg_timer(st, kill.when) <= age
+                            && engine::distance(kill.pos, loc { x: x1, y: y1 }) <= 1
+                            && i32::from(kill.speed) > st.borg.tr(BI_SPEED)
+                    })
+                {
+                    break;
                 }
+
             }
 
             let ag = *st.cave.grid(x1, y1);
@@ -1347,6 +1583,7 @@ fn retreat(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
         borg_note(st, &note);
 
         // Strategic retreat
+        crate::borg_flow::remember_flight_retreat(st);
         borg_keypress(st, i2d(b_d));
 
         // Reset my Movement and Flow Goals
@@ -1356,6 +1593,196 @@ fn retreat(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
         return true;
     }
     false
+}
+
+/// borg-reborn-rs (#881): `caution_retreat_dead_end`. Retreat and back-up
+/// took the nearest viewable "happy" grid of lower danger, or the adjacent
+/// grid of least danger, with no notion of a way out: in a one-exit lattice
+/// room every square is happy, and Priest 399497898 went into the dead-end
+/// tip 25 times while white worm masses filled the room (47 retreats and
+/// 27 back-ups after turn 62900, none of them out).
+///
+/// With a known breeder within `danger_monster_max_distance` grids of the
+/// Borg, the way out is the set of known floor grids at least
+/// `caution_retreat_dead_end_distance` grids from every known breeder, and
+/// the known staircases. Paths use known floor only (unknown grids are
+/// walls; monsters, which move, are ignored).
+/// - Mode 1 refuses a dead end: a grid whose every known path out passes
+///   through the Borg's own grid, which happens only where the Borg's grid
+///   is the only link (a corridor's end, a pocket behind one square). In a
+///   lattice room every square has two links: mode 1 refuses nothing there
+///   (review of #953, F1).
+/// - Mode 2 also refuses a grid farther from the way out (by known path)
+///   than the Borg's own grid: in a lattice room, the mode that acts.
+/// - Both refuse a grid the Borg sees but has not mapped (FEAT_NONE): it is
+///   not known floor, so it has no known path out (F3, #881 part 3).
+///
+/// Nothing is refused when the Borg itself has no known path out (no
+/// information), or when it already stands on the way out.
+pub(crate) struct RetreatExits {
+    mode: i32,
+    borg: (i32, i32),
+    map: ExitMap,
+}
+
+impl RetreatExits {
+    fn for_think(st: &BorgState) -> Option<Self> {
+        let mode = p(Param::caution_retreat_dead_end);
+        if mode == 0 {
+            return None;
+        }
+        let passable = |x: i32, y: i32| {
+            (1..AUTO_MAX_X - 1).contains(&x) && (1..AUTO_MAX_Y - 1).contains(&y) && {
+                let ag = st.cave.grid(x, y);
+                borg_cave_floor_grid(ag) && u32::from(ag.feat) != FEAT_NONE
+            }
+        };
+        let stair = |x: i32, y: i32| {
+            let feat = u32::from(st.cave.grid(x, y).feat);
+            feat == FEAT_LESS || feat == FEAT_MORE
+        };
+        let gates = ExitGates {
+            mode,
+            depth: st.borg.tr(BI_CDEPTH),
+            reach: p(Param::danger_monster_max_distance),
+            clear: p(Param::caution_retreat_dead_end_distance),
+        };
+        Self::build(gates, st.borg.c, &known_breeders(st), &passable, &stair, AUTO_MAX_X, AUTO_MAX_Y)
+    }
+
+    /// The rule's gates and its map, from the Borg's knowledge given as
+    /// plain data (so the gates are testable without a game): None when the
+    /// mode is 0, in town, with no known breeder within `reach` of the Borg,
+    /// when the Borg has no known path out, or when it stands on the way out.
+    fn build(
+        gates: ExitGates,
+        borg: loc,
+        breeders: &[loc],
+        passable: &dyn Fn(i32, i32) -> bool,
+        stair: &dyn Fn(i32, i32) -> bool,
+        width: i32,
+        height: i32,
+    ) -> Option<Self> {
+        if gates.mode == 0 || gates.depth == 0 {
+            return None;
+        }
+        if !breeders.iter().any(|&b| engine::distance(b, borg) <= gates.reach) {
+            return None;
+        }
+        let mut out = Vec::new();
+        for y in 1..height - 1 {
+            for x in 1..width - 1 {
+                let at = loc { x, y };
+                if passable(x, y) && (stair(x, y) || breeders.iter().all(|&b| engine::distance(b, at) >= gates.clear)) {
+                    out.push(at);
+                }
+            }
+        }
+        let map = exit_map(passable, width, height, &out, borg);
+        // No known way out, or on it already: nothing to keep to.
+        match map.at(borg.x, borg.y).0 {
+            None | Some(0) => None,
+            Some(_) => Some(RetreatExits { mode: gates.mode, borg: (borg.x, borg.y), map }),
+        }
+    }
+
+    fn refuses(&self, x: i32, y: i32) -> bool {
+        exit_refuses(&self.map, self.mode, self.borg, (x, y))
+    }
+}
+
+/// The settings `RetreatExits::build` reads: the mode, the depth, the reach
+/// of the breeder gate (`danger_monster_max_distance`) and the way out's
+/// distance from the breeders (`caution_retreat_dead_end_distance`).
+#[derive(Clone, Copy)]
+struct ExitGates {
+    mode: i32,
+    depth: i32,
+    reach: i32,
+    clear: i32,
+}
+
+/// The known breeders' grids (the kills of an RF_MULTIPLY race). The race
+/// bound is the one `breeder_exit` and `slow_crowd_exit` use (review of
+/// #953, F5: kept as theirs, not changed here).
+fn known_breeders(st: &BorgState) -> Vec<loc> {
+    let mut breeders = Vec::new();
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = &st.kills.kills[i];
+        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+            continue;
+        }
+        if engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY) {
+            breeders.push(kill.pos);
+        }
+    }
+    breeders
+}
+
+/// Two breadth-first searches over `passable` grids (king moves) from the
+/// way out (`out`): the distance of every grid, and whether it is reached
+/// with the Borg's grid closed.
+struct ExitMap {
+    width: i32,
+    dist: Vec<i32>,
+    without_borg: Vec<bool>,
+}
+
+impl ExitMap {
+    /// (known-path distance to the way out, reached without the Borg's grid)
+    fn at(&self, x: i32, y: i32) -> (Option<i32>, bool) {
+        let i = (y * self.width + x) as usize;
+        let d = self.dist.get(i).copied().unwrap_or(-1);
+        ((d >= 0).then_some(d), self.without_borg.get(i).copied().unwrap_or(false))
+    }
+}
+
+fn exit_map(passable: &dyn Fn(i32, i32) -> bool, width: i32, height: i32, out: &[loc], borg: loc) -> ExitMap {
+    let n = (width * height) as usize;
+    let index = |x: i32, y: i32| (y * width + x) as usize;
+    let search = |closed: Option<loc>| {
+        let mut dist = vec![-1; n];
+        let mut queue = std::collections::VecDeque::new();
+        for &o in out {
+            if Some(o) != closed && passable(o.x, o.y) && dist[index(o.x, o.y)] < 0 {
+                dist[index(o.x, o.y)] = 0;
+                queue.push_back(o);
+            }
+        }
+        while let Some(at) = queue.pop_front() {
+            let d = dist[index(at.x, at.y)];
+            for (dx, dy) in NEIGHBOURS {
+                let (x, y) = (at.x + dx, at.y + dy);
+                if x < 0 || y < 0 || x >= width || y >= height || Some(loc { x, y }) == closed || !passable(x, y) {
+                    continue;
+                }
+                if dist[index(x, y)] < 0 {
+                    dist[index(x, y)] = d + 1;
+                    queue.push_back(loc { x, y });
+                }
+            }
+        }
+        dist
+    };
+    let dist = search(None);
+    let without_borg = search(Some(borg)).into_iter().map(|d| d >= 0).collect();
+    ExitMap { width, dist, without_borg }
+}
+
+/// `caution_retreat_dead_end`'s test of one grid (`at`), the Borg at `borg`.
+fn exit_refuses(map: &ExitMap, mode: i32, borg: (i32, i32), at: (i32, i32)) -> bool {
+    if at == borg {
+        return false;
+    }
+    let (here, _) = map.at(borg.0, borg.1);
+    let (there, out_without_borg) = map.at(at.0, at.1);
+    // No known path out without the Borg's grid. This also covers a grid
+    // with no known path out at all (`there` None), such as one the Borg
+    // sees but has not mapped (FEAT_NONE): it is not known floor.
+    if !out_without_borg {
+        return true;
+    }
+    mode >= 2 && matches!((here, there), (Some(h), Some(t)) if t > h)
 }
 
 /// Lava burns for 100+1d100 fire damage a turn: a Borg that is not immune to
@@ -1382,6 +1809,9 @@ fn back_away(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
 
     // Check the freedom
     let mut b_f = borg_freedom(st, st.borg.c.y, st.borg.c.x);
+
+    // borg-reborn-rs (#881): no back-up into a dead end near breeders.
+    let exits = RetreatExits::for_think(st);
 
     // Attempt to find a better grid
     for i in 0..8 {
@@ -1424,6 +1854,11 @@ fn back_away(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
 
         // If i was here last round and 3 rounds ago, suggesting a "bounce"
         if bouncing(st, y, x) {
+            continue;
+        }
+
+        // borg-reborn-rs (#881): not into a dead end (`caution_retreat_dead_end`)
+        if exits.as_ref().is_some_and(|e| e.refuses(x, y)) {
             continue;
         }
 
@@ -1547,6 +1982,7 @@ fn back_away(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
         borg_note(st, &note);
 
         // Back away from danger
+        crate::borg_flow::remember_flight_retreat(st);
         borg_keypress(st, i2d(i32::from(engine::ddd(bi))));
 
         // Reset my Movement and Flow Goals
@@ -1580,47 +2016,6 @@ fn annoying_effect(name: &[u8]) -> bool {
     name != b"HURT" && name != b"NONE"
 }
 
-/// borg-reborn-rs (#713): `caution_ranged_vs_immobile` at 2 or 3 keeps race
-/// `r_idx` at range: an immobile attacker (`immobile_attacker`) with an
-/// annoying blow at 2 (23 of the 25 in `monster.txt`: 15 at DL10 or shallower,
-/// 8 deeper, down to Wiruin at DL80),
-/// any at 3. At 1 (#646) none is.
-fn immobile_annoying(mode: i32, immobile: bool, annoying: bool) -> bool {
-    mode >= 2 && immobile && (mode >= 3 || annoying)
-}
-
-/// borg-reborn-rs (#713, owner: "step away from immobile creature with
-/// annoying effects and only attack them from a distance, if you have to"):
-/// in the dungeon, the Borg keeps race `r_idx` at range: no melee
-/// (`borg_thrust_damage_one`), no walk to it (`borg_flow_kill`), and a step
-/// out of its reach when next to it (`immobile_step_away`).
-pub(crate) fn immobile_kept_at_range(st: &BorgState, r_idx: usize) -> bool {
-    let mode = p(Param::caution_ranged_vs_immobile);
-    // borg-reborn-rs (#726): the blows are read only for an immobile
-    // attacker (it has a blow array); a race without one, such as the
-    // placeholder one past the last race, aborted in race_blow_effect_name.
-    if mode < 2 || st.borg.tr(BI_CDEPTH) <= 0 || !immobile_handled(st, r_idx) {
-        return false;
-    }
-    // borg-reborn-rs (#852, owner): a blow the character is protected from is
-    // not annoying.
-    let annoying = unprotected_annoying(&race_blow_effects(r_idx), |bi| protected(st, bi));
-    immobile_annoying(mode, true, annoying)
-}
-
-/// borg-reborn-rs (#852, owner: "if it is protected this mode needs not to
-/// apply"): race `r_idx` is an immobile attacker (`immobile_attacker`) that
-/// `caution_ranged_vs_immobile` (1-3) handles. Not one whose blows include
-/// an annoying effect and whose annoying effects the character is all
-/// protected from (`protected`): a floating eye for a Free Action Borg, a
-/// grey mushroom patch for one resisting confusion. It is neither kept at
-/// range nor stepped away from, the confusion cure is not held next to it,
-/// and the step does not avoid it. A plain-damage one (a grey mold) is
-/// handled as before.
-fn immobile_handled(st: &BorgState, r_idx: usize) -> bool {
-    immobile_attacker(r_idx) && not_protected_from_all(&race_blow_effects(r_idx), |bi| protected(st, bi))
-}
-
 /// borg-reborn-rs (#852): the trait that protects the character from a blow
 /// effect, as `borg_danger_one_kill` reads it (`borg_danger.rs`, the
 /// `MONBLOW_POISON`, `BLIND`, `CONFUSE`, `TERRIFY` and `PARALYZE` branches;
@@ -1644,9 +2039,7 @@ fn unprotected_annoying(effects: &[&[u8]], has: impl Fn(u32) -> bool) -> bool {
 }
 
 /// borg-reborn-rs (#852): a monster with `effects` still concerns the
-/// caution rules (a `ranged` entry of the scary list, an immobile attacker for
-/// `caution_ranged_vs_immobile`): one of its blows has an effect the character
-/// is not protected from. Plain damage (`HURT`, `NONE`) does not count when it
+/// ranged-target and step-away rules when it has an unprotected blow effect. Plain damage (`HURT`, `NONE`) does not count when it
 /// has another blow; one with only plain-damage blows (or none) still does.
 fn not_protected_from_all(effects: &[&[u8]], has: impl Fn(u32) -> bool) -> bool {
     !effects.iter().any(|e| annoying_effect(e)) || unprotected_annoying(effects, has)
@@ -1672,7 +2065,15 @@ fn race_blow_effects(r_idx: usize) -> Vec<&'static [u8]> {
 /// entries for this character (`caution_ranged_only`), and the character is
 /// not protected from all its blows (#852, `not_protected_from_all`). Off: no lookup.
 pub(crate) fn listed_ranged(st: &BorgState, r_idx: usize) -> bool {
-    if p(Param::caution_ranged_only) == 0 || r_idx == 0 || r_idx >= engine::r_max().saturating_sub(1) || st.borg.tr(BI_CDEPTH) == 0 {
+    p(Param::caution_ranged_only) != 0
+        && scary_ranged_entry(st, r_idx)
+        && not_protected_from_all(&race_blow_effects(r_idx), |bi| protected(st, bi))
+}
+
+/// The lookup of `listed_ranged`, whatever `caution_ranged_only` says
+/// (borg-reborn-rs #1147 reads the same entries).
+fn scary_ranged_entry(st: &BorgState, r_idx: usize) -> bool {
+    if r_idx == 0 || r_idx >= engine::r_max().saturating_sub(1) || st.borg.tr(BI_CDEPTH) == 0 {
         return false;
     }
     let Some(list) = crate::scary_list::selected() else { return false };
@@ -1684,93 +2085,47 @@ pub(crate) fn listed_ranged(st: &BorgState, r_idx: usize) -> bool {
         levels_less: 0,
     };
     crate::scary_list::ranged_reason(list, r_idx, || engine::race_base_name(r_idx), who).is_some()
-        && not_protected_from_all(&race_blow_effects(r_idx), |bi| protected(st, bi))
 }
 
-/// borg-reborn-rs (#713, #838): race `r_idx` is kept at range: an immobile
-/// attacker (`caution_ranged_vs_immobile` 2, 3) or a `ranged` entry of the
-/// scary list (`caution_ranged_only`): never a melee target, no walk to it
-/// or onto its grid. Only the immobile ones keep the flows out of their reach
-/// (`in_reach_of_kept`; #852: the list leaves path finding alone).
+/// A ranged-only or walk-away target is skipped by melee, hunting and flow steps.
 pub(crate) fn kept_at_range(st: &BorgState, r_idx: usize) -> bool {
-    immobile_kept_at_range(st, r_idx) || listed_ranged(st, r_idx)
+    listed_ranged(st, r_idx)
+        // borg-reborn-rs (#1147): a walk-away monster too, except in the
+        // think the Borg is cornered beside it (the last resort is a blow).
+        || (walk_away_listed(st, r_idx) && st.borg.mon.walk_away_cornered != Some(st.borg.time.now))
 }
 
-/// borg-reborn-rs (#713): grid (`x`, `y`) is, or is next to, the grid of an
-/// immobile creature kept at range (its reach; `caution_ranged_vs_immobile`
-/// 2, 3). Off: no scan. #852 (owner): not the scary list's `ranged` entries,
-/// whose flows are a path-finding concern of their own.
-pub(crate) fn in_reach_of_kept(st: &BorgState, x: i32, y: i32) -> bool {
-    if p(Param::caution_ranged_vs_immobile) < 2 || st.flow.to_stairs {
-        return false;
-    }
-    (-1..=1).any(|dy| {
-        (-1..=1).any(|dx| {
-            let (gx, gy) = (x + dx, y + dy);
-            engine::square_in_bounds_fully(gx, gy) && {
-                let k = st.cave.grid(gx, gy).kill;
-                k != 0 && immobile_kept_at_range(st, usize::from(st.kills.kills[usize::from(k)].r_idx))
-            }
-        })
-    })
-}
-
-/// borg-reborn-rs (#837, borg-zoo#576): `caution_immobile_no_return`. Grid
-/// (`x`, `y`) is, or is next to, the grid of an immobile attacker the Borg has
-/// stepped away from on this level and that is still known there. The step
-/// away (#646) was undone by the next flow in the two grey mold deaths of
-/// #576 (`Flowing toward dark-3` led back beside the mold in the dark), and
-/// the monster is not "kept at range" (a grey mold's blows are plain damage),
-/// so `in_reach_of_kept` did not see it. 1: only while the Borg is below its
-/// full HP (it rests, then the usual rules decide again); 2: for the level.
-/// Off: no scan. A flight to the stairs is not stopped, as for the kept ones.
-pub(crate) fn in_reach_of_stepped_from(st: &BorgState, x: i32, y: i32) -> bool {
-    let mode = p(Param::caution_immobile_no_return);
-    if mode == 0 || st.flow.to_stairs || st.borg.mon.immobile_stepped_level != st.borg.time.level {
-        return false;
-    }
-    if mode == 1 && st.borg.tr(BI_CURHP) >= st.borg.tr(BI_MAXHP) {
-        return false;
-    }
-    st.borg.mon.immobile_stepped.iter().any(|e| {
-        let (ey, ex) = (i32::from(e[0]), i32::from(e[1]));
-        (e[2] > 0 || e[3] > 0)
-            && (ey - y).abs() <= 1
-            && (ex - x).abs() <= 1
-            && engine::square_in_bounds_fully(ex, ey)
-            && {
-                let k = st.cave.grid(ex, ey).kill;
-                k != 0 && immobile_handled(st, usize::from(st.kills.kills[usize::from(k)].r_idx))
-            }
-    })
-}
-
-/// borg-reborn-rs (#713): an immobile creature kept at range is next to the
-/// Borg.
-fn kept_at_range_next_to(st: &BorgState) -> bool {
-    kept_attacker_next_to(st, st.borg.c.y, st.borg.c.x).is_some()
-}
-
-/// borg-reborn-rs (#713, review of #717): the first known immobile attacker
-/// next to grid (`y`, `x`) that is kept at range, by kill index. A plain
-/// damage one listed first must not hide a kept one beside it.
-fn kept_attacker_next_to(st: &BorgState, y: i32, x: i32) -> Option<usize> {
+/// The first known immobile attacker next to grid (`y`, `x`) that matches
+/// the caller's policy, by kill index.
+fn immobile_attacker_next_to(
+    st: &BorgState,
+    y: i32,
+    x: i32,
+    matches: impl Fn(usize) -> bool,
+) -> Option<usize> {
     (1..usize::try_from(st.kills.nxt).unwrap_or(0)).find(|&i| {
         let kill = &st.kills.kills[i];
-        immobile_kept_at_range(st, usize::from(kill.r_idx))
+        matches(usize::from(kill.r_idx))
             && (i32::from(kill.pos.y) - y).abs() <= 1
             && (i32::from(kill.pos.x) - x).abs() <= 1
     })
 }
 
-/// The first known immobile attacker next to grid (`y`, `x`) that the mode
-/// handles (`immobile_handled`, #852), by kill index.
-fn immobile_attacker_next_to(st: &BorgState, y: i32, x: i32) -> Option<usize> {
+/// borg-reborn-rs (#867): the first known immobile attacker next to grid
+/// (`y`, `x`) with a blow that confuses (`CONFUSE`, blow_effects.txt; the
+/// grey mushroom patch's `SPORE:CONFUSE`), by kill index. Not a unique
+/// (review of #868: Wiruin, the Maelstrom, `ENGULF:CONFUSE:3d6`, is no 2-HP
+/// patch to swing at confused, and `mobile_danger` leaves its own blows out).
+fn immobile_confuser_next_to(st: &BorgState, y: i32, x: i32) -> Option<usize> {
     (1..usize::try_from(st.kills.nxt).unwrap_or(0)).find(|&i| {
         let kill = &st.kills.kills[i];
-        immobile_handled(st, usize::from(kill.r_idx))
+        let r_idx = usize::from(kill.r_idx);
+        immobile_attacker(r_idx)
+            && !engine::race_flag_has(r_idx, RF_UNIQUE)
             && (i32::from(kill.pos.y) - y).abs() <= 1
             && (i32::from(kill.pos.x) - x).abs() <= 1
+            && (0..usize::from(engine::z_info().mon_blows_max))
+                .any(|k| engine::race_blow_effect_name(r_idx, k) == Some(b"CONFUSE".as_slice()))
     })
 }
 
@@ -1802,39 +2157,6 @@ fn mobile_danger_at(st: &mut BorgState, y: i32, x: i32) -> i32 {
     danger
 }
 
-/// borg-reborn-rs (#646, reviews of #659): whether another step away from the
-/// immobile attacker at grid `pos` is allowed on this level, and if so record
-/// it. With a ranged attack one step per attacker; confused up to
-/// `CONFUSED_STEPS` (a confused step goes astray 75% of the time), counted
-/// apart, so the confused tries do not use up the ranged step ("move away,
-/// drink cure, throw flask"). Keyed on the grid, as kill indices are reused
-/// (six grey mushroom patches took index 18 on one level); a full memory
-/// refuses the step (fails closed).
-const CONFUSED_STEPS: u8 = 3;
-fn step_allowed(mon: &mut crate::borg::BorgMonInfo, level: BorgTime, pos: (u8, u8), confused: bool) -> bool {
-    if mon.immobile_stepped_level != level {
-        mon.immobile_stepped = [[0; 4]; 16];
-        mon.immobile_stepped_level = level;
-    }
-    let (count, limit) = if confused { (2, CONFUSED_STEPS) } else { (3, 1) };
-    let used = |e: &[u8; 4]| e[2] > 0 || e[3] > 0;
-    if let Some(e) = mon.immobile_stepped.iter_mut().find(|e| used(e) && (e[0], e[1]) == pos) {
-        if e[count] >= limit {
-            return false;
-        }
-        e[count] += 1;
-        return true;
-    }
-    match mon.immobile_stepped.iter_mut().find(|e| !used(e)) {
-        Some(e) => {
-            *e = [pos.0, pos.1, 0, 0];
-            e[count] = 1;
-            true
-        }
-        None => false,
-    }
-}
-
 /// borg-reborn-rs (#837, owner): `caution_confused_clw_cure`. A Potion of
 /// Cure Light Wounds takes 20 turns off confusion (`object.txt`
 /// `TIMED_DEC:CONFUSED`), which clears a grey mushroom patch's 3 + 1d(level)
@@ -1849,11 +2171,12 @@ fn confusion_clw_cure() -> bool {
 /// Serious Wounds, Cure Critical Wounds (only above `item_use_ccw_min_stock`,
 /// as `borg_quaff_crit` keeps the last ones), Cure Light Wounds with
 /// `caution_confused_clw_cure`, a Healing, *Healing* or Life potion, a Staff
-/// of Healing with a charge (`borg_use_staff_fail`). Keep it the same as that
+/// of Healing with a charge (`borg_use_staff_fail`), a Staff of Cure Light
+/// Wounds with a charge under the same switch (#1510). Keep it the same as that
 /// chain. A Staff of Curing is not in it (it is in `borg_heal`'s level 2,
 /// behind its danger gate), and an equipped activation is not carried in the
 /// pack.
-fn confusion_cure_carried(st: &mut BorgState) -> bool {
+pub(crate) fn confusion_cure_carried(st: &mut BorgState) -> bool {
     let mut cures = vec![
         (TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind),
         (TV_POTION as i32, st.item_val.sv_potion_cure_serious),
@@ -1870,122 +2193,92 @@ fn confusion_cure_carried(st: &mut BorgState) -> bool {
     if cures.into_iter().any(|(tval, sval)| borg_slot(st, tval, sval) != -1) {
         return true;
     }
-    // A staff the chain can use has a charge left (`borg_use_staff_fail`).
-    let staff = borg_slot(st, TV_STAFF as i32, st.item_val.sv_staff_healing);
-    staff != -1 && st.items.items[staff as usize].pval != 0
+    // A staff the chain can use has a charge left (`borg_use_staff_fail`),
+    // in the stack it picks (#1450: `borg_slot_charged`, which is `borg_slot`,
+    // possibly an empty pile, with `inventory_staff_charged_stack` 0).
+    // borg-reborn-rs (#1510): the Staff of Cure Light Wounds is in the chain
+    // under the same `caution_confused_clw_cure` switch as the potion.
+    confusion_staff_carried(st, confusion_clw_cure() && p(Param::item_use_cure_light_staff) != 0)
 }
 
-/// borg-reborn-rs (#837): whether `step_allowed` would allow another step
-/// away from the attacker at `pos`, without recording one.
-fn step_left(mon: &crate::borg::BorgMonInfo, level: BorgTime, pos: (u8, u8), confused: bool) -> bool {
-    if mon.immobile_stepped_level != level {
-        return true;
-    }
-    let (count, limit) = if confused { (2, CONFUSED_STEPS) } else { (3, 1) };
-    let used = |e: &[u8; 4]| e[2] > 0 || e[3] > 0;
-    match mon.immobile_stepped.iter().find(|e| used(e) && (e[0], e[1]) == pos) {
-        Some(e) => e[count] < limit,
-        None => mon.immobile_stepped.iter().any(|e| !used(e)),
-    }
+/// `confusion_cure_carried`'s staves: a charged Staff of Healing, and with
+/// `cure_light` a Staff of Cure Light Wounds that `device_would_fire`: a
+/// confused Borg's device skill is cut by a quarter, and a staff the chain
+/// then declines is no cure to hold the stair walk for (review of #1519).
+fn confusion_staff_carried(st: &mut BorgState, cure_light: bool) -> bool {
+    let staff = crate::borg_inventory::borg_slot_charged(st, TV_STAFF as i32, st.item_val.sv_staff_healing);
+    (staff != -1 && st.items.items[staff as usize].pval != 0)
+        || (cure_light
+            && crate::borg_item_use::device_would_fire(st, TV_STAFF as u32, st.item_val.sv_staff_cure_light))
 }
 
-/// borg-reborn-rs (#646, review of #659): the confusion cure is held next to
-/// an immobile attacker, at both cure sites (`borg_heal` and the cures at
-/// the end of `borg_caution`), unless the moving monsters near are as
-/// dangerous as the HP left.
+/// borg-reborn-rs (#867, owner: "I threw flasks at the patch immediately"):
+/// with `attack_confused_by_direction`, next to an immobile monster whose
+/// blow confuses, the cure waits and the attack goes first: the monster
+/// confuses again before a cure is worth anything (a grey mushroom patch
+/// has speed +10 and 2 HP, monster.txt), while a confused attack still
+/// lands 11/32 of the time. Not while the moving monsters near are as
+/// dangerous as the HP left, and only while an attack is open (review of
+/// #868: afraid, no blow; hallucinating, no item attack; a magic mushroom
+/// patch does both, with `SCARE` and `SPORE:HALLU`, monster.txt).
 ///
-/// borg-reborn-rs (#837, `caution_confusion_cure_when_stuck`): held only
-/// while `immobile_step_away` can still step (a qualifying grid, tries left).
-/// With none the Borg neither stepped nor cured, and melee went on confused.
-fn confusion_cure_held(st: &mut BorgState) -> bool {
-    if p(Param::caution_ranged_vs_immobile) == 0 || st.borg.tr(BI_ISCONFUSED) == 0 {
-        return false;
-    }
-    let (cy, cx) = (st.borg.c.y, st.borg.c.x);
-    let Some(who) = kept_attacker_next_to(st, cy, cx).or_else(|| immobile_attacker_next_to(st, cy, cx)) else {
-        return false;
-    };
-    if mobile_danger(st) >= st.borg.tr(BI_CURHP) {
-        return false;
-    }
-    if p(Param::caution_confusion_cure_when_stuck) != 0 {
-        let pos = (st.kills.kills[who].pos.y as u8, st.kills.kills[who].pos.x as u8);
-        // In town `immobile_step_away` never steps.
-        let can_step = st.borg.tr(BI_CDEPTH) != 0
-            && step_left(&st.borg.mon, st.borg.time.level, pos, true)
-            && best_step_away(st).is_some();
-        if !can_step {
-            borg_note(st, "# No step out of reach of the immobile attacker: curing confusion anyway (#837)");
-            return false;
-        }
-    }
-    true
-}
-
-/// borg-reborn-rs (#646): whether to step away from an adjacent immobile
-/// attacker: confused, or with a ranged attack, and the monsters that move
-/// less dangerous than the HP left.
-fn step_away_wanted(confused: bool, missiles: i32, mobile_danger: impl FnOnce() -> i32, hp: i32) -> bool {
-    (confused || missiles > 0) && mobile_danger() < hp
-}
-
-/// borg-reborn-rs (#646, owner): "always choose ranged against immobile but
-/// annoying monsters". With `caution_ranged_vs_immobile`, next to an
-/// immobile attacker while confused (it strikes again before a cure is
-/// worth anything) or while carrying a ranged attack (`BI_AMISSILES`:
-/// flasks below CL15, ammunition), step to a free grid out of its reach;
-/// the ranged attack follows from there. Not when the monsters that move
-/// are as dangerous as the HP left. A confused step goes astray 75% of
-/// the time (`player_confuse_dir`, `player-util.c:1358`); it is tried
-/// again on the next turn.
-pub(crate) fn immobile_step_away(st: &mut BorgState) -> bool {
-    let ranged_rule = p(Param::caution_ranged_vs_immobile) != 0;
-    if !ranged_rule || st.borg.tr(BI_CDEPTH) == 0 {
-        return false;
-    }
-    let (cy, cx) = (st.borg.c.y, st.borg.c.x);
-    // Review of #717: a kept attacker first, so a plain-damage one beside
-    // it does not take its place.
-    let Some(who) = kept_attacker_next_to(st, cy, cx).or_else(|| immobile_attacker_next_to(st, cy, cx)) else {
-        return false;
-    };
+/// borg-reborn-rs (#1064, `attack_kill_on_sight_floor_cure`): not when #969's
+/// floor declines the attack on sight of that confuser in this think: the
+/// attack does not come first, so the cure must not wait for it (Druid
+/// 781905420 neither attacked nor cured, and died with 8 CLW).
+fn cure_held_for_attack(st: &mut BorgState) -> bool {
     let confused = st.borg.tr(BI_ISCONFUSED) != 0;
-    let (missiles, hp) = (st.borg.tr(BI_AMISSILES), st.borg.tr(BI_CURHP));
-    // borg-reborn-rs (#713): a creature kept at range (2 and 3) is stepped
-    // away from whether or not the Borg has a ranged attack or is confused.
-    let kept = immobile_kept_at_range(st, usize::from(st.kills.kills[who].r_idx));
-    let wanted = if kept {
-        mobile_danger(st) < hp
-    } else {
-        ranged_rule && step_away_wanted(confused, missiles, || mobile_danger(st), hp)
-    };
-    if !wanted {
-        return false;
-    }
-    let Some(i) = best_step_away(st) else { return false };
-    let pos = (st.kills.kills[who].pos.y as u8, st.kills.kills[who].pos.x as u8);
-    // #713: a creature kept at range allows the confused tries' count of
-    // steps (3), not the single ranged step.
-    if !step_allowed(&mut st.borg.mon, st.borg.time.level, pos, confused || kept) {
-        return false;
-    }
-    let name = engine::race_name(usize::from(st.kills.kills[who].r_idx));
-    let why = if kept { ", kept at range (#713)" } else if confused { ", confused" } else { ", ranged first" };
-    borg_note(st, &format!("# Stepping away from immobile {}{} (#646)", String::from_utf8_lossy(&name), why));
-    borg_keypress(st, i2d(i32::from(engine::ddd(i))));
-    st.borg.goal.type_0 = 0;
-    true
+    let by_direction = p(Param::attack_confused_by_direction) != 0;
+    attack_hold(
+        st,
+        confused && by_direction,
+        |st| immobile_confuser_next_to(st, st.borg.c.y, st.borg.c.x),
+        crate::borg_fight_attack::kill_on_sight_floor_declines,
+        |st| mobile_danger(st) < st.borg.tr(BI_CURHP) && confused_attack_open(st),
+    )
 }
 
-/// The grid `immobile_step_away` steps to (an index into the eight
-/// directions), if any: a free floor grid with no trap, out of the reach of
-/// every immobile attacker, less dangerous than this one. Chosen by
-/// `caution_immobile_step_to_exit` (#736) and `caution_immobile_step_mobile_first`
-/// (#837); records nothing (`confusion_cure_held` asks it too).
-fn best_step_away(st: &mut BorgState) -> Option<usize> {
+/// `cure_held_for_attack` with its tests given, each asked only when the
+/// one before passed (review of #1082, P3: the decision tests call it):
+/// confused with direction attacks (`armed`), an immobile confuser next to
+/// the Borg, #969's floor not declining it (#1064), then the moving danger
+/// and an open attack.
+fn attack_hold(
+    st: &mut BorgState,
+    armed: bool,
+    confuser: impl FnOnce(&BorgState) -> Option<usize>,
+    floor_declines: impl FnOnce(&mut BorgState, usize) -> bool,
+    attack_first: impl FnOnce(&mut BorgState) -> bool,
+) -> bool {
+    if !armed {
+        return false;
+    }
+    let Some(confuser) = confuser(st) else {
+        return false;
+    };
+    !floor_declines(st, confuser) && attack_first(st)
+}
+
+/// borg-reborn-rs (#867, review of #868): whether `borg_attack` has an
+/// attack to make now: its estimate has a winner with damage or kills. The
+/// kills count too: a 2-HP patch caps the damage at 2, which the confused
+/// weight (11/32) truncates to 0. The dry run draws the Borg's random numbers
+/// and may clear the waiting flag: both are restored, so the check changes
+/// nothing (as `throw_first` does).
+fn confused_attack_open(st: &mut BorgState) -> bool {
+    let (quick, value) = engine::rand_state();
+    let waiting = st.borg.goal.waiting;
+    let estimate = crate::borg_fight_attack::borg_attack_estimate(st);
+    engine::set_rand_state(quick, value);
+    st.borg.goal.waiting = waiting;
+    estimate.is_some_and(|damage| damage > 0 || st.fight_attack.est_kills > 0.0)
+}
+
+/// Choose a free grid outside the reach of immobile threats for the
+/// paralyser (#1125) and poison-fight (#1140) policies. An equally dangerous
+/// grid qualifies, including when the adjacent paralyser is asleep.
+fn best_step_out_of_immobile_reach(st: &mut BorgState) -> Option<usize> {
     let (cy, cx) = (st.borg.c.y, st.borg.c.x);
-    // Review of #659: only a grid less dangerous than this one, and not the
-    // grid of a bounce (as the back-away).
     let here = borg_danger(st, cy, cx, 1, true, false);
     // borg-reborn-rs (#736, owner): toward the exit. With
     // `caution_immobile_step_to_exit`, among the grids the step may take, the
@@ -1999,14 +2292,16 @@ fn best_step_away(st: &mut BorgState) -> Option<usize> {
         let x = cx + i32::from(engine::ddx_ddd(i));
         let y = cy + i32::from(engine::ddy_ddd(i));
         let ag = *st.cave.grid(x, y);
-        if !borg_cave_floor_grid(&ag) || lava_forbids_step(st, &ag) || ag.kill != 0 || (ag.trap && !ag.glyph) || bouncing(st, y, x) {
+        if !borg_cave_floor_grid(&ag) || lava_forbids_step(st, &ag) || ag.kill != 0 || (ag.trap && !ag.glyph) {
             continue;
         }
-        if engine::feat_is_shop(i32::from(ag.feat)) || immobile_attacker_next_to(st, y, x).is_some() {
+        if engine::feat_is_shop(i32::from(ag.feat)) || immobile_attacker_next_to(st, y, x, |race| {
+            immobile_attacker(race) && not_protected_from_all(&race_blow_effects(race), |bi| protected(st, bi))
+        }).is_some() {
             continue;
         }
         let k = borg_danger(st, y, x, 1, true, false);
-        if k >= here {
+        if k > here {
             continue;
         }
         // #837: with `caution_immobile_step_mobile_first`, the danger from the
@@ -2047,6 +2342,1376 @@ fn may_move_away(
         && !engine::square_isvault(st.borg.c.x, st.borg.c.y)
         && st.borg.tr(BI_CURHP) < p(Param::caution_move_max_hp)
         && !(retreat && borg_adjacent_kill_in_one_blow(st))
+}
+
+/// borg-reborn-rs (#934, review of #968): with
+/// `caution_poisoned_no_cure_retreat_hp_percent`, poisoned, with no usable
+/// poison cure (`has_poison_cure`) and below that percent of the maximum HP,
+/// and an escape actually at hand (a staircase underfoot, or a Phase Door the
+/// Borg can read or cast: `borg_fast_fragile::escape_available`), the escapes
+/// are tried before the strategic retreat. When they decline, the retreat goes
+/// on as usual, so a safe step is never thrown away (seed 829474344: 12 CLW
+/// drunk against poison, two Phase Doors never read). The screen shows one
+/// grade, "Poisoned" (player_timed.txt:255), so the amount is not used. Off at 0.
+fn poisoned_escape_first(st: &mut BorgState, pos_danger: i32) -> bool {
+    let (hp, max) = (st.borg.tr(BI_CURHP), st.borg.tr(BI_MAXHP));
+    let percent = p(Param::caution_poisoned_no_cure_retreat_hp_percent);
+    if percent <= 0 || st.borg.tr(BI_ISPOISONED) == 0 || has_poison_cure(st) {
+        return false;
+    }
+    if !poisoned_below(true, hp, max, percent) || !crate::borg_fast_fragile::escape_available(st) {
+        return false;
+    }
+    borg_note(st, &format!("# Poisoned, no cure, HP {hp} of {max} (danger {pos_danger}): the escape before the retreat (#934)"));
+    if borg_escape(st, pos_danger) {
+        return true;
+    }
+    borg_note(st, "# Poisoned, no cure: the escape declined, the retreat decides (#934)");
+    false
+}
+
+/// borg-reborn-rs (#934, review of #968): a poison cure the Borg can use: a
+/// Potion of Neutralize Poison or poison-curing food (`BI_ACUREPOIS`), Cure
+/// Critical Wounds (`BI_ACCW`, which counts the spell too), Healing, *Healing*
+/// or Life (object.txt: each has `CURE:POISONED`), or a Cure Poison or Herbal
+/// Curing spell it can cast now.
+fn has_poison_cure(st: &BorgState) -> bool {
+    let counts = [BI_ACUREPOIS, BI_ACCW, BI_AHEAL, BI_AEZHEAL, BI_ALIFE].map(|t| st.borg.tr(t));
+    cure_at_hand(counts, || {
+        crate::borg_magic::borg_spell_okay(st, CURE_POISON) || crate::borg_magic::borg_spell_okay(st, HERBAL_CURING)
+    })
+}
+
+/// borg-reborn-rs (#934): any of the carried poison cures (Neutralize Poison
+/// or food, CCW, Healing, *Healing*, Life), else a castable cure spell. Cure
+/// Light and Serious Wounds are not cures (object.txt:3156-3190).
+fn cure_at_hand(counts: [i32; 5], spell: impl FnOnce() -> bool) -> bool {
+    counts.iter().any(|&n| n > 0) || spell()
+}
+
+/// borg-reborn-rs (#934): poisoned without a cure and below `percent` of the
+/// maximum HP (never at 0).
+fn poisoned_below(poisoned_no_cure: bool, hp: i32, max: i32, percent: i32) -> bool {
+    percent > 0 && poisoned_no_cure && hp * 100 < max * percent
+}
+
+#[cfg(test)]
+mod poisoned_retreat_tests {
+    #[test]
+    fn below_the_percent_only() {
+        assert!(super::poisoned_below(true, 69, 96, 75), "829474344 at 95,380");
+        assert!(!super::poisoned_below(true, 72, 96, 75), "exactly 75% is not below");
+        assert!(!super::poisoned_below(false, 10, 96, 75), "a cure carried, or not poisoned");
+        assert!(!super::poisoned_below(true, 10, 96, 0), "off");
+    }
+
+    #[test]
+    fn every_poison_cure_counts() {
+        use super::cure_at_hand;
+        // [Neutralize Poison or food, CCW, Healing, *Healing*, Life]
+        assert!(cure_at_hand([0, 1, 0, 0, 0], || false), "CCW only (review of #968)");
+        assert!(cure_at_hand([2, 0, 0, 0, 0], || false), "Neutralize Poison");
+        assert!(cure_at_hand([0, 0, 0, 0, 0], || true), "a castable Herbal Curing");
+        assert!(cure_at_hand([0, 0, 0, 1, 0], || false), "*Healing*");
+        assert!(!cure_at_hand([0, 0, 0, 0, 0], || false), "Cure Light Wounds only: no cure");
+    }
+}
+
+/// borg-reborn-rs (#933, review of #967): with `caution_retreat_immobile_kill_turns`,
+/// the strategic retreat is not taken (with a note) when the only known
+/// monster next to the Borg is an immobile attacker (it cannot follow), the
+/// Borg can melee it (not afraid, cursed with fear neither; the record young
+/// enough for both this test and the attack's own, `attack_max_target_age`),
+/// its melee (the expected damage without targeting bonuses) kills it within
+/// that many turns, and the danger here from every monster over those turns
+/// stays below `caution_retreat_immobile_danger_percent` of the HP. The attack
+/// decides (seed 829474344: a 25-HP white jelly never attacked in 165 turns).
+/// Off at 0.
+fn immobile_neighbour_veto(st: &mut BorgState) -> bool {
+    let turns = p(Param::caution_retreat_immobile_kill_turns);
+    if turns <= 0 || st.borg.tr(BI_ISAFRAID) != 0 || st.borg.tr(BI_CRSFEAR) != 0 {
+        return false;
+    }
+    let age = p(Param::caution_one_blow_monster_age).min(p(Param::attack_max_target_age));
+    let mut adjacent = (1..i32::from(st.kills.nxt)).filter(|&i| {
+        let kill = &st.kills.kills[i as usize];
+        kill.r_idx != 0 && borg_timer(st, kill.when) <= age && engine::distance(st.borg.c, kill.pos) == 1
+    });
+    let (Some(k), None) = (adjacent.next(), adjacent.next()) else {
+        return false;
+    };
+    let kill = st.kills.kills[k as usize];
+    if !immobile_attacker(usize::from(kill.r_idx)) {
+        return false;
+    }
+    let damage = crate::borg_fight_attack::melee_milli_per_turn(st, k as usize);
+    let Some(need) = turns_to_kill(i32::from(kill.power) * 1000, damage) else {
+        return false;
+    };
+    let hp = st.borg.tr(BI_CURHP).max(1);
+    let (cy, cx) = (st.borg.c.y, st.borg.c.x);
+    let danger = borg_danger(st, cy, cx, 1, true, false);
+    if fight_affordable(need, turns, danger, hp, p(Param::caution_retreat_immobile_danger_percent)) {
+        let name = String::from_utf8_lossy(engine::race_name(usize::from(kill.r_idx))).into_owned();
+        borg_note(st, &format!("# No retreat: immobile {name} dies in {need} turns, danger {danger} a turn here (#933)"));
+        return true;
+    }
+    false
+}
+
+/// borg-reborn-rs (#933, review of #967): a kill in `need` turns, at most
+/// `turns`, with `danger` a turn from every monster here over the whole
+/// fight below `percent` of `hp`.
+fn fight_affordable(need: i32, turns: i32, danger: i32, hp: i32, percent: i32) -> bool {
+    need <= turns && i64::from(danger) * i64::from(need) * 100 < i64::from(hp) * i64::from(percent)
+}
+
+/// borg-reborn-rs (#933): melee turns to take `power` HP at `damage` a
+/// turn; `None` when the blows do nothing.
+fn turns_to_kill(power: i32, damage: i32) -> Option<i32> {
+    (damage > 0).then(|| (power.max(1) + damage - 1) / damage)
+}
+
+#[cfg(test)]
+mod immobile_neighbour_tests {
+    #[test]
+    fn turns_to_kill_rounds_up() {
+        assert_eq!(super::turns_to_kill(25, 9), Some(3), "the 25-HP white jelly of 829474344");
+        assert_eq!(super::turns_to_kill(25, 25), Some(1));
+        assert_eq!(super::turns_to_kill(0, 5), Some(1));
+        assert_eq!(super::turns_to_kill(25, 0), None, "no blow lands");
+    }
+
+    #[test]
+    fn the_whole_fight_must_be_affordable() {
+        // 829474344 at 95,190: two turns, danger 36, HP 95, cap 100%.
+        assert!(super::fight_affordable(2, 3, 36, 95, 100));
+        // Review of #967: three turns at 40% of the HP a turn exhaust it.
+        assert!(!super::fight_affordable(3, 3, 40, 100, 100));
+        assert!(!super::fight_affordable(4, 3, 1, 100, 100), "too slow a kill");
+        assert!(!super::fight_affordable(1, 3, 60, 100, 50), "the cap");
+    }
+}
+
+
+/// borg-reborn-rs (#932, #1023): `caution_retreat_oscillation_limit` moves
+/// away in a row were each undone: the Borg landed on the grid it stepped
+/// to and then came back to (or next to) the grid it had left, each within
+/// `caution_retreat_oscillation_thinks` thinks of the last, on one level
+/// (seed 829474344: 74 retreats from a white jelly, each undone by the stair
+/// flight; 312081895: by the exploration flow). Steps that keep going away
+/// (A to B, B to C) never count (review of #966). The next move away is not
+/// taken, with one note per think; the escapes, the outmatched cure and the
+/// attack decide. Off at 0.
+fn retreat_oscillation_veto(st: &mut BorgState) -> bool {
+    let limit = p(Param::caution_retreat_oscillation_limit);
+    if limit <= 0 {
+        return false;
+    }
+    let m = &st.borg.mon;
+    let undone = run_follows(
+        m.retreat_level == st.borg.time.level,
+        st.borg.time.now - m.retreat_last,
+        p(Param::caution_retreat_oscillation_thinks),
+        m.retreat_landed,
+        st.borg.c,
+        m.retreat_from,
+        m.retreat_to,
+    );
+    let run = m.retreat_run;
+    if !(undone && i32::from(run) >= limit) {
+        return false;
+    }
+    if st.borg.mon.retreat_noted != st.borg.time.now {
+        st.borg.mon.retreat_noted = st.borg.time.now;
+        borg_note(st, &format!("# No retreat: {run} moves away in a row from here were undone (#932)"));
+    }
+    true
+}
+
+/// borg-reborn-rs (#1023, review of #966): with the breaker on, a think that
+/// finds the Borg on the grid its last move away stepped to confirms the
+/// landing. Called at the start of `borg_caution`, before any move.
+fn observe_retreat_landing(st: &mut BorgState) {
+    if p(Param::caution_retreat_oscillation_limit) <= 0 {
+        return;
+    }
+    let m = &mut st.borg.mon;
+    if m.retreat_level == st.borg.time.level && st.borg.c.x == m.retreat_to.x && st.borg.c.y == m.retreat_to.y {
+        m.retreat_landed = true;
+    }
+}
+
+/// borg-reborn-rs (#932, #1023): count the move away just taken from `from`
+/// to the grid it steps to (`goal.g`, set by `retreat` and `back_away`).
+fn note_retreat_taken(st: &mut BorgState, from: loc) {
+    if p(Param::caution_retreat_oscillation_limit) <= 0 {
+        return;
+    }
+    let (now, level) = (st.borg.time.now, st.borg.time.level);
+    let to = loc { x: st.borg.goal.g.x, y: st.borg.goal.g.y };
+    let thinks = p(Param::caution_retreat_oscillation_thinks);
+    let m = &mut st.borg.mon;
+    let follows = run_follows(m.retreat_level == level, now - m.retreat_last, thinks, m.retreat_landed, from, m.retreat_from, m.retreat_to);
+    m.retreat_run = next_retreat_run(follows, m.retreat_run);
+    m.retreat_last = now;
+    m.retreat_level = level;
+    m.retreat_from = from;
+    m.retreat_to = to;
+    m.retreat_landed = false;
+}
+
+/// borg-reborn-rs (#1023, review of #966): a move away from `start`
+/// continues the run when the last one was on this level within `thinks`
+/// thinks, its landing was confirmed, and `start` is back at (or next to)
+/// the grid it left but not on the grid it stepped to: the Borg returned,
+/// it did not go on.
+fn run_follows(same_level: bool, gap: BorgTime, thinks: i32, landed: bool, start: loc, prev_from: loc, prev_to: loc) -> bool {
+    same_level
+        && gap <= thinks
+        && landed
+        && !(start.x == prev_to.x && start.y == prev_to.y)
+        && king_moves(start, prev_from) <= 1
+}
+
+/// borg-reborn-rs (#932): the run of moves away after one more.
+fn next_retreat_run(follows: bool, run: u16) -> u16 {
+    if follows { run.saturating_add(1) } else { 1 }
+}
+
+/// borg-reborn-rs (#932): king-move distance between two grids.
+fn king_moves(a: loc, b: loc) -> i32 {
+    (a.x - b.x).abs().max((a.y - b.y).abs())
+}
+
+#[cfg(test)]
+mod retreat_oscillation_tests {
+    use super::{next_retreat_run, run_follows};
+    use crate::headers::z_type_h::loc;
+
+    const fn g(y: i32, x: i32) -> loc {
+        loc { x, y }
+    }
+
+    /// Plays a sequence of moves away (from, to) with the landing confirmed
+    /// or not, each `gap` thinks after the last; returns the run lengths.
+    fn runs(moves: &[(loc, loc, bool)], gap: i32, thinks: i32, same_level: bool) -> Vec<u16> {
+        let (mut run, mut prev_from, mut prev_to, mut landed, mut first) = (0u16, g(0, 0), g(0, 0), false, true);
+        let mut out = Vec::new();
+        for &(from, to, lands) in moves {
+            let follows = !first && run_follows(same_level, gap, thinks, landed, from, prev_from, prev_to);
+            run = next_retreat_run(follows, run);
+            out.push(run);
+            (prev_from, prev_to, landed, first) = (from, to, lands, false);
+        }
+        out
+    }
+
+    #[test]
+    fn going_and_coming_back_counts() {
+        // 829474344: 13,95 -> 13,94, the flow walks back to 13,95, again.
+        let a = (g(13, 95), g(13, 94), true);
+        assert_eq!(runs(&[a, a, a, a], 2, 3, true), vec![1, 2, 3, 4]);
+        // The two grids next to the jelly alternate (13,95 and 14,95).
+        let b = (g(14, 95), g(14, 94), true);
+        assert_eq!(runs(&[a, b, a, b], 2, 3, true), vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn going_on_never_counts() {
+        // A -> B -> C -> D west along a corridor: real progress.
+        let m = [(g(5, 10), g(5, 9), true), (g(5, 9), g(5, 8), true), (g(5, 8), g(5, 7), true), (g(5, 7), g(5, 6), true)];
+        assert_eq!(runs(&m, 1, 3, true), vec![1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn no_landing_no_level_no_window_breaks_the_run() {
+        let a = (g(13, 95), g(13, 94), true);
+        let not_landed = (g(13, 95), g(13, 94), false);
+        assert_eq!(runs(&[not_landed, a, a], 2, 3, true), vec![1, 1, 2], "a key that did not land");
+        assert_eq!(runs(&[a, a, a], 2, 3, false), vec![1, 1, 1], "another level");
+        assert_eq!(runs(&[a, a, a], 4, 3, true), vec![1, 1, 1], "past the window");
+        assert_eq!(runs(&[a, a, a], 3, 3, true), vec![1, 2, 3], "the window is inclusive (312081895)");
+    }
+
+    #[test]
+    fn the_run_saturates() {
+        assert_eq!(next_retreat_run(true, u16::MAX), u16::MAX);
+    }
+}
+
+/// borg-reborn-rs (#931): `caution_stairs_immobile_reach` (the weighted stair
+/// flight keeps out of the reach of immobile attackers).
+pub(crate) fn stairs_immobile_reach_on() -> bool {
+    p(Param::caution_stairs_immobile_reach) != 0
+}
+
+/// borg-reborn-rs (#931, second review of #965): the most extra steps the
+/// reach-free route may cost over the ordinary one (0: no limit).
+pub(crate) fn stairs_immobile_reach_extra_steps() -> i32 {
+    p(Param::caution_stairs_immobile_reach_extra_steps)
+}
+
+/// borg-reborn-rs (#931): grid (`y`, `x`) is next to a known immobile
+/// attacker (its reach: it hits only its eight neighbours, mon-move.c:1586,
+/// 1621-1644).
+pub(crate) fn in_immobile_reach(st: &BorgState, y: i32, x: i32) -> bool {
+    immobile_attacker_next_to(st, y, x, immobile_attacker).is_some()
+}
+
+/// borg-reborn-rs (#931, review of #965): the known immobile attacker whose
+/// reach (the squares next to it) grid (`y`, `x`) is in, by kill index.
+/// Sleeping ones count (they wake as the Borg comes near: the white jelly of
+/// 829474344 woke at the first step beside it), and a record counts until the
+/// usual bookkeeping drops it; a route the refusal makes impossible falls back
+/// to the ordinary search.
+pub(crate) fn immobile_reach_of(st: &BorgState, y: i32, x: i32) -> Option<usize> {
+    immobile_attacker_next_to(st, y, x, immobile_attacker)
+}
+
+/// borg-reborn-rs (#1125): race `r_idx` has a `PARALYZE` blow (27 races in
+/// `monster.txt` at 574b618c, from the floating eye at DL1,
+/// `monster.txt:694-708`). Not the placeholder race past the last one (#726).
+pub(crate) fn race_paralyses(r_idx: usize) -> bool {
+    r_idx != 0
+        && engine::r_max() != 0
+        && r_idx < usize::from(engine::r_max()) - 1
+        && !engine::race_flag_has(r_idx, crate::headers::list_mon_race_flags_h::RF_NEVER_BLOW)
+        && (0..usize::from(engine::z_info().mon_blows_max))
+            .any(|k| engine::race_blow_effect_name(r_idx, k) == Some(b"PARALYZE".as_slice()))
+}
+
+/// borg-reborn-rs (#1125): a paralyser is a lock for this Borg: no Free
+/// Action (`BI_FRACT`). `mon-blows.c:1017-1025` (574b618c): a PARALYZE blow
+/// sets `TMD_PARALYZED` for 3 + 1d(rlev) turns, failed by `OF_FREE_ACT` or a
+/// saving throw ("You resist the effects!"), and does at least 1 damage on a
+/// paralysed player; `player_timed.txt:216-222`: `NONSTACKING`, so a
+/// paralyser as fast as the Borg strikes again as each paralysis ends.
+fn paralysis_locks(st: &BorgState) -> bool {
+    st.borg.tr(crate::borg_headers::borg_trait_h::BI_FRACT) == 0
+}
+
+/// borg-reborn-rs (#1125, owner: "from paralyzing monsters it is necessary
+/// to walk away"): the first known monster with a PARALYZE blow on grid
+/// (`y`, `x`) or next to it, by kill index, when the Borg has no Free Action.
+/// `awake_only` keeps the sleeping ones out; `never_move_only` keeps only
+/// those that never move (`NEVER_MOVE`, for which one step out of reach is a
+/// full escape).
+fn paralyser_next_to(st: &BorgState, y: i32, x: i32, awake_only: bool, never_move_only: bool) -> Option<usize> {
+    let kills = &st.kills.kills[..usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len())];
+    paralyser_among(
+        kills,
+        (y, x),
+        !paralysis_locks(st),
+        (awake_only, never_move_only),
+        |r| race_paralyses(r),
+        |r| engine::race_flag_has(r, RF_NEVER_MOVE),
+    )
+}
+
+/// `paralyser_next_to` with the race facts given (#1125's decision tests):
+/// the first record, by index from 1, of a live monster on grid `at`
+/// (`y`, `x`) or next to it that `paralyses` (and, with `never_move_only`,
+/// `never_moves`; with `awake_only`, is awake). None with Free Action.
+fn paralyser_among(
+    kills: &[crate::borg_flow_kill::BorgKill],
+    at: (i32, i32),
+    free_action: bool,
+    (awake_only, never_move_only): (bool, bool),
+    paralyses: impl Fn(usize) -> bool,
+    never_moves: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    if free_action {
+        return None;
+    }
+    let (y, x) = at;
+    (1..kills.len()).find(|&i| {
+        let kill = &kills[i];
+        let r_idx = usize::from(kill.r_idx);
+        r_idx != 0
+            && (kill.awake || !awake_only)
+            && (i32::from(kill.pos.y) - y).abs() <= 1
+            && (i32::from(kill.pos.x) - x).abs() <= 1
+            && (!never_move_only || never_moves(r_idx))
+            && paralyses(r_idx)
+    })
+}
+
+/// borg-reborn-rs (#1125, point 1, read by `escape_paralyser_fight_lost`):
+/// an awake known paralyser is next to the Borg, in the dungeon, and the Borg
+/// has no Free Action: the fight is lost whatever the danger says (the
+/// floating eye's gaze has no dice, so the danger without fear is 0,
+/// `borg_danger.rs:479`). Returns the paralyser's kill index.
+pub(crate) fn awake_paralyser_adjacent(st: &BorgState) -> Option<usize> {
+    if st.borg.tr(BI_CDEPTH) == 0 {
+        return None;
+    }
+    paralyser_next_to(st, st.borg.c.y, st.borg.c.x, true, false)
+}
+
+/// borg-reborn-rs (#1125, point 3): `caution_paralyser_no_reach`. Grid (`x`,
+/// `y`) is the grid of a known paralyser, or next to it, and the Borg has no
+/// Free Action: no flow enters it (`spread_blocked`), stair flights included.
+/// Sleeping and moving ones count. Off: no scan.
+pub(crate) fn in_paralyser_reach(st: &BorgState, x: i32, y: i32) -> bool {
+    if p(Param::caution_paralyser_no_reach) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
+        return false;
+    }
+    paralyser_next_to(st, y, x, false, false).is_some()
+}
+
+/// borg-reborn-rs (#1125, point 4): `caution_remember_never_move`. A
+/// never-moving monster's record is kept on its level through the
+/// anti-bounce reset (`borg_check_bounciness`) and the expiry of old records
+/// (`expire_kills`), until it is seen dead or gone. Race `r_idx` qualifies.
+pub(crate) fn remember_never_move(r_idx: usize) -> bool {
+    p(Param::caution_remember_never_move) != 0
+        && r_idx != 0
+        && engine::r_max() != 0
+        && r_idx < usize::from(engine::r_max()) - 1
+        && engine::race_flag_has(r_idx, RF_NEVER_MOVE)
+}
+
+/// borg-reborn-rs (#1147, review of #1148, finding 3): the record of race
+/// `r_idx` survives the anti-bounce reset and the 2,000-turn expiry: with
+/// `caution_remember_never_move` (#1125) for every monster that never moves,
+/// and with `caution_walk_away_immobile` for every walk-away monster, whose
+/// reach stays closed only while its record is kept.
+pub(crate) fn remember_record(st: &BorgState, r_idx: usize) -> bool {
+    remember_never_move(r_idx) || walk_away_listed(st, r_idx)
+}
+
+/// borg-reborn-rs (#1125): the next free index (`kills.nxt`) once the
+/// records past the last live one are gone: 1 when none is left.
+pub(crate) fn kills_tail(kills: &[crate::borg_flow_kill::BorgKill], nxt: i16) -> i16 {
+    let mut n = nxt.clamp(1, i16::try_from(kills.len()).unwrap_or(i16::MAX));
+    while n > 1 && kills[(n - 1) as usize].r_idx == 0 {
+        n -= 1;
+    }
+    n
+}
+
+/// borg-reborn-rs (#1125, point 2): `caution_paralyser_step_away`. Next to a
+/// known paralyser that never moves, without Free Action, the first action
+/// is a step to a grid out of its reach (out of every immobile attacker's
+/// reach, not more dangerous than this one, whatever the anti-bounce count;
+/// toward the nearest staircase with `caution_immobile_step_to_exit`):
+/// before an attack, a rest, a cure
+/// or a Phase Door (`borg_think_dungeon` asks it before the early fight).
+/// One step out of a `NEVER_MOVE` monster's reach ends its threat
+/// (`mon-move.c:1586`, `1621-1644`: it hits only its eight neighbours).
+/// Sleeping ones count (a floating eye has `sleepiness:10`). No step count:
+/// the flows can lead back unless `caution_paralyser_no_reach` closes the
+/// reach. Returns whether the Borg acted.
+pub(crate) fn paralyser_step_away(st: &mut BorgState) -> bool {
+    if p(Param::caution_paralyser_step_away) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
+        return false;
+    }
+    let (cy, cx) = (st.borg.c.y, st.borg.c.x);
+    let Some(who) = paralyser_next_to(st, cy, cx, false, true) else {
+        return false;
+    };
+    let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[who].r_idx))).into_owned();
+    let Some(i) = best_step_out_of_immobile_reach(st) else {
+        borg_note(st, &format!("# Next to the paralysing {name} without Free Action: no grid out of its reach (#1125)"));
+        return false;
+    };
+    borg_note(st, &format!("# Stepping out of the reach of the paralysing {name}, no Free Action (#1125)"));
+    borg_keypress(st, i2d(i32::from(engine::ddd(i))));
+    st.borg.goal.type_0 = 0;
+    true
+}
+
+
+/// borg-reborn-rs (#1147, owner: "a list of 'walk_away immobile monster'
+/// ... with the eye, the patch and the jelly"): `caution_walk_away_immobile`
+/// is on, in the dungeon.
+pub(crate) fn walk_away_on(st: &BorgState) -> bool {
+    p(Param::caution_walk_away_immobile) != 0 && st.borg.tr(BI_CDEPTH) > 0
+}
+
+/// #1147: race `r_idx` is a walk-away monster: it never moves, and it is a
+/// `ranged` entry of the scary list for this character (the floating eye,
+/// the mushroom patches, the jellies: `harness/scary_monsters.txt`), or it
+/// paralyses and the Borg has no Free Action (#1125's paralysers). The
+/// Borg never melees it (`kept_at_range`, but see `walk_away_cornered`),
+/// never walks to it, no flow enters its reach (`in_walk_away_reach`), and
+/// next to it the first action is a step away (`walk_away_step`).
+///
+/// borg-reborn-rs (#1703, owner: "also any never moving monster we might
+/// not know"): with `caution_walk_away_unlisted`, also a monster that never
+/// moves, is not on the list, and has a blow worse than plain damage that the
+/// Borg is not protected from (`unlisted_walk_away`). A brown mold
+/// (`SPORE:CONFUSE:1d4`, 68 HP, `monster.txt:1962`) killed Druid 1954553879:
+/// it was on no list, so the Borg stood beside it confused for 500 game turns.
+pub(crate) fn walk_away_listed(st: &BorgState, r_idx: usize) -> bool {
+    walk_away_on(st)
+        && r_idx != 0
+        && engine::r_max() != 0
+        && r_idx < usize::from(engine::r_max()) - 1
+        && engine::race_flag_has(r_idx, RF_NEVER_MOVE)
+        && walk_away_class(
+            scary_ranged_entry(st, r_idx),
+            race_paralyses(r_idx) && paralysis_locks(st),
+            p(Param::caution_walk_away_unlisted) != 0,
+            immobile_attacker(r_idx),
+            &race_blow_effects(r_idx),
+            |bi| protected(st, bi),
+        )
+}
+
+/// `walk_away_listed` for a monster that never moves, with its tests given:
+/// `listed` (a `ranged` entry of the scary list), `paralyser_locks` (#1125: a
+/// paralyser and no Free Action), `on` (#1703's `caution_walk_away_unlisted`),
+/// `attacker` (a monster with blows), its blow `effects` and the Borg's
+/// protections `has`.
+/// borg-reborn-rs (#1703, reviews of #1704): with the switch on, a listed
+/// monster is a walk-away monster only while the Borg is not protected from
+/// all its blows that do more than damage (#852's `not_protected_from_all`,
+/// as `listed_ranged`): a brown mold, listed, is fought again with confusion
+/// resistance. With it off, a list entry is enough, as before #1703.
+fn walk_away_class(
+    listed: bool,
+    paralyser_locks: bool,
+    on: bool,
+    attacker: bool,
+    effects: &[&[u8]],
+    has: impl Fn(u32) -> bool,
+) -> bool {
+    (listed && (!on || not_protected_from_all(effects, &has)))
+        || paralyser_locks
+        || (on && attacker && unlisted_walk_away(effects, &has))
+}
+
+/// #1703: a never-moving monster's blows `effects` make it a walk-away
+/// monster without a list entry: one of them is worse than plain damage
+/// (`annoying_effect`, #713: confusion, fear, poison, paralysis, blindness,
+/// hallucination, drains, theft, disenchantment, the elements) and the Borg
+/// is not protected from it (`effect_protection`, #852). A grey or yellow
+/// mold (`SPORE:HURT` only) stays a target. A brown mold stops being a
+/// walk-away monster once the Borg resists confusion.
+fn unlisted_walk_away(effects: &[&[u8]], has: impl Fn(u32) -> bool) -> bool {
+    unprotected_annoying(effects, has)
+}
+
+/// #1147: the first known walk-away monster on grid (`y`, `x`) or next to
+/// it, by kill index.
+fn walk_away_next_to(st: &BorgState, y: i32, x: i32) -> Option<usize> {
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    (1..n).find(|&i| {
+        let kill = &st.kills.kills[i];
+        (i32::from(kill.pos.y) - y).abs() <= 1
+            && (i32::from(kill.pos.x) - x).abs() <= 1
+            && walk_away_listed(st, usize::from(kill.r_idx))
+    })
+}
+
+/// #1147: grid (`x`, `y`) is a known walk-away monster's grid or next to it:
+/// no flow enters it, stair flights included (as #1125's
+/// `caution_paralyser_no_reach`), and no flow destination is seeded there.
+/// The Borg's own grid is left open by the callers, so a flow can lead out.
+/// Off: no scan.
+pub(crate) fn in_walk_away_reach(st: &BorgState, x: i32, y: i32) -> bool {
+    walk_away_on(st) && walk_away_next_to(st, y, x).is_some()
+}
+
+/// borg-reborn-rs (#1727, `caution_walk_away_no_bypass`): two moves stepped
+/// Rogue 997402916 into a floating eye's reach although every flow refused
+/// it. The dark flows' direct path (`borg_flow_direct`, dark-1 and dark-2)
+/// draws a straight line with its own checks (danger, traps, lava), and the
+/// stuck think forgot every monster before `borg_twitchy` stepped at
+/// random. With the switch on, grid (`x`, `y`) in a walk-away reach is
+/// refused to both.
+pub(crate) fn walk_away_bypass_refuses(st: &BorgState, x: i32, y: i32) -> bool {
+    p(Param::caution_walk_away_no_bypass) != 0 && in_walk_away_reach(st, x, y)
+}
+
+/// #1727: the stuck think's monster reset keeps the record of race `r_idx`
+/// (a walk-away monster), as the anti-bounce reset does (`remember_record`),
+/// so its reach stays closed to the moves that follow.
+pub(crate) fn stuck_reset_keeps(st: &BorgState, r_idx: usize) -> bool {
+    p(Param::caution_walk_away_no_bypass) != 0 && walk_away_listed(st, r_idx)
+}
+
+/// #1147: a staircase here the Borg may take: up unless the birth option
+/// forces descent, down only to a depth it has already reached and when
+/// Recall does not restrict it. Which one, if any.
+fn walk_away_stair_here(st: &BorgState, x: i32, y: i32) -> Option<u8> {
+    let feat = u32::from(st.cave.grid(x, y).feat);
+    if feat == FEAT_LESS && !engine::player_opt(OPT_birth_force_descend) {
+        Some(b'<')
+    } else if feat == FEAT_MORE && !recall_restricts(st) && st.borg.tr(BI_CDEPTH) < st.borg.tr(BI_MAXDEPTH) {
+        Some(b'>')
+    } else {
+        None
+    }
+}
+
+/// #1147: one candidate square of the step away, with what the owner's order
+/// ranks it by ("pick the best square to (try to) step to - with a clean way
+/// to the stairs, if possible, if not something not close to monsters,
+/// towards a room exit").
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WalkAwaySquare {
+    /// Index into the eight directions.
+    dir: usize,
+    /// Steps to a staircase the Borg may take along known floor that never
+    /// enters a walk-away monster's reach or passes next to an awake monster
+    /// that moves; None when there is no such way.
+    clean: Option<u16>,
+    /// Danger from the monsters that move within two grids (`mobile_danger_at`).
+    mobile: i32,
+    /// Steps to the nearest known room exit (a corridor or doorway grid,
+    /// `chokepoint`) along known floor out of every walk-away reach.
+    exit: Option<u16>,
+    /// Known floor grids next to the square (free space: no dead end).
+    open: u8,
+    /// `borg_danger` of the square.
+    danger: i32,
+}
+
+/// #1147: the owner's strict order. First a square with a clean way to the
+/// stairs (the fewest steps, then the least danger); otherwise the least
+/// danger from monsters that move, then the nearest room exit, then the
+/// most free space, then the least danger.
+fn walk_away_rank(squares: &[WalkAwaySquare]) -> Option<WalkAwaySquare> {
+    let key = |s: &WalkAwaySquare| match s.clean {
+        Some(d) => (0, i32::from(d), 0, 0, 0, s.danger),
+        None => (1, 0, s.mobile, s.exit.map_or(i32::MAX, i32::from), -i32::from(s.open), s.danger),
+    };
+    squares.iter().copied().min_by_key(key)
+}
+
+/// #1147: a grid a walk-away route may cross: known floor, and not lava the
+/// Borg may not walk on (review of #1148, finding 4).
+fn route_floor(floor: bool, known: bool, lava_forbidden: bool) -> bool {
+    floor && known && !lava_forbidden
+}
+
+/// #1147: steps from the nearest source to every grid of a `w` by `h` map
+/// (row-major), moving in the eight directions over `passable` grids;
+/// `u16::MAX` where none reaches.
+fn grid_steps(w: usize, h: usize, passable: &[bool], sources: &[usize]) -> Vec<u16> {
+    let mut dist = vec![u16::MAX; w * h];
+    let mut queue = std::collections::VecDeque::new();
+    for &s in sources {
+        if s < dist.len() && passable[s] && dist[s] == u16::MAX {
+            dist[s] = 0;
+            queue.push_back(s);
+        }
+    }
+    while let Some(c) = queue.pop_front() {
+        let (cx, cy) = ((c % w) as i32, (c / w) as i32);
+        for (dx, dy) in NEIGHBOURS {
+            let (nx, ny) = (cx + dx, cy + dy);
+            if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                continue;
+            }
+            let n = ny as usize * w + nx as usize;
+            if passable[n] && dist[n] == u16::MAX {
+                dist[n] = dist[c].saturating_add(1);
+                queue.push_back(n);
+            }
+        }
+    }
+    dist
+}
+
+/// #1147: the square `walk_away_step` steps to, if any, and why. A
+/// candidate is a free known floor grid with no trap, not a shop, out of
+/// every immobile attacker's and every walk-away monster's reach, and not
+/// more dangerous than here (as #1125's step: the bounce count does not
+/// apply, one step out of a monster that never moves cannot bounce).
+fn walk_away_best_step(st: &mut BorgState) -> Option<(usize, String)> {
+    let (cy, cx) = (st.borg.c.y, st.borg.c.x);
+    let here = borg_danger(st, cy, cx, 1, true, false);
+    let (w, h) = (AUTO_MAX_X as usize, AUTO_MAX_Y as usize);
+    // Known floor out of every walk-away reach, and the grids next to an
+    // awake monster that moves.
+    let mut reach = vec![false; w * h];
+    let mut mover = vec![false; w * h];
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    for i in 1..n {
+        let kill = st.kills.kills[i];
+        let r_idx = usize::from(kill.r_idx);
+        if r_idx == 0 || engine::r_max() == 0 || r_idx >= usize::from(engine::r_max()) - 1 {
+            continue;
+        }
+        let listed = walk_away_listed(st, r_idx);
+        let moving = kill.awake && !engine::race_flag_has(r_idx, RF_NEVER_MOVE);
+        if !listed && !moving {
+            continue;
+        }
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let (x, y) = (i32::from(kill.pos.x) + dx, i32::from(kill.pos.y) + dy);
+                if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
+                    let g = y as usize * w + x as usize;
+                    if listed {
+                        reach[g] = true;
+                    } else {
+                        mover[g] = true;
+                    }
+                }
+            }
+        }
+    }
+    let floor: Vec<bool> = (0..w * h)
+        .map(|g| {
+            let (x, y) = ((g % w) as i32, (g / w) as i32);
+            let ag = st.cave.grid(x, y);
+            // Review of #1148, finding 4: lava the Borg may not cross is no
+            // way to the stairs (the stair flow and the step refuse it too).
+            route_floor(borg_cave_floor_grid(ag), u32::from(ag.feat) != FEAT_NONE, lava_forbids_step(st, ag))
+        })
+        .collect();
+    let open: Vec<bool> = (0..w * h).map(|g| floor[g] && !reach[g]).collect();
+    let clean_way: Vec<bool> = (0..w * h).map(|g| open[g] && !mover[g]).collect();
+    let stairs: Vec<usize> = (0..w * h)
+        .filter(|&g| clean_way[g] && walk_away_stair_here(st, (g % w) as i32, (g / w) as i32).is_some())
+        .collect();
+    let to_stairs = grid_steps(w, h, &clean_way, &stairs);
+    let passable = |x: i32, y: i32| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && floor[y as usize * w + x as usize];
+    let exits: Vec<usize> = (0..w * h)
+        .filter(|&g| open[g] && chokepoint(&passable, loc { x: (g % w) as i32, y: (g / w) as i32 }))
+        .collect();
+    let to_exit = grid_steps(w, h, &open, &exits);
+    let mut squares = Vec::new();
+    for i in 0..8 {
+        let x = cx + i32::from(engine::ddx_ddd(i));
+        let y = cy + i32::from(engine::ddy_ddd(i));
+        if !engine::square_in_bounds_fully(x, y) {
+            continue;
+        }
+        let ag = *st.cave.grid(x, y);
+        if !borg_cave_floor_grid(&ag) || lava_forbids_step(st, &ag) || ag.kill != 0 || (ag.trap && !ag.glyph) {
+            continue;
+        }
+        if engine::feat_is_shop(i32::from(ag.feat)) || immobile_attacker_next_to(st, y, x, immobile_attacker).is_some() || walk_away_next_to(st, y, x).is_some() {
+            continue;
+        }
+        let danger = borg_danger(st, y, x, 1, true, false);
+        if danger > here {
+            continue;
+        }
+        let g = y as usize * w + x as usize;
+        let steps = |d: &[u16]| (d[g] != u16::MAX).then_some(d[g]);
+        let free = NEIGHBOURS.iter().filter(|&&(dx, dy)| passable(x + dx, y + dy)).count() as u8;
+        let mobile = mobile_danger_at(st, y, x);
+        squares.push(WalkAwaySquare { dir: i, clean: steps(&to_stairs), mobile, exit: steps(&to_exit), open: free, danger });
+    }
+    let best = walk_away_rank(&squares)?;
+    let why = match best.clean {
+        Some(d) => format!("a clean way to the stairs, {d} steps"),
+        None => format!(
+            "no clean way to the stairs; danger from movers {}, room exit {}, {} open neighbours",
+            best.mobile,
+            best.exit.map_or("unknown".to_string(), |e| format!("{e} steps")),
+            best.open
+        ),
+    };
+    Some((best.dir, why))
+}
+
+/// #1147 (review of #1148, finding 2): a confusion cure for a cornered
+/// Borg: a Cure Mind mushroom, Cure Serious or Critical Wounds, else Cure
+/// Light Wounds (20 turns of confusion, object.txt).
+fn walk_away_confusion_cure(st: &mut BorgState) -> bool {
+    borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)
+        || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
+        // Re-review of #1148, finding 1: the emergency path, so the last
+        // Cure Critical Wounds is drunk before a blow is allowed (the
+        // ordinary path keeps a stock of two).
+        || borg_quaff_crit(st, true)
+        || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
+}
+
+/// #1147 (review of #1148, finding 2): Phase Door for a cornered Borg: an
+/// activation, a scroll, or the spell. Re-review, finding 2: through the one
+/// Phase Door decision (`phase_door`, docs/PHASE-DOOR.md) as its own site,
+/// with the danger site's landing test (`escape_phase_tolerance`,
+/// `escape_phase_horizon`), so the teleport block, #584's adjacent rule and
+/// #1066's never-seen landings apply as everywhere else.
+fn walk_away_phase(st: &mut BorgState) -> bool {
+    let danger = borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false);
+    let check = crate::borg_escape::PhaseCheck::Landing {
+        tolerance: p(Param::escape_phase_tolerance),
+        horizon: p(Param::escape_phase_horizon),
+    };
+    crate::borg_escape::phase_door(st, crate::borg_escape::PhaseSite::WalkAwayCornered, check, Some(danger), |st| {
+        borg_activate_item(st, st.act.tele_phase)
+            || borg_read_scroll(st, st.item_val.sv_scroll_phase_door)
+            || borg_spell_fail(st, PHASE_DOOR, p(Param::caution_walk_away_phase_fail))
+    })
+}
+
+/// borg-reborn-rs (#1147): `caution_walk_away_immobile`. Next to a known
+/// walk-away monster (`walk_away_listed`), awake or asleep, the first
+/// action of the dungeon think (`borg_think_dungeon`, after #1125's
+/// paralyser step) is to leave its reach: on a staircase the Borg may take,
+/// it takes it (#1139: stepping off the stairs and back killed two Borgs);
+/// otherwise a step to the square the owner's order ranks best
+/// (`walk_away_rank`). Confused too: a confused step goes astray 75% of the
+/// time (`player-util.c:1358`), yet next to a patch three of the eight
+/// directions leave its reach, so about half the steps still get out,
+/// against a confused blow that misses the patch as often. With no square
+/// out of reach, the think is marked cornered (`walk_away_cornered`) and the
+/// rest of the think decides (cures, Phase Door, and a blow at the monster
+/// as the last resort). Returns whether the Borg acted.
+pub(crate) fn walk_away_step(st: &mut BorgState) -> bool {
+    if !walk_away_on(st) {
+        return false;
+    }
+    let (cy, cx) = (st.borg.c.y, st.borg.c.x);
+    let Some(who) = walk_away_next_to(st, cy, cx) else {
+        return false;
+    };
+    let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[who].r_idx))).into_owned();
+    if let Some(stair) = walk_away_stair_here(st, cx, cy) {
+        let way = if stair == b'<' { "up" } else { "down" };
+        borg_note(st, &format!("# Walk-away: next to the {name} on a staircase, leaving {way} (#1147)"));
+        borg_keypress(st, key(stair));
+        return true;
+    }
+    // borg-reborn-rs (#1727): the last-resort melee of a dead end goes on
+    // (`walk_away_dead_end`): no step away, the think is cornered, so the
+    // attack may strike. A staircase underfoot comes first (review of #1734,
+    // finding 2: the approach may land on one).
+    if dead_end_melee_holds(st, who) {
+        borg_note(st, &format!("# Walk-away: next to the {name} in a dead end with no escape left: the last-resort melee goes on (#1727)"));
+        return false;
+    }
+    match walk_away_best_step(st) {
+        Some((i, why)) => {
+            borg_note(st, &format!("# Walk-away step from the {name}: {why} (#1147)"));
+            borg_keypress(st, i2d(i32::from(engine::ddd(i))));
+            st.borg.goal.type_0 = 0;
+            true
+        }
+        None => {
+            // Review of #1148, finding 2: the owner's fallback before the
+            // blow. Confused, a confusion cure (a Cure Light Wounds takes 20
+            // turns off, object.txt); clear-headed, Phase Door (a confused
+            // Borg cannot read, player-util.c:1182). Only then the blow.
+            if st.borg.tr(BI_ISCONFUSED) != 0 {
+                if walk_away_confusion_cure(st) {
+                    borg_note(st, &format!("# Walk-away: cornered next to the {name}, curing the confusion first (#1147)"));
+                    return true;
+                }
+            } else if walk_away_phase(st) {
+                borg_note(st, &format!("# Walk-away: cornered next to the {name}, Phase Door (#1147)"));
+                return true;
+            }
+            st.borg.mon.walk_away_cornered = Some(st.borg.time.now);
+            borg_note(st, &format!("# Walk-away: next to the {name} with no square out of its reach, no cure and no Phase Door; a blow at it is the last resort (#1147)"));
+            false
+        }
+    }
+}
+
+/// borg-reborn-rs (#1727, owner, 2026-12-03): `caution_walk_away_dead_end` is
+/// on, with `caution_walk_away_immobile`, in the dungeon.
+fn dead_end_on(st: &BorgState) -> bool {
+    walk_away_on(st) && p(Param::caution_walk_away_dead_end) != 0
+}
+
+/// #1727: what a grid is to the dead-end test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PocketCell {
+    /// Not walked: a wall, or lava the Borg may not walk on.
+    Wall,
+    /// Known floor out of every walk-away reach.
+    Floor,
+    /// A way on that passes no walk-away monster: a staircase, a grid never
+    /// seen (a frontier to explore), a closed door or rubble.
+    Exit,
+    /// A floor grid in a walk-away monster's reach.
+    Reach,
+    /// A grid in a walk-away monster's reach that is itself a way on: a
+    /// staircase, a grid never seen, a closed door or rubble (re-review of
+    /// #1734, finding 1: a staircase next to the eye can be the only exit).
+    ReachExit,
+}
+
+/// #1727: the cell of a grid with terrain `feat`, `walkable` (a floor grid
+/// the Borg may step on: `borg_cave_floor_grid`, not forbidden lava) and
+/// `in_reach` (on or next to a known walk-away monster).
+fn pocket_cell(feat: u32, walkable: bool, in_reach: bool) -> PocketCell {
+    let unknown = feat == FEAT_NONE;
+    let opening = feat == FEAT_CLOSED || feat == FEAT_RUBBLE;
+    let stair = feat == FEAT_LESS || feat == FEAT_MORE;
+    if in_reach {
+        if unknown || stair || opening {
+            PocketCell::ReachExit
+        } else if walkable {
+            PocketCell::Reach
+        } else {
+            PocketCell::Wall
+        }
+    } else if unknown || stair || opening {
+        PocketCell::Exit
+    } else if walkable {
+        PocketCell::Floor
+    } else {
+        PocketCell::Wall
+    }
+}
+
+/// #1727, conditions 1 and 2: the dead end around grid `start` of a `w` by
+/// `h` map of `cells` (row-major). The pocket is every Floor grid reachable
+/// from `start` over Floor grids (in the eight directions); its ways out are
+/// the Reach grids next to it from which Reach grids lead on to a grid off
+/// the pocket (`leads_on`; review of #1734, finding 4: a reach grid that
+/// leads only to walls and the monster is no way out). A dead end is a
+/// pocket with no Exit in it or next to it (no staircase, nothing left to
+/// explore, no door or rubble to open), with at least one way out: every
+/// way off it passes a walk-away monster. Returns the pocket and the ways
+/// out, in a fixed order; None when `start` is not Floor or the pocket is no
+/// such dead end (a sealed alcove included).
+fn dead_end_pocket(w: usize, h: usize, cells: &[PocketCell], start: usize) -> Option<(Vec<usize>, Vec<usize>)> {
+    if cells.get(start) != Some(&PocketCell::Floor) {
+        return None;
+    }
+    let mut seen = vec![false; w * h];
+    let mut pocket = vec![start];
+    let mut ways = Vec::new();
+    seen[start] = true;
+    let mut i = 0;
+    while i < pocket.len() {
+        let c = pocket[i];
+        i += 1;
+        let (cx, cy) = ((c % w) as i32, (c / w) as i32);
+        for (dx, dy) in NEIGHBOURS {
+            let (nx, ny) = (cx + dx, cy + dy);
+            if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                continue;
+            }
+            let n = ny as usize * w + nx as usize;
+            match cells[n] {
+                PocketCell::Exit => return None,
+                PocketCell::Floor if !seen[n] => {
+                    seen[n] = true;
+                    pocket.push(n);
+                }
+                PocketCell::Reach | PocketCell::ReachExit if !seen[n] => {
+                    seen[n] = true;
+                    ways.push(n);
+                }
+                _ => {}
+            }
+        }
+    }
+    ways.retain(|&g| leads_on(w, h, cells, &seen, g));
+    (!ways.is_empty()).then_some((pocket, ways))
+}
+
+/// #1727 (review of #1734, finding 4): from Reach grid `way`, Reach grids
+/// (the monster's own grid among them: killing it opens a corridor it
+/// fills) lead to an Exit or to a Floor grid off the pocket (`pocket`
+/// marks the pocket's grids and the ways already met). A ReachExit, the way
+/// itself included, is a way on (re-review, finding 1).
+fn leads_on(w: usize, h: usize, cells: &[PocketCell], pocket: &[bool], way: usize) -> bool {
+    if cells[way] == PocketCell::ReachExit {
+        return true;
+    }
+    let mut seen = vec![false; w * h];
+    let mut queue = vec![way];
+    seen[way] = true;
+    while let Some(c) = queue.pop() {
+        let (cx, cy) = ((c % w) as i32, (c / w) as i32);
+        for (dx, dy) in NEIGHBOURS {
+            let (nx, ny) = (cx + dx, cy + dy);
+            if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                continue;
+            }
+            let n = ny as usize * w + nx as usize;
+            match cells[n] {
+                PocketCell::Exit | PocketCell::ReachExit => return true,
+                PocketCell::Floor if !pocket[n] => return true,
+                PocketCell::Reach if !seen[n] => {
+                    seen[n] = true;
+                    queue.push(n);
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// #1727: no attack results from here: `estimate` is
+/// `borg_attack_estimate`'s (the winner's damage, every target in view and
+/// every attack kind: a launcher with ammunition, a throw, a wand, a rod, a
+/// spell, a blow). No line of fire, no ammunition, and #736's
+/// `attack_mobile_threat_first` taking the immobile monsters off the list
+/// with nothing else to attack all leave no attack. With an attack, the
+/// ordinary think shoots before the rule is asked.
+fn dead_end_no_attack_here(estimate: Option<i32>) -> bool {
+    estimate.is_none_or(|damage| damage <= 0)
+}
+
+/// #1727, condition 3 (owner, 2026-12-03: "carries none, or can't shoot from
+/// anywhere"): with no attack from here, a carried missile (`carries`) still
+/// keeps the escapes back while a grid of the dead end nearer the monster
+/// has a line of fire to it (`firing_step`): the Borg walks there. Without a
+/// missile, or with no such grid, condition 3 holds.
+fn dead_end_no_missile(carries: bool, firing_step: bool) -> bool {
+    !carries || !firing_step
+}
+
+/// #1727, the order's third step (owner, 2026-12-03: "as soon as escapes run
+/// out"): the blow at the blocking monster, only with no escape item left
+/// (Phase Door, Word of Recall) and no other monster in view.
+fn dead_end_melee_allowed(escapes_left: bool, alone: bool) -> bool {
+    !escapes_left && alone
+}
+
+/// #1727: the dead end the Borg stands in (`dead_end_pocket` on the known
+/// map), with the kill index of the walk-away monster whose reach holds its
+/// first way out.
+struct DeadEnd {
+    pocket: Vec<usize>,
+    ways: Vec<usize>,
+    blocker: usize,
+}
+
+fn dead_end_here(st: &BorgState) -> Option<DeadEnd> {
+    let (w, h) = (AUTO_MAX_X as usize, AUTO_MAX_Y as usize);
+    let mut reach = vec![false; w * h];
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    let mut any = false;
+    for i in 1..n {
+        let kill = st.kills.kills[i];
+        if kill.r_idx == 0 || !walk_away_listed(st, usize::from(kill.r_idx)) {
+            continue;
+        }
+        any = true;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let (x, y) = (i32::from(kill.pos.x) + dx, i32::from(kill.pos.y) + dy);
+                if x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h {
+                    reach[y as usize * w + x as usize] = true;
+                }
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    let cells: Vec<PocketCell> = (0..w * h)
+        .map(|g| {
+            let ag = st.cave.grid((g % w) as i32, (g / w) as i32);
+            let walkable = borg_cave_floor_grid(ag) && !lava_forbids_step(st, ag);
+            pocket_cell(u32::from(ag.feat), walkable, reach[g])
+        })
+        .collect();
+    let (cx, cy) = (st.borg.c.x, st.borg.c.y);
+    if cx < 0 || cy < 0 || cx as usize >= w || cy as usize >= h {
+        return None;
+    }
+    let (pocket, ways) = dead_end_pocket(w, h, &cells, cy as usize * w + cx as usize)?;
+    let first = ways[0];
+    let blocker = walk_away_next_to(st, (first / w) as i32, (first % w) as i32)?;
+    Some(DeadEnd { pocket, ways, blocker })
+}
+
+/// #1727: an escape is left: Phase Door (`has_phase` as the dead-end site
+/// counts it, the spell up to `caution_walk_away_phase_fail`), Word of
+/// Recall, or a Recall already read and counting down (review of #1734,
+/// finding 1: reading the last scroll does not unlock the melee while it is
+/// pending). Never Deep Descent (owner, 2026-12-03: "a death sentence"):
+/// #470 discards it, and the rule neither reads nor counts it.
+fn dead_end_escapes_left(st: &BorgState) -> bool {
+    crate::borg_escape::has_phase(st, crate::borg_escape::PhaseSite::WalkAwayDeadEnd)
+        || st.borg.tr(BI_RECALL) > 0
+        || st.borg.goal.recalling != 0
+}
+
+/// #1727: no monster but `target` was seen in this think.
+fn dead_end_alone(st: &BorgState, target: usize) -> bool {
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    !(1..n).any(|i| i != target && st.kills.kills[i].r_idx != 0 && st.kills.kills[i].when == st.borg.time.now)
+}
+
+/// #1727: the kill index of the monster the last-resort melee goes on
+/// against, re-checked every think: on this level, still known at its
+/// grid and a walk-away monster, no escape item come back, and no other
+/// monster in view. Otherwise the melee ends.
+fn dead_end_melee_target(st: &mut BorgState) -> Option<usize> {
+    let (level, at) = st.borg.mon.dead_end_melee?;
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    let target = (1..n).find(|&i| {
+        let kill = &st.kills.kills[i];
+        kill.r_idx != 0 && kill.pos == at && walk_away_listed(st, usize::from(kill.r_idx))
+    });
+    let holds = dead_end_on(st)
+        && level == st.borg.time.level
+        && target.is_some_and(|t| dead_end_alone(st, t))
+        && !dead_end_escapes_left(st);
+    if !holds {
+        st.borg.mon.dead_end_melee = None;
+        borg_note(st, "# Dead end: the last-resort melee ends (#1727)");
+        return None;
+    }
+    target
+}
+
+/// #1727 (re-review, `walk_away_step`): next to walk-away monster `who`,
+/// the last-resort melee against it goes on: the step away is skipped and
+/// the think is cornered (`walk_away_cornered`), so a blow is allowed.
+pub(crate) fn dead_end_melee_holds(st: &mut BorgState, who: usize) -> bool {
+    if st.borg.mon.dead_end_melee.is_none() || dead_end_melee_target(st) != Some(who) {
+        return false;
+    }
+    st.borg.mon.walk_away_cornered = Some(st.borg.time.now);
+    true
+}
+
+/// #1727: one action of the last-resort melee against kill `target`: a blow
+/// when next to it, else a step through the pocket toward a way out next to
+/// it. Returns whether the Borg acted.
+fn dead_end_melee_step(st: &mut BorgState, target: usize) -> bool {
+    let at = st.kills.kills[target].pos;
+    let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[target].r_idx))).into_owned();
+    if engine::distance(st.borg.c, at) == 1 {
+        st.borg.mon.walk_away_cornered = Some(st.borg.time.now);
+        borg_note(st, &format!("# Dead end: a blow at the {name}, the last resort (#1727)"));
+        let dir = crate::borg_flow_misc::borg_extract_dir(st.borg.c.y, st.borg.c.x, at.y, at.x);
+        borg_keypress(st, key(b'+'));
+        borg_keypress(st, i2d(dir));
+        return true;
+    }
+    let Some(de) = dead_end_here(st) else {
+        return false;
+    };
+    let w = AUTO_MAX_X as usize;
+    let goals: Vec<usize> = de
+        .ways
+        .iter()
+        .copied()
+        .filter(|&g| engine::distance(loc { x: (g % w) as i32, y: (g / w) as i32 }, at) == 1)
+        .collect();
+    let mut passable = vec![false; w * AUTO_MAX_Y as usize];
+    for &g in de.pocket.iter().chain(goals.iter()) {
+        passable[g] = true;
+    }
+    let dist = grid_steps(w, AUTO_MAX_Y as usize, &passable, &goals);
+    let (cx, cy) = (st.borg.c.x, st.borg.c.y);
+    let here = dist[cy as usize * w + cx as usize];
+    let best = (0..8)
+        .filter_map(|i| {
+            let x = cx + i32::from(engine::ddx_ddd(i));
+            let y = cy + i32::from(engine::ddy_ddd(i));
+            if x < 0 || y < 0 || x as usize >= w || y as usize >= AUTO_MAX_Y as usize {
+                return None;
+            }
+            let d = dist[y as usize * w + x as usize];
+            (d < here && st.cave.grid(x, y).kill == 0).then_some((d, i))
+        })
+        .min();
+    let Some((_, i)) = best else {
+        return false;
+    };
+    borg_note(st, &format!("# Dead end: stepping toward the {name} for the last-resort melee (#1727)"));
+    borg_keypress(st, i2d(i32::from(engine::ddd(i))));
+    st.borg.goal.type_0 = 0;
+    true
+}
+
+/// #1727 (owner, 2026-12-03: "walk to a firing square"): with a missile but
+/// no attack from here, the step toward a grid of the dead end with a line
+/// of fire to the blocking monster (`borg_los_projectable`, within
+/// `max_range`), nearest it first: from there it is most likely lit and in
+/// view. A grid where the attack found no shot is remembered for the level
+/// (`dead_end_no_shot`) and the walk tries the others (review of #1734,
+/// finding 3: another angle may see what the nearest one does not). The
+/// walk keeps to the pocket, whose grids are out of every walk-away reach,
+/// so it never comes next to the monster. Returns the `ddd` index of the
+/// step; None when no untried grid with a line of fire is left (then the
+/// missile is unusable).
+fn dead_end_firing_step(st: &mut BorgState, de: &DeadEnd) -> Option<usize> {
+    let (w, h) = (AUTO_MAX_X as usize, AUTO_MAX_Y as usize);
+    let at = st.kills.kills[de.blocker].pos;
+    let range = i32::from(engine::z_info().max_range);
+    let fires = |st: &BorgState, g: usize| {
+        let (x, y) = ((g % w) as i32, (g / w) as i32);
+        let d = engine::distance(loc { x, y }, at);
+        (d <= range && crate::borg_projection::borg_los_projectable(st, y, x, at.y, at.x)).then_some(d)
+    };
+    // The grids tried belong to this search: this level, this blocker at
+    // this grid (re-review of #1734, finding 3). They are cleared when an
+    // attack results, when the order acts, and when the Borg is no longer in
+    // a dead end (`walk_away_dead_end`).
+    let key = (st.borg.time.level, de.blocker, at);
+    if st.borg.dead_end_no_shot.0 != Some(key) {
+        st.borg.dead_end_no_shot = (Some(key), Vec::new());
+    }
+    let here = st.borg.c.y as usize * w + st.borg.c.x as usize;
+    // No attack resulted here: if it has a line of fire, it is tried.
+    if fires(st, here).is_some() && !st.borg.dead_end_no_shot.1.contains(&st.borg.c) {
+        let c = st.borg.c;
+        st.borg.dead_end_no_shot.1.push(c);
+    }
+    let tried = |g: usize| st.borg.dead_end_no_shot.1.contains(&loc { x: (g % w) as i32, y: (g / w) as i32 });
+    let firing: Vec<(usize, i32)> = de.pocket.iter().filter(|&&g| !tried(g)).filter_map(|&g| fires(st, g).map(|d| (g, d))).collect();
+    let nearest = firing.iter().map(|&(_, d)| d).min()?;
+    let goals: Vec<usize> = firing.iter().filter(|&&(_, d)| d == nearest).map(|&(g, _)| g).collect();
+    let mut passable = vec![false; w * h];
+    for &g in &de.pocket {
+        passable[g] = true;
+    }
+    let dist = grid_steps(w, h, &passable, &goals);
+    let (cx, cy) = (st.borg.c.x, st.borg.c.y);
+    (0..8)
+        .filter_map(|i| {
+            let x = cx + i32::from(engine::ddx_ddd(i));
+            let y = cy + i32::from(engine::ddy_ddd(i));
+            if x < 0 || y < 0 || x as usize >= w || y as usize >= h {
+                return None;
+            }
+            let d = dist[y as usize * w + x as usize];
+            (d < dist[here] && st.cave.grid(x, y).kill == 0).then_some((d, i))
+        })
+        .min()
+        .map(|(_, i)| i)
+}
+
+/// #1727 (re-review of #1734, finding 3): the search for a firing grid
+/// ends; the grids it tried are forgotten, so a later search (after a
+/// Phase Door landing back inside, a Recall read, an attack, another
+/// blocker) tries every grid again.
+fn dead_end_search_ends(st: &mut BorgState) {
+    st.borg.dead_end_no_shot = (None, Vec::new());
+}
+
+/// #1727 (re-review of #1734 at 8ecb58fa): the dungeon think's ordinary
+/// attack acted, and it returns before `walk_away_dead_end` is asked: the
+/// fight changed (a mobile monster that blocked a shot may be gone), so the
+/// firing search ends.
+pub(crate) fn dead_end_fight_changed(st: &mut BorgState) {
+    dead_end_search_ends(st);
+}
+
+/// #1727 (re-review of #1734 at 8ecb58fa): kill record `i` is deleted
+/// (`borg_delete_kill`); if it is the blocker of the firing search, the
+/// search ends: `borg_new_kill` reuses the slot, so a later monster there
+/// must not inherit the grids tried.
+pub(crate) fn dead_end_kill_forgotten(st: &mut BorgState, i: usize) {
+    if st.borg.dead_end_no_shot.0.is_some_and(|(_, blocker, _)| blocker == i) {
+        dead_end_search_ends(st);
+    }
+}
+
+/// #1727: Phase Door out of the dead end, through the one Phase Door
+/// decision as its own site (the teleport block still applies). Neither the
+/// owner's rule (#584: "no enemy on an adjacent square", "danger 0") nor a
+/// landing check vetoes it, as C's stuck think phases (`twitch_phase`): the
+/// landing sampler counts a draw that finds no known floor as scary, and
+/// arrived by Word of Recall, Rogue 997402916 knew nothing around its dead
+/// end (100 scary landings of 100, every one never seen; #1066's gate is
+/// skipped here too). Staying is the certain slow death.
+fn dead_end_phase(st: &mut BorgState) -> bool {
+    let danger = borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false);
+    let check = crate::borg_escape::PhaseCheck::None;
+    crate::borg_escape::phase_door(st, crate::borg_escape::PhaseSite::WalkAwayDeadEnd, check, Some(danger), |st| {
+        borg_activate_item(st, st.act.tele_phase)
+            || borg_read_scroll(st, st.item_val.sv_scroll_phase_door)
+            || borg_spell_fail(st, PHASE_DOOR, p(Param::caution_walk_away_phase_fail))
+    })
+}
+
+/// borg-reborn-rs (#1727, owner, 2026-12-03: "only this particular case: a
+/// dead end, the way out past a walk-away monster, no missile"):
+/// `caution_walk_away_dead_end`. Rogue 997402916 arrived by Word of Recall in
+/// a dead end whose only way out passed a floating eye, with no ammunition,
+/// no flask and no spare dagger, and died beside the eye 3,009 game turns
+/// later (a paralysing blow on a paralysed player does 1 damage,
+/// `mon-blows.c:1021`) with a Phase Door unread.
+///
+/// It acts when all three hold: the Borg is in a dead end (no staircase and
+/// nothing to explore reachable without entering a walk-away reach), every
+/// way out passes a walk-away monster (`dead_end_here`), and it has no
+/// missile (`dead_end_no_missile`). With an attack from where it stands the
+/// ordinary attack has already shot (a ranged attack just used and not yet
+/// resolved counts too); with a missile but no shot from here, it walks
+/// through the dead end to a grid with a line of fire (`dead_end_firing_step`).
+/// Otherwise the order of #1125's walk-away rule: Phase Door
+/// (`dead_end_phase`; if it lands back inside, the next think tries again
+/// while scrolls last), then Word of Recall, never Deep Descent (owner,
+/// 2026-12-03); and with neither
+/// left and no other monster in view, a blow at the monster that blocks the
+/// way out, re-checked every think (`dead_end_melee_target`). The dungeon
+/// think asks it once its ordinary actions found nothing, before the bravery
+/// boosts and the twitchy step: the Rogue's first think there was its first
+/// think on the level. Outside the case nothing changes: no danger, no flow
+/// grid. Returns whether the Borg acted.
+pub(crate) fn walk_away_dead_end(st: &mut BorgState) -> bool {
+    if !dead_end_on(st) {
+        return false;
+    }
+    if st.borg.mon.dead_end_melee.is_some() {
+        if let Some(target) = dead_end_melee_target(st) {
+            return dead_end_melee_step(st, target);
+        }
+    }
+    let level = st.borg.time.level;
+    let Some(de) = dead_end_here(st) else {
+        dead_end_search_ends(st);
+        return false;
+    };
+    let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[de.blocker].r_idx))).into_owned();
+    // A ranged attack just used and not yet resolved (`successful_target`
+    // below zero: the shot's message is awaited, or a miss skips one round,
+    // `missed_before`) leaves no estimate this think, yet the Borg has a
+    // missile: the ordinary attack decides.
+    let shot_pending = st.fight_attack.successful_target < 0;
+    if shot_pending || !dead_end_no_attack_here(crate::borg_fight_attack::borg_attack_estimate(st)) {
+        dead_end_search_ends(st);
+        if st.borg.mon.dead_end_noted != Some(level) {
+            st.borg.mon.dead_end_noted = Some(level);
+            borg_note(st, &format!("# Dead end past the {name}: an attack results from here, the ordinary attack decides (#1727)"));
+        }
+        return false;
+    }
+    let carries = crate::borg_ranged::carries_missile(st)
+        || crate::borg_fight_attack::carries_surplus_throw(st)
+        || crate::borg_fight_attack::carries_unlaunched_throw(st);
+    let step = if carries { dead_end_firing_step(st, &de) } else { None };
+    if !dead_end_no_missile(carries, step.is_some()) {
+        let i = step.expect("a firing step");
+        borg_note(st, &format!("# Dead end past the {name}: no shot from here, stepping toward a grid with a line of fire (#1727)"));
+        borg_keypress(st, i2d(i32::from(engine::ddd(i))));
+        st.borg.goal.type_0 = 0;
+        return true;
+    }
+    if st.borg.mon.dead_end_noted != Some(level) {
+        st.borg.mon.dead_end_noted = Some(level);
+        let why = if carries { "no grid in it with a line of fire for the missile" } else { "no missile" };
+        borg_note(st, &format!(
+            "# Dead end: {} grids reachable without entering a walk-away reach, no staircase or unexplored grid among them; {} ways out, past the {name}; {why} (#1727)",
+            de.pocket.len(),
+            de.ways.len()
+        ));
+    }
+    if dead_end_phase(st) {
+        dead_end_search_ends(st);
+        borg_note(st, &format!("# Dead end past the {name}: Phase Door (#1727)"));
+        return true;
+    }
+    if crate::borg_escape::borg_recall(st) {
+        dead_end_search_ends(st);
+        borg_note(st, &format!("# Dead end past the {name}: Word of Recall (#1727)"));
+        return true;
+    }
+    let escapes = dead_end_escapes_left(st);
+    let alone = dead_end_alone(st, de.blocker);
+    if dead_end_melee_allowed(escapes, alone) {
+        dead_end_search_ends(st);
+        st.borg.mon.dead_end_melee = Some((level, st.kills.kills[de.blocker].pos));
+        borg_note(st, &format!("# Dead end past the {name}: no escape left, no other monster in view: melee as the last resort (#1727, #1125)"));
+        return dead_end_melee_step(st, de.blocker);
+    }
+    false
 }
 
 /// A lone adjacent known monster that one blow would kill does not justify
@@ -2319,8 +3984,49 @@ mod recall_quantity_tests {
 /// no approach discount. The maximum delay is conservative, not knowledge
 /// of the engine's next random roll (effect-handler-general.c:1145).
 pub(crate) fn flight_recall_survivable(st: &mut BorgState) -> bool {
+    recall_survivable_with(st, None)
+}
+
+/// borg-reborn-rs (#1140, `deal_with_poison`; third review of #1146): the
+/// poison triage's Recall gate. The same monster exposure as the flight
+/// Recall's, over the triage's own delay (`ticks`: 34, or 15 with no up
+/// staircase known), and against its own budget (the HP plus the CLW/CSW it
+/// carries, drunk late) instead of the HP alone. The running poison is
+/// charged within the delay along with new poison from monsters. The
+/// flight Recall charges the whole delay for a running timer (#880), which
+/// refused a Borg at 25/25 HP with a CLW and no monster near.
+pub(crate) fn poison_recall_survivable(st: &mut BorgState, budget: i32, ticks: i32, pending: i32) -> bool {
+    recall_survivable_with(st, Some(PoisonRecall { budget, ticks, pending }))
+}
+
+/// The poison triage's Recall terms (`poison_recall_survivable`).
+#[derive(Clone, Copy)]
+struct PoisonRecall {
+    budget: i32,
+    ticks: i32,
+    pending: i32,
+}
+
+/// The poison the triage's Recall gate charges: the running counter's HP
+/// within the delay plus the new poison, capped at the HP the delay allows.
+fn poison_recall_charge(ticks: i32, pending: i32, new_ticks: f64, per_tick: i32) -> f64 {
+    let per_tick = f64::from(per_tick);
+    let cap = f64::from(ticks.max(0)) * per_tick;
+    (f64::from(pending.max(0)) + new_ticks.max(0.0) * per_tick).min(cap)
+}
+
+fn recall_survivable_with(st: &mut BorgState, poison: Option<PoisonRecall>) -> bool {
     if p(Param::caution_recall_survival) == 0 { return true; }
-    let ticks = p(Param::caution_recall_survival_delay);
+    let ticks = poison.map_or_else(|| p(Param::caution_recall_survival_delay), |b| b.ticks);
+    // #880: 1 prices POISON as damage, status blows by their dice and
+    // never vetoes on a breeder; 0 is #758's rule (every blow other than
+    // HURT/ACID/ELEC/FIRE/COLD/NONE is an unmodelled risk).
+    let blow_model = p(Param::caution_recall_blow_model) != 0;
+    let mut poison_strike: Option<f64> = None;
+    let mut poison_timer = 0.0;
+    let mut breeders_waived = 0;
+    let mut contact_rates: Vec<f64> = Vec::new();
+    let mut through_walls = false;
     let player_energy = f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0);
     let mut exposure = 0.0;
     let mut unknown_risks = 0;
@@ -2353,21 +4059,73 @@ pub(crate) fn flight_recall_survivable(st: &mut BorgState) -> bool {
             st, kill.pos.y, kill.pos.x, st.borg.c.y, st.borg.c.x);
         let Some(risk_steps) = recall_attack_steps(steps, forecast.ranged_risk, projectable) else { continue };
         reachable += 1;
-        if forecast.unknown_damage && recall_exposure(1.0, player_energy, monster_energy, ticks, risk_steps) > 0.0 {
-            unknown_risks += 1;
+        let unknown = if blow_model { forecast.ranged_risk || forecast.recall_unknown_blow } else { forecast.unknown_damage };
+        if unknown && recall_exposure(1.0, player_energy, monster_energy, ticks, risk_steps) > 0.0 {
+            // #880: a breeder is the reason to leave, not a reason to stay.
+            // Every breeder's spells at 574b618c are harmless during Recall
+            // (BLIND/CONF/SCARE, DRAIN_MANA); its dice still count as HP.
+            if blow_model && flag(RF_MULTIPLY) { breeders_waived += 1; } else { unknown_risks += 1; }
         }
         if let Some(contact_steps) = steps {
-            exposure += recall_exposure(forecast.hp_per_turn, player_energy, monster_energy, ticks, contact_steps);
+            let rate = if blow_model {
+                forecast.hp_per_turn * recall_stagger_attack_share(
+                    flag(crate::headers::list_mon_race_flags_h::RF_RAND_25),
+                    flag(crate::headers::list_mon_race_flags_h::RF_RAND_50))
+            } else { forecast.hp_per_turn };
+            let hp = recall_exposure(rate, player_energy, monster_energy, ticks, contact_steps);
+            exposure += hp;
+            if hp > 0.0 {
+                contact_rates.push(rate);
+                through_walls |= pass_wall;
+            }
+            if blow_model && forecast.poisons {
+                let at = recall_travel_ticks(contact_steps, monster_energy);
+                if at < f64::from(ticks) {
+                    poison_strike = Some(poison_strike.map_or(at, |t: f64| t.min(at)));
+                    poison_timer += recall_poison_timer_ticks(f64::from(ticks) - at, monster_energy, i32::from(engine::race(r).level));
+                }
+            }
         }
     }
-    let allowed = recall_forecast_allows(exposure, unknown_risks, st.borg.tr(BI_CURHP));
+    let mut capped = None;
+    if blow_model {
+        // #880: only the grids next to the Borg can hold an attacker
+        // (make_attack_normal only from a step into the Borg's grid, mon-move.c:1620-1632), so the
+        // contact HP is at most the k fastest damage rates for the whole
+        // delay, k being the neighbours that are not known wall.
+        let open = if through_walls { 8 } else { recall_open_neighbours(|x, y| u32::from(st.cave.grid(x, y).feat), st.borg.c) };
+        let cap = recall_contact_cap(&contact_rates, open, player_energy, ticks);
+        if cap < exposure { capped = Some((exposure, open)); exposure = cap; }
+    }
+    let per_tick = crate::borg_poison::hp_per_tick(st.borg.tr(BI_DAM_RED));
+    let poison_hp = if let Some(b) = poison {
+        let new = if blow_model {
+            recall_poison_ticks(ticks, false, poison_strike, poison_timer, st.borg.tr(BI_RPOIS) != 0)
+        } else { 0.0 };
+        poison_recall_charge(ticks, b.pending, new, per_tick)
+    } else if blow_model {
+        recall_poison_ticks(ticks, st.borg.tr(BI_ISPOISONED) != 0, poison_strike, poison_timer, st.borg.tr(BI_RPOIS) != 0)
+            * f64::from(per_tick)
+    } else { 0.0 };
+    exposure += poison_hp;
+    if poison_hp > 0.0 || breeders_waived > 0 || capped.is_some() {
+        let mut parts = Vec::new();
+        if let Some((sum, open)) = capped { parts.push(format!("contact HP {sum:.2} capped at {open} adjacent attackers")); }
+        if poison_hp > 0.0 { parts.push(format!("{poison_hp:.0} poison HP included")); }
+        if breeders_waived > 0 { parts.push(format!("{breeders_waived} breeders' unmodelled risk waived")); }
+        borg_note(st, &format!("# Flight Recall forecast: {} (#880)", parts.join("; ")));
+    }
+    // #1140: the poison triage's budget is the HP plus the healing carried.
+    let budget = poison.map_or_else(|| st.borg.tr(BI_CURHP), |b| b.budget);
+    let what = if poison.is_some() { "HP + healing" } else { "HP" };
+    let allowed = recall_forecast_allows(exposure, unknown_risks, budget);
     if allowed && asleep > 0 {
-        borg_note(st, &format!("# Flight Recall forecast: known {awake} awake + {asleep} asleep; {reachable} reachable among them; {exposure:.2} modelled contact HP, HP {}: allowed (#758)", st.borg.tr(BI_CURHP)));
+        borg_note(st, &format!("# Flight Recall forecast: known {awake} awake + {asleep} asleep; {reachable} reachable among them; {exposure:.2} modelled contact HP, {what} {budget}: allowed (#758)"));
     }
     if unknown_risks > 0 {
-        borg_note(st, &format!("# Refusing flight Recall: unmodelled spell/status risk from {unknown_risks} reachable monsters; modelled contact exposure {exposure:.2} HP during {ticks} world ticks, HP {} (#758)", st.borg.tr(BI_CURHP)));
+        borg_note(st, &format!("# Refusing flight Recall: unmodelled spell/status risk from {unknown_risks} reachable monsters; modelled contact exposure {exposure:.2} HP during {ticks} world ticks, {what} {budget} (#758)"));
     } else if !allowed {
-        borg_note(st, &format!("# Refusing flight Recall: modelled contact exposure {exposure:.2} HP during {ticks} world ticks, HP {} (#758)", st.borg.tr(BI_CURHP)));
+        borg_note(st, &format!("# Refusing flight Recall: modelled contact exposure {exposure:.2} HP during {ticks} world ticks, {what} {budget} (#758)"));
     }
     allowed
 }
@@ -2375,6 +4133,27 @@ pub(crate) fn flight_recall_survivable(st: &mut BorgState) -> bool {
 #[cfg(test)]
 mod recall_survival_tests {
     use super::*;
+
+    #[test]
+    fn poison_recall_charges_the_delay_against_hp_and_healing() {
+        // Third review of #1146: 20 HP, no up staircase known, no monster:
+        // the 15-tick delay costs 15 poison HP, below 20.
+        let short = poison_recall_charge(15, 30, 0.0, 1);
+        assert_eq!(poison_recall_charge(34, 0, 20.0, 0), 0.0);
+        assert_eq!(short, 15.0);
+        assert!(recall_forecast_allows(short, 0, 20));
+        // 25/25 HP with one CLW (a budget of 45): 34 ticks cost 34, below 45;
+        // the flight Recall charged the 34 against 25 alone and refused.
+        let long = poison_recall_charge(34, 50, 0.0, 1);
+        assert_eq!(long, 34.0);
+        assert!(recall_forecast_allows(long, 0, 45));
+        assert!(!recall_forecast_allows(long, 0, 25));
+        // A short running poison and a poisoner's new poison: one HP a tick.
+        assert_eq!(poison_recall_charge(34, 5, 6.0, 1), 11.0);
+        assert_eq!(poison_recall_charge(34, 30, 10.0, 1), 34.0, "never more than a HP a tick");
+        // Monster contact still counts on top.
+        assert!(!recall_forecast_allows(long + 12.0, 0, 45));
+    }
 
     #[test]
     fn recall_delay_uses_world_time_at_every_player_speed() {
@@ -2408,12 +4187,27 @@ pub(crate) struct IncomingDamage {
     pub unknown_damage: bool,
     pub unknown_fight: bool,
     pub ranged_risk: bool,
+    /// #880: a blow whose HP is not its dice even during Recall (SHATTER's
+    /// earthquake). Status blows are priced by their dice alone there.
+    pub recall_unknown_blow: bool,
+    /// #880: a POISON blow, which also sets the poison timer.
+    pub poisons: bool,
+    /// #1010: unknown damage once the blows that hurt without stopping the
+    /// fight are priced (`status_blow_priced`): a blow that can stop the
+    /// Borg acting (PARALYZE, CONFUSE, BLIND, TERRIFY, HALLU), SHATTER and
+    /// BLACK_BREATH, or a spell of unknown damage.
+    pub unpriced_damage: bool,
 }
 
 /// mon-move.c:1929-1934 (574b618c): Haste adds ten. Do not assume Slow
 /// persists during a future fight or the Recall delay.
 pub(crate) fn forecast_monster_speed(kill: &crate::borg_flow_kill::BorgKill) -> i32 {
     i32::from(kill.speed) + if kill.observed_fast { 10 } else { 0 }
+}
+
+/// Current speed for an immediate movement decision (mon-move.c:1928-1935).
+fn current_monster_speed(kill: &crate::borg_flow_kill::BorgKill) -> i32 {
+    forecast_monster_speed(kill) - 2 * i32::from(kill.observed_slow_level)
 }
 
 // Recall is already pending during exposure: these non-damaging spells do
@@ -2430,6 +4224,123 @@ fn recall_spell_has_unknown_damage(spell: u32) -> bool {
 
 fn modelled_blow(effect: &[u8]) -> bool {
     matches!(effect, b"HURT" | b"ACID" | b"ELEC" | b"FIRE" | b"COLD" | b"NONE")
+}
+
+/// #1010: blows that deal their dice as HP (`monster_damage_target`,
+/// mon-blows.c:564-600, 695-720, 777-1080 at 574b618c) and add a side effect
+/// that does not stop the Borg fighting: poison (its timer: mon-blows.c:683-
+/// 684), a drained stat or experience, a theft, disenchantment, drained
+/// charges. Their dice are already in `hp_per_turn`.
+fn status_blow_priced(effect: &[u8]) -> bool {
+    matches!(effect, b"POISON" | b"LOSE_STR" | b"LOSE_INT" | b"LOSE_WIS" | b"LOSE_DEX" | b"LOSE_CON"
+        | b"LOSE_ALL" | b"EXP_10" | b"EXP_20" | b"EXP_40" | b"EXP_80" | b"EAT_GOLD" | b"EAT_ITEM"
+        | b"EAT_FOOD" | b"EAT_LIGHT" | b"DISENCHANT" | b"DRAIN_CHARGES")
+}
+
+/// #1010: the fight's rate of the poison timer; #880's `recall_poison_ticks`
+/// is the Recall delay's bounded window (from the earliest strike, at most
+/// the timer the poisoners can add). Both rest on the same engine fact, 1 HP
+/// a world tick, which is the reference: change one, check the other.
+/// Poison costs 1 HP a world tick while its timer runs (game-world.c:
+/// 513-515; a tick is 10 game turns, game-world.c:1080-1081), and each hit
+/// adds 5 + randint1(rlev) ticks, more than a tick a hit: a poisoner in
+/// contact keeps the timer running. Each Borg turn has `10 / energy`
+/// world ticks on average (1 at normal speed). Resisting poison blocks the timer
+/// (player_timed.txt POISONED `fail:2:POIS`). One poisoner's share: several
+/// still cost one HP a tick, so a sum over monsters over-counts.
+fn poison_hp_per_turn(poisons: bool, resists: bool, player_energy: f64, per_tick: i32) -> f64 {
+    if poisons && !resists { 10.0 / player_energy.max(1.0) * f64::from(per_tick) } else { 0.0 }
+}
+
+/// #880: during the Recall delay the Borg only waits for the countdown,
+/// which no status stops (word_recall ticks down in process_world,
+/// game-world.c:709-714, whatever the player's timed effects). A status
+/// blow (BLIND, CONFUSE, TERRIFY, PARALYZE, HALLU, LOSE_*, EXP_*,
+/// DISENCHANT, DRAIN_CHARGES, EAT_*, BLACK_BREATH) costs the HP of its
+/// dice, already counted for every blow at every monster turn; POISON
+/// adds the poison timer, counted by `recall_poison_ticks`. Only SHATTER
+/// (mon-blows.c:1086-1110: an earthquake, which can hit the player) has HP beyond
+/// its dice. The fight certificate (`unknown_fight`) is unchanged.
+fn recall_blow_unmodelled(effect: &[u8]) -> bool {
+    effect == b"SHATTER"
+}
+
+/// #880: (see also #1010's `poison_hp_per_turn`, the same 1 HP a world tick
+/// as a fight's rate per Borg turn.) Poison is one timer that costs 1 HP per world tick while it runs
+/// (game-world.c:513-515; process_world every ten game turns,
+/// game-world.c:1080-1081). Each POISON hit adds 5 + randint1(rlev) ticks
+/// (mon-blows.c:683-684, rlev the race level); POISONED is not
+/// NONSTACKING (player_timed.txt), so hits add up (player-timed.c:1059-
+/// 1070). Several poisoners still produce one poison hit per tick. The bound
+/// is the smaller of the window from the earliest possible strike to the
+/// end of the delay and the most timer the poisoners can add in it
+/// (`timer_ticks`, every action a hit at the largest roll). Already
+/// poisoned, the whole delay counts: the Borg sees the flag, not the
+/// remaining duration (BI_ISPOISONED), and resistance does not stop it:
+/// resist poison only blocks new poison (player_timed.txt POISONED
+/// `fail:2:POIS`, checked by player_inc_check when the timer would grow,
+/// player-timed.c:926-967), while a running timer keeps costing HP
+/// (game-world.c:513-519; #954, P7 review). The caller prices each tick.
+fn recall_poison_ticks(ticks: i32, already_poisoned: bool, earliest_strike_tick: Option<f64>, timer_ticks: f64, resists: bool) -> f64 {
+    if ticks <= 0 { return 0.0; }
+    let ticks = f64::from(ticks);
+    if already_poisoned { return ticks; }
+    if resists { return 0.0; }
+    earliest_strike_tick.map_or(0.0, |t| (ticks - t.max(0.0)).max(0.0).min(timer_ticks.max(0.0)))
+}
+
+/// #880: the most poison timer one monster can add in `window` world ticks:
+/// one blow per action, each at the largest roll, 5 + rlev ticks.
+fn recall_poison_timer_ticks(window: f64, monster_energy: f64, rlev: i32) -> f64 {
+    (window.max(0.0) * monster_energy / 10.0).ceil() * f64::from(5 + rlev.max(1))
+}
+
+/// #880: world ticks a monster needs to walk `steps` grids. Each game turn
+/// it gains extract_energy[speed] and each move costs 100 energy
+/// (constants.txt move_energy), so one world tick of ten game turns is
+/// energy/10 moves, and a grid costs 10/energy ticks.
+fn recall_travel_ticks(steps: i32, monster_energy: f64) -> f64 {
+    f64::from(steps.max(0)) * 10.0 / monster_energy.max(1.0)
+}
+
+/// #880: the share of an adjacent monster's turns that are attacks.
+/// RAND_25/RAND_50 add up to a stagger chance (mon-move.c:1087-1103); a
+/// staggering monster tries up to five random directions and attacks if
+/// one is the Borg's grid (mon-move.c:1571-1632), at most 1 - (7/8)^5 of
+/// the time. Confusion is ignored (it only lowers the share).
+fn recall_stagger_attack_share(rand_25: bool, rand_50: bool) -> f64 {
+    let stagger = if rand_25 { 0.25 } else { 0.0 } + if rand_50 { 0.5 } else { 0.0 };
+    let hit_when_staggering = 1.0 - (7.0_f64 / 8.0).powi(5);
+    1.0 - stagger + stagger * hit_when_staggering
+}
+
+/// #880: grids next to the Borg a monster could stand on. Known rubble,
+/// magma, quartz, granite and permanent rock are closed: none is PASSABLE
+/// (terrain.txt; feat_is_passable, cave-square.c:131; the same range as
+/// borg_think_dungeon_util.rs's wall test). Unknown grids, doors, passable
+/// rubble (PASS_RUBBLE is PASSABLE) and floors count as open. A monster
+/// that passes walls is handled by the caller (all eight).
+fn recall_open_neighbours(feat: impl Fn(i32, i32) -> u32, at: loc) -> usize {
+    use crate::headers::list_terrain_h::{FEAT_PERM, FEAT_RUBBLE};
+    let mut open = 0;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if dx == 0 && dy == 0 { continue; }
+            if !(FEAT_RUBBLE..=FEAT_PERM).contains(&feat(at.x + dx, at.y + dy)) { open += 1; }
+        }
+    }
+    open
+}
+
+/// #880: contact HP at most the `open` largest per-turn rates, each for
+/// the whole delay, however many monsters can reach the Borg.
+fn recall_contact_cap(rates: &[f64], open: usize, player_energy: f64, ticks: i32) -> f64 {
+    let mut sorted = rates.to_vec();
+    sorted.sort_by(|a, b| b.total_cmp(a));
+    // No approach discount: each of the fastest attackers is at the Borg for
+    // the whole delay (ticks * player_energy / 10 player turns).
+    let duration = f64::from(ticks) * player_energy / 10.0;
+    sorted.iter().take(open).map(|&r| r * duration).sum()
 }
 
 fn blow_hp_per_action(average: f64, chance: i32, energy_ratio: f64, vulnerable: bool) -> f64 {
@@ -2463,6 +4374,9 @@ pub(crate) fn fight_incoming_with(st: &BorgState, i: usize, wake: bool) -> Incom
         let effect = blow.effect_name.to_bytes();
         out.unknown_fight |= effect != b"HURT";
         out.unknown_damage |= !modelled_blow(effect);
+        out.unpriced_damage |= !modelled_blow(effect) && !status_blow_priced(effect);
+        out.recall_unknown_blow |= recall_blow_unmodelled(effect);
+        out.poisons |= effect == b"POISON";
         let vulnerable = match effect {
             b"ACID" => st.borg.tr(crate::borg_headers::borg_trait_h::BI_VACID) != 0,
             b"ELEC" => st.borg.tr(crate::borg_headers::borg_trait_h::BI_VELEC) != 0,
@@ -2481,6 +4395,7 @@ pub(crate) fn fight_incoming_with(st: &BorgState, i: usize, wake: bool) -> Incom
         }
     }
     out.unknown_damage |= out.ranged_risk;
+    out.unpriced_damage |= out.ranged_risk;
     out
 }
 
@@ -2500,6 +4415,50 @@ mod incoming_units_tests {
         assert!(super::modelled_blow(b"ACID"));
         assert!(!super::modelled_blow(b"POISON"));
     }
+
+    #[test]
+    fn recall_prices_poison_and_status_blows_as_hp() {
+        assert!(!super::recall_blow_unmodelled(b"POISON"), "#880: the white worm mass's 1d2 bite is HP");
+        assert!(!super::recall_blow_unmodelled(b"PARALYZE"));
+        assert!(!super::recall_blow_unmodelled(b"EXP_10"));
+        assert!(super::recall_blow_unmodelled(b"SHATTER"), "an earthquake's HP is not its dice");
+        // One timer, 1 HP per world tick, bounded by the delay and by the timer the hits can add.
+        assert_eq!(super::recall_poison_ticks(34, false, Some(4.0), 99.0, false), 30.0);
+        assert_eq!(super::recall_poison_ticks(34, false, Some(0.0), 99.0, false), 34.0);
+        assert_eq!(super::recall_poison_ticks(34, false, Some(0.0), 6.0, false), 6.0, "one white worm hit: 5 + randint1(1)");
+        assert_eq!(super::recall_poison_ticks(34, false, Some(40.0), 99.0, false), 0.0, "arrives after Recall");
+        assert_eq!(super::recall_poison_ticks(34, false, None, 0.0, false), 0.0);
+        assert_eq!(super::recall_poison_ticks(34, true, None, 0.0, false), 34.0, "an existing timer still ticks");
+        assert_eq!(super::recall_poison_ticks(34, true, Some(0.0), 99.0, true), 34.0, "a running timer ticks under resistance (#954)");
+        assert_eq!(super::recall_poison_ticks(34, false, Some(0.0), 99.0, true), 0.0, "resist poison blocks new poison");
+        // White worm mass: speed 100 = energy 5, DL1. One action per two
+        // ticks, each hit at most 6 ticks of timer: stacking keeps it going.
+        assert_eq!(super::recall_poison_timer_ticks(2.0, 5.0, 1), 6.0);
+        assert_eq!(super::recall_poison_timer_ticks(34.0, 5.0, 1), 102.0);
+        // Normal speed (energy 10 per game turn): one grid per world tick.
+        assert_eq!(super::recall_travel_ticks(3, 10.0), 3.0);
+        assert_eq!(super::recall_travel_ticks(3, 20.0), 1.5);
+        assert_eq!(super::recall_travel_ticks(3, 5.0), 6.0, "the white worm mass: two ticks a grid");
+    }
+
+    #[test]
+    fn recall_contact_is_capped_by_adjacent_grids_and_erratic_moves() {
+        assert_eq!(super::recall_stagger_attack_share(false, false), 1.0);
+        let worm = super::recall_stagger_attack_share(true, true);
+        assert!((worm - (0.25 + 0.75 * (1.0 - 0.875_f64.powi(5)))).abs() < 1e-12, "RAND_25|RAND_50: 75% stagger");
+        let corridor = |_x: i32, y: i32| if y == 5 { crate::headers::list_terrain_h::FEAT_FLOOR } else { crate::headers::list_terrain_h::FEAT_GRANITE };
+        assert_eq!(super::recall_open_neighbours(corridor, super::loc { x: 5, y: 5 }), 2);
+        assert_eq!(super::recall_open_neighbours(|_, _| 0, super::loc { x: 5, y: 5 }), 8, "unknown grids may hold an attacker");
+        use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_PASS_RUBBLE, FEAT_RUBBLE};
+        let rubble = |_x: i32, y: i32| if y == 5 { FEAT_FLOOR } else { FEAT_RUBBLE };
+        assert_eq!(super::recall_open_neighbours(rubble, super::loc { x: 5, y: 5 }), 2, "rubble is not PASSABLE");
+        let pass = |_x: i32, y: i32| if y == 5 { FEAT_FLOOR } else { FEAT_PASS_RUBBLE };
+        assert_eq!(super::recall_open_neighbours(pass, super::loc { x: 5, y: 5 }), 8, "passable rubble is");
+        // 50 worms at 1 HP/turn in a corridor: two can bite at a time.
+        let rates = vec![1.0; 50];
+        assert_eq!(super::recall_contact_cap(&rates, 2, 10.0, 34), 68.0);
+        assert_eq!(super::recall_contact_cap(&[3.0, 1.0, 2.0], 2, 10.0, 34), 170.0, "the fastest two");
+    }
 }
 
 /// #759: a fresh comparison on every think, including during an existing
@@ -2509,9 +4468,66 @@ mod incoming_units_tests {
 fn winning_fight(st: &mut BorgState) -> bool {
     let mode = p(Param::caution_winning_fight);
     if mode == 0 { return false; }
+    let Some(race) = fight_race(st, false) else { return false };
+    let FightRace { won, turns, incoming, hp, ref plans } = race;
+    let margin = p(Param::caution_winning_fight_margin_percent);
+    let margin_rejected = won && margin > 0 && !fight_margin_allows(turns, incoming, hp, margin);
+    if margin_rejected {
+        borg_note(st, &format!("# Fight race: expected HP left {:.3} is below or at the {margin}% reserve (#992)", f64::from(hp) - turns * incoming));
+    }
+    // The separate reserve note reports the trial veto. Keep the original
+    // race verdict in diagnostic mode so both results remain visible.
+    let reported_win = won && (mode == 2 || !margin_rejected);
+    let foes: Vec<String> = plans.iter().map(|&(i, needed, a)| format!("{}:needs {needed} HP, attack {} {:.3} HP/turn",
+        String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[i].r_idx))), a.kind, f64::from(a.hp_per_turn_milli) / 1000.0)).collect();
+    borg_note(st, &format!("# Fight race: {} attackers, {turns:.3} turns to kill, {incoming:.3} damage/turn, HP {hp}: {} (#759)",
+        plans.len(), if reported_win { "winning" } else { "not winning" }));
+    borg_note(st, &format!("# Fight race targets: {}", foes.join("; ")));
+    // Mode 2 is a diagnostic: retain the unchanged control's actions so
+    // estimates can be checked on its original losing AND winning fights.
+    if mode == 2 || !won || margin_rejected { return false; }
+    let (i, _, attack) = plans[0];
+    crate::borg_combat_heal::quaff(st) || crate::borg_fight_attack::perform_focused_attack(st, i, attack)
+}
+
+/// #992: reserve a share of current HP for the fight-before-flight verdict.
+fn fight_margin_allows(turns: f64, incoming: f64, hp: i32, margin_percent: i32) -> bool {
+    turns * incoming * 100.0 < f64::from(hp) * f64::from(100 - margin_percent)
+}
+
+#[cfg(test)]
+#[test]
+fn fang_fight_wins_need_room_for_variation() {
+    // Historical Elf Paladin 1194051723 and the shipped replay of Priest 1512540769.
+    for (turns, damage, hp) in [(2.0, 4.750, 10), (2.0, 4.750, 11), (6.0, 4.027, 27)] {
+        assert!(fight_margin_allows(turns, damage, hp, 0));
+        assert!(!fight_margin_allows(turns, damage, hp, 20));
+    }
+    assert!(fight_margin_allows(6.0, 4.027, 34, 20));
+    assert!(!fight_margin_allows(2.0, 4.0, 10, 20));
+}
+
+/// #759's race, as computed (`None`: not certified, so never winning).
+pub(crate) struct FightRace {
+    pub won: bool,
+    /// The turns to kill every counted attacker, one after another.
+    pub turns: f64,
+    /// Their HP a turn against the Borg, for the whole fight.
+    pub incoming: f64,
+    pub hp: i32,
+    /// The counted attackers, fastest to kill first: (kill index, HP to
+    /// take, the attack).
+    pub plans: Vec<(usize, i32, crate::borg_fight_attack::FocusedAttack)>,
+}
+
+/// #759's race (`winning_fight`). borg-reborn-rs (#1066): with
+/// `adjacent_only`, only the awake monsters next to the Borg are fought and
+/// counted; every other check (the Borg's own status, a town-hunt target,
+/// an unseen attacker anywhere) still refuses the verdict.
+pub(crate) fn fight_race(st: &mut BorgState, adjacent_only: bool) -> Option<FightRace> {
     // The direct-damage race does not model random confused commands or
     // ongoing poison/bleeding damage. Let the ordinary cures act first.
-    if [BI_ISCONFUSED, BI_ISBLIND, BI_ISIMAGE, BI_ISCUT, BI_ISPOISONED].iter().any(|&t| st.borg.tr(t) != 0) { return false; }
+    if [BI_ISCONFUSED, BI_ISBLIND, BI_ISIMAGE, BI_ISCUT, BI_ISPOISONED].iter().any(|&t| st.borg.tr(t) != 0) { return None; }
     let mut plans = Vec::new();
     let mut incoming = 0.0;
     let mut in_contact = false;
@@ -2521,29 +4537,32 @@ fn winning_fight(st: &mut BorgState) -> bool {
             continue;
         }
         if crate::borg_town_hunt::viewed_target(st, &kill) {
-            return false;
+            return None;
         }
         let d = engine::distance(st.borg.c, kill.pos);
         if st.cave.grid(kill.pos.x, kill.pos.y).info & crate::borg_cave_view::BORG_VIEW == 0 {
             if d <= 1 || crate::borg_danger::borg_danger_one_kill(st, st.borg.c.y, st.borg.c.x, 1, i as i32, true, true) > 0 {
-                return false; // an attacker without a current observable target
+                return None; // an attacker without a current observable target
             }
+            continue;
+        }
+        if adjacent_only && d > 1 {
             continue;
         }
         if d > 1 && engine::race_flag_has(usize::from(kill.r_idx), RF_NEVER_MOVE) && kill.ranged_attack == 0 {
             continue;
         }
         let forecast = fight_incoming(st, i);
-        if forecast.unknown_fight || forecast.unknown_damage { return false; }
+        if forecast.unknown_fight || forecast.unknown_damage { return None; }
         let danger = forecast.hp_per_turn;
         if danger <= 0.0 { continue; }
         in_contact |= d <= 1 || kill.ranged_attack != 0;
         incoming += danger;
-        let Some(attack) = crate::borg_fight_attack::focused_attack(st, i) else { return false };
-        let Some(hp) = crate::borg_fight_attack::observed_kill_hp(&kill) else { return false };
+        let Some(attack) = crate::borg_fight_attack::focused_attack(st, i) else { return None };
+        let Some(hp) = crate::borg_fight_attack::observed_kill_hp(&kill) else { return None };
         plans.push((i, hp, attack));
     }
-    if plans.is_empty() || !in_contact { return false; }
+    if plans.is_empty() || !in_contact { return None; }
     // Remove the fastest-to-kill attacker first. Incoming remains the full
     // sum for the entire fight, a conservative bound as attackers die.
     plans.sort_by(|a, b| {
@@ -2570,27 +4589,21 @@ fn winning_fight(st: &mut BorgState) -> bool {
         let regen = fight_regeneration(&kill);
         let damage = f64::from(attack.hp_per_turn_milli) / 1000.0 * f64::from(100 - cost.map_or(0, |c| c.fail_pct)) / 100.0 - regen;
         let fallback = (f64::from(attack.fallback) / 1000.0 - regen).max(0.0);
-        let Some((t, used)) = race_turns(hp, damage, uses, attack.duration, fallback) else { return false };
+        let Some((t, used)) = race_turns(hp, damage, uses, attack.duration, fallback) else { return None };
         turns += t;
         if let Some(c) = cost {
             if c.spell {
-                let per_cast = (mana + c.uses.unwrap_or(1).max(1) - 1) / c.uses.unwrap_or(1).max(1);
-                mana_left = (mana_left - per_cast * used).max(0);
+                if let Some(uses) = c.uses {
+                    let casts = uses.max(1);
+                    let per_cast = (mana + casts - 1) / casts;
+                    mana_left = (mana_left - per_cast * used).max(0);
+                }
             } else { *spent.entry(attack.kind).or_default() += used; }
         }
     }
     let hp = st.borg.tr(BI_CURHP);
     let won = wins_race(turns, incoming, hp);
-    let foes: Vec<String> = plans.iter().map(|&(i, needed, a)| format!("{}:needs {needed} HP, attack {} {:.3} HP/turn",
-        String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[i].r_idx))), a.kind, f64::from(a.hp_per_turn_milli) / 1000.0)).collect();
-    borg_note(st, &format!("# Fight race: {} attackers, {turns:.3} turns to kill, {incoming:.3} damage/turn, HP {hp}: {} (#759)",
-        plans.len(), if won { "winning" } else { "not winning" }));
-    borg_note(st, &format!("# Fight race targets: {}", foes.join("; ")));
-    // Mode 2 is a diagnostic: retain the unchanged control's actions so
-    // estimates can be checked on its original losing AND winning fights.
-    if !won || mode == 2 { return false; }
-    let (i, _, attack) = plans[0];
-    crate::borg_fight_attack::perform_focused_attack(st, i, attack)
+    Some(FightRace { won, turns, incoming, hp, plans })
 }
 
 pub(crate) fn fight_regeneration(kill: &crate::borg_flow_kill::BorgKill) -> f64 {
@@ -2629,11 +4642,99 @@ pub(crate) fn category_attack_safe_with(st: &mut BorgState, target: usize, gate_
         // HP 0 is alive (the engine kills below zero).
         return hp >= 0 && other_danger <= limit;
     }
+    // borg-reborn-rs (#1010): with caution_attack_price_status_blows, a
+    // poison, drain or theft blow is priced (its dice, and poison's timer)
+    // instead of refusing the target; a blow that can stop the Borg acting
+    // still refuses it.
+    if p(Param::caution_attack_price_status_blows) != 0 {
+        let resists = st.borg.tr(BI_RPOIS) != 0 || st.borg.temp.res_pois;
+        let energy = f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize));
+        let per_tick = crate::borg_poison::hp_per_tick(st.borg.tr(BI_DAM_RED));
+        let damage = target_damage.hp_per_turn + poison_hp_per_turn(target_damage.poisons, resists, energy, per_tick);
+        return !target_damage.unpriced_damage && category_threat_safe(hp, damage, other_danger, limit);
+    }
     !target_damage.unknown_damage && category_threat_safe(hp, target_damage.hp_per_turn, other_danger, limit)
 }
 
 #[cfg(test)]
+mod breeder_danger_tests {
+    /// #1009 (re-review of #1012): each flag is read at its own site, the
+    /// pause's in `note_breeders_stoppable` and the boost's in
+    /// `breeder_fight_hard`, and not at the other's. Both need the engine,
+    /// so this pins their sources (the `recall_restricts` pattern); swapping
+    /// the two reads fails it.
+    #[test]
+    fn each_breeder_flag_is_read_at_its_own_site() {
+        let src = include_str!("borg_caution.rs");
+        let body = |head: &str| {
+            let at = &src[src.find(head).unwrap_or_else(|| panic!("{head}"))..];
+            at[..at.find("\n}\n").unwrap()].to_string()
+        };
+        let pause = body(concat!("pub(crate) fn note_breeders_", "stoppable("));
+        let boost = body(concat!("fn breeder_fight_", "hard(st: &mut BorgState"));
+        let pause_flag = concat!("Param::caution_breeder_", "danger_damage_only");
+        let boost_flag = concat!("Param::caution_breeder_", "boost_damage_only");
+        assert!(pause.contains(pause_flag) && !pause.contains(boost_flag), "the pause reads its own flag only");
+        assert!(boost.contains(boost_flag) && !boost.contains(pause_flag), "the boost reads its own flag only");
+        assert!(pause.contains(concat!("pick_", "danger(")) && boost.contains(concat!("pick_", "danger(")));
+    }
+
+    /// #1009 (review of #1012, F2/F3): each switch picks its danger, and the
+    /// other one is never computed.
+    #[test]
+    fn each_breeder_test_reads_one_danger_and_computes_only_it() {
+        let mut calls = (0, 0);
+        let full = |c: &mut (i32, i32)| { c.0 += 1; 32 };
+        let without = |c: &mut (i32, i32)| { c.1 += 1; 2 };
+        assert_eq!(super::pick_danger(&mut calls, false, full, without), 32, "off: the danger with fear");
+        assert_eq!(calls, (1, 0), "off: the damage-only danger is not computed");
+        assert_eq!(super::pick_danger(&mut calls, true, full, without), 2, "on: without fear");
+        assert_eq!(calls, (1, 1), "on: the full danger is not computed again");
+        // The boost at the shipped 5 tenths, HP 20: fires at 32, not at 2.
+        let fires = |danger: i32| i64::from(danger) * 10 >= 20 * 5;
+        assert!(fires(32) && !fires(2));
+    }
+}
+
+#[cfg(test)]
 mod category_threat_tests {
+    /// #1010 (review of #1015, F3): `category_attack_safe_with` reads the
+    /// switch on the gated path and then judges `unpriced_damage` and the
+    /// poison rate, before the default `unknown_damage` test. It needs the
+    /// engine, so this pins its source (the `recall_restricts` pattern).
+    #[test]
+    fn the_target_test_reads_the_price_switch_before_its_default() {
+        let src = include_str!("borg_caution.rs");
+        let body = &src[src.find(concat!("pub(crate) fn category_attack_", "safe_with(")).unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let switch = body.find(concat!("Param::caution_attack_", "price_status_blows")).expect("reads the switch");
+        let default = body.find(concat!("!target_damage.", "unknown_damage &&")).expect("the default test");
+        assert!(switch < default, "the switch is read before the default test");
+        let priced = &body[switch..default];
+        for part in [concat!("target_damage.", "unpriced_damage"), concat!("poison_hp_", "per_turn("), "return "] {
+            assert!(priced.contains(part), "{part}");
+        }
+    }
+
+    /// #1010: the white worm mass's poison is priced, a paralyzer is not.
+    #[test]
+    fn poison_and_drains_are_priced_paralysis_is_not() {
+        for e in [b"POISON".as_slice(), b"LOSE_DEX", b"LOSE_ALL", b"EXP_80", b"EAT_GOLD", b"DISENCHANT", b"DRAIN_CHARGES"] {
+            assert!(super::status_blow_priced(e), "{}", String::from_utf8_lossy(e));
+        }
+        for e in [b"PARALYZE".as_slice(), b"CONFUSE", b"BLIND", b"TERRIFY", b"HALLU", b"SHATTER", b"BLACK_BREATH", b"HURT"] {
+            assert!(!super::status_blow_priced(e), "{}", String::from_utf8_lossy(e));
+        }
+        assert_eq!(super::poison_hp_per_turn(true, false, 10.0, 1), 1.0, "a tick a turn at normal speed");
+        assert_eq!(super::poison_hp_per_turn(true, false, 20.0, 1), 0.5, "a fast Borg takes half a tick a turn");
+        assert_eq!(super::poison_hp_per_turn(true, false, 10.0, 0), 0.0, "flat reduction absorbs the poison");
+        assert_eq!(super::poison_hp_per_turn(true, true, 10.0, 1), 0.0, "resisted");
+        assert_eq!(super::poison_hp_per_turn(false, false, 10.0, 1), 0.0);
+        // The Mage 461220874's worm: 1d2 crawl about 0.9 a turn plus the
+        // timer against HP 20: attackable.
+        assert!(super::category_threat_safe(20, 0.9 + 1.0, 0, 40));
+    }
+
     #[test]
     fn first_sight_attack_yields_to_real_danger() {
         assert!(super::category_threat_safe(20, 6.5, 0, 40), "healthy Borg shoots lone cat");
@@ -2644,13 +4745,34 @@ mod category_threat_tests {
 }
 
 /// #760/#759: before any dungeon flight, including the light/countdown
-/// and depth-return rungs which otherwise precede borg_caution.
+/// and depth-return rungs which otherwise precede borg_caution. In order:
+/// attack on sight (#760), the lone slow monster (#878, `lone_slow_attack`),
+/// the winning fight (#759).
 pub(crate) fn fight_before_flight(st: &mut BorgState) -> bool {
-    crate::borg_fight_attack::attack_on_sight(st) || winning_fight(st)
+    // borg-reborn-rs (#1125, review of #1129, finding 2): with
+    // `escape_paralyser_fight_lost`, next to an awake paralyser the early
+    // fight waits: caution and its escapes decide first (an equal-speed
+    // homunculus drew `lone_slow_attack` ahead of the Phase rule).
+    if crate::borg_escape::paralyser_defers_early_fight(st) {
+        return false;
+    }
+    // borg-reborn-rs (#1140, `deal_with_poison`; review of #1146, finding 3):
+    // poisoned next to an awake poisoner, with a cure due, or past the HP and
+    // the healing, `borg_caution` (the race, the cure, the leave) goes first.
+    if crate::borg_poison::defers_early_fight(st) {
+        return false;
+    }
+    crate::borg_fight_attack::attack_on_sight(st)
+        // borg-reborn-rs (#878): a lone slow monster, by the ranged attack.
+        || crate::borg_lone_target::attack(st)
+        || winning_fight(st)
 }
 
 pub fn borg_caution(st: &mut BorgState) -> bool {
     watch_for_recall(st);
+    observe_retreat_landing(st);
+    // borg-reborn-rs (#1140): the poison still to come, noted (A).
+    crate::borg_poison::observe(st);
     let mut nasty = false;
 
     /*** Notice "nasty" situations ***/
@@ -2817,18 +4939,30 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     let (on_upstair, on_dnstair) = note_standing(st);
 
 
-    // borg-reborn-rs (#713): a creature kept at range is stepped away from
-    // while fleeing too (the jelly's Paladin was "fleeing" all along, with no
-    // stairs it could reach).
-    if st.borg.goal.fleeing && kept_at_range_next_to(st) && immobile_step_away(st) {
+    // borg-reborn-rs (#1140, `deal_with_poison`): a fight the pending
+    // poison and the poison it adds would finish is lost: leave, and step out
+    // of reach of a poisoner that never moves, before any cure is drunk to
+    // stay in it.
+    if let Some((true, immobile)) = crate::borg_poison::fight_race(st) {
+        start_leaving(st, "# Leaving (a poison fight lost, #1140)");
+        start_fleeing(st, "# Fleeing (a poison fight lost, #1140)");
+        if immobile {
+            if let Some(i) = best_step_out_of_immobile_reach(st) {
+                borg_note(st, "# Stepping out of reach of a poisoner that never moves (#1140)");
+                borg_keypress(st, i2d(i32::from(engine::ddd(i))));
+                st.borg.goal.type_0 = 0;
+                return true;
+            }
+        }
+    }
+
+    // borg-reborn-rs (#1140, `deal_with_poison`): a poison cure the Borg
+    // has is used once the poison matters, at any danger and with no roll.
+    if crate::borg_poison::cure_carried(st) {
         return true;
     }
-    if !st.borg.goal.fleeing {
-        // borg-reborn-rs (#646): away from an immobile attacker first.
-        if immobile_step_away(st) {
-            return true;
-        }
 
+    if !st.borg.goal.fleeing {
         // Start being cautious and trying to not die
         if st.borg.tr(BI_CLASS) == CLASS_MAGE
             && !st.borg.morgoth_position
@@ -2868,6 +5002,13 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         if borg_heal(st, pos_danger) {
             return true;
         }
+    }
+
+    // borg-reborn-rs (#913): Speed after healing (and #1140 and defend) and before the swap, the
+    // stair walks, the retreat and the escapes below, when faster monsters are on the Borg
+    // (fleeing too: borg_defend's Speed is never asked while fleeing).
+    if emergency_speed(st) {
+        return true;
     }
 
     // do some swapping before running away!
@@ -2947,7 +5088,12 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         }
     }
     // Excessive danger
-    else if pos_danger > st.borg.tr(BI_CURHP) * p(Param::caution_flee_danger_hp_multiplier) {
+    else if excessive_danger(
+        pos_danger,
+        st.borg.tr(BI_CURHP),
+        crate::borg_poison::decision_pending_hp(st),
+        p(Param::caution_flee_danger_hp_multiplier),
+    ) {
         // Start fleeing
         // do not flee level if going after Morgoth or fighting a unique
         if !st.borg.goal.fleeing
@@ -2965,7 +5111,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     }
     // Potential danger (near death) in town
     else if st.borg.tr(BI_CDEPTH) == 0
-        && pos_danger > st.borg.tr(BI_CURHP)
+        && excessive_danger(pos_danger, st.borg.tr(BI_CURHP), crate::borg_poison::decision_pending_hp(st), 1)
         && st.borg.tr(BI_CLEVEL) < p(Param::caution_town_flee_max_level)
     {
         // Flee now
@@ -2991,9 +5137,20 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     // borg-reborn-rs (#614): the stairs rule sets the way itself; choose_stairs
     // is skipped then, so nothing cancels a departure the rule has noted
     // (review of #616, N1).
-    let by_stairs_rule = !(st.borg.goal.leaving || st.borg.goal.fleeing || st.borg.mon.scary)
-        && leave_stairs_on_monster(st, pos_danger);
-    if !by_stairs_rule
+    // borg-reborn-rs (#1178, review): a descent the selection machinery
+    // itself just chose — leave_stairs_on_monster (a recovering Borg on a
+    // staircase a monster threatens) or choose_stairs — is fresh intent,
+    // not the stale flag the gate below exists for; it stays eligible.
+    // The selectors report their own down choice: a flag that was already
+    // set on entry (the failed dive's stale flag) must not hide a fresh
+    // selection of the same staircase (re-review of #1185).
+    let leave_selection = if !(st.borg.goal.leaving || st.borg.goal.fleeing || st.borg.mon.scary) {
+        leave_stairs_on_monster(st, pos_danger)
+    } else {
+        None
+    };
+    let mut choose_selected_down = false;
+    if leave_selection.is_none()
         && (st.borg.goal.leaving
             || st.borg.goal.fleeing
             || st.borg.mon.scary
@@ -3003,11 +5160,13 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
                 && on_upstair))
     // danger and standing on stair
     {
-        choose_stairs(st, pos_danger);
+        choose_selected_down = choose_stairs(st, pos_danger);
     }
+    // Fresh intent from either selector's own decision.
+    let fresh_emergency = leave_selection == Some(false) || choose_selected_down;
 
     // Take stairs up
-    if st.borg.stair_less && !engine::player_opt(OPT_birth_force_descend) {
+    if st.borg.stair_less && !engine::player_opt(OPT_birth_force_descend) && !recall_holds_up_stair(st, pos_danger) {
         // Usable stairs
         if u32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat) == FEAT_LESS || on_upstair {
             // Log it
@@ -3023,23 +5182,41 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
 
     // Take stairs down
     if st.borg.stair_more && !recall_restricts(st) {
-        // borg-reborn-rs (#208): /shopping is town-only, even if caution
-        // chooses a direct descent before the ordinary town-leave hook.
-        if crate::shell::shopping_departure(st) {
-            return true;
-        }
         // Usable stairs
         if u32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat) == FEAT_MORE || on_dnstair {
-            if borg_prep_leave_level_spells(st) {
+            if !fresh_emergency && pos_danger <= 0 && crate::borg_ranged::return_to_town(st) {
                 return true;
             }
+            // borg-reborn-rs (#1178): `stair_more` is set before the descent
+            // flows it belongs to (the leaving block, the power dive,
+            // borg_leave_level's dive) and survives their failure until a
+            // new level clears it — C's own bookkeeping. A later think
+            // standing on a down staircase then takes it here on a stale
+            // flag, past the descent gates the dive itself would have
+            // applied. caution_standing_descent_gated applies those gates
+            // (more_refused) to this take; a fresh selection of this very
+            // call (leave_stairs_on_monster, choose_stairs — the recovering
+            // Borg's escape) stays eligible. 0 keeps C.
+            let gated_refuses = p(Param::caution_standing_descent_gated) != 0
+                && !fresh_emergency
+                && more_refused(st, false);
+            if !gated_refuses {
+                if borg_prep_leave_level_spells(st) {
+                    return true;
+                }
 
-            // Take the stairs
-            borg_keypress(st, key(b'>'));
+                // Take the stairs
+                borg_keypress(st, key(b'>'));
 
-            // Success
-            return true;
+                // Success
+                return true;
+            }
         }
+    }
+
+    // borg-reborn-rs (#1498): True Seeing as a blindness cure, after the stairs.
+    if borg_true_seeing_cure(st) {
+        return true;
     }
 
     /*** Deal with critical situations ***/
@@ -3084,7 +5261,9 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
 
     // Prevent breeder explosions when low level
     // borg-reborn-rs (#503): not without an easy escape: stand and fight.
+    // borg-reborn-rs (#1740): only with caution_breeder_c_flee.
     if st.borg.near.breeder
+        && p(Param::caution_breeder_c_flee) != 0
         && st.borg.tr(BI_CLEVEL) < p(Param::caution_breeder_flee_max_level)
         && !breeder_stand(st)
         // borg-reborn-rs (#722, lead b): not from a one-think pause.
@@ -3144,16 +5323,28 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     // 2) we have boosted our avoidance because we are stuck
     // 3) we are in a Sea of Runes
     // 4) we are not in a vault
-    let danger_test =
-        pos_danger > i32::from(st.borg.avoidance) / p(Param::caution_retreat_danger_divisor);
+    let danger_test = pos_danger > retreat_danger_threshold(st);
     // borg-reborn-rs (#556): fighting through breeders to the stairs, no
     // retreat or back-away undoes the flight while the danger is below the HP.
     let through = breeder_fighting_through(st, pos_danger);
+    // borg-reborn-rs (#934, review of #968): poisoned without a cure, the
+    // escapes first when one is at hand; when they decline, the retreat.
     if !all_out
         && !through
         && may_move_away(st, danger_test, nasty, borg_surround, pos_danger, true)
+        && poisoned_escape_first(st, pos_danger)
+    {
+        return true;
+    }
+    let from = st.borg.c;
+    if !all_out
+        && !through
+        && may_move_away(st, danger_test, nasty, borg_surround, pos_danger, true)
+        && !retreat_oscillation_veto(st)
+        && !immobile_neighbour_veto(st)
         && retreat(st, pos_danger, borg_surround)
     {
+        note_retreat_taken(st, from);
         return true;
     }
 
@@ -3161,13 +5352,6 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
 
     // Attempt to escape via spells
     if borg_escape(st, pos_danger) {
-        // increment the escapes this level counter
-        st.borg.escapes = st.borg.escapes.wrapping_add(1);
-
-        // Clear any Flow queues
-        st.borg.goal.type_0 = 0;
-
-        // Success
         return true;
     }
 
@@ -3188,21 +5372,31 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     // 6) loads of HP
     let danger_test =
         pos_danger > i32::from(st.borg.avoidance) * p(Param::caution_back_danger_tenths) / 10;
+    // borg-reborn-rs (#1023): with caution_retreat_oscillation_backaway, a
+    // back-away joins the run of retreats (seed 1512540769: "Backing up to
+    // 88,45" from 45,89, undone by the stair flight, mixed with retreats from
+    // 43,96 until death).
+    let backaway_counted = p(Param::caution_retreat_oscillation_backaway) != 0;
+    let from = st.borg.c;
     if !all_out
         && !through
         && may_move_away(st, danger_test, nasty, borg_surround, pos_danger, false)
+        && !(backaway_counted && retreat_oscillation_veto(st))
         && back_away(st, pos_danger, borg_surround)
     {
+        if backaway_counted {
+            note_retreat_taken(st, from);
+        }
         return true;
     }
 
     /*** Cures ***/
 
     // cure confusion, second check, first (slightly different) in
-    // borg_heal; borg-reborn-rs (#646): held there too.
-    let held = st.borg.tr(BI_ISCONFUSED) != 0 && confusion_cure_held(st);
+    // borg_heal.
+    let held = cure_held_for_attack(st);
     if held {
-        borg_note(st, "# Not fixing Confusion next to an immobile attacker (#646, cures)");
+        borg_note(st, "# Not fixing Confusion next to an immobile confuser: attacking first (#867, cures)");
     }
     if st.borg.tr(BI_ISCONFUSED) != 0 && !held {
         if st.borg.tr(BI_MAXHP) - st.borg.tr(BI_CURHP) >= p(Param::caution_confused_emergency_loss)
@@ -3261,6 +5455,17 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     {
         start_leaving(st, "# Leaving (low hit-points)");
         start_fleeing(st, "# Fleeing (low hit-points)");
+    }
+
+    // borg-reborn-rs (#1140, `deal_with_poison`): the poison will take
+    // more than the HP and the healing carried: leave for town now, by
+    // Recall or climbing, without waiting for half HP and a roll.
+    if let Some(t) = crate::borg_poison::unfixable_here(st) {
+        start_leaving(st, "# Leaving (the poison outlasts HP and healing, #1140)");
+        start_fleeing(st, "# Fleeing (the poison outlasts HP and healing, #1140)");
+        if crate::borg_poison::leave_recall(st, &t) {
+            return true;
+        }
     }
 
     // Flee from bleeding wounds or poison and no heals
@@ -3322,10 +5527,15 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     // phase and cure_anythings.
     // borg-reborn-rs (#603): with caution_recall_wait_as_usual the ordinary
     // escape and attack decisions apply instead.
-    if recall_restricts(st)
-        && pos_danger > i32::from(st.borg.avoidance) * p(Param::caution_recall_danger_multiplier)
-        && buy_time_for_recall(st)
-    {
+    // borg-reborn-rs (#1678, owner 2026-12-01): a horde attacking with no
+    // group attack to answer it also buys time, at any depth.
+    // The danger first (review of #1691 at d761bf5): the horde check runs an
+    // attack estimate.
+    if pos_danger > i32::from(st.borg.avoidance) * p(Param::caution_recall_danger_multiplier) && {
+        let restricted = recall_restricts(st);
+        let horde = !restricted && horde_wait(st);
+        (restricted || horde) && buy_time_for_recall(st, horde)
+    } {
         return true;
     }
 
@@ -3360,8 +5570,10 @@ fn stairs_before_recall(st: &mut BorgState) -> bool {
 /// elsewhere. Nothing is committed: the cost map is rebuilt by the next
 /// flow, and the danger marks are the ones that flow would make.
 fn stair_reachable(st: &mut BorgState) -> bool {
-    (!engine::player_opt(OPT_birth_force_descend) && stair_flow_reaches(st, true))
-        || (down_stair_allowed(st) && stair_flow_reaches(st, false))
+    crate::borg_flow::with_retreat_avoidance(st, GOAL_FLEE, |st| {
+        (!engine::player_opt(OPT_birth_force_descend) && stair_flow_reaches(st, true))
+            || (down_stair_allowed(st) && stair_flow_reaches(st, false))
+    })
 }
 
 /// Would the flee flows take a down staircase (their gates, not the path)?
@@ -3400,18 +5612,22 @@ fn stair_flow_reaches(st: &mut BorgState, up: bool) -> bool {
         return crate::borg_flow_stairs::weighted_stair_reachable(st, up, avoid, weight);
     }
     let track = if up { &st.stairs.less } else { &st.stairs.more };
+    if st.flow.has_retreat_exclusions() {
+        // #932 (review of #964): with a hold active, spread as the walk does.
+        return track.num > 0 && crate::borg_flow_stairs::guarded_unweighted_stair_reachable(st, up);
+    }
     let stairs: Vec<(i32, i32)> = (0..track.num.max(0) as usize).map(|i| (track.y[i], track.x[i])).collect();
     if stairs.is_empty() {
         return false;
     }
     crate::borg_flow::borg_flow_clear(st);
     for (y, x) in stairs {
-        if st.cave.grid(x, y).kill == 0 {
+        if st.cave.grid(x, y).kill == 0 && (up || !rising_holds_stair_target(st, y, x)) {
             crate::borg_flow::borg_flow_enqueue_grid(st, y, x);
         }
     }
     crate::borg_flow::borg_flow_spread(st, 250, false, avoid, false, -1, false);
-    i32::from(st.flow.cost_at(st.borg.c.y, st.borg.c.x)) < 250
+    crate::borg_flow_stairs::unweighted_flight_reachable(st)
 }
 
 /// borg-reborn-rs (#539, owner): "if it has no stairs, the second best
@@ -3638,6 +5854,11 @@ pub(crate) fn apply_scary_stand(st: &mut BorgState, scary: bool, pursuer: bool) 
             calmed: p(Param::caution_scary_unlatch_calmed) != 0,
         };
         if unlatch_when(rules, killed, calmed) && unlatch_scare(&mut st.borg.mon, &mut st.borg.goal) {
+            // borg-reborn-rs (#1206, review 3): the scare's goals were
+            // withdrawn mid-think. Observe the actual post-withdrawal
+            // state (review 4): another caution's goals may keep the
+            // escape armed.
+            crate::borg_flow::escape_context_tick(st);
             borg_note(
                 st,
                 if killed && (rules.kill || rules.calmed) {
@@ -3660,7 +5881,11 @@ pub(crate) fn apply_scary_stand(st: &mut BorgState, scary: bool, pursuer: bool) 
     let stand = stand_decision(escape, pursuer);
     if stand {
         st.borg.mon.scary = false;
-        withdraw_scary_goals(&mut st.borg.mon, &mut st.borg.goal);
+        // borg-reborn-rs (#1206, review 3): the withdrawal is the
+        // transition. Observe the actual post-withdrawal state (review
+        // 4): the scare clears only the flags it owns — a restock or
+        // breeder flight can keep the aggregate escape armed.
+        crate::borg_caution::withdraw_scare_and_observe(st);
         if !st.borg.mon.scary_stand {
             borg_note(st, "# Scary guy on level, no escape: standing and fighting.");
         }
@@ -3692,6 +5917,17 @@ pub(crate) fn withdraw_scary_goals(mon: &mut crate::borg::BorgMonInfo, goal: &mu
     if std::mem::take(&mut mon.scary_town) {
         goal.fleeing_to_town = false;
     }
+}
+
+/// borg-reborn-rs (#1206, review 4): withdraw the scare's goals and
+/// observe the escape context at that transition. The withdrawal clears
+/// only the flags the scare owns, so a restock or breeder flight can
+/// keep the aggregate escape armed — stamp the disarm only when nothing
+/// remains armed, or the still-armed flight loses the protection on the
+/// door it just opened. The decision fixture drives this same transition.
+pub(crate) fn withdraw_scare_and_observe(st: &mut BorgState) {
+    withdraw_scary_goals(&mut st.borg.mon, &mut st.borg.goal);
+    crate::borg_flow::escape_context_tick(st);
 }
 
 /// borg-reborn-rs (#515): the scan found nothing scary; clear the flag and
@@ -3805,6 +6041,55 @@ pub(crate) fn recall_restricts(st: &BorgState) -> bool {
         p(Param::caution_recall_wait_as_usual) != 0,
         st.borg.tr(BI_CDEPTH),
     )
+}
+
+/// borg-reborn-rs (#1678, owner 2026-12-01: "should_just_heal while
+/// recalling, when a horde is attacking and he has no group attack"): with
+/// `caution_recall_horde_wait`, Word of Recall counting down on DL2 or deeper,
+/// at least `caution_recall_horde_count` awake monsters within
+/// `caution_recall_horde_radius` grids, and no area attack (a ball, storm or
+/// dispel: `borg_launch_bolt` radius 1 or more) as the attack `borg_attack`
+/// would choose now. Then the buy-time rules (`buy_time_for_recall`: Phase
+/// Door through #584's landing check, cures past
+/// `caution_recall_cure_min_loss_percent`) run as they do on DL1, although
+/// #603's `caution_recall_wait_as_usual` keeps the ordinary rules elsewhere.
+/// The #1677 Mage died on DL12 with Recall pending, 12-14 orcs within three
+/// grids and 11 Cure Critical Wounds unused.
+fn horde_wait(st: &mut BorgState) -> bool {
+    if p(Param::caution_recall_horde_wait) == 0 || st.borg.goal.recalling == 0 || st.borg.tr(BI_CDEPTH) < 2 {
+        return false;
+    }
+    let radius = p(Param::caution_recall_horde_radius);
+    let c = st.borg.c;
+    let horde: Vec<usize> = (1..st.kills.nxt.max(0) as usize)
+        .filter(|&i| {
+            let k = st.kills.kills[i];
+            k.r_idx != 0 && k.awake && engine::distance(c, k.pos) <= radius
+        })
+        .collect();
+    let near = horde.len();
+    if (near as i32) < p(Param::caution_recall_horde_count) {
+        return false;
+    }
+    // The dry run draws the Borg's random numbers and may clear the waiting
+    // flag: both are restored, as `confused_attack_open` does (review of
+    // #1691 at d761bf5).
+    let (quick, value) = engine::rand_state();
+    let waiting = st.borg.goal.waiting;
+    st.fight_attack.horde = horde;
+    let _ = crate::borg_fight_attack::borg_attack_estimate(st);
+    st.fight_attack.horde.clear();
+    engine::set_rand_state(quick, value);
+    st.borg.goal.waiting = waiting;
+    // A group attack: one the Borg can use now that damages at least
+    // caution_recall_horde_area_hits of these monsters (re-review of #1691 at
+    // e54ee5d: a hit on an unrelated monster does not count).
+    let hits = st.fight_attack.est_horde_hits;
+    if hits >= p(Param::caution_recall_horde_area_hits) {
+        return false;
+    }
+    borg_note(st, &format!("# Horde waiting for Recall: {near} awake monsters within {radius} grids, no group attack (best hits {hits}) (#1678)"));
+    true
 }
 
 fn recall_restricts_with(recalling: bool, as_usual: bool, depth: i32) -> bool {
@@ -4238,6 +6523,17 @@ pub(crate) fn note_breeders(st: &mut BorgState) {
 /// fleeing as breeders leave its view. Draws no random numbers.
 pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     st.borg.breeders_in_danger = false;
+    // borg-reborn-rs (#1740, owner: "make borgs feel like leaving the level
+    // when there are breeders unless they get rid of them"): the breeder
+    // rate leave is withdrawn once no breeder is known.
+    if p(Param::caution_breeder_rate_leave) != 0 && st.borg.breeder_rate_leaving && st.borg.mon.breeders == 0 {
+        st.borg.breeder_rate_leaving = false;
+        st.borg.breeders_leave_behind = 0;
+        if withdraw_rate_leave(st.borg.goal.leaving, st.borg.goal.fleeing || st.borg.goal.fleeing_to_town) {
+            st.borg.goal.leaving = false;
+            borg_note(st, "# Not leaving: no breeder known any more (#1740).");
+        }
+    }
     if p(Param::caution_breeder_stoppable) == 0 || st.borg.mon.breeders == 0 || st.borg.tr(BI_CDEPTH) == 0 {
         return;
     }
@@ -4262,8 +6558,11 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     // kill all the breeders"): with the policy at 3 or more, more breeders
     // known than the class can clear (caution_breeder_hunt_max_count) lose
     // the level at once.
+    // borg-reborn-rs (#1740): with caution_breeder_rate_leave the count
+    // loses nothing; the kills against the births decide (below).
+    let rate_leave = p(Param::caution_breeder_rate_leave) != 0;
     let max = p(Param::caution_breeder_hunt_max_count);
-    if breeder_level_full(p(Param::caution_breeder_policy), breeders.len(), max) {
+    if !rate_leave && breeder_level_full(p(Param::caution_breeder_policy), breeders.len(), max) {
         st.borg.breeders_lost = true;
         st.borg.breeders_lost_turn = engine::game_turn();
         borg_note(st, &format!("# Breeders: {} known, more than the {max} this class clears: the level is lost.", breeders.len()));
@@ -4302,9 +6601,43 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     // The danger where the Borg stands (one turn, averaged), against the HP:
     // too high stops the stand for this think only (`breeders_in_danger`);
     // only the breeding outpacing the kills loses the level.
-    let here = borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false);
+    // borg-reborn-rs (#1009): with caution_breeder_danger_damage_only, the
+    // danger without its fear prices (#878's `borg_danger_damage_only`).
+    let here = pick_danger(
+        st,
+        p(Param::caution_breeder_danger_damage_only) != 0,
+        |st| borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false),
+        |st| crate::borg_danger::borg_danger_damage_only(st, st.borg.c.y, st.borg.c.x, 1, true, false),
+    );
     st.borg.breeders_in_danger = here >= st.borg.tr(BI_CURHP);
-    let ok = stoppable(births, kills, p(Param::caution_breeder_stoppable_births_percent));
+    let flee_percent = p(Param::caution_breeder_stoppable_births_percent);
+    // borg-reborn-rs (#1740, owner: "they should both compare kill rate with
+    // breeding rate, but with different thresholds"; the leave "as fleeing,
+    // but half or one third (configurable)"): the same test at the leave
+    // threshold starts an ordinary leave (`goal.leaving`, no flight). The
+    // kill flow still takes breeders, nearer ones first; the leave block
+    // follows it in the think.
+    if rate_leave {
+        let leave_percent = leave_births_percent(flee_percent, p(Param::caution_breeder_leave_fraction_percent));
+        let leave_ok = stoppable(births, kills, leave_percent);
+        st.borg.breeders_leave_behind = if leave_ok { 0 } else { st.borg.breeders_leave_behind.saturating_add(1) };
+        if !leave_ok
+            && st.borg.breeders_leave_behind >= p(Param::caution_breeder_stoppable_confirm)
+            && !st.borg.breeder_rate_leaving
+            && !st.borg.goal.leaving
+        {
+            st.borg.breeder_rate_leaving = true;
+            start_leaving(
+                st,
+                &format!(
+                    "# Leaving (breeders: {} known, {births:.2} births a turn at {leave_percent}%, {kills:.2} kills a turn, {} thinks in a row) (#1740)",
+                    breeders.len(),
+                    st.borg.breeders_leave_behind
+                ),
+            );
+        }
+    }
+    let ok = stoppable(births, kills, flee_percent);
     // Lost only when the breeding outpaces the kills on
     // caution_breeder_stoppable_confirm judged thinks in a row.
     st.borg.breeders_behind = if ok { 0 } else { st.borg.breeders_behind.saturating_add(1) };
@@ -4322,7 +6655,47 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
                 st.borg.tr(BI_CURHP)
             ),
         );
+        // borg-reborn-rs (#1740): the flight is the ordinary one: fleeing,
+        // not the scary level (caution_breeder_c_flee) nor the lost-level
+        // Recall timer.
+        if rate_leave {
+            start_fleeing(st, "# Fleeing (breeders outpace the kills) (#1740)");
+        }
     }
+}
+
+/// borg-reborn-rs (#1740): the births weight of the leave threshold: the
+/// flee threshold's (`flee_percent`) divided by `fraction_percent` / 100, so
+/// at 50 the Borg leaves once the breeding reaches half the level that makes
+/// it flee.
+fn leave_births_percent(flee_percent: i32, fraction_percent: i32) -> i32 {
+    let fraction = fraction_percent.clamp(1, 100);
+    flee_percent.saturating_mul(100) / fraction
+}
+
+/// borg-reborn-rs (#1740): the rate leave is withdrawn only while it is a
+/// leave, not a flight.
+fn withdraw_rate_leave(leaving: bool, fleeing: bool) -> bool {
+    leaving && !fleeing
+}
+
+/// borg-reborn-rs (#1740): during the breeder rate leave or flight, a breeder
+/// on the stair path is judged on its damage, without the fear prices (a
+/// giant white mouse: 37 with them, 4 without, at CL4).
+pub(crate) fn breeder_walk_damage_only(st: &BorgState, k: usize) -> bool {
+    p(Param::caution_breeder_rate_leave) != 0
+        && (st.borg.breeder_rate_leaving || st.borg.breeders_lost)
+        && {
+            let r = usize::from(st.kills.kills[k].r_idx);
+            r != 0 && engine::race_flag_has(r, RF_MULTIPLY)
+        }
+}
+
+/// borg-reborn-rs (#1740): C's breeder flee and scary level (the level
+/// caution's breeder flee, `borg_check_breeders`'s, and the breeder scary
+/// guys) apply.
+pub(crate) fn breeder_c_flee_on() -> bool {
+    p(Param::caution_breeder_c_flee) != 0
 }
 
 /// borg-reborn-rs (#722): with the policy at 3 or more, more breeders known
@@ -4343,7 +6716,9 @@ fn lost_recall(policy: i32, lost: bool, lost_turn: i32, now: i32, turns: i32) ->
 /// borg-reborn-rs (#722): Recall is held on a level lost to breeders until
 /// the search for stairs has had its turns.
 pub(crate) fn breeder_recall_held(st: &BorgState) -> bool {
-    lost_recall(
+    // borg-reborn-rs (#1740): no hold and no timer with the rate leave.
+    p(Param::caution_breeder_rate_leave) == 0
+        && lost_recall(
         p(Param::caution_breeder_policy),
         st.borg.breeders_lost,
         st.borg.breeders_lost_turn,
@@ -4358,6 +6733,7 @@ pub(crate) fn breeder_recall_held(st: &BorgState) -> bool {
 /// search for stairs has had `caution_breeder_lost_recall_turns`.
 pub(crate) fn breeder_recall_due(st: &BorgState) -> bool {
     st.borg.tr(BI_CDEPTH) > 0
+        && p(Param::caution_breeder_rate_leave) == 0
         && lost_recall(
             p(Param::caution_breeder_policy),
             st.borg.breeders_lost,
@@ -4597,7 +6973,7 @@ fn stair_scum_threat(scary: bool, danger: i32, hp: i32, max_hp: i32, danger_limi
 /// a down staircase again, and the walk home restarts: priest-1055640847
 /// bounced DL2-DL3 eight times in 30,000 turns without reaching town.
 pub(crate) fn rising_holds_flee_descent(st: &mut BorgState) -> bool {
-    if p(Param::caution_rising_hold_flee_descent) == 0 || !st.borg.goal.rising || st.borg.tr(BI_CDEPTH) == 0 {
+    if p(Param::caution_rising_hold_flee_descent) == 0 || !st.rising_to_town() || st.borg.tr(BI_CDEPTH) == 0 {
         return false;
     }
     // borg-reborn-rs (#753): not for a fleeing Borg at low HP (214960633:
@@ -4945,8 +7321,32 @@ fn nearest_kill(st: &BorgState) -> i32 {
 /// `caution_breeder_boost_danger_tenths` / 10 of the current HP: the same
 /// boosts as cornered (Heroism, Berserk Strength, Blessing, Speed), which
 /// `borg_defend`'s danger windows otherwise never use there (0 = off).
-fn breeder_fight_hard(st: &BorgState, pos_danger: i32) -> bool {
-    breeder_fight_hard_with(st, pos_danger, p(Param::caution_breeder_boost_danger_tenths)) && breeder_stand(st)
+///
+/// borg-reborn-rs (#1009, review of #1012): with
+/// `caution_breeder_boost_damage_only`, the danger without its fear prices,
+/// at `pos_danger`'s horizon, computed only when the boost is otherwise due
+/// (on, standing). It can only fall: without the breeder bonus one white worm
+/// mass is danger 2, not 32, and the boost (danger ≥ HP x tenths / 10) stays
+/// off. Hence a switch of its own, apart from the stand pause's.
+fn breeder_fight_hard(st: &mut BorgState, pos_danger: i32) -> bool {
+    let tenths = p(Param::caution_breeder_boost_danger_tenths);
+    if tenths <= 0 || !breeder_stand(st) {
+        return false;
+    }
+    let danger = pick_danger(
+        st,
+        p(Param::caution_breeder_boost_damage_only) != 0,
+        |_| pos_danger,
+        |st| crate::borg_danger::borg_danger_damage_only(st, st.borg.c.y, st.borg.c.x, p(Param::caution_danger_horizon), true, false),
+    );
+    breeder_fight_hard_with(st, danger, tenths)
+}
+
+/// borg-reborn-rs (#1009): the danger a breeder test reads: `full` (with
+/// its fear prices) or, with `damage_only` on, `without` (#878's
+/// `borg_danger_damage_only`). Only the one read is computed.
+fn pick_danger<S>(st: &mut S, damage_only: bool, full: impl FnOnce(&mut S) -> i32, without: impl FnOnce(&mut S) -> i32) -> i32 {
+    if damage_only { without(st) } else { full(st) }
 }
 
 /// The danger half of `breeder_fight_hard`, with its parameter given.
@@ -4969,6 +7369,75 @@ fn big_monster_adjacent(st: &BorgState) -> bool {
             && (engine::race_flag_has(usize::from(kill.r_idx), RF_UNIQUE)
                 || i32::from(kill.level) > st.borg.tr(BI_CLEVEL) + margin)
     })
+}
+
+/// borg-reborn-rs (#913): the summed danger here of the awake known monsters
+/// within `radius` that are faster than the Borg by `margin` (a haste forecast, observed FAST
+/// counted, `forecast_monster_speed`; no SLOW term, mon-move.c:1928-1938), and how many.
+fn faster_danger_near(st: &mut BorgState, radius: i32, margin: i32) -> (i32, i32) {
+    let own = engine::player_combat_speed();
+    let (y, x) = (st.borg.c.y, st.borg.c.x);
+    let (mut danger, mut count) = (0i32, 0i32);
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = st.kills.kills[i];
+        if kill.r_idx == 0 || !kill.awake || engine::distance(st.borg.c, kill.pos) > radius {
+            continue;
+        }
+        if forecast_monster_speed(&kill) - own < margin.max(1) {
+            continue;
+        }
+        danger = danger.saturating_add(
+            crate::borg_danger::borg_danger_one_kill(st, y, x, 1, i as i32, true, false).max(0),
+        );
+        count += 1;
+    }
+    (danger, count)
+}
+
+/// borg-reborn-rs (#913): Speed is wanted when the danger of the faster
+/// monsters near reaches `percent` of the current HP (0 = off).
+fn emergency_speed_wanted(percent: i32, fast: bool, depth: i32, danger: i32, hp: i32) -> bool {
+    percent > 0 && !fast && depth > 0 && i64::from(danger) * 100 >= i64::from(hp.max(1)) * i64::from(percent)
+}
+
+/// borg-reborn-rs (#913): drink a Potion of Speed (+10 speed, 20+2d10 turns,
+/// object.txt:3429-3439, player-calcs.c:2176-2177) or cast Haste Self when
+/// faster monsters near are a large share of the HP (seed 2008390085: three
+/// cave spiders, hasted to +20, killed a rogue carrying three potions).
+fn emergency_speed(st: &mut BorgState) -> bool {
+    let percent = p(Param::caution_emergency_speed_danger_percent);
+    if percent == 0 || st.borg.temp.fast || st.borg.tr(BI_CDEPTH) == 0 {
+        return false;
+    }
+    let (danger, count) = faster_danger_near(
+        st,
+        p(Param::caution_emergency_speed_radius),
+        p(Param::caution_emergency_speed_margin),
+    );
+    let hp = st.borg.tr(BI_CURHP);
+    if count == 0 || !emergency_speed_wanted(percent, false, 1, danger, hp) {
+        return false;
+    }
+    let fail = p(Param::caution_cornered_spell_fail);
+    if borg_spell_fail(st, HASTE_SELF, fail) || borg_quaff_potion(st, st.item_val.sv_potion_speed) {
+        borg_note(st, &format!("# Emergency Speed: {count} faster monsters near, danger {danger} at HP {hp} (#913)"));
+        return true;
+    }
+    false
+}
+
+#[cfg(test)]
+mod emergency_speed_tests {
+    #[test]
+    fn speed_when_the_faster_monsters_reach_the_share_of_hp() {
+        let w = super::emergency_speed_wanted;
+        assert!(!w(0, false, 2, 1000, 10), "0 is off");
+        assert!(w(50, false, 2, 20, 39), "20 of 39 is over half");
+        assert!(!w(50, false, 2, 19, 39));
+        assert!(!w(50, true, 2, 1000, 10), "already fast");
+        assert!(!w(50, false, 0, 1000, 10), "town");
+        assert!(w(50, false, 2, 1, 0), "HP 0 counts as 1");
+    }
 }
 
 /// borg-reborn-rs (#504): a cornered boost.
@@ -5023,6 +7492,13 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
     }
     let v = st.item_val;
     let fail = p(Param::caution_cornered_spell_fail);
+    // borg-reborn-rs (#883): the Heroism spell sets HERO only from
+    // `borg_heroism_level` (Priest 20, Paladin 15: its duration is
+    // `PLAYER_LEVEL - 19 (14)` + d of the same, class.txt:767-777,
+    // 1293-1303). Below it the cast heals 10 HP and cures fear, so HERO
+    // never appears and every think cast it again, at full HP, until the
+    // mana was gone. Below that level the spell is a fear cure, not a boost.
+    let hero_spell = heroism_spell_boosts_now(st);
     let order = boost_order(
         st.borg.tr(BI_ISAFRAID) != 0 && st.borg.tr(BI_CRSFEAR) == 0,
         st.borg.temp.fast,
@@ -5038,7 +7514,9 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
                 borg_quaff_potion(st, v.sv_potion_boldness)
                     || borg_eat(st, TV_MUSHROOM as i32, v.sv_mush_cure_mind)
                     || borg_quaff_potion(st, v.sv_potion_heroism)
-                    || borg_quaff_potion(st, v.sv_potion_berserk),
+                    || borg_quaff_potion(st, v.sv_potion_berserk)
+                    // #883: the spell cures fear at any level (CURE:AFRAID).
+                    || borg_spell_fail(st, HEROISM, fail),
                 "curing fear",
             ),
             Boost::Speed => (
@@ -5046,7 +7524,7 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
                 "Speed",
             ),
             Boost::Heroism => (
-                borg_spell_fail(st, HEROISM, fail) || borg_quaff_potion(st, v.sv_potion_heroism),
+                (hero_spell && borg_spell_fail(st, HEROISM, fail)) || borg_quaff_potion(st, v.sv_potion_heroism),
                 "Heroism",
             ),
             Boost::Berserk => (
@@ -5067,6 +7545,37 @@ pub(crate) fn cornered_boost(st: &mut BorgState, why: &str) -> bool {
         }
     }
     false
+}
+
+/// borg-reborn-rs (#883): whether the Heroism spell sets HERO at this
+/// character level (`hero_level`: `borg_heroism_level`) for long enough
+/// to be seen. Duration `B+dS` with `B = S = PLAYER_LEVEL - (hero_level -
+/// 1)` (class.txt:767-777, 1293-1303): none below `hero_level`, at least
+/// `B + 1` world ticks from it (2 at `hero_level`).
+///
+/// Review of #1584: the world (and every timed effect) ticks once every 10
+/// game turns (game-world.c:1079-1080) and the player gains
+/// `extract_energy[speed]` energy a game turn (game-world.c:1092, :136-139)
+/// against `move_energy` 100 an action (constants.txt:125). Slowed to speed
+/// 100 (5 a turn), two ticks pass between actions, so a 2-tick HERO is gone
+/// before the next think and the cast would be made again and again. The
+/// spell counts only when its shortest duration outlasts the ticks to the
+/// next action. `energy` is the energy gained a game turn.
+pub(crate) fn heroism_spell_boosts(clevel: i32, hero_level: i32, energy: i32) -> bool {
+    const MOVE_ENERGY: i32 = 100;
+    if clevel < hero_level {
+        return false;
+    }
+    let shortest = clevel - hero_level + 2;
+    let game_turns = (MOVE_ENERGY + energy.max(1) - 1) / energy.max(1);
+    let ticks = (game_turns + 9) / 10;
+    shortest > ticks
+}
+
+/// `heroism_spell_boosts` for the Borg now: its class, level and speed.
+pub(crate) fn heroism_spell_boosts_now(st: &BorgState) -> bool {
+    let speed = engine::player_combat_speed().clamp(0, 199) as usize;
+    heroism_spell_boosts(st.borg.tr(BI_CLEVEL), borg_heroism_level(st), i32::from(engine::extract_energy(speed)))
 }
 
 /// borg-reborn-rs (#719, owner): with `caution_cornered_throw_first`, a
@@ -5120,12 +7629,41 @@ fn throw_first_applies(mode: i32, cornered_caller: bool, adjacent: bool, ranged_
 /// `caution_rising_explore_ticks` Borg ticks on the level (one per think,
 /// `borg_think`; restarted on each new level) lets the descent through.
 pub(crate) fn rising_holds_descent(st: &BorgState, pos_danger: i32) -> bool {
-    let budget = p(Param::caution_rising_explore_ticks);
-    st.borg.goal.rising
+    rising_holds_descent_with(st, pos_danger, p(Param::caution_rising_explore_ticks))
+}
+
+/// `rising_holds_descent` with the exploration budget given (#1357: the
+/// compiled default is 0, so the tests name the budget they exercise).
+fn rising_holds_descent_with(st: &BorgState, pos_danger: i32, budget: i32) -> bool {
+    rising_descent_window_with(st, budget)
+        && pos_danger <= i32::from(st.borg.avoidance) * p(Param::caution_rising_descend_danger_tenths) / 10
+}
+
+fn rising_descent_window(st: &BorgState) -> bool {
+    rising_descent_window_with(st, p(Param::caution_rising_explore_ticks))
+}
+
+fn rising_descent_window_with(st: &BorgState, budget: i32) -> bool {
+    st.rising_to_town()
         && st.borg.tr(BI_CDEPTH) > 0
         && budget > 0
         && borg_timer(st, st.borg.time.level) < budget
-        && pos_danger <= i32::from(st.borg.avoidance) * p(Param::caution_rising_descend_danger_tenths) / 10
+}
+
+/// #1159: a stair walk that intends to depart should apply the rising
+/// hold at the destination, where caution will decide whether to use it.
+pub(crate) fn rising_checks_stair_targets(st: &BorgState) -> bool {
+    let return_only = st.borg.goal.less && !st.borg.goal.leaving
+        && !st.borg.goal.fleeing && !st.borg.status.desperate;
+    p(Param::caution_rising_skip_held_stairs) != 0 && rising_descent_window(st) && !return_only
+}
+
+pub(crate) fn rising_holds_stair_target(st: &mut BorgState, y: i32, x: i32) -> bool {
+    if !rising_checks_stair_targets(st) {
+        return false;
+    }
+    let danger = borg_danger(st, y, x, p(Param::caution_danger_horizon), true, false);
+    rising_holds_descent(st, danger)
 }
 
 /// borg-reborn-rs (#750): whether a stair flow for `why` skips the danger
@@ -5138,7 +7676,7 @@ pub(crate) fn stairs_flight_ignores_danger(why: i32, fleeing_or_leaving: bool) -
 }
 
 /// `fleeing_or_leaving`: `goal.fleeing || goal.leaving` (the caller's).
-fn flight_goal(why: i32, fleeing_or_leaving: bool) -> bool {
+pub(crate) fn flight_goal(why: i32, fleeing_or_leaving: bool) -> bool {
     why == GOAL_FLEE || (why == GOAL_BORE && fleeing_or_leaving)
 }
 
@@ -5148,6 +7686,31 @@ fn flight_goal(why: i32, fleeing_or_leaving: bool) -> bool {
 /// also when it is next to it and ahead of the Borg.
 pub(crate) fn stairs_clean_path_mode() -> i32 {
     p(Param::caution_stairs_clean_path)
+}
+
+/// #907: compare current monster speed when the opt-in veto is active.
+fn desperate_neighbour_faster(kill: &crate::borg_flow_kill::BorgKill, player_speed: i32, current_speed: bool) -> bool {
+    let speed = if current_speed { current_monster_speed(kill) } else { i32::from(kill.speed) };
+    speed > player_speed
+}
+
+#[cfg(test)]
+#[test]
+fn hasted_soldier_can_veto_the_desperate_stair_walk() {
+    let mut soldier = crate::borg_flow_kill::BorgKill::default();
+    soldier.speed = 109;
+    soldier.observed_fast = true;
+    assert!(!desperate_neighbour_faster(&soldier, 110, false));
+    assert!(desperate_neighbour_faster(&soldier, 110, true));
+    assert!(!desperate_neighbour_faster(&soldier, 119, true));
+    soldier.observed_slow_level = 5;
+    assert!(!desperate_neighbour_faster(&soldier, 110, true));
+    assert!(desperate_neighbour_faster(&soldier, 100, true));
+    soldier.observed_slow_level = 0;
+    assert!(danger_share_reaches(41, 23, 50));
+    assert!(!danger_share_reaches(11, 23, 50));
+    soldier.observed_fast = false;
+    assert!(!desperate_neighbour_faster(&soldier, 110, true));
 }
 
 /// borg-reborn-rs (#747, owner case 432972050: a fruit bat next to the Borg
@@ -5169,8 +7732,183 @@ fn danger_share_reaches(danger: i32, hp: i32, percent: i32) -> bool {
     i64::from(danger) * 100 >= i64::from(hp.max(1)) * i64::from(percent)
 }
 
+/// #908: in a corridor a pursuer spends one action following each step.
+/// Charge the selected route for its excess contact actions.
+pub(crate) struct DesperateWalkBudget {
+    per_step: f64,
+    percent: i32,
+    refused: bool,
+}
+
+impl DesperateWalkBudget {
+    fn for_contact(st: &BorgState) -> Option<Self> {
+        let percent = p(Param::caution_desperate_walk_cost_percent);
+        if percent == 0 {
+            return None;
+        }
+
+        let energy = |speed: i32| f64::from(engine::extract_energy(speed.clamp(0, 199) as usize)).max(1.0);
+        let player_energy = energy(engine::player_combat_speed());
+        let mut per_step = 0.0;
+        for i in 1..st.kills.nxt.max(0) as usize {
+            let kill = &st.kills.kills[i];
+            if kill.r_idx == 0 || !kill.awake || engine::distance(st.borg.c, kill.pos) != 1
+                || engine::race_flag_has(usize::from(kill.r_idx), RF_NEVER_MOVE)
+            {
+                continue;
+            }
+            let current_actions = energy(current_monster_speed(kill)) / player_energy;
+            if current_actions > 1.0 {
+                // Undo the action-rate multiplier used by the fight forecast,
+                // then price pursuit using the current net speed.
+                let forecast_actions = energy(forecast_monster_speed(kill)) / player_energy;
+                per_step += pursuit_damage(fight_incoming(st, i).hp_per_turn, forecast_actions, current_actions);
+            }
+        }
+        (per_step > 0.0).then_some(Self { per_step, percent, refused: false })
+    }
+
+    pub(crate) fn refuses(&mut self, st: &mut BorgState, steps: usize) -> bool {
+        let hp = st.borg.tr(BI_CURHP);
+        if !desperate_walk_over_budget(steps, self.per_step, hp, self.percent) {
+            return false;
+        }
+        let Self { per_step, percent, .. } = *self;
+        let cost = steps as f64 * per_step;
+        borg_note(st, &format!("# Desperate walk refused: {steps} route steps x {per_step:.2} HP/step = {cost:.1} >= {percent}% of HP {hp} (#908)"));
+        self.refused = true;
+        true
+    }
+}
+
+fn pursuit_damage(incoming_per_player_turn: f64, forecast_actions: f64, current_actions: f64) -> f64 {
+    incoming_per_player_turn / forecast_actions * (current_actions - 1.0).max(0.0)
+}
+
+fn desperate_walk_over_budget(steps: usize, per_step: f64, hp: i32, percent: i32) -> bool {
+    steps as f64 * per_step * 100.0 >= f64::from(hp.max(1)) * f64::from(percent)
+}
+
+#[cfg(test)]
+#[test]
+fn hasted_pursuer_makes_the_rogues_stair_walk_unaffordable() {
+    let per_step = pursuit_damage(9.5, 1.9, 1.9);
+    assert!((per_step - 4.5).abs() < 1e-9);
+    assert!(desperate_walk_over_budget(13, per_step, 23, 100));
+    assert!(!desperate_walk_over_budget(3, per_step, 23, 100));
+    assert_eq!(pursuit_damage(9.5, 1.9, 0.9), 0.0);
+    assert_eq!(pursuit_damage(9.5, 1.9, 1.0), 0.0);
+    assert!((pursuit_damage(9.5, 1.9, 1.3) - 1.5).abs() < 1e-9);
+}
+
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn run_desperate_walk_budget_regression(st: &mut BorgState, case: &str) -> ! {
+    use crate::borg_flow_kill::BorgKill;
+    use crate::borg_flow_stairs::UpSearchDeparture;
+    use crate::borg_headers::borg_trait_h::BI_ARMOR;
+    use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
+
+    assert!(engine::option_set(c"birth_force_descend", false));
+    crate::borg_cave::borg_init_cave(st);
+    st.borg.c = loc { x: 40, y: 20 };
+    st.borg.avoidance = 23;
+    st.borg.mon.scary = true;
+    st.borg.stair_less = true;
+    st.borg.goal.fleeing = true;
+    for (index, value) in [
+        (BI_CLEVEL, 4), (BI_CURHP, 23), (BI_MAXHP, 35),
+        (BI_SPEED, 110), (BI_LIGHT, 1), (BI_ARMOR, 28),
+    ] {
+        st.borg.trait_[index as usize] = value;
+    }
+    assert_eq!(engine::player_combat_speed(), 110);
+    for y in 15..=24 {
+        for x in 25..=44 {
+            st.cave.grid_mut(x, y).feat = if y == 20 && (27..=41).contains(&x) {
+                FEAT_FLOOR as u8
+            } else {
+                FEAT_GRANITE as u8
+            };
+        }
+    }
+    for (i, (x, y)) in [(40, 17), (27, 20)].into_iter().enumerate() {
+        st.stairs.less.x[i] = x;
+        st.stairs.less.y[i] = y;
+        st.cave.grid_mut(x, y).feat = FEAT_LESS as u8;
+    }
+    st.stairs.less.num = 2;
+    st.stairs.more.num = 1;
+    st.stairs.more.x[0] = 40;
+    st.stairs.more.y[0] = 22;
+    st.cave.grid_mut(40, 22).feat = FEAT_MORE as u8;
+    st.stairs.up_search_departure = Some(UpSearchDeparture {
+        stair: loc { x: 40, y: 22 },
+        next: st.borg.c,
+        turn: st.borg.time.now.wrapping_sub(1),
+        level_started: st.borg.time.level,
+        expected_danger: 41,
+        known: true,
+    });
+
+    let soldier = (1..engine::r_max())
+        .find(|&i| engine::race_name(i) == b"soldier")
+        .expect("soldier race");
+    st.kills.cnt = 1;
+    st.kills.nxt = 2;
+    st.kills.kills[1] = BorgKill {
+        r_idx: soldier as u16,
+        pos: loc { x: 41, y: 20 },
+        awake: true,
+        speed: 109,
+        observed_fast: true,
+        observed_slow_level: if case == "pursuit-budget-slowed" { 5 } else { 0 },
+        ..BorgKill::default()
+    };
+    st.cave.grid_mut(41, 20).kill = 1;
+    st.danger = Default::default();
+
+    // Check that the existing handoff could take the same route on its own.
+    let walked = if case == "pursuit-budget-handoff" {
+        crate::borg_flow_stairs::resume_known_up_stair_flight(st, 41)
+    } else {
+        desperate_for_stairs(st, 41)
+    };
+    if case == "pursuit-budget" {
+        assert!(!walked, "the selected 13-step route was over budget, including the #871 handoff");
+        assert!(st.io.queued_keys().is_empty(), "caution can take the turn");
+    } else {
+        assert!(walked, "the 13-step corridor route was available");
+        assert_eq!(st.io.queued_keys(), [u32::from(b'4')]);
+    }
+    println!("emergency stair handoff passed: {case}");
+    std::process::exit(0);
+}
+
+/// borg-reborn-rs (#1558, review of #1569): a Potion of Healing may be drunk
+/// in Healing Level 6: only with `item_use_consumables_first`, not while the
+/// heal pots are kept for the end game (`conserve`), and only past the
+/// potion's own loss gate (Level 7's).
+fn level6_potion_eligible(first: bool, conserve: bool, pct_down: i32, potion_min_loss: i32) -> bool {
+    first && !conserve && pct_down > potion_min_loss
+}
+
+/// borg-reborn-rs (#1558, re-review of #1569): the eligible potion is drunk
+/// before the Staff of Healing only when the staff would fire itself
+/// (`device_would_fire`): the preference applies when both are usable.
+/// Without a ready staff the chain goes on as written (the Healing spell, the
+/// Emergency mushroom) and Level 7 drinks the potion later.
+fn level6_potion_before_staff(eligible: bool, staff_ready: bool) -> bool {
+    eligible && staff_ready
+}
+
 /// borg-reborn-rs (#749): enough HP lost for a Recall buy-time cure: at
 /// least `min_percent` of the max HP (0 = C: any loss, even none).
+/// The buy-time cure (#749): less than `cure_loss` HP lost (C's rule), or
+/// any loss in a horde (#1678), and at least `min_percent` of the max HP.
+fn recall_cure_due(lost: i32, max_hp: i32, cure_loss: i32, min_percent: i32, horde: bool) -> bool {
+    (lost < cure_loss || horde) && recall_cure_hurt_enough(lost, max_hp, min_percent)
+}
+
 fn recall_cure_hurt_enough(lost: i32, max_hp: i32, min_percent: i32) -> bool {
     min_percent <= 0 || i64::from(lost) * 100 >= i64::from(max_hp.max(1)) * i64::from(min_percent)
 }
@@ -5186,7 +7924,7 @@ fn recall_cure_hurt_enough(lost: i32, max_hp: i32, min_percent: i32) -> bool {
 /// `caution_stairs_leave_danger_percent` of the HP), instead of fighting or
 /// reading an escape. The staircase under the Borg is the way; while rising,
 /// a down staircase is held as in `choose_stairs`.
-fn leave_stairs_on_monster(st: &mut BorgState, pos_danger: i32) -> bool {
+fn leave_stairs_on_monster(st: &mut BorgState, pos_danger: i32) -> Option<bool> {
     let feat = u32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat);
     let recovering = st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP) || st.borg.tr(BI_CURSP) < st.borg.tr(BI_MAXSP);
     // Review of #616: a real threat (a share of the HP), not any danger; and
@@ -5205,26 +7943,33 @@ fn leave_stairs_on_monster(st: &mut BorgState, pos_danger: i32) -> bool {
     // the first danger of `kit_leave_danger_percent` of its HP.
     let kit = crate::borg_kit::leave_danger_percent(st)
         .is_some_and(|pct| up && pos_danger >= (st.borg.tr(BI_CURHP) * pct / 100).max(1));
-    if !(kit || stairs_leave_when(on, st.borg.tr(BI_CDEPTH), up || down, recovering, pos_danger, threshold)) {
-        return false;
+    // borg-reborn-rs (#1061): stair_scum leaves by the staircase it stands
+    // on at the first threat the fight race (fight_before_flight, before
+    // caution) did not take, recovering or not.
+    let scum = if kit { None } else { crate::borg_stair_scum::leave_on_threat(st, pos_danger, threshold) };
+    if !(kit || scum.is_some() || stairs_leave_when(on, st.borg.tr(BI_CDEPTH), up || down, recovering, pos_danger, threshold)) {
+        return None;
     }
     // The staircase under the Borg decides the way: choose_stairs alone may
     // not set it for a Borg that is recovering, not fleeing.
+    let up = scum.unwrap_or(up);
     if up {
         st.borg.stair_less = true;
     } else {
         st.borg.stair_more = true;
     }
-    let why = if kit { "short of kit" } else { "while recovering" };
+    let why = if kit { "short of kit" } else if scum.is_some() { "in stair scum" } else { "while recovering" };
     borg_note(st, &format!("# Leaving by the stairs: a monster {why} (danger {pos_danger}, {}).", if up { "up" } else { "down" }));
-    true
+    // The selection itself (the #1178 review): which staircase the rule
+    // chose, so a fresh down selection stays eligible under the switch.
+    Some(up)
 }
 
 fn stairs_leave_when(on: bool, depth: i32, usable_stairs: bool, recovering: bool, pos_danger: i32, threshold: i32) -> bool {
     on && depth > 0 && usable_stairs && recovering && pos_danger >= threshold
 }
 
-fn choose_stairs(st: &mut BorgState, pos_danger: i32) {
+fn choose_stairs(st: &mut BorgState, pos_danger: i32) -> bool {
     let force_descend = engine::player_opt(OPT_birth_force_descend);
     if st.borg.ready_morgoth == 0 && st.borg.tr(BI_KING) == 0 && !force_descend {
         st.borg.stair_less = true;
@@ -5244,8 +7989,13 @@ fn choose_stairs(st: &mut BorgState, pos_danger: i32) {
     }
 
     // Only go down if fleeing or prepared
+    // borg-reborn-rs (#1178, review): the fleeing arm is the selector's
+    // explicit emergency down choice; the caller exempts it from the
+    // standing-descent gate.
+    let mut selected_down = false;
     if st.borg.goal.fleeing {
         st.borg.stair_more = true;
+        selected_down = true;
     }
 
     if crate::borg_prepared::prepared_c_for_decision(st, st.borg.tr(BI_CDEPTH) + 1).is_none() {
@@ -5284,13 +8034,27 @@ fn choose_stairs(st: &mut BorgState, pos_danger: i32) {
 
     // borg-reborn-rs (#483): not while rising, unless in real danger.
     if rising_holds_descent(st, pos_danger) {
+        let arrival = (st.borg.time.level, st.borg.flight_time);
+        if st.borg.stair_more && !recall_restricts(st)
+            && st.borg.flight_to_stairs && st.borg.flight_steps == 1
+            && st.flow.at_destination(st.borg.c)
+            && st.borg.flight_depth == engine::player_depth()
+            && borg_timer(st, st.borg.flight_time) == 1
+            && u32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat) == FEAT_MORE
+            && st.stairs.rising_refusal_noted != Some(arrival)
+        {
+            st.stairs.rising_refusal_noted = Some(arrival);
+            borg_note(st, "# Down-stair flight arrival held while rising (#1159)");
+        }
         st.borg.stair_more = false;
     }
 
     // borg-reborn-rs (#557): no descent while rising, unless in real danger.
     if st.borg.stair_more && rising_holds_flee_descent(st) {
         st.borg.stair_more = false;
+        selected_down = false;
     }
+    selected_down
 }
 
 /// borg-reborn-rs (#567): with `caution_recall_rest_monster_turns`, record
@@ -5393,7 +8157,19 @@ pub(crate) fn recall_watch_holds(turns: i32, seen_turn: i32, ago: i32, same_leve
 
 /// Buy time while waiting for recall in danger: mana, phase door, cure
 /// potions (the last block but one of `borg_caution`).
-fn buy_time_for_recall(st: &mut BorgState) -> bool {
+/// The buy-time heals stronger than the wound cures, in #749's order.
+fn recall_big_heal(st: &mut BorgState) -> bool {
+    borg_zap_rod(st, st.item_val.sv_rod_healing)
+        || borg_quaff_potion(st, st.item_val.sv_potion_healing)
+        || borg_quaff_potion(st, st.item_val.sv_potion_star_healing)
+        || borg_quaff_potion(st, st.item_val.sv_potion_life)
+}
+
+/// `horde`: asked by `horde_wait` (#1678), where a cure is due at any HP
+/// lost past `caution_recall_cure_min_loss_percent` (review of #1691 at
+/// d761bf5: the cure below `caution_recall_cure_loss` and the heal above
+/// `caution_recall_heal_loss` left a gap where nothing was drunk).
+fn buy_time_for_recall(st: &mut BorgState, horde: bool) -> bool {
     // `CURSP < MAXSP / 4` (before milestone6 patch 0054 C compared the
     // current mana with itself, true only for negative mana).
     if st.borg.tr(BI_ISCONFUSED) == 0
@@ -5432,8 +8208,13 @@ fn buy_time_for_recall(st: &mut BorgState) -> bool {
     // a low-level character; with caution_recall_cure_min_loss_percent, a cure
     // needs at least that share of the max HP lost.
     let lost = st.borg.tr(BI_MAXHP) - st.borg.tr(BI_CURHP);
-    if lost < p(Param::caution_recall_cure_loss)
-        && recall_cure_hurt_enough(lost, st.borg.tr(BI_MAXHP), p(Param::caution_recall_cure_min_loss_percent))
+    // In a horde past caution_recall_heal_loss the big heals first (re-review
+    // of #1691 at e54ee5d: a CCW would otherwise take the turn).
+    if horde && lost > p(Param::caution_recall_heal_loss) && recall_big_heal(st) {
+        borg_note(st, "# Buying time waiting for Recall.(4)");
+        return true;
+    }
+    if recall_cure_due(lost, st.borg.tr(BI_MAXHP), p(Param::caution_recall_cure_loss), p(Param::caution_recall_cure_min_loss_percent), horde)
         && (borg_quaff_crit(st, true)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
@@ -5442,14 +8223,16 @@ fn buy_time_for_recall(st: &mut BorgState) -> bool {
         return true;
     }
 
+    // In a horde the wound cures keep the percent floor here too (re-review
+    // of #1691 at 13d46e7: 200 of 800 HP lost is past the 150 HP threshold
+    // and short of 30%).
+    let wound_ok = !horde || recall_cure_hurt_enough(lost, st.borg.tr(BI_MAXHP), p(Param::caution_recall_cure_min_loss_percent));
     if st.borg.tr(BI_MAXHP) - st.borg.tr(BI_CURHP) > p(Param::caution_recall_heal_loss)
-        && (borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_star_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_life)
-            || borg_quaff_crit(st, true)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_light))
+        && (recall_big_heal(st)
+            || (wound_ok
+                && (borg_quaff_crit(st, true)
+                    || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
+                    || borg_quaff_potion(st, st.item_val.sv_potion_cure_light))))
     {
         borg_note(st, "# Buying time waiting for Recall.(4)");
         return true;
@@ -5502,13 +8285,15 @@ fn flee_known_down_flow(st: &mut BorgState, max_cost: i32) -> bool {
     let ok = if weight > 0 {
         crate::borg_flow_stairs::weighted_down_flight(st, depth, weight)
     } else {
-        crate::borg_flow::borg_flow_clear(st);
-        crate::borg_flow_stairs::enqueue_down_stairs(st);
-        crate::borg_flow::borg_flow_spread(st, depth, true, false, false, -1, false);
-        crate::borg_flow::borg_flow_commit(st, c"down-stairs", GOAL_FLEE) && {
-            st.borg.flight_to_stairs = true; // #614: a flight to a staircase
-            crate::borg_flow::borg_flow_old(st, GOAL_FLEE)
-        }
+        crate::borg_flow::with_retreat_avoidance(st, GOAL_FLEE, |st| {
+            crate::borg_flow::borg_flow_clear(st);
+            crate::borg_flow_stairs::enqueue_down_stairs(st);
+            crate::borg_flow::borg_flow_spread(st, depth, true, false, false, -1, false);
+            crate::borg_flow::borg_flow_commit(st, c"down-stairs", GOAL_FLEE) && {
+                st.borg.flight_to_stairs = true; // #614: a flight to a staircase
+                crate::borg_flow::borg_flow_old(st, GOAL_FLEE)
+            }
+        })
     };
     st.borg.status.desperate = false;
     if ok {
@@ -5521,6 +8306,80 @@ fn flee_known_down_flow(st: &mut BorgState, max_cost: i32) -> bool {
 /// bored ascent while fleeing, so the up-stair flow can opt in there too.
 pub(crate) fn stair_flight_weight(why: i32, leaving_up: bool) -> i32 {
     if flight_goal(why, leaving_up) { p(Param::caution_stairs_flight_threat_weight) } else { 0 }
+}
+
+/// #932: remember a tactical retreat for this many Borg thinks during a
+/// dungeon flight. Zero leaves the original routes intact.
+pub(crate) fn flight_retreat_ticks() -> i32 {
+    p(Param::caution_retreat_reentry_ticks)
+}
+
+/// Re-open the abandoned grid if the current danger has fallen below the
+/// strategic-retreat threshold.
+pub(crate) fn retreat_danger_threshold(st: &BorgState) -> i32 {
+    i32::from(st.borg.avoidance) / p(Param::caution_retreat_danger_divisor)
+}
+
+/// borg-reborn-rs (#1581): the danger at which a held retreat grid (#932)
+/// opens again. It reads the unboosted avoidance: the lower of the
+/// avoidance and the current HP, which is what `boost_bravery` resets the
+/// avoidance to. A stuck Borg's boost (`boost_bravery_2`: four times the max
+/// HP) is there to accept more danger along the way, not to undo a retreat
+/// from a grid where nothing changed. Priest `Borg261130012454` (CL16, HP 110,
+/// borg-cemetery#185): with the avoidance boosted to 440 the cutoff rose
+/// from 36 to 146, above the doorway's 136, and the up-stair route stepped
+/// back through it after every rest.
+pub(crate) fn retreat_hold_threshold(st: &BorgState) -> i32 {
+    retreat_hold_threshold_with(
+        i32::from(st.borg.avoidance),
+        st.borg.tr(BI_CURHP),
+        p(Param::caution_retreat_danger_divisor),
+    )
+}
+
+/// The arithmetic of `retreat_hold_threshold`.
+fn retreat_hold_threshold_with(avoidance: i32, curhp: i32, divisor: i32) -> i32 {
+    avoidance.min(curhp.max(0)) / divisor.max(1)
+}
+
+#[cfg(test)]
+mod retreat_hold_threshold_tests {
+    use super::retreat_hold_threshold_with as cut;
+
+    /// #1581: Priest Borg261130012454's doorway, danger 136, HP 110,
+    /// divisor 3: held at the normal avoidance and under every boost.
+    #[test]
+    fn a_bravery_boost_does_not_open_a_held_retreat_grid() {
+        let doorway = 136;
+        assert_eq!(cut(110, 110, 3), 36, "normal avoidance");
+        assert_eq!(cut(220, 110, 3), 36, "boost_bravery_1: twice the HP");
+        assert_eq!(cut(440, 110, 3), 36, "boost_bravery_2: four times the max HP");
+        assert_eq!(cut(30000, 110, 3), 36, "boost_bravery_3");
+        assert!(doorway > cut(440, 110, 3), "the doorway stays held");
+        assert!(doorway <= 440 / 3, "where the boosted avoidance opened it");
+    }
+
+    #[test]
+    fn the_hold_still_opens_when_the_danger_falls() {
+        assert!(30 <= cut(440, 110, 3), "danger 30 is below the cutoff: open");
+        assert_eq!(cut(20, 110, 3), 6, "an avoidance below the HP is kept");
+        assert_eq!(cut(110, 0, 3), 0, "HP 0");
+        assert_eq!(cut(110, 110, 0), 110, "divisor 0 reads as 1");
+    }
+}
+
+/// #932 (review of #964): the danger of a held grid, over the horizon the
+/// strategic retreat reads (`caution_danger_horizon`), so the hold lasts as
+/// long as the same retreat would still fire there.
+pub(crate) fn retreat_hold_danger(st: &mut BorgState, y: i32, x: i32) -> i32 {
+    borg_danger(st, y, x, p(Param::caution_danger_horizon), true, false)
+}
+
+/// borg-reborn-rs (#881): `caution_stairs_flight_unknown` (0 = an unknown
+/// grid is one step of a weighted flight, like floor; 1 = it costs
+/// `caution_stairs_flight_unknown_steps` more; 2 = refused) and the steps.
+pub(crate) fn stair_flight_unknown_rule() -> (i32, i32) {
+    (p(Param::caution_stairs_flight_unknown), p(Param::caution_stairs_flight_unknown_steps))
 }
 
 /// The weighted route is checked after it is planned, including for a
@@ -5602,29 +8461,70 @@ mod outmatched_tests {
     #[test]
     fn outmatched_heal_needs_the_flag() {
         // 29 max HP, 10 HP left, danger 40: the Gnome Druid of #457.
-        assert!(!outmatched_heal_applies(0, 10, 29, 40, 50));
-        assert!(outmatched_heal_applies(1, 10, 29, 40, 50));
+        assert!(!outmatched_heal_applies(0, 10, 29, 40, 50, 0));
+        assert!(outmatched_heal_applies(1, 10, 29, 40, 50, 0));
     }
 
     #[test]
     fn outmatched_heal_needs_a_hurt_borg_in_lethal_danger() {
         // not hurt enough: 15/29 is 48% down, below the 50% threshold
-        assert!(!outmatched_heal_applies(1, 15, 29, 40, 50));
+        assert!(!outmatched_heal_applies(1, 15, 29, 40, 50, 0));
         // 14/29 is 51% down
-        assert!(outmatched_heal_applies(1, 14, 29, 40, 50));
+        assert!(outmatched_heal_applies(1, 14, 29, 40, 50, 0));
         // danger below current HP: the ordinary tiers decide
-        assert!(!outmatched_heal_applies(1, 10, 29, 9, 50));
-        assert!(outmatched_heal_applies(1, 10, 29, 10, 50));
+        assert!(!outmatched_heal_applies(1, 10, 29, 9, 50, 0));
+        assert!(outmatched_heal_applies(1, 10, 29, 10, 50, 0));
         // unhurt (even with a zero threshold) and a degenerate maximum
-        assert!(!outmatched_heal_applies(1, 29, 29, 40, 0));
-        assert!(!outmatched_heal_applies(1, 0, 0, 40, 0));
+        assert!(!outmatched_heal_applies(1, 29, 29, 40, 0, 0));
+        assert!(!outmatched_heal_applies(1, 0, 0, 40, 0, 0));
     }
 
     #[test]
-    fn outmatched_heal_is_off_by_default() {
+    fn pending_poison_changes_outmatched_cure_and_flight() {
+        assert!(!outmatched_heal_applies(1, 14, 29, 9, 50, 0));
+        assert!(outmatched_heal_applies(1, 14, 29, 9, 50, 5));
+
+        assert!(!excessive_danger(19, 14, 0, 2));
+        assert!(!excessive_danger(18, 14, 5, 2));
+        assert!(excessive_danger(19, 14, 5, 2));
+        assert!(!excessive_danger(0, 14, 15, 2));
+    }
+
+    #[test]
+    fn true_seeing_blind_cure_ships_on() {
+        let spec = |name| crate::params::SPECS.iter().find(|s| s.name == name).unwrap();
+        let flag = spec("caution_blind_true_seeing");
+        assert_eq!((flag.default, flag.min, flag.max), (1, 0, 1));
+        assert!(!true_seeing_cures_blind(0));
+        assert!(true_seeing_cures_blind(flag.default));
+    }
+
+    #[test]
+    fn true_seeing_is_asked_after_the_stairs_and_not_in_the_heal_chain() {
+        // A source-order check (the stair logic needs flags it sets itself, so
+        // the cure is placed after it rather than guarded by a copy of it): the
+        // True Seeing cure comes after both stair takes, and `borg_heal` has no
+        // True Seeing in it.
+        let src = include_str!("borg_caution.rs");
+        let at = |needle: &str| src.find(needle).unwrap_or_else(|| panic!("missing {needle}"));
+        let ask = at(concat!("if borg_true_seeing", "_cure(st) {"));
+        assert!(at("    // Take stairs up\n") < ask, "up stairs first");
+        assert!(at("    // Take stairs down\n") < ask, "down stairs first");
+        assert!(at("// Take the stairs\n                borg_keypress(st, key(b'>'))") < ask, "the down take itself");
+        let chain = &src[at("// Heal when blind. This is deadly.")..at("// We generally try to conserve ez-heal pots")];
+        assert!(!chain.contains("sv_potion_detect_invis"), "not in the blind-cure chain");
+        // The chain marks a think where it ran and cured nothing, and only then
+        // is True Seeing asked, so a failed roll or a carried cure comes first.
+        assert!(chain.contains(concat!("blind_cures_dry = ", "Some(st.borg.time.now)")));
+        let helper = &src[at("fn borg_true_seeing_cure(st: &mut BorgState)")..at("/// Try healing.")];
+        assert!(helper.contains("blind_cures_dry != Some(st.borg.time.now)"));
+    }
+
+    #[test]
+    fn outmatched_heal_ships_on() {
         let spec = |name| crate::params::SPECS.iter().find(|s| s.name == name).unwrap();
         let flag = spec("caution_heal_when_outmatched");
-        assert_eq!((flag.default, flag.min, flag.max), (0, 0, 1));
+        assert_eq!((flag.default, flag.min, flag.max), (1, 0, 1));
         assert_eq!(spec("caution_heal_outmatched_min_loss").default, 50);
     }
 }
@@ -5978,11 +8878,12 @@ mod scary_stand_tests {
 
     #[test]
     fn every_switched_site_asks_recall_restricts() {
-        // The seven sites of #603 (review of #627): a site put back to
-        // `goal.recalling != 0` would ignore the switch and still pass the
-        // helper's test, so count the calls in each file.
+        // Count the callers so a raw Recall check cannot silently bypass
+        // the switch. In caution this covers the three #603 checks, the
+        // #1147 walk-away staircase, and the #1159 refusal note that
+        // distinguishes a rising hold from a pending Recall.
         for (file, src, calls) in [
-            ("borg_caution.rs", include_str!("borg_caution.rs"), 3),
+            ("borg_caution.rs", include_str!("borg_caution.rs"), 5),
             ("borg_flow_stairs.rs", include_str!("borg_flow_stairs.rs"), 1),
             ("borg_escape.rs", include_str!("borg_escape.rs"), 1),
             ("borg_fight_attack.rs", include_str!("borg_fight_attack.rs"), 1),
@@ -6064,6 +8965,19 @@ mod tests {
     // borg-reborn-rs#458: lava does 100+1d100 fire damage a turn, so
     // backing away onto it killed full-HP low-level Borgs. (`back_away`
     // itself needs the engine, so the test is on its lava rule.)
+    /// #1558, review of #1569: Level 6's potion keeps the reserve.
+    #[test]
+    fn level6_potion_keeps_the_reserve() {
+        assert!(level6_potion_eligible(true, false, 60, 50));
+        assert!(!level6_potion_eligible(false, false, 60, 50), "switch off: the staff first, as before");
+        assert!(!level6_potion_eligible(true, true, 60, 50), "the heal pots kept for the end game");
+        assert!(!level6_potion_eligible(true, false, 50, 50), "not past the potion's own gate");
+        // Re-review of #1569: both usable, or the chain as written.
+        assert!(level6_potion_before_staff(true, true));
+        assert!(!level6_potion_before_staff(true, false), "no ready staff: the Healing spell keeps its turn");
+        assert!(!level6_potion_before_staff(false, true));
+    }
+
     #[test]
     fn lava_is_a_forbidden_step_without_fire_immunity() {
         let mut st = BorgState::default();
@@ -6098,18 +9012,26 @@ mod rising_tests {
     /// not rising.
     #[test]
     fn rising_holds_a_descent_until_danger_or_budget() {
-        assert!(rising_holds_descent(&rising(), 0));
-        assert!(rising_holds_descent(&rising(), 20), "danger at avoidance x 10/10 still holds");
-        assert!(!rising_holds_descent(&rising(), 21), "real danger lets the descent through");
+        let hold = |st: &BorgState, danger| rising_holds_descent_with(st, danger, 300);
+        assert!(hold(&rising(), 0));
+        assert!(hold(&rising(), 20), "danger at avoidance x 10/10 still holds");
+        assert!(!hold(&rising(), 21), "real danger lets the descent through");
         let mut st = rising();
         st.borg.time.now = st.borg.time.level + 300;
-        assert!(!rising_holds_descent(&st, 0), "the exploration budget is spent");
+        assert!(!hold(&st, 0), "the exploration budget is spent");
         let mut st = rising();
         st.borg.goal.rising = false;
-        assert!(!rising_holds_descent(&st, 0), "not rising");
+        assert!(!hold(&st, 0), "not rising");
         let mut st = rising();
         st.borg.trait_[BI_CDEPTH as usize] = 0;
-        assert!(!rising_holds_descent(&st, 0), "in town");
+        assert!(!hold(&st, 0), "in town");
+    }
+
+    /// #1357: compiled, the hold is off (C and borg-rs); it ships at 500.
+    #[test]
+    fn rising_hold_compiles_off() {
+        assert_eq!(p(Param::caution_rising_explore_ticks), 0);
+        assert!(!rising_holds_descent(&rising(), 0));
     }
 }
 
@@ -6232,6 +9154,104 @@ mod breeder_tests {
                 && x >= 0
                 && map[y as usize].as_bytes().get(x as usize).is_some_and(|&c| !matches!(c, b'#' | b'%' | b' '))
         }
+    }
+
+    /// #881 part 2: a lattice pocket (squares linked only diagonally) under a
+    /// corridor, the Borg at 3,5. The tip 2,6 is reached only through the
+    /// Borg's grid: a dead end (mode 1). 6,6 is out of the way (farther than
+    /// the Borg from the corridor), refused only by mode 2.
+    #[test]
+    fn retreat_refuses_the_pocket_tip_and_mode_2_the_grids_deeper_in() {
+        const POCKET: [&str; 7] = [
+            "#########",
+            "#.......#",
+            "####.####",
+            "###,#,###",
+            "####,####",
+            "###,#,###",
+            "##,###,##",
+        ];
+        let passable = map_passable(&POCKET);
+        let out: Vec<loc> = (1..8).map(|x| loc { x, y: 1 }).collect();
+        let borg = loc { x: 3, y: 5 };
+        let map = exit_map(&passable, 9, 7, &out, borg);
+        assert_eq!(map.at(3, 5).0, Some(4), "the Borg, four steps from the corridor");
+        assert_eq!(map.at(4, 4).0, Some(3));
+        let b = (3, 5);
+        for mode in [1, 2] {
+            assert!(exit_refuses(&map, mode, b, (2, 6)), "the tip, mode {mode}");
+            assert!(!exit_refuses(&map, mode, b, (4, 4)), "toward the door, mode {mode}");
+            assert!(!exit_refuses(&map, mode, b, (5, 5)), "as far as the Borg, mode {mode}");
+            assert!(!exit_refuses(&map, mode, b, b), "its own grid, mode {mode}");
+        }
+        assert!(!exit_refuses(&map, 1, b, (6, 6)), "deeper, not a dead end");
+        assert!(exit_refuses(&map, 2, b, (6, 6)), "deeper: farther from the way out");
+        // With the Borg at 4,4 the whole branch behind it (3,5 and the tip)
+        // is a dead end; with the Borg at 5,5 the tip is not.
+        let map = exit_map(&passable, 9, 7, &out, loc { x: 4, y: 4 });
+        assert!(exit_refuses(&map, 1, (4, 4), (3, 5)));
+        assert!(exit_refuses(&map, 1, (4, 4), (2, 6)));
+        let map = exit_map(&passable, 9, 7, &out, loc { x: 5, y: 5 });
+        assert!(!exit_refuses(&map, 1, (5, 5), (2, 6)));
+    }
+
+    /// A lattice room (squares linked only diagonally) under a corridor, as
+    /// the priest's room is: every square has two or more links.
+    const LATTICE: [&str; 9] = [
+        "###########",
+        "#.........#",
+        "#####.#####",
+        "####,#,####",
+        "###,#,#,###",
+        "####,#,####",
+        "###,#,#,###",
+        "####,#,####",
+        "###########",
+    ];
+
+    /// Review of #953, F1: in a lattice the corner square 3,6 keeps a second
+    /// link (4,7) beside the Borg's (4,5), so mode 1 refuses nothing; mode 2
+    /// refuses it, one step farther from the corridor than the Borg.
+    #[test]
+    fn in_a_lattice_room_mode_1_refuses_nothing_and_mode_2_the_corner() {
+        let passable = map_passable(&LATTICE);
+        let out: Vec<loc> = (1..10).map(|x| loc { x, y: 1 }).collect();
+        let borg = loc { x: 4, y: 5 };
+        let map = exit_map(&passable, 11, 9, &out, borg);
+        assert_eq!(map.at(4, 5).0, Some(4));
+        assert_eq!(map.at(3, 6).0, Some(5));
+        let b = (4, 5);
+        for at in [(3, 4), (5, 4), (3, 6), (5, 6)] {
+            assert!(!exit_refuses(&map, 1, b, at), "mode 1, {at:?}");
+        }
+        assert!(exit_refuses(&map, 2, b, (3, 6)), "the corner, farther out");
+        assert!(exit_refuses(&map, 2, b, (5, 6)), "deeper in");
+        assert!(!exit_refuses(&map, 2, b, (3, 4)), "toward the door");
+        assert!(!exit_refuses(&map, 2, b, (5, 4)), "toward the door");
+    }
+
+    /// Review of #953, F11: the gates of `RetreatExits::build`.
+    #[test]
+    fn the_dead_end_rule_is_inert_outside_its_gates() {
+        let passable = map_passable(&LATTICE);
+        let no_stair = |_: i32, _: i32| false;
+        let gates = ExitGates { mode: 2, depth: 1, reach: 20, clear: 6 };
+        let worm = [loc { x: 6, y: 7 }];
+        let borg = loc { x: 4, y: 5 };
+        let build = |gates, borg, breeders: &[loc]| RetreatExits::build(gates, borg, breeders, &passable, &no_stair, 11, 9);
+        let exits = build(gates, borg, &worm).expect("in the room, a worm near: the rule is on");
+        assert!(exits.refuses(5, 6) && !exits.refuses(5, 4));
+        assert!(build(ExitGates { mode: 0, ..gates }, borg, &worm).is_none(), "mode 0");
+        assert!(build(ExitGates { depth: 0, ..gates }, borg, &worm).is_none(), "in town");
+        assert!(build(gates, borg, &[]).is_none(), "no breeder known");
+        assert!(build(ExitGates { reach: 2, ..gates }, borg, &worm).is_none(), "the breeder out of reach");
+        assert!(build(gates, loc { x: 8, y: 1 }, &worm).is_none(), "on the way out");
+        assert!(build(ExitGates { clear: 30, ..gates }, borg, &worm).is_none(), "no way out known");
+        // A staircase is a way out even next to the breeder.
+        let stair = |x: i32, y: i32| (x, y) == (6, 5);
+        let exits = RetreatExits::build(ExitGates { clear: 30, ..gates }, borg, &worm, &passable, &stair, 11, 9)
+            .expect("the staircase is the way out");
+        assert!(exits.refuses(3, 4), "away from the staircase, mode 2");
     }
 
     #[test]
@@ -6485,6 +9505,34 @@ mod cornered_tests {
     }
 
     #[test]
+    fn heroism_spell_boosts_only_from_the_level_it_sets_hero() {
+        // #883: Priest 399497898 at CL6 cast it five times at full HP.
+        // #1584 review: the stairs prep reads the same test.
+        let b = |clevel, level| super::heroism_spell_boosts(clevel, level, 10);
+        assert!(!b(6, 20), "priest CL6: heal and fear cure only");
+        assert!(!b(19, 20));
+        assert!(b(20, 20), "priest CL20: 1+1d1 turns of HERO");
+        assert!(!b(14, 15) && b(15, 15), "paladin from CL15");
+        assert!(!b(50, 99), "no other class has the spell");
+    }
+
+    /// Review of #1584: energy a game turn is `extract_energy[speed]`
+    /// (game-world.c:68-89): 10 at normal speed, 5 at speed 100, 1 at
+    /// speed 60 or below.
+    #[test]
+    fn heroism_counts_only_when_it_outlasts_the_next_action() {
+        let b = super::heroism_spell_boosts;
+        assert!(b(20, 20, 10), "normal speed: 1 tick to the next action, HERO 2");
+        assert!(!b(20, 20, 5), "speed 100: 2 ticks, a 2-tick HERO is gone");
+        assert!(b(21, 20, 5), "CL21: HERO at least 3");
+        assert!(!b(15, 15, 5) && b(16, 15, 5), "paladin, slowed");
+        assert!(!b(20, 20, 9) && b(20, 20, 10), "9 a turn needs 12 game turns: 2 ticks");
+        assert!(!b(25, 20, 1) && b(30, 20, 1), "speed 60: 10 ticks between actions");
+        assert!(b(30, 20, 49), "fast: one tick");
+        assert!(!b(19, 20, 49), "below the level, never");
+    }
+
+    #[test]
     fn melee_classes_fight_all_out() {
         for (class, melee) in [(0, true), (1, false), (2, false), (3, false), (4, false), (5, true), (6, true), (7, false), (8, true)] {
             let mut st = trapped();
@@ -6513,7 +9561,7 @@ mod throw_first_tests {
 
 #[cfg(test)]
 mod flight_tuning_tests {
-    use super::{danger_share_reaches, flight_goal, recall_cure_hurt_enough, GOAL_BORE, GOAL_FLEE};
+    use super::{danger_share_reaches, flight_goal, recall_cure_due, recall_cure_hurt_enough, GOAL_BORE, GOAL_FLEE};
 
     /// #753: the rising hold lets a hurt fleeing Borg down.
     #[test]
@@ -6549,6 +9597,16 @@ mod flight_tuning_tests {
         assert!(!recall_cure_hurt_enough(0, 15, 30), "full HP: no cure");
         assert!(!recall_cure_hurt_enough(4, 15, 30));
         assert!(recall_cure_hurt_enough(5, 15, 30));
+    }
+
+    /// #1678 (review of #1691 at d761bf5): at 175/300 HP (125 lost) the
+    /// shipped 100 HP cure limit skipped the cure; a horde drinks.
+    #[test]
+    fn a_horde_cures_past_the_hp_limit() {
+        assert!(!recall_cure_due(125, 300, 100, 30, false), "#749 outside a horde");
+        assert!(recall_cure_due(125, 300, 100, 30, true));
+        assert!(!recall_cure_due(60, 300, 100, 30, true), "still 30% lost first");
+        assert!(recall_cure_due(90, 300, 100, 30, false));
     }
 }
 
@@ -6710,64 +9768,7 @@ mod breeder_avoid_tests {
 }
 
 #[cfg(test)]
-mod immobile_tests {
-    use super::*;
-
-    #[test]
-    fn step_away_from_an_immobile_attacker_only_when_it_helps() {
-        // #646: confused (a cure next to it is wasted) or with a ranged
-        // attack (fire from out of reach); never when the monsters that
-        // move are as dangerous as the HP left.
-        assert!(step_away_wanted(true, 0, || 0, 10), "confused");
-        assert!(step_away_wanted(false, 3, || 0, 10), "flasks or ammunition");
-        assert!(!step_away_wanted(false, 0, || 0, 10), "neither: melee it as before");
-        assert!(!step_away_wanted(true, 3, || 10, 10), "the movers are as dangerous as the HP left");
-    }
-
-    #[test]
-    fn steps_away_are_bounded_per_grid_and_fail_closed() {
-        let mut mon = crate::borg::BorgMonInfo::default();
-        assert!(step_allowed(&mut mon, 100, (5, 7), false));
-        assert!(!step_allowed(&mut mon, 100, (5, 7), false), "ranged: once per attacker");
-        assert!(step_allowed(&mut mon, 100, (9, 9), true));
-        assert!(step_allowed(&mut mon, 100, (9, 9), true));
-        assert!(step_allowed(&mut mon, 100, (9, 9), true));
-        assert!(!step_allowed(&mut mon, 100, (9, 9), true), "confused: three tries");
-        assert!(step_allowed(&mut mon, 200, (5, 7), false), "a new level");
-        // Second review of #659: the confused tries do not use up the
-        // ranged step ("move away, drink cure, throw flask").
-        let mut mixed = crate::borg::BorgMonInfo::default();
-        for _ in 0..3 { assert!(step_allowed(&mut mixed, 100, (4, 4), true)); }
-        assert!(!step_allowed(&mut mixed, 100, (4, 4), true));
-        assert!(step_allowed(&mut mixed, 100, (4, 4), false), "the ranged step is still there");
-        assert!(!step_allowed(&mut mixed, 100, (4, 4), false));
-        // Review of #659: a full memory refuses, it does not step unbounded.
-        let mut full = crate::borg::BorgMonInfo::default();
-        for k in 0..16u8 { assert!(step_allowed(&mut full, 100, (k, 1), false)); }
-        assert!(!step_allowed(&mut full, 100, (20, 1), false), "the 17th fails closed");
-        assert!(!step_allowed(&mut full, 100, (20, 1), false));
-    }
-}
-
-#[cfg(test)]
-mod immobile_range_tests {
-    use super::{annoying_effect, immobile_annoying};
-
-    /// #713: which blows are annoying, and the modes.
-    #[test]
-    fn kept_at_range() {
-        for e in [&b"POISON"[..], b"CONFUSE", b"PARALYZE", b"TERRIFY", b"EXP_10", b"EAT_LIGHT", b"ACID"] {
-            assert!(annoying_effect(e), "{}", String::from_utf8_lossy(e));
-        }
-        assert!(!annoying_effect(b"HURT"), "plain damage");
-        assert!(immobile_annoying(2, true, true), "the yellow jelly at 2");
-        assert!(!immobile_annoying(2, true, false), "2: a plain-damage one is fought");
-        assert!(immobile_annoying(3, true, false), "3: any immobile attacker");
-        assert!(!immobile_annoying(3, false, true), "a monster that moves");
-        assert!(!immobile_annoying(1, true, true), "1 is #646: none kept at range");
-        assert!(!immobile_annoying(0, true, true), "0 is C");
-    }
-
+mod ranged_target_tests {
     /// #852: the protection for each blow effect, as `borg_danger_one_kill`.
     #[test]
     fn effect_protections() {
@@ -6850,7 +9851,39 @@ mod immobile_range_tests {
 
 #[cfg(test)]
 mod breeder_policy_tests {
-    use super::{breeder_level_full, lost_recall};
+    use super::{breeder_level_full, leave_births_percent, lost_recall, stoppable, withdraw_rate_leave};
+
+    /// #1740: the leave threshold is the flight's divided by the fraction.
+    #[test]
+    fn the_leave_threshold_is_a_fraction_of_the_flight() {
+        assert_eq!(leave_births_percent(200, 50), 400, "half");
+        assert_eq!(leave_births_percent(200, 33), 606, "a third");
+        assert_eq!(leave_births_percent(200, 100), 200, "leave and flee at once");
+        assert_eq!(leave_births_percent(200, 0), 20_000, "clamped to 1");
+    }
+
+    /// #1740: a colony the Borg still outkills twice over, but not four
+    /// times, makes it leave and not flee; one that outbreeds that makes it
+    /// do both.
+    #[test]
+    fn between_the_thresholds_the_borg_leaves_and_does_not_flee() {
+        let leave = leave_births_percent(200, 50);
+        // 0.3 births, 1.0 kills a turn: 0.6 < 1.0 (no flight), 1.2 >= 1.0 (leave).
+        assert!(stoppable(0.3, 1.0, 200));
+        assert!(!stoppable(0.3, 1.0, leave));
+        // 0.1 births: neither.
+        assert!(stoppable(0.1, 1.0, 200) && stoppable(0.1, 1.0, leave));
+        // 0.6 births: both.
+        assert!(!stoppable(0.6, 1.0, 200) && !stoppable(0.6, 1.0, leave));
+    }
+
+    /// #1740: the rate leave is withdrawn only while it is not a flight.
+    #[test]
+    fn the_rate_leave_is_withdrawn_only_without_a_flight() {
+        assert!(withdraw_rate_leave(true, false));
+        assert!(!withdraw_rate_leave(true, true), "fleeing stays");
+        assert!(!withdraw_rate_leave(false, false), "nothing to withdraw");
+    }
 
     /// #722: the level is full above the class's count, from policy 3.
     #[test]
@@ -7063,6 +10096,15 @@ fn unseen_bump_response(st: &mut BorgState, danger: i32) -> bool {
         st.borg.unseen_bumps.shot = Some(UnseenOilShot { grid: g, dead: false, resolved: false });
         return true;
     }
+    // borg-reborn-rs (#878): a Phase Door only for a fresh bump, and only
+    // with danger here (both off at 0).
+    let age = now - st.borg.unseen_bumps.grids[i].at;
+    if let Some(why) = unseen_phase_refusal(age, danger,
+        p(Param::caution_unseen_bump_phase_turns), p(Param::caution_unseen_bump_phase_min_danger))
+    {
+        borg_note(st, &format!("# Phase (unseen bump): no, {why} (#878)"));
+        return false;
+    }
     // The ordinary adjacent-monster rule cannot rate a monster with no
     // known race. This site's explicit, bounded bump evidence is its gate.
     if crate::borg_escape::unseen_bump_phase(st, danger) {
@@ -7073,9 +10115,33 @@ fn unseen_bump_response(st: &mut BorgState, danger: i32) -> bool {
     false
 }
 
+/// borg-reborn-rs (#878): why the unseen-bump Phase Door is refused, if it
+/// is: the bump `age` game turns old over `max_age`, or the danger here
+/// under `min_danger` (each off at 0).
+fn unseen_phase_refusal(age: i32, danger: i32, max_age: i32, min_danger: i32) -> Option<String> {
+    if max_age > 0 && age > max_age {
+        Some(format!("the bump is {age} game turns old (more than {max_age})"))
+    } else if min_danger > 0 && danger < min_danger {
+        Some(format!("danger {danger} under {min_danger}"))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod unseen_bump_tests {
     use super::*;
+
+    /// #878: the Mage 461220874's second unseen-bump Phase Door came 132
+    /// game turns after the bump, at danger 0.
+    #[test]
+    fn the_unseen_bump_phase_needs_a_fresh_bump_and_danger() {
+        assert!(unseen_phase_refusal(132, 0, 0, 0).is_none(), "both off: today's play");
+        assert!(unseen_phase_refusal(132, 0, 20, 0).is_some(), "an old bump");
+        assert!(unseen_phase_refusal(20, 0, 20, 0).is_none(), "a fresh one");
+        assert!(unseen_phase_refusal(0, 1, 0, 5).is_some(), "danger 1 under 5");
+        assert!(unseen_phase_refusal(0, 5, 0, 5).is_none());
+    }
     fn pos(x: i32, y: i32) -> loc { loc { x, y } }
     #[test]
     fn only_unseen_player_melee_is_evidence() {
@@ -7268,7 +10334,7 @@ fn resume_emergency_down_flight(st: &mut BorgState, danger: i32) -> bool {
             return true;
         }
     } else if handoff.steps_left > 0
-        && desperate_flow(st, false, DesperateStairRange::Remaining(handoff.steps_left), "# Continuing emergency down-stair flight (#1052)")
+        && desperate_flow(st, false, DesperateStairRange::Remaining(handoff.steps_left), "# Continuing emergency down-stair flight (#1052)", None)
     {
         return true;
     }
@@ -7277,49 +10343,1411 @@ fn resume_emergency_down_flight(st: &mut BorgState, danger: i32) -> bool {
     false
 }
 
-#[cfg(test)]
-mod confused_step_tests {
-    use super::{step_allowed, step_left};
+/// borg-reborn-rs (#984): with `caution_recall_dl1_hold_up`, a Word of
+/// Recall counting down on DL1 holds caution's "Take stairs up" (the `if`
+/// that calls this): the staircase leads to town, where the Recall fires and
+/// takes the Borg back to its maximum depth (`game-world.c:707-731`), 15 to
+/// 34 world ticks after the reading (`effect-handler-general.c:1145`).
+/// 312081895 read its last scroll on DL1, took the stairs, had 42 game turns
+/// in town and was pulled to DL2 with no Recall bought. Held, the Recall
+/// fires on DL1 and the Borg reaches town with nothing pending. A danger
+/// above the avoidance still takes the stairs (the boundary of the stairs
+/// rule above it, `pos_danger > avoidance`), and the danger escapes
+/// (`borg_escape_stair`) are not held. 0 = C (`borg-caution.c:1171`).
+/// This is the up half of the crossing between town and DL1: the down half
+/// is already held by `recall_restricts` (#603, #627), and
+/// `recall_pending_escape`'s note names this gap. An arena level
+/// (`game-world.c:709` suspends the countdown there) has no staircase
+/// (`arena_gen`, `gen-cave.c:4010`), so the hold never applies there.
+pub(crate) fn recall_holds_up_stair(st: &BorgState, pos_danger: i32) -> bool {
+    recall_holds_up_with(
+        p(Param::caution_recall_dl1_hold_up) != 0,
+        st.borg.goal.recalling,
+        st.borg.tr(BI_CDEPTH),
+        pos_danger,
+        i32::from(st.borg.avoidance),
+    )
+}
 
-    /// #837: the peek agrees with the recording check, for the confused
-    /// tries (three) and the ranged step (one), on a new level and a full memory.
+fn recall_holds_up_with(on: bool, recalling: i32, depth: i32, danger: i32, avoidance: i32) -> bool {
+    on && recalling != 0 && depth == 1 && danger <= avoidance
+}
+
+#[cfg(test)]
+mod recall_dl1_hold_up_tests {
+    use super::recall_holds_up_with;
+
     #[test]
-    fn peek_matches_the_recorded_step() {
-        let mut mon = crate::borg::BorgMonInfo::default();
-        let pos = (10u8, 20u8);
-        for confused in [true, false] {
-            let level = if confused { 1 } else { 2 };
-            let limit = if confused { 3 } else { 1 };
-            for tried in 0..=limit {
-                let peek = step_left(&mon, level, pos, confused);
-                assert_eq!(peek, tried < limit, "confused {confused}, {tried} used");
-                // `step_allowed` agrees, and only it records.
-                assert_eq!(step_allowed(&mut mon, level, pos, confused), peek);
+    fn a_pending_recall_holds_the_dl1_up_staircase_only_with_the_switch() {
+        // 312081895 at 10948: Recall pending on DL1, danger 0, avoidance 40.
+        assert!(!recall_holds_up_with(false, 140, 1, 0, 40), "C: the stairs are taken");
+        assert!(recall_holds_up_with(true, 140, 1, 0, 40), "the switch: held, the Recall fires on DL1");
+        assert!(recall_holds_up_with(true, 140, 1, 40, 40), "a danger at the avoidance: held, as the stairs rule (pos_danger > avoidance)");
+        assert!(!recall_holds_up_with(true, 140, 1, 41, 40), "a danger above the avoidance still takes them");
+        assert!(!recall_holds_up_with(true, 140, 2, 0, 40), "DL2: the staircase leads to DL1, not town");
+        assert!(!recall_holds_up_with(true, 0, 1, 0, 40), "no Recall pending");
+    }
+}
+
+// borg-reborn-rs (#1064, review of #1082, P3)
+#[cfg(test)]
+mod attack_hold_tests {
+    use super::attack_hold;
+    use crate::state::BorgState;
+
+    /// The confuser at kill index 3, the moving danger low, an attack open.
+    fn hold(armed: bool, declines: bool) -> bool {
+        let mut st = BorgState::default();
+        attack_hold(&mut st, armed, |_| Some(3), |_, i| { assert_eq!(i, 3); declines }, |_| true)
+    }
+
+    /// No cure potion, the stairs underfoot: #969's floor declines the
+    /// attack on the patch, and #867's hold must not keep the caution's own
+    /// confusion cure (a Cure Mind mushroom, which the floor does not count)
+    /// waiting for an attack that will not come.
+    #[test]
+    fn an_escape_only_decline_lifts_the_hold() {
+        assert!(!hold(true, true), "the floor declines: no hold");
+        assert!(hold(true, false), "the floor attacks first: #867's hold");
+        assert!(!hold(false, false), "not confused, or no direction attacks: no hold");
+    }
+
+    /// The floor is asked only next to a confuser, and the danger and the
+    /// attack's dry run only when the floor does not decline.
+    #[test]
+    fn each_test_is_asked_only_after_the_one_before() {
+        let mut st = BorgState::default();
+        assert!(!attack_hold(&mut st, true, |_| None, |_, _| panic!("no confuser"), |_| panic!("no confuser")));
+        assert!(!attack_hold(&mut st, true, |_| Some(1), |_, _| true, |_| panic!("the floor declined")));
+        assert!(!attack_hold(&mut st, false, |_| panic!("not armed"), |_, _| panic!(), |_| panic!()));
+    }
+}
+
+#[cfg(test)]
+mod paralyser_tests {
+    //! #1125's decisions with the race facts given (unit tests have no
+    //! engine tables): race 7 paralyses and never moves (a floating eye),
+    //! race 8 paralyses and moves (a ghoul), race 9 neither.
+    use super::{kills_tail, paralyser_among};
+    use crate::borg_flow_kill::BorgKill;
+    use crate::headers::z_type_h::loc;
+
+    fn kill(r_idx: u16, y: i32, x: i32, awake: bool) -> BorgKill {
+        BorgKill { r_idx: r_idx as _, pos: loc { x, y }, awake, ..BorgKill::BLANK }
+    }
+    fn paralyses(r: usize) -> bool {
+        r == 7 || r == 8
+    }
+    fn never_moves(r: usize) -> bool {
+        r == 7 || r == 9
+    }
+    fn find(kills: &[BorgKill], at: (i32, i32), fa: bool, awake: bool, immobile: bool) -> Option<usize> {
+        paralyser_among(kills, at, fa, (awake, immobile), paralyses, never_moves)
+    }
+
+    /// The floating eye of 453254028 at (43,88), the Borg next to it.
+    #[test]
+    fn next_to_a_never_moving_paralyser_without_free_action() {
+        let kills = [BorgKill::BLANK, kill(9, 42, 87, true), kill(7, 43, 88, true)];
+        assert_eq!(find(&kills, (42, 89), false, true, false), Some(2), "the fight is lost (point 1)");
+        assert_eq!(find(&kills, (42, 89), false, false, true), Some(2), "a step out of reach first (point 2)");
+        assert_eq!(find(&kills, (42, 89), true, true, false), None, "with Free Action: today's play");
+        assert_eq!(find(&kills, (42, 89), true, false, true), None);
+    }
+
+    #[test]
+    fn its_reach_is_closed_and_two_grids_away_is_not() {
+        let kills = [BorgKill::BLANK, kill(7, 43, 88, false)];
+        for (y, x) in [(43, 88), (42, 87), (44, 89), (43, 89)] {
+            assert_eq!(find(&kills, (y, x), false, false, false), Some(1), "({y},{x}) is in its reach (point 3)");
+        }
+        assert_eq!(find(&kills, (41, 88), false, false, false), None, "two grids away is open");
+        assert_eq!(find(&kills, (45, 90), false, false, false), None);
+        assert_eq!(find(&kills, (43, 88), true, false, false), None, "Free Action opens it");
+    }
+
+    #[test]
+    fn sleeping_and_moving_paralysers() {
+        let asleep = [BorgKill::BLANK, kill(7, 10, 10, false)];
+        assert_eq!(find(&asleep, (10, 11), false, true, false), None, "point 1 reads only awake ones");
+        assert_eq!(find(&asleep, (10, 11), false, false, true), Some(1), "point 2 steps from a sleeping eye");
+        let ghoul = [BorgKill::BLANK, kill(8, 10, 10, true)];
+        assert_eq!(find(&ghoul, (10, 11), false, true, false), Some(1), "a mobile paralyser: the fight is lost");
+        assert_eq!(find(&ghoul, (10, 11), false, false, true), None, "no step from one that follows");
+        assert_eq!(find(&ghoul, (10, 11), false, false, false), Some(1), "its reach is closed too");
+        let neither = [BorgKill::BLANK, kill(9, 10, 10, true)];
+        assert_eq!(find(&neither, (10, 11), false, false, false), None);
+    }
+
+    /// The bounce reset keeps the forgotten eye's record (point 4): the
+    /// next free index stays past it.
+    #[test]
+    fn the_kept_records_keep_their_indices() {
+        let mut kills = vec![BorgKill::BLANK; 30];
+        assert_eq!(kills_tail(&kills, 28), 1, "none kept");
+        kills[27] = kill(7, 43, 88, true);
+        assert_eq!(kills_tail(&kills, 28), 28, "the eye was index 27 in 453254028");
+        kills[3] = kill(7, 1, 1, true);
+        kills[27] = BorgKill::BLANK;
+        assert_eq!(kills_tail(&kills, 28), 4);
+    }
+
+    /// #1125's four switches are compiled 0 (today's play).
+    #[test]
+    fn the_switches_are_off_by_default() {
+        let st = crate::state::BorgState::default();
+        assert_eq!(crate::params::value(crate::params::Param::escape_paralyser_fight_lost), 0);
+        assert_eq!(crate::params::value(crate::params::Param::caution_paralyser_step_away), 0);
+        assert!(!super::in_paralyser_reach(&st, 88, 43));
+        assert!(!super::remember_never_move(7));
+    }
+}
+
+#[cfg(test)]
+mod walk_away_tests {
+    use super::{grid_steps, walk_away_rank, WalkAwaySquare};
+
+    fn sq(dir: usize, clean: Option<u16>, mobile: i32, exit: Option<u16>, open: u8, danger: i32) -> WalkAwaySquare {
+        WalkAwaySquare { dir, clean, mobile, exit, open, danger }
+    }
+
+    #[test]
+    fn a_clean_way_to_the_stairs_comes_first() {
+        // Owner (#1147): "with a clean way to the stairs, if possible".
+        let far_clean = sq(0, Some(12), 40, None, 2, 30);
+        let safe_dead_end = sq(1, None, 0, Some(1), 8, 0);
+        assert_eq!(walk_away_rank(&[safe_dead_end, far_clean]).unwrap().dir, 0);
+        let near_clean = sq(2, Some(5), 40, None, 2, 30);
+        assert_eq!(walk_away_rank(&[far_clean, near_clean, safe_dead_end]).unwrap().dir, 2, "the fewest steps");
+        let near_clean_safer = sq(3, Some(5), 40, None, 2, 10);
+        assert_eq!(walk_away_rank(&[near_clean, near_clean_safer]).unwrap().dir, 3, "then the least danger");
+    }
+
+    #[test]
+    fn otherwise_away_from_monsters_then_toward_a_room_exit_then_free_space() {
+        // "if not something not close to monsters, towards a room exit".
+        let near_mover = sq(0, None, 20, Some(1), 8, 0);
+        let calm = sq(1, None, 0, Some(9), 3, 0);
+        assert_eq!(walk_away_rank(&[near_mover, calm]).unwrap().dir, 1, "movers before the exit");
+        let calm_near_exit = sq(2, None, 0, Some(2), 3, 0);
+        assert_eq!(walk_away_rank(&[calm, calm_near_exit]).unwrap().dir, 2, "then the nearest exit");
+        let calm_no_exit = sq(3, None, 0, None, 8, 0);
+        assert_eq!(walk_away_rank(&[calm_no_exit, calm]).unwrap().dir, 1, "a known exit beats none");
+        let roomy = sq(4, None, 0, Some(2), 6, 0);
+        assert_eq!(walk_away_rank(&[calm_near_exit, roomy]).unwrap().dir, 4, "then free space");
+        assert_eq!(walk_away_rank(&[]), None);
+    }
+
+    /// A map from rows of text: `.` floor, `<` a staircase, `#` wall, `x`
+    /// floor in a walk-away reach (closed).
+    fn map(rows: &[&str]) -> (usize, usize, Vec<bool>) {
+        let (w, h) = (rows[0].len(), rows.len());
+        (w, h, rows.iter().flat_map(|r| r.bytes().map(|c| c == b'.' || c == b'<')).collect())
+    }
+
+    #[test]
+    fn steps_go_around_a_reach_and_stop_where_it_closes_the_way() {
+        // A room (left), a doorway at x=4, a corridor to a staircase at x=9.
+        let (w, h, open) = map(&["####.#####", "....x....<", "####.#####"]);
+        let stairs = [1 * w + 9];
+        let d = grid_steps(w, h, &open, &stairs);
+        assert_eq!(d[1 * w + 9], 0);
+        assert_eq!(d[1 * w + 5], 4);
+        assert_eq!(d[1 * w + 3], 6, "around the closed grid through the gaps above and below it");
+        let (w, h, shut) = map(&["##########", "....x....<", "##########"]);
+        let d = grid_steps(w, h, &shut, &stairs);
+        assert_eq!(d[1 * w + 3], u16::MAX, "a reach across a one-grid corridor closes the way");
+        assert_eq!(d[1 * w + 5], 4);
+    }
+
+    #[test]
+    fn shipped_off() {
+        assert_eq!(crate::params::value(crate::params::Param::caution_walk_away_immobile), 0);
+        assert_eq!(crate::params::value(crate::params::Param::caution_walk_away_unlisted), 0);
+    }
+
+    /// #1703 (review of #1704): the whole classification with the shipped
+    /// list, as `walk_away_listed` reads it: the four molds are `ranged`
+    /// entries of harness/scary_monsters.txt, and each is a walk-away monster
+    /// only while the Borg is not protected from its blow.
+    #[test]
+    fn shipped_list_molds_and_protection() {
+        use super::walk_away_class;
+        use crate::borg_headers::borg_trait_h::{BI_RCONF, BI_RFEAR, BI_RPOIS};
+        let names = ["brown mold", "green mold", "disenchanter mold", "hairy mold", "grey mold", "grey mushroom patch"];
+        let race = |n: &str| names.iter().position(|m| m.eq_ignore_ascii_case(n)).map(|i| i + 1);
+        // Every other name of the list resolves to one index outside these.
+        let any = |n: &str| race(n).or(Some(1000));
+        let list = crate::scary_list::parse(include_str!("../../harness/scary_monsters.txt"), &any).unwrap();
+        let who = crate::scary_list::Situation { clevel: 6, class: 2, breeder_count: 0, breeder_stand: false, levels_less: 0 };
+        let listed = |name: &str| crate::scary_list::ranged_reason(&list, race(name).unwrap(), || b"mold".as_slice(), who).is_some();
+        for name in ["brown mold", "green mold", "disenchanter mold", "hairy mold"] {
+            assert!(listed(name), "{name}: a ranged entry of the shipped list");
+        }
+        assert!(!listed("grey mold"), "grey mold: plain damage, not listed");
+        let none = |_: u32| false;
+        let with = |t: u32| move |bi: u32| bi == t;
+        // (name, blows, the protection that covers them)
+        let cases: [(&str, &[&[u8]], Option<u32>); 4] = [
+            ("brown mold", &[b"CONFUSE"], Some(BI_RCONF)),
+            ("green mold", &[b"TERRIFY"], Some(BI_RFEAR)),
+            ("hairy mold", &[b"POISON"], Some(BI_RPOIS)),
+            ("disenchanter mold", &[b"DISENCHANT"], None),
+        ];
+        for (name, blows, prot) in cases {
+            let l = listed(name);
+            assert!(walk_away_class(l, false, true, true, blows, none), "{name}: walk away unprotected");
+            assert!(walk_away_class(l, false, false, true, blows, none), "{name}: listed, switch off");
+            match prot {
+                Some(t) => {
+                    assert!(!walk_away_class(l, false, true, true, blows, with(t)), "{name}: protected, fought");
+                    assert!(walk_away_class(l, false, false, true, blows, with(t)), "{name}: switch off, the list alone decides");
+                }
+                None => assert!(walk_away_class(l, false, true, true, blows, |_| true), "{name}: no protection exists"),
             }
         }
+        // The list before #1703 (no mold) and the switch off: the brown mold
+        // is no walk-away monster.
+        assert!(!walk_away_class(false, false, false, true, &[b"CONFUSE"], none));
+        // A listed patch with confusion resistance: fought with the switch
+        // on (#852), still walked away from with it off (the play before #1703).
+        assert!(listed("grey mushroom patch"));
+        assert!(!walk_away_class(true, false, true, true, &[b"CONFUSE"], with(BI_RCONF)));
+        assert!(walk_away_class(true, false, false, true, &[b"CONFUSE"], with(BI_RCONF)));
+        // Unlisted, the switch on, but no blows: not a walk-away monster.
+        assert!(!walk_away_class(false, false, true, false, &[b"CONFUSE"], none));
+        // A paralyser without Free Action stays a walk-away monster whatever the list says.
+        assert!(walk_away_class(false, true, false, false, &[b"PARALYZE"], none));
     }
 
-    /// #837: `caution_immobile_no_return` ships 0: no grid is ever in the reach
-    /// of an attacker the Borg stepped away from, however many it recorded.
+    /// #1703: the never-moving monsters the list does not name, by their
+    /// blows (monster.txt at c14fa18b).
     #[test]
-    fn no_return_is_off_by_default() {
-        let mut st = crate::state::BorgState::default();
-        st.borg.mon.immobile_stepped_level = st.borg.time.level;
-        st.borg.mon.immobile_stepped[0] = [10, 20, 1, 0];
-        assert!(!super::in_reach_of_stepped_from(&st, 20, 10));
-        assert!(!super::in_reach_of_stepped_from(&st, 21, 11));
+    fn unlisted_never_movers_by_their_blows() {
+        use super::unlisted_walk_away;
+        use crate::borg_headers::borg_trait_h::{BI_RCONF, BI_RPOIS};
+        let none = |_: u32| false;
+        // brown mold, SPORE:CONFUSE:1d4: Druid 1954553879's killer.
+        assert!(unlisted_walk_away(&[b"CONFUSE"], none), "brown mold");
+        assert!(!unlisted_walk_away(&[b"CONFUSE"], |bi| bi == BI_RCONF), "brown mold, confusion resisted");
+        assert!(unlisted_walk_away(&[b"TERRIFY"], none), "green mold");
+        assert!(unlisted_walk_away(&[b"DISENCHANT"], |_| true), "disenchanter mold: no protection exists");
+        assert!(unlisted_walk_away(&[b"POISON"], none), "hairy mold");
+        assert!(!unlisted_walk_away(&[b"POISON"], |bi| bi == BI_RPOIS), "hairy mold, poison resisted");
+        assert!(unlisted_walk_away(&[b"FIRE"], none), "red mold");
+        assert!(unlisted_walk_away(&[b"CONFUSE", b"CONFUSE", b"HALLU", b"HALLU"], |bi| bi == BI_RCONF), "magic mushroom patch: hallucination stays");
+        // Plain damage only: still a target.
+        assert!(!unlisted_walk_away(&[b"HURT", b"HURT"], none), "grey mold");
+        assert!(!unlisted_walk_away(&[b"HURT"], none), "yellow mold");
+        assert!(!unlisted_walk_away(&[], none), "no blows");
     }
 
-    /// A full memory (sixteen attackers) refuses a new one, as `step_allowed` does.
     #[test]
-    fn full_memory_refuses_a_new_attacker() {
-        let mut mon = crate::borg::BorgMonInfo::default();
-        for k in 0..16u8 {
-            assert!(step_allowed(&mut mon, 1, (k, k), true));
+    fn lava_the_borg_may_not_cross_is_no_way_to_the_stairs() {
+        // Review of #1148, finding 4: a neighbour whose only way to the
+        // stairs crosses forbidden lava has no clean way.
+        use super::route_floor;
+        assert!(route_floor(true, true, false));
+        assert!(!route_floor(true, true, true), "forbidden lava");
+        assert!(!route_floor(true, false, false), "unknown");
+        let lava = [route_floor(true, true, false), route_floor(true, true, true), route_floor(true, true, false)];
+        let d = grid_steps(3, 1, &lava, &[2]);
+        assert_eq!(d[0], u16::MAX, "the stairs at x=2 only across the lava at x=1");
+    }
+
+    #[test]
+    fn the_cornered_fallback_takes_the_last_ccw_and_the_shared_phase_door() {
+        // Re-review of #1148: the emergency CCW path (finding 1) and the one
+        // Phase Door decision with a site of its own (finding 2).
+        let src = include_str!("borg_caution.rs");
+        let cure = src.find(concat!("fn walk_away_", "confusion_cure")).expect("cure");
+        let phase = src.find(concat!("fn walk_away_", "phase")).expect("phase");
+        assert!(src[cure..phase].contains(concat!("borg_quaff_crit(st, ", "true)")));
+        assert!(src[phase..].contains(concat!("PhaseSite::", "WalkAwayCornered")));
+        assert_eq!(crate::borg_escape::PhaseSite::WalkAwayCornered.label(), "walk-away cornered");
+    }
+
+    #[test]
+    fn the_walk_away_step_comes_before_the_paralyser_step() {
+        // Review of #1148, finding 5: with both switches on, the walk-away
+        // policy (which takes the staircase underfoot) acts first.
+        let src = include_str!("borg_think_dungeon.rs");
+        let walk = src.find(concat!("walk_away_", "step(st)")).expect("walk-away call");
+        let para = src.find(concat!("paralyser_", "step_away(st)")).expect("paralyser call");
+        assert!(walk < para);
+    }
+}
+
+#[cfg(test)]
+mod dead_end_tests {
+    use super::{
+        dead_end_melee_allowed, dead_end_no_attack_here, dead_end_no_missile, dead_end_pocket, pocket_cell, PocketCell,
+    };
+    use crate::headers::list_terrain_h::{FEAT_CLOSED, FEAT_FLOOR, FEAT_GRANITE, FEAT_LESS, FEAT_MORE, FEAT_NONE, FEAT_RUBBLE};
+
+    /// A map drawn row by row: `#` wall, `.` floor, `@` the Borg (floor),
+    /// `e` a walk-away monster (a floating eye), `<` `>` staircases, `?`
+    /// never seen, `+` a closed door, `:` rubble. The eye's eight neighbours
+    /// are its reach (`in_walk_away_reach`). Returns the cells and the
+    /// Borg's grid.
+    fn map(rows: &[&str]) -> (usize, usize, Vec<PocketCell>, usize) {
+        let (w, h) = (rows[0].len(), rows.len());
+        let at = |x: usize, y: usize| rows[y].as_bytes()[x];
+        let eyes: Vec<(usize, usize)> =
+            (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| at(x, y) == b'e').collect();
+        let mut start = usize::MAX;
+        let mut cells = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let c = at(x, y);
+                let feat = match c {
+                    b'#' => FEAT_GRANITE,
+                    b'<' => FEAT_LESS,
+                    b'>' => FEAT_MORE,
+                    b'?' => FEAT_NONE,
+                    b'+' => FEAT_CLOSED,
+                    b':' => FEAT_RUBBLE,
+                    _ => FEAT_FLOOR,
+                };
+                if c == b'@' {
+                    start = y * w + x;
+                }
+                let walkable = matches!(c, b'.' | b'@' | b'e' | b'<' | b'>' | b'?');
+                let reach = eyes.iter().any(|&(ex, ey)| ex.abs_diff(x) <= 1 && ey.abs_diff(y) <= 1);
+                cells.push(pocket_cell(feat, walkable, reach));
+            }
         }
-        assert!(!step_left(&mon, 1, (99, 99), true));
-        assert!(!step_allowed(&mut mon, 1, (99, 99), true));
-        assert!(step_left(&mon, 1, (3, 3), true), "a known attacker keeps its tries");
-        assert!(step_left(&mon, 2, (99, 99), true), "a new level forgets them");
+        (w, h, cells, start)
+    }
+
+    fn dead_end(rows: &[&str]) -> Option<(usize, usize)> {
+        let (w, h, cells, start) = map(rows);
+        dead_end_pocket(w, h, &cells, start).map(|(pocket, ways)| (pocket.len(), ways.len()))
+    }
+
+    // Rogue 997402916 at (93,18): the dead end's only open neighbour (94,18)
+    // is diagonal to the floating eye at (95,19); the corridor goes on past
+    // the eye into the unexplored level.
+    const ROGUE: [&str; 5] = [
+        "#######",
+        "##@..??",
+        "####e??",
+        "###...?",
+        "#######",
+    ];
+
+    #[test]
+    fn the_rogues_dead_end_is_one() {
+        assert_eq!(dead_end(&ROGUE), Some((1, 1)), "one grid, one way out, in the eye's reach");
+    }
+
+    #[test]
+    fn a_clean_way_out_is_no_dead_end() {
+        // A staircase, a never-seen grid, a closed door or rubble reachable
+        // without entering the reach: no dead end, the ordinary flows go.
+        for clean in [
+            ["#######", "#<@..??", "####e??", "###...?", "#######"],
+            ["#######", "#?@..??", "####e??", "###...?", "#######"],
+            ["#######", "#+@..??", "####e??", "###...?", "#######"],
+            ["#######", "#:@..??", "####e??", "###...?", "#######"],
+            // a staircase two grids away inside the pocket
+            ["#######", "#.@..??", "#>##e??", "###...?", "#######"],
+        ] {
+            assert_eq!(dead_end(&clean), None, "{clean:?}");
+        }
+        // The pocket goes round the eye's reach to the unexplored level.
+        assert_eq!(dead_end(&["#########", "#.@..????", "#.##e????", "#.###....", "#......??", "#########"]), None);
+        // A staircase or a frontier in the eye's reach is no clean way.
+        assert_eq!(dead_end(&["#######", "##@>.??", "####e??", "###...?", "#######"]), Some((1, 1)));
+        assert_eq!(dead_end(&["#######", "##@?.??", "####e??", "###...?", "#######"]), Some((1, 1)));
+    }
+
+    #[test]
+    fn a_sealed_alcove_is_not_the_case() {
+        // Review of #1734, finding 4: the grid next to the eye leads only
+        // to walls and the eye: nothing lies past it, no way out.
+        assert_eq!(dead_end(&["######", "#@.e##", "######"]), None);
+        // Re-review of #1734, finding 1: a staircase next to the eye is a
+        // way on in itself, the only one here; so are a never-seen grid, a
+        // closed door and rubble there.
+        for way in ["#@<e##", "#@>e##", "#@?e##", "#@+e##", "#@:e##"] {
+            assert_eq!(dead_end(&["######", way, "######"]), Some((1, 1)), "{way}");
+        }
+        // The corridor goes on past the eye (through its grid, as the eye
+        // fills it): one way out.
+        assert_eq!(dead_end(&["#######", "#@.e.??", "#######"]), Some((1, 1)));
+        // Of two reach grids next to the pocket, only the one leading on
+        // counts.
+        assert_eq!(
+            dead_end(&["#########", "#..@.e.??", "#.#######", "#.#######", "#..e#####", "#########"]),
+            Some((6, 1))
+        );
+    }
+
+    #[test]
+    fn a_closed_room_or_a_borg_in_reach_is_not_the_case() {
+        // Condition 2: some way out must pass a walk-away monster.
+        assert_eq!(dead_end(&["#####", "#.@.#", "#####"]), None, "walled in, no walk-away monster");
+        // Next to the eye the walk-away step decides (#1147).
+        assert_eq!(dead_end(&["#####", "#.@e#", "#####"]), None);
+    }
+
+    #[test]
+    fn a_larger_pocket_counts_every_way_out() {
+        let rows = [
+            "#########",
+            "#...@.###",
+            "#.....e??",
+            "#########",
+        ];
+        assert_eq!(dead_end(&rows), Some((8, 2)));
+    }
+
+    #[test]
+    fn with_a_missile_the_rule_stays_out() {
+        // borg_attack's estimate from here (any target, any kind): an
+        // attack results with a launcher and ammunition, a throw, a wand, a
+        // spell; none without, or without a line of fire.
+        assert!(dead_end_no_attack_here(None));
+        assert!(dead_end_no_attack_here(Some(0)));
+        assert!(!dead_end_no_attack_here(Some(7)));
+        // Condition 3 (owner: "carries none, or can't shoot from anywhere"):
+        // no shot from here, a missile carried and a grid with a line of
+        // fire nearer the monster: no escape yet, the Borg walks there.
+        assert!(!dead_end_no_missile(true, true));
+        assert!(dead_end_no_missile(true, false), "no grid to shoot from");
+        assert!(dead_end_no_missile(false, false), "no missile");
+        assert!(dead_end_no_missile(false, true), "no missile");
+    }
+
+    #[test]
+    fn melee_only_as_the_last_resort() {
+        // Escape items first (Phase Door, Recall; never Deep Descent).
+        assert!(!dead_end_melee_allowed(true, true));
+        // Another monster in view (#1125: paralysis lets it hit for free).
+        assert!(!dead_end_melee_allowed(false, false));
+        // Owner, 2026-12-03: as soon as the escapes run out.
+        assert!(dead_end_melee_allowed(false, true));
+    }
+
+    #[test]
+    fn the_rule_comes_after_the_ordinary_think_and_before_the_twitch() {
+        let src = include_str!("borg_think_dungeon.rs");
+        let attack = src.find(concat!("borg_fight_attack::", "borg_attack(st, false)")).expect("attack");
+        let aim = src.find(concat!("borg_flow_kill_", "aim(st, true)")).expect("aim");
+        let rule = src.find(concat!("walk_away_", "dead_end(st)")).expect("rule");
+        let boost = src.find(concat!("choice!(\"boost_", "bravery_1\")")).expect("boost");
+        let twitch = src.find(concat!("borg_", "twitchy(st)")).expect("twitchy");
+        assert!(attack < rule && aim < rule && rule < boost && boost < twitch);
+        assert_eq!(crate::borg_escape::PhaseSite::WalkAwayDeadEnd.label(), "walk-away dead end");
+    }
+}
+
+#[cfg(test)]
+mod emergency_mushroom_tests {
+    use super::*;
+
+    /// #1509: object.txt: Emergency is `HEAL_HP` 200 with `TIMED_INC:IMAGE`.
+    #[test]
+    fn the_emergency_mushroom_heals_what_the_data_says() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let m = object.split("name:Emergency\ntype:mushroom").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert!(m.contains("effect:HEAL_HP\ndice:200"));
+        assert!(m.contains("effect:TIMED_INC:IMAGE"));
+        assert_eq!(EMERGENCY_HEAL, 200);
+    }
+
+    #[test]
+    fn it_is_eaten_only_on_the_switch_unhallucinated_and_within_its_heal() {
+        assert!(emergency_mushroom_wanted(true, false, 250, 60, 400), "250 < 60 + 200");
+        assert!(!emergency_mushroom_wanted(true, false, 260, 60, 400), "the heal does not outlive the danger");
+        assert!(!emergency_mushroom_wanted(false, false, 10, 60, 400), "switch off");
+        assert!(!emergency_mushroom_wanted(true, true, 10, 60, 400), "already hallucinating");
+        // Review of #1519: 60/100 HP, danger 150. The heal stops at 100.
+        assert!(!emergency_mushroom_wanted(true, false, 150, 60, 100), "danger above the maximum HP");
+        assert!(emergency_mushroom_wanted(true, false, 99, 60, 100), "below the maximum HP");
+        assert!(!emergency_mushroom_wanted(true, false, 100, 60, 100), "strictly below");
+    }
+}
+
+#[cfg(test)]
+mod confusion_staff_tests {
+    use super::*;
+    use crate::borg_headers::borg_trait_h::{BI_DEV, BI_MAX};
+
+    /// Review of #1519: `confusion_staff_carried` asks `device_would_fire`,
+    /// whose failure test is `staff_use_ok`. A confused Borg's device skill is
+    /// cut by a quarter, so a staff it could use at rest can be one it would
+    /// decline, and then it is no cure to hold the stair walk for. (The slot
+    /// lookup needs the engine; the failure test is checked here.)
+    #[test]
+    fn a_confused_borg_can_decline_a_staff_it_could_use_at_rest() {
+        let max = p(Param::item_use_staff_use_max_failure);
+        let at = |dev: i32, confused: bool| {
+            let mut st = BorgState::default();
+            st.borg.trait_ = vec![0; BI_MAX as usize];
+            st.borg.trait_[BI_DEV as usize] = dev;
+            st.borg.trait_[BI_ISCONFUSED as usize] = i32::from(confused);
+            crate::borg_item_use::staff_use_ok(&st, 80, max)
+        };
+        let dev = (1..200).find(|&d| at(d, false) && !at(d, true));
+        assert!(dev.is_some(), "some skill fires at rest and not confused (max failure {max})");
+        assert!(at(200, true), "a skilled Borg uses it confused too");
+        assert!(!at(1, false), "a hopeless skill never does");
+        let dev = dev.unwrap();
+        assert!(at(dev, false) && !at(dev, true), "skill {dev}: usable at rest, declined confused");
+    }
+}
+
+/// #1693: native regression cases for `horde_wait`'s group-attack check.
+/// Each case builds a horde round a constructed character with one named
+/// attack, asserts `horde_wait`'s entry conditions, calls it once and reads,
+/// from that call's estimate, the named attack kind's own score, horde
+/// members damaged and touched, the ranking's winner and the predicate.
+#[cfg(feature = "test-horde-wait")]
+pub(crate) mod horde_fixture {
+    use super::*;
+    use crate::borg_flow_kill::BorgKill;
+    use crate::borg_headers::borg_fight_attack_h::*;
+    use crate::borg_headers::borg_magic_h::{ACID_SPRAY, LIGHTNING_STRIKE, MASS_SLEEP, VOLCANIC_ERUPTION, WHIRLWIND_ATTACK};
+    use crate::borg_headers::borg_trait_h::{BI_CLEVEL, BI_CURSP, BI_FAIL1, BI_MAXCLEVEL, BI_MAXSP};
+    use crate::borg_magic::BORG_MAGIC_KNOW;
+    use crate::headers::list_mon_spells_h::RSF_MAX;
+    use crate::headers::list_terrain_h::FEAT_FLOOR;
+    use crate::headers::list_tvals_h::{TV_SCROLL, TV_WAND};
+
+    fn add_monster(st: &mut BorgState, name: &[u8], at: loc, awake: bool, hp: i16) {
+        let index = (1..engine::r_max() - 1)
+            .find(|&i| engine::race_name(i) == name)
+            .expect("fixture race is in the engine");
+        let race = engine::race(index);
+        let mut kill = BorgKill {
+            r_idx: index as u16,
+            known: true,
+            awake,
+            seen: true,
+            pos: at,
+            speed: race.speed as u8,
+            power: hp,
+            observed_health: Some((hp, hp)),
+            when: st.borg.time.now,
+            ..BorgKill::BLANK
+        };
+        for flag in 1..RSF_MAX {
+            if engine::flag_has(&race.spell_flags, flag as i32) {
+                kill.spell[usize::from(kill.ranged_attack)] = flag as u8;
+                kill.ranged_attack += 1;
+            }
+        }
+        let i = st.kills.nxt;
+        st.kills.kills[i as usize] = kill;
+        st.kills.nxt += 1;
+        st.kills.cnt += 1;
+        st.cave.grid_mut(at.x, at.y).kill = i as u8;
+    }
+
+    fn add_item(st: &mut BorgState, slot: usize, tval: u32, sval: i32, pval: i16) {
+        let kind = (1..engine::k_max())
+            .find(|&i| {
+                let kind = engine::kind(i);
+                kind.tval as u32 == tval && i32::from(kind.sval) == sval
+            })
+            .expect("fixture kind is in the engine");
+        let item = &mut st.items.items[slot];
+        item.aware = true;
+        item.ident = true;
+        item.kind = kind as u32;
+        item.tval = tval as u8;
+        item.sval = sval as u8;
+        item.iqty = 1;
+        item.pval = pval;
+        item.value = engine::kind_cost_of(kind);
+        st.borg.has[kind] = 1;
+    }
+
+    /// The class's own spell, known, its book held, the mana to cast it.
+    fn learn(st: &mut BorgState, spell: crate::borg_headers::borg_magic_h::borg_spells) {
+        let n = crate::borg_magic::borg_get_spell_number(st, spell);
+        assert!(n >= 0, "the fixture class has spell {spell}");
+        let book = st.magic.magics[n as usize].book as usize;
+        st.magic.magics[n as usize].status = BORG_MAGIC_KNOW;
+        st.borg.book_idx[book] = 0;
+    }
+
+    /// Seven monsters within three grids of (40,20), none adjacent.
+    const RING: [(i32, i32); 7] = [(38, 18), (39, 18), (40, 18), (41, 18), (42, 18), (39, 17), (41, 17)];
+    /// Seven of the eight grids next to (40,20).
+    const ADJACENT: [(i32, i32); 7] = [(39, 19), (40, 19), (41, 19), (39, 20), (41, 20), (39, 21), (41, 21)];
+
+    pub(crate) fn run(st: &mut BorgState, case: &str) -> ! {
+        assert!(p(Param::caution_recall_horde_wait) != 0, "run with caution_recall_horde_wait 1");
+        crate::borg_cave::borg_init_cave(st);
+        let c = loc { x: 40, y: 20 };
+        st.borg.c = c;
+        for y in 5..=35 {
+            for x in 25..=55 {
+                let grid = st.cave.grid_mut(x, y);
+                grid.feat = FEAT_FLOOR as u8;
+                grid.info = crate::borg_cave_view::BORG_VIEW | 0x08 /* BORG_OKAY */;
+            }
+        }
+        st.kills.nxt = 1;
+        st.kills.cnt = 0;
+        st.danger = Default::default();
+        st.stairs.less.num = 0;
+        st.stairs.more.num = 0;
+        st.borg.goal = Default::default();
+        st.borg.goal.recalling = 50;
+        st.borg.time.now += 10;
+        st.borg.time.level = st.borg.time.now;
+        st.borg.avoidance = 500;
+        for (t, v) in [(BI_CDEPTH, 5), (BI_CLEVEL, 50), (BI_MAXCLEVEL, 50), (BI_CURHP, 500), (BI_MAXHP, 500), (BI_MAXSP, 300), (BI_CURSP, 300), (BI_FAIL1, 30)] {
+            // A caster's stat bonus to spell failure (BI_FAIL1): the deeper spells under the attack fail limit.
+            st.borg.trait_[t as usize] = v;
+        }
+        let n = usize::from(engine::z_info().pack_size);
+        st.items.items[..n].fill(crate::borg_item::blank_item());
+        st.borg.has.fill(0);
+        st.borg.book_idx = [-1; 9];
+
+        // Case 6: the aim pairing, with a fixed score per aim.
+        if case == "aim-pairing" {
+            let (hits, scored) = crate::borg_fight_attack::probe_aim_pairing(st, loc { x: 35, y: 20 }, loc { x: 45, y: 20 });
+            assert_eq!(scored, [(35, 20), (45, 20)], "both aims were scored");
+            assert_eq!(hits, 1, "the rejected two-hit aim lends no count");
+            println!("#1693 horde fixture passed: {case} (scored {scored:?}, hits {hits})");
+            std::process::exit(0);
+        }
+
+        let v = st.item_val.clone();
+        // (attack kind under test, monster, positions, expect a horde wait)
+        let (kind, monster, at, wait): (u32, &[u8], &[(i32, i32)], bool) = match case {
+            "ball" => {
+                add_item(st, 0, TV_WAND, v.sv_wand_stinking_cloud, 20);
+                (BF_WAND_STINKING_CLOUD, b"snaga", &RING, false)
+            }
+            "ball-second" => {
+                add_item(st, 0, TV_WAND, v.sv_wand_stinking_cloud, 20);
+                add_item(st, 1, TV_WAND, v.sv_wand_drain_life, 20);
+                (BF_WAND_STINKING_CLOUD, b"snaga", &RING, false)
+            }
+            "acid-spray" => {
+                learn(st, ACID_SPRAY);
+                (BF_SPELL_ACID_SPRAY, b"snaga", &RING, false)
+            }
+            "dragons-breath" => {
+                add_item(st, 0, TV_WAND, v.sv_wand_dragons_breath, 20);
+                (BF_WAND_DRAGONS_BREATH_FIRE, b"snaga", &RING, false)
+            }
+            "lightning-strike" => {
+                learn(st, LIGHTNING_STRIKE);
+                (BF_SPELL_LIGHTNING_STRIKE, b"snaga", &RING, false)
+            }
+            "volcanic-eruption" => {
+                learn(st, VOLCANIC_ERUPTION);
+                (BF_SPELL_VOLCANIC_ERUPTION, b"snaga", &RING, false)
+            }
+            "dispel-undead" => {
+                add_item(st, 0, TV_SCROLL, v.sv_scroll_dispel_undead, 0);
+                st.items.items[0].iqty = 5;
+                (BF_SCROLL_DISPEL_UNDEAD, b"zombified kobold", &RING, false)
+            }
+            "whirlwind" => {
+                learn(st, WHIRLWIND_ATTACK);
+                (BF_SPELL_WHIRLWIND_ATTACK, b"snaga", &ADJACENT, false)
+            }
+            "mass-sleep" => {
+                learn(st, MASS_SLEEP);
+                (BF_SPELL_SLEEP_III, b"snaga", &RING, true)
+            }
+            "dispel-evil-off-horde" => {
+                add_item(st, 0, crate::headers::list_tvals_h::TV_STAFF, v.sv_staff_dispel_evil, 20);
+                // A distant evil monster; the horde is not evil.
+                add_monster(st, b"snaga", loc { x: 40, y: 12 }, true, 36);
+                (BF_STAFF_DISPEL_EVIL, b"wild dog", &RING, true)
+            }
+            _ => panic!("unknown #1693 fixture: {case}"),
+        };
+        for &(x, y) in at {
+            add_monster(st, monster, loc { x, y }, true, 30);
+        }
+
+        // The entry conditions of horde_wait (review of #1693, finding 2).
+        let radius = p(Param::caution_recall_horde_radius);
+        let near = (1..st.kills.nxt as usize)
+            .filter(|&i| st.kills.kills[i].awake && engine::distance(c, st.kills.kills[i].pos) <= radius)
+            .count() as i32;
+        assert!(st.borg.goal.recalling != 0 && st.borg.tr(BI_CDEPTH) >= 2, "{case}: Recall pending below DL1");
+        assert!(near >= p(Param::caution_recall_horde_count), "{case}: {near} monsters within {radius}");
+        assert!(!recall_restricts(&*st), "{case}: #603 keeps the ordinary rules");
+
+        st.fight_attack.horde_probe = Some(Default::default());
+        let fired = horde_wait(st);
+        let probe = st.fight_attack.horde_probe.take().expect("the probe");
+        let hits = st.fight_attack.est_horde_hits;
+        let row = probe.kinds.iter().find(|r| r.0 == kind as i32).copied();
+        println!("#1693 horde fixture {case}: fired {fired}, est hits {hits}, winner {:?}, kind {kind}: {row:?}", probe.winner);
+        let (_, raw, own_hits, touched) = row.unwrap_or_else(|| panic!("{case}: kind {kind} was not rated"));
+        assert!(raw > 0, "{case}: the named attack scores ({raw})");
+        let area = p(Param::caution_recall_horde_area_hits);
+        if wait {
+            assert!(fired, "{case}: horde wait expected");
+            assert!(own_hits < area, "{case}: the named attack damages {own_hits} horde members");
+            if case == "mass-sleep" {
+                assert!(touched >= 2, "{case}: Mass Sleep reaches {touched} horde members");
+                assert_eq!(own_hits, 0, "{case}: Mass Sleep deals no damage");
+            } else {
+                assert_eq!(touched, 0, "{case}: Dispel Evil touches no horde member");
+            }
+        } else {
+            assert!(!fired, "{case}: no horde wait with a group attack");
+            assert!(own_hits >= area, "{case}: the named attack itself damages {own_hits} horde members");
+            match case {
+                "ball" => assert_eq!(probe.winner, Some(kind as i32), "{case}: the ball wins"),
+                "ball-second" => assert_ne!(probe.winner, Some(kind as i32), "{case}: a single-target attack wins"),
+                _ => {}
+            }
+        }
+        println!("#1693 horde fixture passed: {case}");
+        std::process::exit(0);
+    }
+}
+
+/// borg-reborn-rs (re-review of #1716): native fixtures for the blind heal,
+/// run with the engine's own kinds, svals and message parser
+/// (`BORG_TEST_BLIND_HEAL`, `engine/tests/test_blind_heal.py`).
+#[cfg(feature = "test-combat-heal")]
+pub(crate) mod blind_fixture {
+    use super::*;
+    use crate::borg_headers::borg_trait_h::{BI_CDEPTH, BI_CLASS, BI_DEV, BI_ESP, BI_ISBLIND, BI_ISCONFUSED, BI_MAXHP};
+    use crate::borg_messages::borg_parse;
+
+    fn add_item(st: &mut BorgState, slot: usize, tval: u32, sval: i32, pval: i16) {
+        let kind = (1..engine::k_max())
+            .find(|&i| {
+                let kind = engine::kind(i);
+                kind.tval as u32 == tval && i32::from(kind.sval) == sval
+            })
+            .expect("fixture kind is in the engine");
+        let item = &mut st.items.items[slot];
+        item.aware = true;
+        item.ident = true;
+        item.kind = kind as u32;
+        item.tval = tval as u8;
+        item.sval = sval as u8;
+        item.iqty = 1;
+        item.pval = pval;
+        item.value = engine::kind_cost_of(kind);
+        st.borg.has[kind] = 1;
+    }
+
+    fn reset(st: &mut BorgState, hp: i32, maxhp: i32, blind: bool) {
+        let n = usize::from(engine::z_info().pack_size);
+        st.items.items[..n].fill(crate::borg_item::blank_item());
+        st.borg.has.fill(0);
+        st.kills.nxt = 1;
+        st.kills.cnt = 0;
+        st.borg.damage_watch = Default::default();
+        crate::borg_io::borg_flush_keys(st);
+        for (t, v) in [(BI_CDEPTH, 5), (BI_CURHP, hp), (BI_MAXHP, maxhp), (BI_ISBLIND, i32::from(blind)), (BI_ISCONFUSED, 0), (BI_ESP, 0), (BI_DEV, 100), (BI_CLASS, CLASS_WARRIOR)] {
+            st.borg.trait_[t as usize] = v;
+        }
+    }
+
+    pub(crate) fn run(st: &mut BorgState, case: &str) -> ! {
+        let v = st.item_val.clone();
+        let now = engine::game_turn();
+        match case {
+            // P2: a Staff of Healing used through the production path
+            // (`borg_use_staff_fail`, which records the expected heal), then
+            // the engine's failure message (cmd-obj.c:83, :93) through
+            // `borg_parse`, flushed as `borg_inkey` does before the next
+            // think (borg.rs). The next think's loss is the blows only.
+            "device-failure" => {
+                for (line, failed) in [
+                    (&b"You failed to use the staff properly."[..], true),
+                    (b"You failed to use the staff properly.  It hits you.", true),
+                    (b"The staff has no charges left.", true),
+                    (b"You feel much better.", false),
+                ] {
+                    reset(st, 100, 206, false);
+                    add_item(st, 0, TV_STAFF, v.sv_staff_healing, 5);
+                    st.borg.damage_watch.step(now, 5, 100, 206, 30);
+                    assert!(crate::borg_item_use::borg_use_staff_fail(st, v.sv_staff_healing), "the staff is used");
+                    assert_eq!(st.io.queued_keys()[0], u32::from(b'u'));
+                    assert_eq!(st.borg.damage_watch.device_heal, 106, "the 106 HP missing");
+                    borg_parse(st, Some(line));
+                    borg_parse(st, None);
+                    let text = String::from_utf8_lossy(line);
+                    if failed {
+                        assert_eq!(st.borg.damage_watch.device_heal, 0, "{text}");
+                        st.borg.damage_watch.step(now + 10, 5, 90, 206, 30);
+                    } else {
+                        assert_eq!(st.borg.damage_watch.device_heal, 106, "{text}");
+                        st.borg.damage_watch.step(now + 10, 5, 196, 206, 30);
+                    }
+                    assert_eq!(st.borg.damage_watch.peak(), 10, "{text}: the blows, not the heal");
+                }
+            }
+            // P1: the Rod of Curing first, blind, with no loss observed yet:
+            // HP 30 against a danger of 50, `borg_heal` drinks the Cure Light
+            // Wounds (it heals, and cures the blindness), not the rod. With
+            // 5 observed a think (not threatened: 30 HP > 3 rounds of 5) the
+            // rod goes first.
+            "rod-cold-start" => {
+                assert_eq!(p(Param::caution_blind_rod_curing), 1, "run with caution_blind_rod_curing 1");
+                assert!(p(Param::blind_heal_rounds) > 0, "run with blind_heal_rounds on");
+                for (losses, expected) in [(vec![], b'q'), (vec![(now, 0)], b'q'), (vec![(now, 5)], b'z')] {
+                    reset(st, 30, 100, true);
+                    add_item(st, 0, TV_POTION, v.sv_potion_cure_light, 0);
+                    add_item(st, 1, TV_ROD, v.sv_rod_curing, 1);
+                    st.borg.damage_watch.losses = losses.clone();
+                    assert!(super::borg_heal(st, 50), "{losses:?}: borg_heal acts");
+                    let keys = st.io.queued_keys();
+                    assert_eq!(keys[0], u32::from(expected), "{losses:?}: keys {keys:?}");
+                }
+            }
+            _ => panic!("unknown blind fixture: {case}"),
+        }
+        println!("#1716 blind fixture passed: {case}");
+        std::process::exit(0);
+    }
+}
+
+/// borg-reborn-rs (#1727): native fixtures for the walk-away dead end, with
+/// the engine's own races, kinds and the shipped profile
+/// (`BORG_TEST_DEAD_END`, `engine/tests/test_dead_end.py`). The Borg stands
+/// at (40,20) in a one-grid pocket of granite; its only way out, (41,20), is
+/// next to a floating eye at (42,20).
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) mod dead_end_fixture {
+    use super::*;
+    use crate::borg_flow_kill::BorgKill;
+    use crate::borg_headers::borg_trait_h::{BI_AMMO_POWER, BI_AMMO_TVAL, BI_FOOD, BI_FRACT, BI_LIGHT, BI_SHOTS};
+    use crate::borg_io::borg_inkey;
+    use crate::headers::list_terrain_h::{FEAT_FLOOR, FEAT_GRANITE};
+    use crate::headers::list_object_flags_h::OF_THROWING;
+    use crate::headers::list_tvals_h::{TV_ARROW, TV_SCROLL, TV_SHOT};
+
+    const SEEN: u16 = 0x08 | crate::borg_cave_view::BORG_VIEW;
+    const START: loc = loc { x: 40, y: 20 };
+    const WAY: loc = loc { x: 41, y: 20 };
+    const EYE: loc = loc { x: 42, y: 20 };
+
+    fn put(st: &mut BorgState, at: loc, feat: u32) {
+        st.cave.grid_mut(at.x, at.y).feat = feat as u8;
+    }
+
+    /// The pocket: granite around (40,20), the way out (41,20) and the eye's
+    /// grid floor, everything in view.
+    fn cave(st: &mut BorgState) {
+        crate::borg_cave::borg_init_cave(st);
+        for y in 1..40 {
+            for x in 1..60 {
+                put(st, loc { x, y }, FEAT_GRANITE);
+            }
+        }
+        for at in [START, WAY, EYE, loc { x: 43, y: 20 }] {
+            put(st, at, FEAT_FLOOR);
+            st.cave.grid_mut(at.x, at.y).info |= SEEN;
+        }
+        // The corridor goes on past the eye into the unexplored level.
+        put(st, loc { x: 44, y: 20 }, crate::headers::list_terrain_h::FEAT_NONE);
+        st.borg.c = START;
+        st.borg.time.now = 100;
+        st.borg.time.level = 20;
+        st.borg.goal.recalling = 0;
+        st.borg.mon = Default::default();
+        let pack = usize::from(engine::z_info().pack_size);
+        st.items.items[..pack].fill(crate::borg_item::blank_item());
+        let bow = (crate::borg_item::inven_wield() + 1) as usize;
+        let quiver = crate::borg_item::quiver_start() as usize;
+        st.items.items[bow] = crate::borg_item::blank_item();
+        st.items.items[quiver] = crate::borg_item::blank_item();
+        st.borg.has.fill(0);
+        st.danger = Default::default();
+        st.kills.cnt = 0;
+        st.kills.nxt = 1;
+        st.stairs.less.num = 0;
+        st.stairs.more.num = 0;
+        crate::borg_io::borg_flush_keys(st);
+        for (t, v) in [
+            (BI_CURHP, 72),
+            (BI_MAXHP, 72),
+            (BI_CLEVEL, 5),
+            (BI_CDEPTH, 5),
+            (BI_LIGHT, 2),
+            (BI_FOOD, 3),
+            (BI_FRACT, 0),
+            (BI_APHASE, 0),
+            (BI_RECALL, 0),
+            (BI_AMMO_TVAL, 0),
+            (BI_AMMO_POWER, 0),
+            (BI_SHOTS, 0),
+        ] {
+            st.borg.trait_[t as usize] = v;
+        }
+        st.borg.trait_[BI_MAXDEPTH as usize] = 6;
+    }
+
+    fn monster(st: &mut BorgState, name: &[u8], at: loc) -> usize {
+        let r_idx = (1..usize::from(engine::r_max()))
+            .find(|&r| engine::race_name(r) == name)
+            .expect("fixture race exists in the engine");
+        let i = st.kills.nxt as usize;
+        st.kills.kills[i] = BorgKill {
+            r_idx: r_idx as u16,
+            known: true,
+            awake: true,
+            pos: at,
+            speed: 110,
+            moves: 10,
+            power: 11,
+            when: st.borg.time.now,
+            ..BorgKill::BLANK
+        };
+        put(st, at, FEAT_FLOOR);
+        let g = st.cave.grid_mut(at.x, at.y);
+        g.kill = i as u8;
+        g.info |= SEEN;
+        st.kills.nxt += 1;
+        st.kills.cnt += 1;
+        i
+    }
+
+    fn phase_scroll(st: &mut BorgState) {
+        let item = &mut st.items.items[0];
+        item.tval = TV_SCROLL as u8;
+        item.sval = st.item_val.sv_scroll_phase_door as u8;
+        item.iqty = 1;
+        item.aware = true;
+        st.borg.trait_[BI_APHASE as usize] = 1;
+    }
+
+    fn bow(st: &mut BorgState) {
+        let bow = (crate::borg_item::inven_wield() + 1) as usize;
+        let quiver = crate::borg_item::quiver_start() as usize;
+        st.items.items[bow].iqty = 1;
+        let kind = (1..engine::k_max())
+            .find(|&i| engine::kind(i).tval as u32 == TV_ARROW)
+            .expect("an arrow kind in the engine");
+        let arrow = &mut st.items.items[quiver];
+        arrow.kind = kind as u32;
+        arrow.sval = engine::kind(kind).sval as u8;
+        arrow.tval = TV_ARROW as u8;
+        arrow.iqty = 20;
+        arrow.value = 1;
+        arrow.dd = 1;
+        arrow.ds = 4;
+        arrow.aware = true;
+        arrow.ident = true;
+        st.borg.trait_[BI_AMMO_TVAL as usize] = TV_ARROW as i32;
+        st.borg.trait_[BI_AMMO_POWER as usize] = 2;
+        st.borg.trait_[BI_SHOTS as usize] = 10;
+    }
+
+    /// #1728's kept ammunition: Rounded Pebbles in the quiver, no launcher
+    /// wielded, thrown by hand (`attack_throw_unlaunched_ammo`).
+    fn pebbles(st: &mut BorgState) {
+        let kind = (1..engine::k_max())
+            .find(|&i| engine::kind(i).tval as u32 == TV_SHOT && engine::flag_has(&engine::kind(i).flags, OF_THROWING as i32))
+            .expect("a throwing shot kind in the engine");
+        let k = engine::kind(kind);
+        let pebble = &mut st.items.items[crate::borg_item::quiver_start() as usize];
+        pebble.kind = kind as u32;
+        pebble.tval = TV_SHOT as u8;
+        pebble.sval = k.sval as u8;
+        pebble.flags = k.flags;
+        pebble.iqty = 19;
+        pebble.weight = 4;
+        pebble.value = 1;
+        pebble.dd = 1;
+        pebble.ds = 2;
+        pebble.aware = true;
+        pebble.ident = true;
+        st.borg.trait_[BI_AMMO_TVAL as usize] = 0;
+    }
+
+    fn scroll(st: &mut BorgState, slot: usize, sval: i32) {
+        let kind = (1..engine::k_max())
+            .find(|&i| {
+                let kind = engine::kind(i);
+                kind.tval as u32 == TV_SCROLL && i32::from(kind.sval) == sval
+            })
+            .expect("fixture kind is in the engine");
+        let item = &mut st.items.items[slot];
+        item.kind = kind as u32;
+        item.tval = TV_SCROLL as u8;
+        item.sval = sval as u8;
+        item.iqty = 1;
+        item.aware = true;
+        item.ident = true;
+    }
+
+    fn take_keys(st: &mut BorgState) -> Vec<u32> {
+        let keys = st.io.queued_keys().to_vec();
+        for _ in &keys {
+            borg_inkey(st, true);
+        }
+        keys
+    }
+
+    fn read_keys(keys: &[u32]) -> bool {
+        keys.contains(&u32::from(b'r'))
+    }
+
+    /// The moves after the targeting keys `*` `p`.
+    fn aim(keys: &[u32]) -> Vec<u8> {
+        let p = keys.iter().position(|&k| k == u32::from(b'p')).expect("the attack targets");
+        keys[p + 1..]
+            .iter()
+            .take_while(|&&k| (u32::from(b'1')..=u32::from(b'9')).contains(&k) && k != u32::from(b'5'))
+            .map(|&k| k as u8)
+            .collect()
+    }
+
+    pub(crate) fn run(st: &mut BorgState, case: &str) -> ! {
+        assert_eq!(p(Param::caution_walk_away_dead_end), 1, "run with the shipped profile");
+        assert_eq!(p(Param::caution_walk_away_immobile), 1, "run with the shipped profile");
+        assert!(st.item_val.sv_scroll_phase_door > 0);
+        match case {
+            // Conditions 1-3 hold: a Phase Door scroll is read, with no enemy
+            // adjacent and the eye out of reach of the Borg.
+            "no-missile" => {
+                cave(st);
+                monster(st, b"floating eye", EYE);
+                assert!(in_walk_away_reach(st, WAY.x, WAY.y));
+                assert!(!in_walk_away_reach(st, START.x, START.y));
+                phase_scroll(st);
+                assert!(walk_away_dead_end(st), "the rule reads Phase Door");
+                let keys = take_keys(st);
+                assert!(read_keys(&keys), "keys {keys:?}");
+            }
+            // With a launcher and arrows the rule stays out, and the ordinary
+            // attack shoots at the eye from out of its reach.
+            "missile" => {
+                cave(st);
+                monster(st, b"floating eye", EYE);
+                phase_scroll(st);
+                bow(st);
+                assert!(!walk_away_dead_end(st), "an attack results: the rule stays out");
+                assert!(take_keys(st).is_empty());
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"66", "shot at the eye: keys {keys:?}");
+                assert_eq!(st.borg.c, START, "from out of its reach");
+                // The next think, a miss without a message: the attack skips
+                // one round (`missed_before`), and the rule still stays out.
+                st.borg.time.now += 1;
+                st.kills.kills[1].when = st.borg.time.now;
+                st.fight_attack.successful_target = -12;
+                assert!(!walk_away_dead_end(st), "a shot pending: the rule stays out");
+                assert!(take_keys(st).is_empty());
+            }
+            // A mobile threat in view with a missile (#736: its danger at
+            // least `attack_mobile_threat_percent` of the HP: a hasted kobold
+            // two grids away, 10 HP):
+            // the attack takes the kobold first; it acts every think, never
+            // standing still. With the kobold gone it shoots the eye.
+            "mobile-threat" => {
+                cave(st);
+                st.borg.trait_[BI_CURHP as usize] = 10;
+                for x in 36..40 {
+                    put(st, loc { x, y: 20 }, FEAT_FLOOR);
+                    st.cave.grid_mut(x, 20).info |= SEEN;
+                }
+                monster(st, b"floating eye", EYE);
+                let kobold = monster(st, b"kobold", loc { x: 38, y: 20 });
+                // Hasted: it reaches the Borg this turn.
+                st.kills.kills[kobold].speed = 130;
+                phase_scroll(st);
+                bow(st);
+                let danger = crate::borg_danger::borg_danger_one_kill(st, START.y, START.x, 1, kobold as i32, true, false);
+                assert!(danger * 100 >= p(Param::attack_mobile_threat_percent) * 10, "the kobold is a threat: danger {danger}");
+                assert!(!walk_away_dead_end(st), "an attack results: the rule stays out");
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"44", "the kobold first: keys {keys:?}");
+                // The arrows hit and killed it: the hit message (borg_update's
+                // `target_worked`) leaves the next shot allowed.
+                crate::borg_flow_kill::borg_delete_kill(st, kobold as i32);
+                st.fight_attack.successful_target = 2;
+                st.borg.time.now += 1;
+                st.kills.kills[1].when = st.borg.time.now;
+                assert!(!walk_away_dead_end(st), "the eye is shot: the rule stays out");
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"66", "then the eye: keys {keys:?}");
+            }
+            // No line of fire (the eye's grid is out of view) from the dead
+            // end's nearest firing grid, where the Borg stands: the missile is
+            // unusable, condition 3 holds, Phase Door is read.
+            "no-line-of-fire" => {
+                cave(st);
+                monster(st, b"floating eye", EYE);
+                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                phase_scroll(st);
+                bow(st);
+                assert!(crate::borg_fight_attack::borg_attack_estimate(st).is_none_or(|d| d <= 0));
+                assert!(walk_away_dead_end(st), "the rule reads Phase Door");
+                let keys = take_keys(st);
+                assert!(read_keys(&keys), "keys {keys:?}");
+            }
+            // Owner, 2026-12-03 ("walk to a firing square"): a bow, the
+            // Borg round a corner at (36,22) with no line of fire. It steps
+            // through the dead end, never into the eye's reach, to (40,20),
+            // the grid with a line of fire nearest the eye, and shoots.
+            "walk-to-fire" => {
+                cave(st);
+                for at in [loc { x: 36, y: 20 }, loc { x: 37, y: 20 }, loc { x: 38, y: 20 }, loc { x: 39, y: 20 }, loc { x: 36, y: 21 }, loc { x: 36, y: 22 }] {
+                    put(st, at, FEAT_FLOOR);
+                    st.cave.grid_mut(at.x, at.y).info |= SEEN;
+                }
+                let eye = monster(st, b"floating eye", EYE);
+                phase_scroll(st);
+                st.borg.c = loc { x: 36, y: 22 };
+                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                // Without a missile there is nothing to walk to: Phase Door.
+                assert!(!crate::borg_ranged::carries_missile(st));
+                assert!(walk_away_dead_end(st), "no missile: the rule reads Phase Door");
+                let keys = take_keys(st);
+                assert!(read_keys(&keys), "Phase Door, no walk: keys {keys:?}");
+                phase_scroll(st);
+                bow(st);
+                assert!(crate::borg_ranged::carries_missile(st));
+                let mut steps = 0;
+                while st.borg.c != (loc { x: 40, y: 20 }) {
+                    steps += 1;
+                    assert!(steps <= 6, "the walk ends");
+                    // Out of view until the Borg has a line of fire.
+                    st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                    assert!(walk_away_dead_end(st), "a step toward a firing grid, at {:?}", st.borg.c);
+                    let keys = take_keys(st);
+                    assert_eq!(keys.len(), 1, "one step: {keys:?}");
+                    assert!(!read_keys(&keys), "no Phase Door while a firing grid is ahead");
+                    let d = keys[0] as i32 - i32::from(b'0');
+                    st.borg.c.x += (d - 1) % 3 - 1;
+                    st.borg.c.y += if d >= 7 { -1 } else if d >= 4 { 0 } else { 1 };
+                    assert!(!in_walk_away_reach(st, st.borg.c.x, st.borg.c.y), "never next to the eye: {:?}", st.borg.c);
+                    st.borg.time.now += 1;
+                    st.kills.kills[eye].when = st.borg.time.now;
+                }
+                st.cave.grid_mut(EYE.x, EYE.y).info |= crate::borg_cave_view::BORG_VIEW;
+                assert!(!walk_away_dead_end(st), "an attack results: the rule stays out");
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"66", "shot at the eye: keys {keys:?}");
+            }
+            // Owner, 2026-12-03: Deep Descent is a death sentence. Through
+            // the dungeon think, a Scroll of Deep Descent, the only item, is
+            // discarded (#470), never read, and it is no escape: with it in
+            // the pack the melee is the last resort.
+            "deep-descent" => {
+                cave(st);
+                let eye = monster(st, b"floating eye", EYE);
+                let sval = st.item_val.sv_scroll_deep_descent;
+                assert!(sval > 0);
+                // The whole think runs: no equipment either, so nothing but
+                // the scroll asks for an action.
+                st.items.items.fill(crate::borg_item::blank_item());
+                scroll(st, 0, sval);
+                assert!(!dead_end_escapes_left(st), "Deep Descent is no escape");
+                assert!(crate::borg_think_dungeon::borg_think_dungeon(st), "the think acts");
+                let keys = take_keys(st);
+                assert!(keys.contains(&u32::from(b'k')), "discarded: keys {keys:?}");
+                assert!(!read_keys(&keys), "never read: keys {keys:?}");
+                st.borg.time.now += 1;
+                st.kills.kills[eye].when = st.borg.time.now;
+                assert!(walk_away_dead_end(st), "no escape left: melee as the last resort");
+                assert_eq!(take_keys(st), vec![u32::from(b'6')], "a step to the way out, no read");
+            }
+            // Review of #1734, finding 2: the melee approach lands on a
+            // staircase in the eye's reach (down: the Borg has been deeper);
+            // the walk-away step takes it.
+            "stair-melee" => {
+                cave(st);
+                let eye = monster(st, b"floating eye", EYE);
+                put(st, WAY, FEAT_MORE);
+                assert!(walk_away_dead_end(st), "no escape left: melee as the last resort");
+                assert_eq!(take_keys(st), vec![u32::from(b'6')], "the approach onto the staircase");
+                st.borg.c = WAY;
+                st.borg.time.now += 1;
+                st.kills.kills[eye].when = st.borg.time.now;
+                assert!(walk_away_step(st), "the staircase first");
+                assert_eq!(take_keys(st), vec![u32::from(b'>')]);
+            }
+            // Re-review of #1734, finding 2: #1728's quivered pebbles, no
+            // launcher, round the corner: no missile by the ranged coverage,
+            // yet the attack throws them, so the Borg walks to the firing
+            // grid, never into the reach, and throws.
+            "pebbles" => {
+                cave(st);
+                for at in [loc { x: 36, y: 20 }, loc { x: 37, y: 20 }, loc { x: 38, y: 20 }, loc { x: 39, y: 20 }, loc { x: 36, y: 21 }, loc { x: 36, y: 22 }] {
+                    put(st, at, FEAT_FLOOR);
+                    st.cave.grid_mut(at.x, at.y).info |= SEEN;
+                }
+                let eye = monster(st, b"floating eye", EYE);
+                phase_scroll(st);
+                pebbles(st);
+                st.borg.c = loc { x: 36, y: 22 };
+                assert!(!crate::borg_ranged::carries_missile(st), "no launcher: no ranged coverage");
+                assert!(crate::borg_fight_attack::carries_unlaunched_throw(st), "kept pebbles to throw");
+                let mut steps = 0;
+                while st.borg.c != (loc { x: 40, y: 20 }) {
+                    steps += 1;
+                    assert!(steps <= 6, "the walk ends");
+                    st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                    assert!(walk_away_dead_end(st), "a step toward a firing grid, at {:?}", st.borg.c);
+                    let keys = take_keys(st);
+                    assert_eq!(keys.len(), 1, "one step: {keys:?}");
+                    assert!(!read_keys(&keys), "no Phase Door while a firing grid is ahead");
+                    let d = keys[0] as i32 - i32::from(b'0');
+                    st.borg.c.x += (d - 1) % 3 - 1;
+                    st.borg.c.y += if d >= 7 { -1 } else if d >= 4 { 0 } else { 1 };
+                    assert!(!in_walk_away_reach(st, st.borg.c.x, st.borg.c.y), "never next to the eye: {:?}", st.borg.c);
+                    st.borg.time.now += 1;
+                    st.kills.kills[eye].when = st.borg.time.now;
+                }
+                st.cave.grid_mut(EYE.x, EYE.y).info |= crate::borg_cave_view::BORG_VIEW;
+                assert!(!walk_away_dead_end(st), "an attack results: the rule stays out");
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert!(keys.contains(&u32::from(b'v')), "a throw: keys {keys:?}");
+                assert_eq!(aim(&keys), b"66", "at the eye: keys {keys:?}");
+            }
+            // Re-review of #1734, finding 3: the grids tried belong to one
+            // blocker's search. Phase Door ends it; a fresh search tries the
+            // nearest grid again; the eye's record is deleted
+            // (`borg_delete_kill`, re-review at 8ecb58fa) and a second eye
+            // takes the same slot (as `borg_new_kill` reuses it): the
+            // search starts anew.
+            "new-blocker" => {
+                cave(st);
+                let eye = monster(st, b"floating eye", EYE);
+                phase_scroll(st);
+                bow(st);
+                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                assert!(walk_away_dead_end(st), "no shot: Phase Door");
+                assert!(read_keys(&take_keys(st)));
+                assert_eq!(st.borg.dead_end_no_shot, (None, Vec::new()), "the order acted: the search ended");
+                // Phase Door landed back inside: a fresh search tries START.
+                phase_scroll(st);
+                st.borg.time.now += 1;
+                st.kills.kills[eye].when = st.borg.time.now;
+                let _ = dead_end_firing_step(st, &dead_end_here(st).expect("the dead end"));
+                assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "tried for the first eye");
+                let record = st.kills.kills[eye];
+                crate::borg_flow_kill::borg_delete_kill(st, eye as i32);
+                assert_eq!(st.borg.dead_end_no_shot, (None, Vec::new()), "the blocker forgotten: the search ended");
+                // A second eye in the same slot, at the same grid.
+                st.kills.kills[eye] = record;
+                st.cave.grid_mut(EYE.x, EYE.y).kill = eye as u8;
+                st.kills.cnt += 1;
+                let de = dead_end_here(st).expect("the dead end, past the second eye");
+                assert_eq!(de.blocker, eye, "the slot is reused");
+                let _ = dead_end_firing_step(st, &de);
+                assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "only START, tried anew");
+            }
+            // Re-review of #1734 at 8ecb58fa: the dungeon think's ordinary
+            // attack acts and returns before the rule is asked; the search
+            // ends there.
+            "attack-resets" => {
+                cave(st);
+                let eye = monster(st, b"floating eye", EYE);
+                st.items.items.fill(crate::borg_item::blank_item());
+                bow(st);
+                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                let _ = dead_end_firing_step(st, &dead_end_here(st).expect("the dead end"));
+                assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "tried while the eye is out of view");
+                st.cave.grid_mut(EYE.x, EYE.y).info |= crate::borg_cave_view::BORG_VIEW;
+                st.borg.time.now += 1;
+                st.kills.kills[eye].when = st.borg.time.now;
+                assert!(crate::borg_think_dungeon::borg_think_dungeon(st), "the think acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"66", "the ordinary attack shoots the eye: keys {keys:?}");
+                assert_eq!(st.borg.dead_end_no_shot, (None, Vec::new()), "the attack acted: the search ended");
+            }
+            // Review of #1734, finding 3: the nearest firing grid (40,20)
+            // finds no shot; the walk tries the other angle, (40,22), at
+            // the same distance, and shoots from there.
+            "second-angle" => {
+                cave(st);
+                for at in [loc { x: 39, y: 21 }, loc { x: 40, y: 22 }, loc { x: 41, y: 21 }] {
+                    put(st, at, FEAT_FLOOR);
+                    st.cave.grid_mut(at.x, at.y).info |= SEEN;
+                }
+                let eye = monster(st, b"floating eye", EYE);
+                phase_scroll(st);
+                bow(st);
+                st.cave.grid_mut(EYE.x, EYE.y).info &= !crate::borg_cave_view::BORG_VIEW;
+                let mut steps = 0;
+                while st.borg.c != (loc { x: 40, y: 22 }) {
+                    steps += 1;
+                    assert!(steps <= 4, "the walk ends");
+                    assert!(walk_away_dead_end(st), "a step toward the other angle, at {:?}", st.borg.c);
+                    let keys = take_keys(st);
+                    assert_eq!(keys.len(), 1, "one step: {keys:?}");
+                    let d = keys[0] as i32 - i32::from(b'0');
+                    st.borg.c.x += (d - 1) % 3 - 1;
+                    st.borg.c.y += if d >= 7 { -1 } else if d >= 4 { 0 } else { 1 };
+                    assert!(!in_walk_away_reach(st, st.borg.c.x, st.borg.c.y), "never next to the eye: {:?}", st.borg.c);
+                    st.borg.time.now += 1;
+                    st.kills.kills[eye].when = st.borg.time.now;
+                }
+                assert_eq!(st.borg.dead_end_no_shot.1, vec![START], "the nearest grid was tried");
+                st.cave.grid_mut(EYE.x, EYE.y).info |= crate::borg_cave_view::BORG_VIEW;
+                assert!(!walk_away_dead_end(st), "an attack results: the rule stays out");
+                assert!(crate::borg_fight_attack::borg_attack(st, false), "the ordinary attack acts");
+                let keys = take_keys(st);
+                assert_eq!(aim(&keys), b"99", "shot at the eye: keys {keys:?}");
+            }
+            // Review of #1734, finding 3: rubble on the way out blocks every
+            // ray from the dead end: with a bow, condition 3 holds.
+            "no-ray" => {
+                cave(st);
+                monster(st, b"floating eye", EYE);
+                put(st, WAY, crate::headers::list_terrain_h::FEAT_RUBBLE);
+                phase_scroll(st);
+                bow(st);
+                assert!(crate::borg_ranged::carries_missile(st));
+                assert!(walk_away_dead_end(st), "no grid with a line of fire: Phase Door");
+                let keys = take_keys(st);
+                assert!(read_keys(&keys), "keys {keys:?}");
+            }
+            // A staircase in the pocket: no dead end, nothing changes.
+            "clean-way" => {
+                cave(st);
+                monster(st, b"floating eye", EYE);
+                put(st, loc { x: 39, y: 20 }, FEAT_MORE);
+                phase_scroll(st);
+                assert!(!walk_away_dead_end(st), "a way out: the rule stays out");
+                assert!(take_keys(st).is_empty());
+            }
+            // No missile and no escape (owner, 2026-12-03: melee as soon as
+            // the escapes run out): with the eye alone, a step to the way
+            // out, then a blow; another monster in view ends the melee.
+            "melee" => {
+                cave(st);
+                let eye = monster(st, b"floating eye", EYE);
+                assert!(walk_away_dead_end(st), "no escape left: melee as the last resort");
+                assert_eq!(take_keys(st), vec![u32::from(b'6')], "a step to the way out");
+                st.borg.c = WAY;
+                st.borg.time.now += 10;
+                st.kills.kills[eye].when = st.borg.time.now;
+                assert!(walk_away_dead_end(st), "next to the eye: a blow");
+                assert_eq!(take_keys(st), vec![u32::from(b'+'), u32::from(b'6')]);
+                assert!(dead_end_melee_holds(st, eye), "walk_away_step does not step away");
+                st.borg.time.now += 10;
+                st.kills.kills[eye].when = st.borg.time.now;
+                put(st, loc { x: 41, y: 21 }, FEAT_FLOOR);
+                monster(st, b"kobold", loc { x: 41, y: 21 });
+                assert!(!walk_away_dead_end(st), "another monster: the melee ends");
+                assert!(st.borg.mon.dead_end_melee.is_none());
+                assert!(take_keys(st).is_empty());
+            }
+            _ => panic!("unknown dead-end fixture: {case}"),
+        }
+        println!("#1727 dead-end fixture passed: {case}");
+        std::process::exit(0);
     }
 }

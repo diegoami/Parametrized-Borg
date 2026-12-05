@@ -2,7 +2,7 @@
 
 Design-level observations recorded by bug investigations whose evidence showed
 no code defect. Not a work queue; nothing here authorizes gameplay changes.
-Future redesigns (including the later borg-reborn-rs work described in
+Future redesigns (including the later Parametrized-Borg work described in
 UPSTREAM.md) may take them into account; this lane dispatches no Rust work.
 
 ## Lesson 1: retreat guard and flee planner must share one danger notion

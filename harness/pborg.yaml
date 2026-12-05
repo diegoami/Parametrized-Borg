@@ -1,0 +1,3380 @@
+# PBorg settings. Place this file at user/pborg.yaml.
+
+#
+# How to read the comments:
+# - What the setting does, then what raising or lowering it does.
+# - "Change together": settings that only make sense as a set.
+# - "Impact": how many of 6 test games (Warrior, Mage, Druid, Priest,
+#   Ranger, Blackguard; 50,000 game turns each) play differently when this
+#   one value is changed as stated, everything else as shipped (#576). It
+#   shows whether the setting is reached early in a game, not whether the
+#   change is better or worse: only a zoo run says that. 0 means not reached
+#   in these short games (deeper levels, rare monsters, later purchases), not
+#   that the setting does nothing.
+# - These are the shipped values, not the core's compiled defaults: the
+#   compiled core keeps neutral values (docs/CALIBRATION.md), and these
+#   lines change them for every game that reads this file (#479). For a
+#   switch, 0 turns the feature off.
+# - A zoo profile rewrites a line in place; BORG_PARAM_<NAME> in the
+#   environment overrides a borg_param_ line, and BORG_PARAM_<NAME>__<CLASS>
+#   one class's value (a shell cannot export a name with @). A class's own
+#   setting in the class section wins over the common setting.
+#
+# Sections: the core and when to stop; run control; Town; Word
+# of Recall; descending and the trip policy; Combat; Healing; Fleeing;
+# Cornered; Breeders; Scary monsters; class-specific overrides.
+
+
+### The core and when to stop ###
+
+# The decision core: "borg-rs" (borg-rs's core, vendored in borg-core/,
+# shipped since #479) or "reborn" (this repository's own Borg, not ready
+# yet). BORG_CORE in the environment overrides it. harness/run.sh plays the
+# core named here when BORG_CORE is unset (#606); BORG_CORE=reborn selects
+# the reborn core, which reads its profile, not this file.
+
+borg_reborn_core: "borg-rs"
+
+# The errands (borg_reborn_errand, BORG_ERRAND), borg_reborn_stopscared and
+# the plans (borg_plan, max-depth) were retired (#1339). A line that names one
+# at its off value ("none", "off") is ignored with a warning; any other value
+# stops the run.
+
+# Stop at this dungeon level or character level (out of range = never), and
+# stop after killing Morgoth (borg_stop_king). borg_no_deeper = N, as in C:
+# with the shipped static preparedness (borg_uses_dynamic_calcs FALSE) the
+# Borg is never prepared for DL N or deeper (DL1 always is), so it does not
+# choose to descend there, and on DL N or deeper it normally heads up (not
+# prepared for its level; deeper than N with no other way chosen, "Going up
+# a bit"). A trap door, a teleport-level or a flight can still take it
+# deeper. Lowering it caps the dive and gains less experience.
+
+borg_stop_dlevel: 128
+borg_stop_clevel: 51
+borg_no_deeper: 127
+borg_stop_king: true
+
+# Stop when the game rings the bell, which generally means an error; the
+# message log then lists the last 50 keypresses. For debugging only.
+
+borg_stop_on_bell: false
+
+
+### Run control ###
+
+# Dumps, saves, logging, speed and what happens at death. None of these
+# changes how the Borg plays a game.
+
+# Write a character dump at death from this character level, and save the
+# game in the archive directory (borg_save_death = 1) so the death can be
+# examined.
+
+borg_dump_level: 1
+borg_save_death: 1
+
+# Save at the start of every level and copy that save to the archive.
+
+borg_autosave: false
+
+# TRUE makes the Borg note far more of its actions and thoughts.
+
+borg_verbose: false
+
+# Slow the Borg down to watch it: the delay is base_game_delay_factor^2 +
+# borg_delay_factor^2. 0 = full speed.
+
+borg_delay_factor: 0
+
+# TRUE sets the game's cheat-death option: the Borg dies and keeps going.
+# FALSE: with the game's cheat-death option it respawns a new character
+# (below); without it, it stops at death. The harness and the zoo force
+# FALSE.
+
+borg_cheat_death: false
+
+# The character it respawns as: race and class (-1 = random), and whether it
+# starts a new character after killing Morgoth. The harness and the zoo set
+# race and class per game.
+#
+# RACE:-1 Random Race          CLASS:  -1 Random Class
+#       0 Human                         0 Warrior
+#       1 Half Elf                      1 Mage
+#       2 Elf                           2 Druid
+#       3 Hobbit                        3 Priest
+#       4 Gnome                         4 Necromancer
+#       5 Dwarf                         5 Paladin
+#       6 Half Orc                      6 Rogue
+#       7 Half Troll                    7 Ranger
+#       8 Dunadan                       8 Blackguard
+#       9 High Elf
+#      10 Kobold
+
+borg_respawn_race: -1
+borg_respawn_class: -1
+borg_respawn_winners: false
+
+
+### Town ###
+
+# Shopping, selling and the town planner. With borg_town_plan = 1 (shipped)
+# the live planner decides every purchase and sale, by the value of what a
+# purchase covers on the next trip. The C Borg's chooser (0) is kept for
+# comparison.
+
+# 1 = the live town planner (#479); 0 = the C Borg's historical chooser.
+# Impact: set to 0, 6 of 6 test games play differently.
+
+borg_town_plan: 1
+
+# The next trip, as the planner forecasts it. It goes borg_town_depth_gain
+# levels below the deepest so far (or to borg_town_target_depth, if not 0)
+# and lasts borg_town_explore_turns per level gained plus
+# 2 x borg_town_stair_turns x depth (or borg_town_trip_turns, if not 0). The
+# longer and deeper the forecast trip, the more light, food, healing and
+# escapes the planner buys.
+# Change together: depth_gain, explore_turns and stair_turns set the trip's
+# length; target_depth and trip_turns replace them with fixed values.
+# Impact (games of 6 that play differently with the value changed to):
+# town_depth_gain 2: 6; town_explore_turns 2000: 6; town_stair_turns 100: 5;
+# town_target_depth 1: 6; town_trip_turns 1: 6.
+
+borg_town_depth_gain: 1
+borg_town_explore_turns: 1000
+borg_town_stair_turns: 50
+borg_town_target_depth: 0
+borg_town_trip_turns: 0
+
+# Supplies per trip: one light source lasts borg_town_light_turns turns and
+# one ration borg_town_food_turns. Lower buys more light and food.
+# Impact (games of 6 that play differently with the value changed to):
+# town_light_turns 10000: 0; town_food_turns 6000: 0.
+
+borg_town_light_turns: 5000
+borg_town_food_turns: 3000
+
+# Exposure: the trip's turns x depth x borg_town_risk / 1000 / character
+# level sizes the healing and escapes wanted (1000 = one max-HP of healing
+# per 1000 actions at equal depth and level). Higher buys more healing and
+# escapes and less of everything else. borg_town_power_scale is how much
+# better gear is worth per level gained; higher spends more on gear.
+# Impact (games of 6 that play differently with the value changed to):
+# town_risk 2000: 6; town_power_scale 80000: 5.
+
+borg_town_risk: 1000
+borg_town_power_scale: 40000
+
+# The weight of each need, against light at 100. Each weight scales how much
+# covering that need is worth; raising one makes the planner buy more of it
+# and less of the others. Change together: only their ratios matter.
+# - light, food: light sources and fuel, food;
+# - bleeding, poison: cures for cuts and poison;
+# - escape: Phase Door, teleport and similar;
+# - knowledge: buying one of each unknown flavour to learn it; forced to 0
+#   with the shipped borg_trip_policy = 1 (the trip goes back to town to
+#   sell unknown items instead), so this line applies only with the policy
+#   off;
+# - power: better gear;
+# - trip: Word of Recall (the walk it saves);
+# - attack, magic, support, restore: missiles and attack devices, magic
+#   devices, buff potions and scrolls, stat restoration;
+# - ranger_missiles: arrows kept for a Ranger (0 = none).
+# borg_town_attack_turns, support_turns and ranger_missile_turns are the
+# forecast turns per use: lower means more uses per trip, so more bought.
+# Impact (games of 6 that play differently with the value changed to):
+# town_w_light 200: 6; town_w_food 200: 2; town_w_bleeding 200: 6;
+# town_w_poison 200: 0; town_w_escape 100: 6; town_w_knowledge 50: 0;
+# town_w_power 100: 6; town_w_trip 100: 0; town_w_attack 200: 6;
+# town_w_magic 200: 0; town_w_support 100: 6; town_w_restore 200: 0;
+# town_attack_turns 200: 6; town_support_turns 2000: 5;
+# town_w_ranger_missiles 500: 1; town_ranger_missile_turns 100: 1.
+
+borg_town_w_light: 100
+borg_town_w_food: 100
+borg_town_w_bleeding: 100
+borg_town_w_poison: 100
+borg_town_w_escape: 50
+borg_town_w_knowledge: 25
+borg_town_w_power: 50
+borg_town_w_trip: 50
+borg_town_w_attack: 100
+borg_town_w_magic: 100
+borg_town_w_support: 50
+borg_town_w_restore: 100
+borg_town_attack_turns: 100
+borg_town_support_turns: 1000
+borg_town_w_ranger_missiles: 250
+borg_town_ranger_missile_turns: 50
+
+# Black Market purchases may spend this percentage (0 to 100) of the
+# shopping budget above the excluded gold. Zero closes the Black Market.
+# Omit the percentage to use the legacy borg_town_share divisor. Regular
+# shops use the ordinary shopping budget.
+# Limit copies per non-missile item kind when leaving town. Zero disables
+# the limit. Excess goes to Home first, then to shops.
+# borg_town_w_space: the value of a free pack slot; higher keeps the pack
+# emptier. borg_town_home_discount: what an item kept at home is worth, in
+# thousandths of one carried; higher stores more at home.
+# borg_town_w_gold: the value of leaving gold unspent, 0 since #493 (the
+# reserve below replaces it).
+# borg_town_light_depth: from this descent target on, a second light
+# source is required; lower asks for it sooner. borg_town_food_trip: the
+# food rations to carry per trip; higher buys more food. Both feed the live
+# planner's light and food needs (borg_town_usefulness.rs, Trip).
+# Impact (games of 6 that play differently with the value changed to):
+# town_share 20: 0; town_w_space 50: 6; town_home_discount 1000: 6;
+# town_w_gold 1: 6; town_light_depth 30: 0; town_food_trip 20: 0.
+
+borg_black_market_max_percentage: 60
+borg_sum_excluded_from_black_market: 500
+borg_town_max_non_missile_copies: 35
+borg_town_w_space: 25
+borg_town_home_discount: 500
+borg_town_w_gold: 0
+borg_town_light_depth: 15
+borg_town_food_trip: 10
+
+# Store at home only when overweight (#711, owner): 1 = the town planner
+# moves a pack stack to the Home only while the pack is over its weight
+# allowance, the least valuable per weight first, until it is under. 0 = also
+# when its value kept for later (borg_town_home_discount) beats its value
+# carried now: cures, oil and Phase Door went home with the pack light.
+
+borg_param_town_store_only_overweight: 1
+
+# Room on every town departure (#859, owner: "every time they leave they
+# should leave with some space for a few objects of a different kind"). The
+# planner stores at the Home until this much weight (tenths of a pound) is
+# free under the carry allowance and these pack slots are free, plus the room
+# the Word of Recall reserve still needs; purchases and withdrawals leave the
+# room free. Before, storing stopped at the bare allowance, and a Borg with
+# 20,000 gold could not take a 0.5 lb Recall. 0 = off. Hypotheses, to be
+# measured in the zoo.
+# The weight buffer is in tenths of a pound. Class exceptions are below.
+# With borg_param_town_carry_speed_cost = 1 (below) the weight buffer and its
+# class exceptions no longer apply (#1577, owner: "discarded"); they are kept
+# for the switch's 0.
+
+borg_param_town_departure_free_weight: 100
+# #1537: keep the weight buffer and Recall allowance. No fixed pack-slot target.
+borg_param_town_departure_free_slots: 0
+# #1168, #1199: plain shots to keep when trimming the quiver in town.
+# A reserve of 0 disables trimming. Class exceptions are below.
+borg_param_town_quiver_trim_reserve: 40
+# #1652: the share of its value ammunition keeps past the quiver's first
+# pack allocation (40 units) and the class reserve: below 100, an extra
+# allocation gives way in town to a purchase the pack has no slot for, and a
+# top-up into one is worth less. Per class by shooting skill at CL25
+# (class.txt skill-shoot base + increment x 25 / 10, against the Ranger's
+# 184 = 72 + 45 x 25 / 10). A hypothesis, not measured. 100 = off (the Ranger).
+borg_param_town_quiver_extra_slot_percent: 100
+# #1256: unload on arrival, try a lighter loadout, then shop within the allowance.
+borg_param_town_shop_overloaded: 2
+# #1577 (owner, 2026-11-30): no hard weight limit in town. Weight is priced by
+# the durable speed it costs (player-calcs.c:2222-2229: a point per full tenth
+# of the weight limit past half of it; equipment speed and Strength count,
+# haste does not), each point dearer than the one before, and the same price
+# decides what to buy, take from the Home, keep, store, sell or drop. A
+# removal that regains a point earns its price, counted once, against what it
+# loses; stacks are shed together when only together they cross a band. The
+# Mage of #1573 bought nothing past 0.5 x BI_CARRY although the first point
+# goes at 0.6 x BI_CARRY. Shipped on as a fix (RULES 28); the effect on play is
+# not measured. The curve's values are the owner's placeholders: a point at or
+# above speed 110 is worth 10 percent of the trip weight, each point below 110
+# twice the one above. 0 = the carry allowance limits purchases.
+borg_param_town_carry_speed_cost: 1
+# #1680 (owner, 2026-12-01): a steeper curve. At 10 and 200 the first three
+# points cost 20%, 40% and 80% of the trip weight, and the #1677 Mage left
+# town at -3; at 30 and 300 they cost 90%, 270% and 810%. Replays: a Priest left
+# town at -1 on 10 of 29 trips before, 0 of 46 after. Side effect: it then
+# sold Potions of Speed and Cure Light Wounds for weight (#1681).
+borg_param_town_carry_speed_percent: 30
+borg_param_town_carry_speed_growth: 300
+borg_param_town_carry_speed_pivot: 110
+# #1473: on arrival, first sell, store or drop what the town planner itself
+# would shed (spare books, devices, its own surplus), and try the lighter Home
+# loadout before spending Recall, Cure Critical Wounds or a teleport escape.
+# Supply surplus then goes cheapest per pound first, and those copies only
+# while the pack is encumbered. A CL13 Mage dropped 8 Recall and 5 CCW on
+# arrival, then sold 14 lb of books, a staff and a potion and bought 8 Recall
+# back. Shipped on as a fix (RULES 28); the effect on play is not measured.
+# 0 and 0 = #1256's order.
+borg_param_town_arrival_planned_disposals: 1
+borg_param_junk_drop_by_value: 1
+
+# What goes home first (#859, owner: "prefer objects that they have an
+# abundance of, typically healing potions and phase doors, ideally we want
+# to have variety in the backpack"): short of weight, the copies of a stack
+# past this many go first, the least valuable copy per weight first; a stack
+# at or below it goes only after every surplus. 0 = whole stacks.
+
+borg_param_town_store_keep_min: 3
+# #1048: keep Home space for different consumables once the carried reserve is covered.
+borg_param_town_home_stack_limit: 2
+# #1049: clear known kinds the town planner deliberately excludes from purchases.
+borg_param_town_home_reject_unwanted: 1
+# #1253: discard known harmful consumables on a safe turn in town.
+borg_param_junk_discard_harmful_in_town: 1
+# #1481: ignore a known harmful stack only where Angband then drops it: off
+# a shop entrance (step to clear floor first), and drop a stack already marked
+# ignored instead of unmarking it. A Priest on the Alchemist's entrance
+# toggled Ignore on 5 Potions of Slowness 1,167 times at one game turn.
+# Shipped on as a fix (RULES 28); the effect on play is not measured.
+borg_param_junk_harmful_ignore_off_shop: 1
+# #1241: prioritize useful reserves, spare equipment and devices at Home.
+# Enabled by owner during early alpha (#1247).
+borg_param_town_home_reserve: 1
+
+# Variety in the backpack (#863, owner: "being prepared to a variety of
+# situations"; "if I have 20 CLW I would have say 4 detect invisible and 2
+# remove curse"). Above 0, each situation's remedy (Neutralize or Resist
+# Poison or Cure Critical Wounds, Remove Curse, Detect Invisible, Cure Serious
+# or Critical Wounds for confusion, Boldness or Heroism for fear) is worth this
+# percent of the trip weight a copy, even while the condition is absent, for
+# the first copies listed below and nothing past them (a target, not a curve).
+# The planner buys them after the urgent needs and the staples, by value per
+# gold, so a richer Borg buys more. 0 = off. Hypotheses, not yet measured in
+# the zoo.
+
+borg_param_town_prepared_percent: 8
+# #1503 (owner, 2026-11-29: "too many poison potions now ... buy a little less
+# once it is covered"): the shared poison row 3 -> 2 copies. A Neutralize
+# Poison, a Cure Critical Wounds, a Cure Poison mushroom or a device charge is
+# one copy on it, and the Neutralize Poison's own row below counts it again.
+borg_param_town_prepared_poison: 2
+# #1433 (owner, 2026-11-29: Detect Invisible worth less overall, "but it must be
+# there"): 4 -> 3 copies, and its read curve below 20/10/3 -> 15/8/2 percent.
+borg_param_town_prepared_invisible: 3
+borg_param_town_prepared_curse: 2
+borg_param_town_prepared_confusion: 2
+borg_param_town_prepared_fear: 2
+
+# Dear cures with gold to spare (#1134, owner 2026-11-23: "make the town
+# planner start buying CCW and cure poison in the same way that they buy
+# detect invisible or other when they have money to spare"). A prepared row
+# prices a copy, not a gold piece, so at the shared percent a 15 gold Detect
+# Invisible beats a 75 gold Neutralize Poison and a 200 gold Cure Critical
+# Wounds.
+# town_prepared_poison_percent: the whole shared poison row's own percent
+# (Neutralize Poison, but also Resist Poison, Mushroom of Purging, CCW);
+# 0 = town_prepared_percent. Off since #1137 (owner: "40 just Neutralize
+# Poison"): town_prepared_neutralize is Neutralize Poison's own row instead,
+# its first copies each worth town_prepared_neutralize_percent (40 = five
+# times 8, the same value per gold as Detect Invisible).
+# town_prepared_ccw: Cure Critical Wounds copies on a row of their own
+# (0 = off), each worth town_prepared_ccw_percent (112 = fourteen times 8).
+# town_prepared_dear_after_recall (#1137, owner: "when he is rich enough to
+# get a WoR he starts buying antipoison and CCW"): 1 = the two dear rows
+# count only once the purse reaches buy_recall_from_gold and the Recall
+# reserve is carried, so they never take Recall's or the staples' gold.
+# Shipped on by the owner (2026-11-23) before a zoo measurement; 0 0 0 0 0
+# = the play before #1134.
+borg_param_town_prepared_poison_percent: 0
+# #1503: 2 -> 1 copy. The first one is kept (it is what #1140 drinks); the
+# spares are the shared row's and the tail's. Worth 40 percent a copy, so the
+# row's pull was 80 percent of the trip weight at two copies.
+borg_param_town_prepared_neutralize: 1
+borg_param_town_prepared_neutralize_percent: 40
+borg_param_town_prepared_ccw: 2
+borg_param_town_prepared_ccw_percent: 112
+# No ceiling on Cure Critical Wounds (owner, 2026-11-29: it should "work as
+# Word of Recall"; a hypothesis until borg-zoo measures it): past the row's
+# copies each potion is worth less than the last, never nothing, up to this
+# percent of the row's whole requirement (50: the first potion past it is worth
+# about a third of one inside it, and a Borg with gold to spare keeps buying,
+# after the copies of the row, the staples and Recall). Only where the row is
+# paid (town_prepared_dear_after_recall). 0 = the ceiling of #1134.
+borg_param_town_prepared_ccw_tail_percent: 50
+# The same for every other prepared remedy (owner, 2026-11-29: "we need to have
+# curves for all of these"; a hypothesis until borg-zoo measures it): past its
+# copies (Detect Invisible 3, Remove Curse 2, confusion 2, fear 2, poison 2,
+# Neutralize Poison 1) each is worth less than the last, never nothing, up to
+# this percent of the row's whole requirement. 25: smaller than Cure Critical
+# Wounds', which is the dear one to run short of. 0 = the ceilings of #863.
+borg_param_town_prepared_tail_percent: 25
+# And for the rest of the rows that were a minimum (owner, 2026-11-29: "and for
+# these no minimum"; a hypothesis until borg-zoo measures it): the device
+# charges, the first healing potions, the restore-stat potion, and the single
+# needs (Identify, Gain Experience, curse removal, Recharging, a stat restore,
+# a spell book). A copy past the requirement is worth up to this percent of the
+# row's whole requirement, each less than the last, never nothing; the pack
+# space it takes (borg_town_w_space) still limits it. 0 = a minimum and nothing
+# past it.
+borg_param_town_requirement_tail_percent: 25
+borg_param_town_prepared_dear_after_recall: 1
+# #1438 (owner: buy more Cure Critical Wounds, enough for the departure gate):
+# 1 = the copies the next depth band's gate wants (prepared_dl10_min_cure_critical,
+# 3, from DL10 until CL30) are bought even before the Borg is rich enough for
+# the dear rows, and a shortage is noted when shopping ends; the Alchemist
+# stocks Cure Critical Wounds as normal (not guaranteed) stock.
+borg_param_town_ccw_gate_floor: 1
+# #1433 (owner, 2026-11-29: "buy toward the next gate from DL5"; a hypothesis
+# until borg-zoo measures it): the floor above starts at this trip depth, not at
+# the gate's own DL10, so the three Cure Critical Wounds are bought before the
+# gate is due. 0 = from DL10 (#1438).
+borg_param_town_ccw_gate_floor_from_depth: 5
+
+# Variety starts below the first level (#863, owner: "it is important that in
+# the first level we have the staples"): the staples' decay and the remedies
+# below only apply once the Borg has reached this depth, so its first visits
+# buy healing, Phase Door, oil, food, light, missiles and Recall as before.
+# 0 = always. Hypothesis.
+
+borg_param_town_variety_min_depth: 2
+
+# Devices as variety (#895, owner: "we are going to need space for other
+# devices"). Above 0, the charges of a learned wand, staff or rod are valued on
+# one row per situation it answers: the first charges listed below, together,
+# are worth this percent of the trip weight (nothing past them), so a charged
+# device is kept and bought as variety and not only as one more source on a
+# shared curve (an attack wand competes with arrows and oil). One device per
+# row: a second one answering the same situation adds nothing on it. A Staff of
+# Teleportation (about 2700 gold) on offer is worth nothing while the purse after
+# the urgent needs is below town_device_escape_min_gold; one carried is never
+# sold. Starts with town_variety_min_depth. 0 = off. Hypotheses, not yet
+# measured in the zoo. NOT town_devices_percent (#666, further down): that one
+# scales every device's charges by the class's device skill.
+
+borg_param_town_device_percent: 24
+borg_param_town_device_attack: 10
+borg_param_town_device_escape: 5
+borg_param_town_device_detect: 5
+borg_param_town_device_control: 5
+# town_device_detect_devices (#1688, owner: count devices, not charges): the
+# detection row asks for one charged device (Detect Evil, Mapping), not
+# town_device_detect charges, and each charged copy is one device. A second copy
+# of the kind is a spare priced like any other (its charges on the shared
+# detection curves and the row's requirement tail), so the town, the arrival unload and the slowed dungeon drop
+# can shed it; the charges are refilled by Recharging. Before, a Gnome Mage
+# (#1677) kept two Staves of Detect Evil, 3 charges each and 10 lb, at Slow (-3):
+# one alone fell short of 5 charges. The attack, escape and control rows still
+# count charges. Shipped as a fix (RULES 28), not measured; 0 = the earlier play.
+borg_param_town_device_detect_devices: 1
+# town_device_rows_devices (#1694, owner: the other device rows too): the
+# attack, escape and control rows ask for one charged device each, not
+# town_device_attack/_escape/_control charges, and a copy past the first of its
+# kind is a spare priced like any other (shared curves, requirement tail). The Staff of Teleportation stays
+# out of group cuts and keeps its purse floor. Shipped as a fix (RULES 28), not
+# measured; 0 = the earlier play.
+borg_param_town_device_rows_devices: 1
+borg_param_town_device_escape_min_gold: 3000
+
+# The multi-cure bonus (#1504, owner, 2026-11-29: "increase the value of multi
+# cure devices"; buy the cures a Black Market has "if available and
+# affordable"; a hypothesis until borg-zoo measures it). A Rod or Staff of Curing or
+# of Healing, or a Mushroom of Fast Recovery or Clear Mind (the wares the core uses),
+# that answers several afflictions (poison, confusion, blindness, fear, cuts, stun) is worth this percent of the trip weight for each one after
+# the first, at most four (a Staff or Rod of Curing answers five), on top of the
+# rows it already fills. 24: three copies of a shared prepared row (8) for each
+# extra affliction, so a Rod of Curing is worth about as much as a Cure Critical
+# Wounds row copy, to be bought with spare gold only: it counts once the dear
+# rows are paid (town_prepared_dear_after_recall), after Recall, the staples and
+# Cure Critical Wounds; what is carried keeps its bonus below that gate, so it is
+# not sold or dropped after the purchase. A potion is not counted. The Black Market's budget
+# (borg_black_market_max_percentage, 500 kept back) is unchanged. 0 = off.
+borg_param_town_multicure_percent: 24
+
+# The healing tiers (#1574, owner, 2026-11-29: "as long as you have the money,
+# you just buy all CCW and forget about CLW, CSW, Cure poison potions unless you
+# cannot cover your needs"). From town_ccw_only_gold gold left (the purse after
+# the urgent needs and the gold reserve, less what the Phase Door and Recall
+# reserves, food and torch fuel still cost), no Cure Light Wounds, Cure Serious Wounds or Neutralize
+# Poison is bought for the copies of the Cure Critical Wounds reserve
+# (town_prepared_ccw) that CCW the visit can acquire covers; from town_no_clw_gold,
+# no Cure Light Wounds for the copies CCW and CSW cover. The carried ones are sold
+# or dropped once the pack has no slot past the departure room. Shipped on (owner,
+# 2026-11-30: "ship it on ..., and it stays on"; then "merge with settings 1000 /
+# 2500"), an owner exception to the P9 rule that new capabilities ship off while P8
+# is open; borg-zoo measures it. 0 = off.
+borg_param_town_ccw_only_gold: 2500
+borg_param_town_no_clw_gold: 1000
+
+# P9 candidate settings (#1103), all neutral during P8. Candidate market
+# threshold: 6000 less 100 gold per character level, with a minimum of zero.
+# Urgent needs keep access under the configured Black Market spending cap.
+borg_param_town_black_market_min_gold: 0
+borg_param_town_black_market_level_delta: 0
+
+# Candidate town reserve for one Mushroom of Vigor or Purging: 50 percent of
+# one stat's restoration weight from maximum depth 6 when no stat is drained.
+# Radiation eyes can drain Strength from depth 3; depth 6 is a candidate cutoff.
+borg_param_town_restore_stat_percent: 0
+borg_param_town_restore_stat_min_depth: 0
+
+# Candidate filter for paid offers of mixed gain/loss stat potions.
+borg_param_town_second_stat_potions_by_class: 0
+# #1371 (owner: "do not buy stuff that you are not going to consume. And if
+# you are not going to consume it, dump it"; "a Ranger would choose to drink
+# Nimbleness"): one rule buys, keeps and drinks the five gain-one/lose-one
+# potions. The class must drink it (borg_junk's table) and the expected gain
+# must reach the margin times the expected loss of a random other stat, in
+# engine table steps. Refused offers are skipped, refused copies are sold or
+# dropped in town, and accepted copies are drunk on a quiet turn. The stats
+# are the permanent ones (stat_max). The weights and the margin are neutral
+# hypotheses (per class with __<class>).
+borg_param_town_stat_trade_policy: 1
+borg_param_town_stat_trade_margin_percent: 100
+# Review of #1372: the engine's pickup_always picks up whatever the Borg steps
+# on, so a refused potion is also not walked to, and one in the dungeon pack is
+# dropped (this stack only) on a quiet turn. Shipped on with the policy
+# (RULES 28: a fix ships on).
+borg_param_town_stat_trade_floor: 1
+# #1375: one predicate for the kinds a character refuses (the never-used
+# kinds, the refused stat trades, an Unlight class's Light scroll and torch)
+# across the shop, the pack and Home, and the floor. Shipped on (RULES 28).
+borg_param_town_refused_kind_policy: 1
+# #1557: no cure is bought or kept for an affliction a durable protection
+# (race, class, worn gear) prevents; other roles of the item still count.
+borg_param_town_covered_cures: 1
+# #1572: a weapon-enchant scroll (To-Hit, To-Dam, *Enchant Weapon*) is neither
+# bought nor kept while the enchanter has no target for it in the current weapon,
+# launcher, swap weapon or ammo; a carried or stored copy is sold or dropped.
+borg_param_town_weapon_enchant_targets: 1
+# #1373, #1374: drink a known Potion of Experience, and a known Potion of
+# *Enlightenment* (which then also leaves the never-used kinds), on purpose.
+# Shipped on (RULES 28).
+borg_param_item_use_drink_experience: 1
+# #1450 (RULES 28: a fix ships on): a staff is used from a stack that has a
+# charge, so an empty singleton beside a charged stack of the same staff does
+# not refuse the use. 0 = the smallest pile, empty or not.
+borg_param_inventory_staff_charged_stack: 1
+# #1475 (RULES 28): the same for wands and rods. 0 = the smallest pile.
+borg_param_inventory_device_charged_stack: 1
+borg_param_item_use_star_enlightenment: 1
+
+# Staples lose value (#863, owner: "make staple objects start losing value";
+# "it must be a decaying curve"; "Food and Light start decaying from 4, phase
+# door, flasks and CLW from 6, CSW from 4, CCW 2, but again it might be class
+# dependent"): after this many copies of a staple carried or bought, each
+# further copy is worth staple_decay_percent of the copy before, so 40 Cure
+# Light Wounds do not outbid a first Remove Curse. 0 = no decay for that
+# kind. Class exceptions for CLW, CSW, Phase Door and oil are below.
+
+borg_param_town_staple_decay_percent: 80
+borg_param_town_staple_clw: 6
+borg_param_town_staple_csw: 6
+borg_param_town_staple_ccw: 4
+# #1433 (owner, 2026-11-29: "too many phase doors compared to other objects", then
+# "cut both a little more aggressively, but it must be there"; a hypothesis until
+# borg-zoo measures it): the knee 12 -> 8 and the curve scale 175 -> 125 below, and
+# each class's by about the same ratio (knee x 2/3, scale x 5/7), much less buying of
+# spares; the reserve of 6 stays, so the first six are still bought first.
+# #1503 (owner, 2026-11-29: "the curve should make it buy less phase doors"):
+# the knee 8 -> 6 and the curve scale 125 -> 100 (each class's by the same ratio,
+# 0.75 and 0.8: knee Warrior, Paladin, Rogue, Blackguard 8, Ranger 11; scale
+# Warrior 42, Priest 71, Paladin 57, Rogue 71, Ranger 85, Blackguard 28). The
+# reserve (3, class values unchanged) is what keeps it there.
+# #1606 (owner, 2026-11-30: "valuable, but not required ... 0 as required, but
+# with a somewhat better tail"; a hypothesis, not measured): with the reserve at
+# 0, two more full-value copies for every class: 6 -> 8; Warrior, Paladin, Rogue,
+# Blackguard 8 -> 10; Ranger 11 -> 13. The decay past them and town_phase_max
+# stay.
+borg_param_town_staple_phase: 8
+borg_param_town_staple_oil: 10
+borg_param_town_staple_food: 4
+borg_param_town_staple_light: 4
+
+# Gold kept back from shopping: the larger of a fixed amount and a percent of
+# the purse (#493). Higher leaves more gold unspent, so less gear and fewer
+# supplies. 0 and 0 = spend freely.
+# Impact (games of 6 that play differently with the value changed to):
+# town_gold_reserve 1000: 6; town_gold_reserve_percent 50: 6.
+
+borg_param_town_gold_reserve: 0
+borg_param_town_gold_reserve_percent: 0
+
+# Buy no digger below this much gold (#487): a Shovel only clears rubble,
+# and early visits spent half their gold on one. Lower allows it earlier;
+# 0 = no limit.
+# Impact: set to 1000, 1 of 6 test games play differently.
+
+borg_param_town_digger_min_gold: 500
+
+# #1655: the digging row valued as many diggers as the trip had support
+# periods (borg_town_support_turns each), and a digger carried as the weapon
+# swap was not counted (the kit leaves the swaps out), so a CL37 Mage with 780k
+# gold bought seven Shovels, digger_keep_best (#1464) dropped all seven against
+# its better swap digger, and the planner bought them again, 304 times. At 1
+# the planner values one digging tool, worth what the first was worth before,
+# nothing past it, and counts the swap digger as that one. A fix of a loop,
+# shipped on (RULES 28), not measured; 0 = the earlier play.
+borg_param_town_digger_one: 1
+
+# Projectiles and devices by class (#666, owner). town_missiles_percent: the
+# reserve of shots for the class's launcher, in percent of
+# borg_town_w_ranger_missiles, for any class; -1 = only the Ranger's (C).
+# town_devices_percent: what a wand, rod or staff is worth, in percent of
+# what it supplies. The class files set both, from class.txt's shooting and
+# device skills; town_missiles_percent stays -1 until a zoo pilot (#676;
+# owner: flasks, always in the General Store, come first).
+# town_missiles_other_ranged_percent: with 5 or more flasks
+# of oil and attack-wand charges in the pack the shots weigh this percent
+# (owner: buy projectiles mostly when there are no flasks; the General
+# Store always stocks them); 100 = no change.
+# Change together: the shots' weight is borg_town_w_ranger_missiles x these.
+
+borg_param_town_missiles_percent: -1
+borg_param_town_missiles_other_ranged_percent: 100
+borg_param_town_devices_percent: 100
+
+# Fear cures to keep while not afraid (#516): beyond this many Potions of
+# Boldness the planner buys no more (it bought 35 and drank 7 on 18 games).
+# Higher keeps more; 0 = value them on the diminishing curve.
+# Impact: set to 4, 5 of 6 test games play differently.
+
+borg_param_town_fear_cure_count: 0
+
+# Ranged-only monsters (#838, owner 2026-11-21: "a list of monsters to never
+# melee ... and only attack from afar"): the scary list's `ranged` entries
+# (floating eye, grey mushroom patch, the jellies and eyes; harness/
+# scary_monsters.txt) are never melee targets, never hunted, and no flow steps
+# onto their grid. #852 (owner): the flows around them are not changed (path
+# finding is another concern), and an entry is kept at range only while one of
+# its blows is something the character is not protected from (Free Action for
+# paralysis; resist confusion, poison, blindness, fear; drains, theft and
+# disenchantment have none). 0 = the entries are not read.
+borg_param_caution_ranged_only: 0
+
+# Confusion cures to keep while not confused (#837, owner 2026-11-21: "carry
+# at least one Cure Serious Wounds from the start"): the first this many
+# confusion cures in the pack are a requirement, each worth this percent of
+# the town restore weight. 0 = the saturating curve (CSW are bought, then
+# stored at the Home).
+borg_param_town_confusion_cure_reserve: 0
+borg_param_town_confusion_cure_reserve_percent: 100
+
+# #1162: prefer CSW after light, food, Phase Door and due Recall are covered.
+# A carried full confusion cure counts toward the reserve. One quarter of the
+# configured bonus applies to the second copy.
+borg_param_town_csw_reserve_percent: 100
+
+# Restore Life Levels reserve (#978, #1103). P9 candidate: one copy from
+# maximum depth 12 without repeatable restoration, with 1000 gold for
+# preventive purchases. Owned stock and treatment of current drain are
+# independent of the purse floor. Zero copies disables the reserve.
+borg_param_town_restore_life_reserve: 0
+borg_param_town_restore_life_min_depth: 12
+borg_param_town_restore_life_min_gold: 0
+
+# TRUE: no store visits at all, no buying, selling or home (a baseline arm,
+# borg-rs#36).
+# Impact: set to TRUE, 6 of 6 test games play differently.
+
+borg_town_no_stores: false
+
+# Money scumming: stay on the town level killing townspeople and selling
+# their drops until the purse reaches this amount (0 = off). The Borg needs a
+# permanent light and flees town from scary monsters.
+# Impact: set to 1, 6 of 6 test games play differently.
+
+borg_money_scum_amount: 0
+
+# TRUE: from character level 10, with a permanent light, a 65% chance to
+# avoid pickpockets and plenty of food, stay in town until the purse buys an
+# item it wants (a stat potion in the Black Market, for one). It can take a
+# very long time.
+# Impact: set to TRUE, 0 of 6 test games play differently.
+
+borg_self_scum: false
+
+
+### Word of Recall ###
+
+# Buying, with the live planner. What a Word of Recall is worth, in percent
+# of the walk it saves (#557). Shallow, that walk is worth little, so a
+# low-level Borg never buys one; raise it to buy and keep one earlier.
+# Change together: borg_param_town_recall_reserve.
+# Impact: set to 200, 0 of 6 test games play differently.
+
+borg_param_town_recall_value_percent: 100
+
+# The Word of Recall curve (#859, owner: "starting from 1 and make it be 110
+# by default, so that they buy a few"; "use the trip weight"): above 0 every
+# scroll is valued on a diminishing curve on the trip weight, each worth less
+# than the last and never nothing, with the reserve a requirement on top.
+# Higher values the spares more. 0 = before #859 (the reserve alone).
+# 180 (#1503, owner, 2026-11-29: "the curve for WoR is also too much", after
+# 250; before that "do not buy so few; buy more when money can be
+# spared", then 400 and 300 were each "too much"; a hypothesis until
+# borg-zoo measures it): weight and demand scale together, so at the usual
+# trip weight the third scroll is worth about 1.8 times what it
+# was at 110 (250: 2.5 times, 400: four times), and spares are bought whenever the purse has
+# more than buy_recall_from_gold left. town_recall_value_percent is not read
+# while this is above 0 (the curve does not use the walk it saves).
+
+borg_param_town_recall_curve_scale_percent: 180
+
+# The first Word of Recall is urgent (#859, owner: "Word of recall should have
+# a high value"): when the next trip reaches prepared_recall_depth and none
+# is carried, it is bought first, before anything is weighed, and the
+# buy_recall_from_gold floor does not hold it back. 0 = off.
+
+borg_param_town_recall_urgent: 1
+
+# Aim to keep the Word of Recall reserve when the purse after urgent shopping
+# reaches 200 gold (#863, owner, 2026-11-21: they do not buy enough; the floor
+# was 400 and most classes left town without one). Buying a scroll must leave
+# at least 200 gold after paying its price. A reserve of 0 disables the target. #863 (owner,
+# 2026-11-21: "current characters do not buy enough world of recall and
+# should buy more"): 2, one to go home and a spare.
+
+borg_param_town_recall_reserve: 2
+borg_param_buy_recall_from_gold: 200
+
+# Buying, C chooser only (borg_town_plan = 0): the C power scorer values
+# Recall only above this character level. The live planner does not read it.
+# Impact: set to 14, 0 of 6 test games play differently.
+
+borg_param_power_inventory_clevel_threshold_3: 7
+
+# Descending: going to this depth or deeper needs a Word of Recall in the
+# pack (C: from DL5). It only stops descents, it buys nothing (#557). Higher
+# lets the Borg go deeper without one; 0 = never required.
+# Impact: set to 10, 0 of 6 test games play differently.
+
+borg_param_prepared_recall_depth: 5
+
+# #1281. Check readiness at this percent of the actual dungeon destination
+# before recalling from town. 100 checks the destination. 60 uses the old
+# fraction. The checked depth is rounded down.
+borg_param_town_recall_prepared_depth_percent: 100
+
+# #1217: DL2 has a minimum character level with class exceptions below.
+# A zero minimum character level disables the gate. DL3–4 and DL5–9
+# have separate minimums.
+# A zero HP minimum disables that gate.
+# #768: a positive margin allows a deeper level before CL50. The mid-depth
+# limit applies to classes other than Mage and Necromancer. Those two use
+# the mid character-level limit and the deep ramp.
+borg_param_prepared_clevel_depth_margin: 0
+borg_param_prepared_dl2_min_hp: 0
+borg_param_prepared_dl2_min_clevel: 9
+borg_param_prepared_cure_min: 2
+borg_param_prepared_cure_until_clevel: 30
+borg_param_prepared_mid_max_depth: 19
+borg_param_prepared_mid_caster_max_clevel: 28
+borg_param_prepared_deep_caster_ramp_max_clevel: 46
+borg_param_prepared_deep_caster_ramp_base_depth: 30
+borg_param_prepared_deep_caster_ramp_depth_per_level: 2
+borg_param_prepared_dl34_plus_min_clevel: 42
+
+# #1438 (owner: one usable long-range teleport satisfies DL10; make the
+# depth requirements realistic): the shops sell no Scroll of Teleportation
+# (store.txt), only a Staff of Teleportation in the Magic shop, so counts of
+# 5 and 8 could only come from the dungeon. A staff counts for readiness by its
+# charges, and only while item_use_staff_use_max_failure lets the Borg use it
+# (#1450; the trait sum credits a staff's charges whatever its failure rate).
+# DL10 wants one; DL20 and DL26 two (one to use, one spare); DL36 two
+# of teleport or Teleport Level. DL21 wants fire and one other basic
+# resist; DL26 any two of cold, lightning and acid from any source (worn, swap
+# gear or a Resistance spell: BI_SR*, as the checks it replaces), in place of
+# all three. The Magic shop's Amulet of Resist Acid is normal stock; no shop
+# sells cold or lightning, and Resist Heat or Cold potions are temporary and do
+# not count. DL26 wants 8 Cure Serious or
+# Critical Wounds, what the town targets (staples and prepared rows) can reach.
+# Hypotheses, not measured in the zoo.
+# #1283: Static preparedness and restock groups start at their minimum depth.
+# Shared values apply to all classes except where a __<class> override is set.
+# A zero supply, stat or flag minimum disables its check. Depth 0 starts a
+# group immediately. For Heal or *Healing* alternatives, meeting either
+# minimum passes the group. Speed uses the internal scale (110 is normal).
+# A class override can also move a group's starting depth. Earlier groups
+# still apply at deeper levels. A check with _until_clevel stops at that CL.
+borg_param_prepared_early_min_light_radius: 1
+borg_param_prepared_early_min_food: 5
+borg_param_prepared_early_min_recall: 1
+borg_param_prepared_early_min_fuel: 5
+borg_param_prepared_dl10_min_depth: 10
+borg_param_prepared_dl10_min_light_radius: 2
+borg_param_prepared_dl10_min_light_radius__necromancer: 0
+borg_param_prepared_dl10_min_teleports: 1
+borg_param_prepared_dl10_cure_critical_until_clevel: 30
+borg_param_prepared_dl10_min_cure_critical: 3
+borg_param_prepared_dl10_min_see_invisible_detection_or_esp: 1
+borg_param_prepared_dl20_min_depth: 19
+borg_param_prepared_dl20_min_free_action: 1
+borg_param_prepared_dl21_min_depth: 21
+borg_param_prepared_dl21_min_resist_fire: 1
+borg_param_prepared_dl21_min_strength: 9
+borg_param_prepared_dl21_min_spell_stat: 9
+borg_param_prepared_dl21_min_dexterity: 9
+borg_param_prepared_dl21_min_constitution: 9
+borg_param_prepared_dl21_min_basic_resists: 1
+borg_param_prepared_dl26_min_depth: 26
+borg_param_prepared_dl26_min_resist_cold: 0
+borg_param_prepared_dl26_min_resist_electricity: 0
+borg_param_prepared_dl26_min_resist_acid: 0
+borg_param_prepared_dl26_min_basic_resists: 2
+borg_param_prepared_dl26_min_teleports: 2
+borg_param_prepared_dl26_cure_serious_or_critical_until_clevel: 30
+borg_param_prepared_dl26_min_cure_serious_or_critical: 8
+borg_param_prepared_dl34_min_depth: 34
+borg_param_prepared_dl40_min_depth: 39
+borg_param_prepared_dl40_min_resist_poison: 1
+borg_param_prepared_dl40_min_resist_confusion: 1
+borg_param_prepared_dl40_min_strength: 16
+borg_param_prepared_dl40_min_spell_stat: 16
+borg_param_prepared_dl40_min_dexterity: 16
+borg_param_prepared_dl40_min_constitution: 16
+borg_param_prepared_dl46_min_depth: 46
+borg_param_prepared_dl46_min_speed: 117
+borg_param_prepared_dl46_min_star_heal: 1
+borg_param_prepared_dl46_min_heal: 2
+borg_param_prepared_dl46_min_strength: 58
+borg_param_prepared_dl46_min_spell_stat: 118
+borg_param_prepared_dl46_min_dexterity: 78
+borg_param_prepared_dl46_min_constitution: 78
+borg_param_prepared_dl46_hold_life_until_clevel: 50
+borg_param_prepared_dl46_min_hold_life: 1
+borg_param_prepared_dl46_min_max_hp: 550
+borg_param_prepared_dl56_min_depth: 56
+borg_param_prepared_dl56_min_star_heal: 2
+borg_param_prepared_dl56_min_heal: 3
+borg_param_prepared_dl56_min_resist_blindness: 1
+borg_param_prepared_dl56_min_esp: 1
+borg_param_prepared_dl60_min_depth: 60
+borg_param_prepared_dl60_min_speed: 122
+borg_param_prepared_dl60_min_resist_chaos: 1
+borg_param_prepared_dl60_min_resist_disenchantment: 1
+borg_param_prepared_dl81_min_depth: 81
+borg_param_prepared_dl81_min_speed: 132
+borg_param_prepared_endgame_stock_min_depth: 82
+borg_param_prepared_endgame_min_home_or_pack_heals: 12
+borg_param_prepared_endgame_total_heals_min_max_depth: 97
+borg_param_prepared_endgame_min_total_heals: 35
+borg_param_prepared_endgame_collect_heals_min_max_depth: 99
+
+# The auxiliary Morgoth band retains the inherited checks. The live static
+# entry point calls those bands only through DL99.
+borg_param_prepared_dl100_min_depth: 100
+borg_param_prepared_dl100_restore_mana_above_sp: 100
+borg_param_prepared_dl100_min_restore_mana: 15
+borg_param_prepared_dl100_min_healing_potions: 5
+borg_param_prepared_dl100_min_star_heal_or_life: 15
+borg_param_prepared_dl100_min_speed_potions: 10
+
+# Static restock floors, also checked when evaluating preparedness.
+borg_param_restock_dl1_min_light_radius: 1
+borg_param_restock_dl1_min_fuel: 1
+borg_param_restock_dl2_min_depth: 2
+borg_param_restock_dl2_min_fuel: 2
+borg_param_restock_dl2_min_food: 3
+borg_param_restock_dl6_min_depth: 6
+# #1606 (owner, 2026-11-30: Phase Door "valuable, but not required"): no
+# return to town for want of a Phase Door (was 1 from DL6).
+borg_param_restock_dl6_min_phase_door: 0
+borg_param_restock_dl6_cures_until_clevel: 30
+borg_param_restock_dl6_min_cures: 1
+borg_param_restock_dl10_min_depth: 10
+borg_param_restock_dl10_min_light_radius: 2
+borg_param_restock_dl10_min_light_radius__necromancer: 0
+borg_param_restock_dl10_cures_until_clevel: 30
+borg_param_restock_dl10_min_cures: 2
+borg_param_restock_dl10_min_teleports: 1
+borg_param_restock_dl20_min_depth: 20
+borg_param_restock_dl20_cure_serious_or_critical_until_clevel: 30
+borg_param_restock_dl20_min_cure_serious_or_critical: 5
+borg_param_restock_dl20_min_teleports: 2
+borg_param_restock_dl36_min_depth: 36
+borg_param_restock_dl36_min_teleport_or_teleport_level: 2
+borg_param_restock_dl65_min_depth: 65
+borg_param_restock_dl65_min_healing: 2
+borg_param_restock_dl100_min_depth: 100
+borg_param_restock_dl100_arrival_turns: 10
+borg_param_restock_dl100_min_star_heal: 17
+
+# Fleeing: walk to a reachable staircase first, and read Recall only when
+# none is reachable (#539). 0 = the C order, Recall first.
+# Impact: set to 0, 2 of 6 test games play differently.
+
+borg_param_caution_flee_stairs_before_recall: 1
+
+# Fleeing: 1 = read Word of Recall as the escape (C). 0 = only on a level with
+# at least borg_param_caution_flee_recall_breeders known breeders, or when at
+# least _chasers awake monsters that can move are within _chase_distance;
+# otherwise walk. At 0 Recall is no easy escape in the stand tests either
+# (#557). Lower breeders/chasers or a larger distance read Recall more often.
+# Change together: the four.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_flee_recall 0: 2; caution_flee_recall_breeders 10: 0;
+# caution_flee_recall_chasers 6: 1; caution_flee_recall_chase_distance 12:
+# 0.
+
+borg_param_caution_flee_recall: 1
+# Shipped 0 (owner, 2026-12-04, #1740: redundant). With caution_flee_recall
+# 1 and caution_flee_recall_gate_below_depth 1 it is never asked: 0 changes
+# no play.
+borg_param_caution_flee_recall_breeders: 0
+borg_param_caution_flee_recall_chasers: 3
+borg_param_caution_flee_recall_chase_distance: 6
+
+# Fleeing: shallower than this depth (2 = DL1 only) a flight reads Recall
+# only with the breeder or chaser exception above, even with
+# caution_flee_recall = 1: on DL1 the stairs are a short walk, and the scroll
+# is kept for the trip home (#557). Higher extends it deeper; 0 or 1 = off.
+# Impact: set to 4, 2 of 6 test games play differently.
+
+borg_param_caution_flee_recall_gate_below_depth: 1
+
+# Fleeing: where caution_flee_recall = 0 or the depth gate above holds a
+# flight's Recall back, the danger here at or above this percent of the
+# current HP allows it after all, beside the breeder and chaser exceptions
+# (#587). Only the flight's own read; the stand tests ignore it. 0 = off.
+# Change together: with caution_flee_recall and
+# caution_flee_recall_gate_below_depth; it does nothing unless one holds
+# Recall back.
+# Impact: off here; not measured yet (a zoo pilot is pending).
+
+borg_param_caution_flee_recall_danger_percent: 0
+
+# Waiting: 1 = while Word of Recall counts down, play by the ordinary rules:
+# flee by stairs or Teleport Level (the countdown keeps running on the new
+# level), use the ordinary escapes and attacks, treat a scary level as
+# usual; still rest or wait in place when safe (#603). Only on DL2 and
+# deeper: in town and on DL1 a staircase crosses between town and dungeon,
+# and the Recall would take the Borg back. 0 = C's Recall-only rules (the
+# buy-time escapes of caution_recall_*).
+# Impact: zoo-neutral and rarely reached: borg-zoo#400 (1,800 starts) 103
+# deaths against 105; reborn-recall-usual-200k-main (72 starts at 200k) the
+# same 4 deaths, 17 games changed, CL -0.04, DL -0.05; borg-zoo#428 (108
+# starts on e5cc5469) 2 against 2, 3 games changed. Shipped 1 (owner,
+# 2026-11-20, #694: "I would adopt it"), as the better way to play.
+
+borg_param_caution_recall_wait_as_usual: 1
+# caution_recall_horde_wait = 0/1 (#1678, owner 2026-12-01: "should_just_heal
+# while recalling, when a horde is attacking and he has no group attack"):
+# with Recall counting down on DL2 or deeper, at least
+# caution_recall_horde_count awake monsters within caution_recall_horde_radius
+# grids and no group attack (no attack it can use now that damages at least
+# caution_recall_horde_area_hits of those monsters), the buy-time rules above
+# (Phase Door, cures, big heals first past caution_recall_heal_loss) run as on
+# DL1. The #1677 death situation,
+# 50 runs each: shipped 50 deaths; this rule 1 death, 49 reached town (as
+# caution_recall_wait_as_usual 0 everywhere: 1 and 49). Smoke unchanged: it
+# never fires there. Not measured in ordinary play (borg-zoo).
+borg_param_caution_recall_horde_wait: 1
+borg_param_caution_recall_horde_count: 7
+borg_param_caution_recall_horde_radius: 3
+borg_param_caution_recall_horde_area_hits: 2
+# caution_recall_pending_escape = 0/1 (#754): a Recall already counting down
+# counts as an escape on a scary level (no "standing and fighting"). An up
+# staircase reached on foot is still taken (on DL1: town, where the Recall
+# fires and returns the Borg to its maximum depth). 0 = #530.
+borg_param_caution_recall_pending_escape: 0
+# caution_recall_wait_no_explore = 0/1 (#754): while Recall counts down in the
+# dungeon, wait in place (rest when safe and borg_check_rest allows it, else
+# stay still) instead of exploring; the think ends there. With
+# caution_recall_wait_as_usual = 1 the flight and leave above it still run,
+# but the generic borg_leave_level after exploration is replaced by the wait.
+borg_param_caution_recall_wait_no_explore: 0
+
+# Waiting for Recall to fire (it fires 15-34 turns after the read). In the
+# dungeon and safe, rest this many turns at a time; in town, within this many
+# game turns x the game ratio of the jump, prepare the spells for arriving.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_recall_rest_turns 1000: 2; caution_recall_prep_turns 4: 0.
+
+borg_param_caution_recall_rest_turns: 500
+borg_param_caution_recall_prep_turns: 2
+
+# No rest for Recall right after a monster was near (#567).
+# caution_recall_rest_monster_turns = N (game turns, 0 = off): while Recall is
+# active, if an awake monster was known within caution_recall_rest_monster_distance
+# grids in the last N game turns, stay still one turn at a time instead of
+# resting, so a monster that comes back is seen before it bites. A monster
+# that never moves does not count.
+# Impact (18 classes-18 starts, 100,000 turns, main 3ba17e2c): 200: 7 of 18
+# play differently (sum of CL 97 against 101, the same one death).
+borg_param_caution_recall_rest_monster_turns: 0
+borg_param_caution_recall_rest_monster_distance: 20
+
+# Waiting for Recall in danger above avoidance x danger_multiplier, buy time,
+# in this order: restore mana (max SP above mana_maxsp and SP below max /
+# mana_divisor); Phase Door, if the landing test passes (phase_tolerance
+# scary grids at most, phase_horizon turns ahead) and the spell's fail rate
+# is at most phase_fail or portal_fail; cure potions when less than
+# cure_loss HP is lost; healing when more than heal_loss is lost. A lower
+# multiplier buys time sooner; higher fail rates and tolerance try harder.
+# Change together: these settings form one set.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_recall_danger_multiplier 4: 0; caution_recall_mana_maxsp 120: 0;
+# caution_recall_mana_divisor 8: 0; caution_recall_phase_tolerance 100: 0;
+# caution_recall_phase_horizon 2: 0; caution_recall_phase_fail 60: 0;
+# caution_recall_portal_fail 60: 0; caution_recall_cure_loss 200: 0;
+# caution_recall_heal_loss 300: 0.
+
+borg_param_caution_recall_danger_multiplier: 2
+borg_param_caution_recall_mana_maxsp: 60
+borg_param_caution_recall_mana_divisor: 4
+borg_param_caution_recall_phase_tolerance: 50
+borg_param_caution_recall_phase_horizon: 1
+borg_param_caution_recall_phase_fail: 30
+borg_param_caution_recall_portal_fail: 30
+borg_param_caution_recall_cure_loss: 100
+# #749: a Recall buy-time cure needs at least this percent of the max HP lost
+# (0 = C: at low level even full HP, so it drinks Cure Light Wounds for nothing).
+borg_param_caution_recall_cure_min_loss_percent: 30
+borg_param_caution_recall_heal_loss: 150
+
+
+### Descending and the trip policy ###
+
+# When a trip comes back to town (docs/TRIP-POLICY.md). borg_trip_policy:
+# 1 = add the return requests below; 0 = only the C Borg's own returns.
+# Go back when:
+# - borg_trip_pack_slack: this many pack slots or fewer are free; higher
+#   goes back sooner (0 = only when the pack is full; -1 = never for this
+#   reason, #1385);
+# - borg_trip_unknown_stacks: this many unknown stacks could be identified in
+#   town (0 = never for this reason); lower goes back sooner;
+# - borg_trip_return_gold: gold plus the pack's sale value reaches this per
+#   character level (0 = never).
+# borg_trip_depth_margin is a diagnostic only. Since #479 the borg-zoo#170
+# speed30 bundle; borg_trip_unknown_stacks = 2 since fba1c6e0 (owner);
+# borg_trip_pack_slack = -1 (the pack never asks to go back) since #1385
+# (owner; it was 1).
+# Impact (historical: measured before borg_trip_pack_slack was set to -1, so
+# the pack_slack entry compares 2 with the old shipped value 1; games of 6 that
+# play differently with the value changed to):
+# trip_policy 0: 3; trip_pack_slack 2: 0; trip_unknown_stacks 4: 3;
+# trip_return_gold 1: 6; trip_depth_margin 1: 0.
+
+borg_trip_policy: 1
+borg_trip_depth_margin: 0
+borg_trip_pack_slack: -1
+borg_trip_unknown_stacks: 2
+borg_trip_return_gold: 0
+
+# Walking home (rising), a flight takes no down staircase unless the danger
+# here is at or above the HP, and that staircase is no easy escape (#557).
+# 0 = off (C).
+# Impact: set to 1, 1 of 6 test games play differently.
+
+borg_param_caution_rising_hold_flee_descent: 0
+# #753: with the hold on, a fleeing Borg below this percent of its max HP is
+# not held off a descent (0 = held at any HP).
+borg_param_caution_rising_hold_min_hp_percent: 0
+
+# Walking home (rising), hold a descent that is not a desperate escape for
+# this many Borg ticks on each level while it explores for an up staircase
+# (#483). Higher explores longer before giving up and going down.
+# Impact: set to 600, 1 of 6 test games play differently.
+
+borg_param_caution_rising_explore_ticks: 500
+
+# While rising, allow a descent again when the danger here is above
+# avoidance x this / 10 (#483). Lower lets danger push it down sooner.
+# Impact: set to 20, 0 of 6 test games play differently.
+
+borg_param_caution_rising_descend_danger_tenths: 10
+
+# During the rising window, skip down-stair destinations that caution
+# would refuse on arrival (#1159). 0 preserves historical route selection.
+borg_param_caution_rising_skip_held_stairs: 1
+
+
+### Combat ###
+
+# Score the four necromancer attacks with their native targeting, mana,
+# healing and landing rules. Set to 0 to replay the earlier scoring.
+borg_param_attack_necromancer_spell_scoring: 1
+
+# Drink a Potion of Speed before a fight the Borg has committed to, when the
+# danger of the monsters that can move is above this many tenths of its
+# avoidance (#469). Lower drinks sooner and uses more potions; 0 = never
+# before a fight.
+# Impact: set to 60, 0 of 6 test games play differently.
+
+borg_param_attack_speed_fight_danger_tenths: 30
+
+# Divide the expected damage of a shot or throw at an adjacent non-unique
+# monster by this (launcher ammo and thrown objects, not Magic Missile)
+# (#485). Higher makes it melee rather than shoot point-blank. The class
+# files set 2 for Rangers and 3 for Rogues, who shoot well up close.
+# Impact: set to 10, 0 of 6 test games play differently.
+
+borg_param_attack_arrow_point_blank_divisor: 5
+
+# Count a living monster as having at least this many hit points (#546).
+# At 0 (C) a monster left with 1 HP (a floating eye at 1/9) counts as 0 and
+# no attack seems worth making, so the Borg walked past it and died.
+# Impact: set to 2, 0 of 5 test games play differently.
+
+borg_param_kill_live_min_power: 1
+
+# #915: grouped monster messages. The engine writes the subject of a message
+# for several monsters of one race as "N <plural>" ("3 cave spiders start
+# moving faster.", mon-msg.c:333-345); the Borg's race guess takes any name
+# without "The " for the player ghost, in 4.2 the last race, Morgoth
+# (borg_flow_kill.rs guess_race_name). 1 reads the plural as the race.
+# Shipped 1 (P8, owner 2026-11-22: a P8 fix ships on once the evidence holds):
+# every non-unique race of monster.txt reads back from its grouped subject
+# (unit test), and seed 2008390085 plays the same keys and danger either way.
+borg_param_kill_grouped_names: 1
+# #941: the speed flag follows the engine timer both ways, and "You feel
+# yourself slow down." is no longer taken for monster pain. At 0 (C) the first
+# Potion of Speed leaves the Borg believing it is hasted for the rest of the
+# game: no speed rule fires again and the danger counts it at +10. Shipped 1
+# (P8, owner 2026-11-22: a fix that ships 0 leaves the stuck flag in shipped
+# play): with it the flag equals the engine's TMD_FAST/SPRINT/TERROR timers
+# (seed 2008390085 replayed; zoo pilot borg-zoo#652, run 45033305701).
+borg_param_trait_timed_sync: 1
+
+# #1032: the player's own messages ("You are no longer confused.", "You are no
+# longer stunned.", "You can move again.") are not monster pain; at 0 (C) each
+# is a pain reaction for a monster named "You". Shipped 0 (owner, 2026-11-23:
+# only the speed flag ships on; no replayed game changes its keys with it).
+borg_param_messages_player_not_pain: 0
+
+# #1033: BI_SPEED counts SLOW (-10) and TERROR (+10, on top of haste) as the
+# engine does (player-calcs.c:2176-2187); at 0 (C) SLOW is ignored and TERROR
+# is +5, not stacked with haste. Shipped 0 (owner, 2026-11-23: only the speed
+# flag ships on); at 1 a slowed Borg's BI_SPEED equals the engine's speed.
+# Residual: borg_danger adds +10 more while temp.fast is set, and TERROR sets
+# it, so TERROR alone at base 110 is modelled 125 at 0 and 130 at 1 against
+# the engine's 120 (docs/CALIBRATION.md, #1033).
+borg_param_trait_speed_timed: 0
+
+# #1623: borg_danger added +10 for temp.fast on top of a BI_SPEED that already
+# carries an active haste (the timer, borg_trait.rs), so at base 110 a hasted
+# Borg was priced 130, not the engine's 120: the monsters' window per Borg
+# action shrank from five game turns to four, and a potion could pass the
+# survival gate on one attack fewer. At 1 the +10 stays only for a simulated
+# new haste (borg_fight_defend's probe) and for a durable try-on. A fix of a
+# miscalculation (unit-tested, not observed in a game), shipped on (RULES 28),
+# not measured; 0 = C.
+borg_param_danger_haste_counted_once: 1
+
+# Kill the dangerous town monsters on sight (#619, owner): once the town is
+# not scary (the scary list's level per monster and class decides that), a
+# town monster that steals or hurts for at least min_damage (dice x sides; 6
+# takes the veteran, the mercenary, the squint-eyed rogue and the urchin, not
+# the cats, dogs and beggars) is the preferred target: its attack value is
+# multiplied by bonus_percent / 100, borg_attack picks the best attack on it
+# (no wands: C never aims one in town), and the hunt walks to it below CL20
+# (not a Mage or Necromancer below CL25: C's town hunt stays breeders only).
+# A lower min_damage takes more monsters; a higher bonus picks them sooner
+# over the others. Experimental settings are listed in harness/README.md. 0 = C.
+# Impact: not on the file's 6-game measure; on 18 classes-18 games (100,000
+# turns) with the shipped list, 2 of 18 play differently (0 deaths, sum of
+# CL 99 as main); with caution_town_never_scary = 1, 3 deaths, CL 89.
+
+borg_param_attack_town_dangerous_on_sight: 0
+
+# Leap into Battle (#1517). Minimum predicted damage in HP. 0 disables it.
+borg_param_attack_leap_min_damage: 10
+
+# An unseen attacker (#697, #831): "Something touches you" makes no monster,
+# so no danger, and the Borg rested through it until it died (Blackguards
+# 2078477958 and 2037495442: impaired regeneration, a clear icky thing).
+# attack_turns > 0 (game turns) is the "invisible attacker near" mode: it
+# starts at an unseen blow, ends that many game turns after the last one (or
+# on a new level), and holds every rest within distance grids of where it
+# struck. In it, a blow that has just struck (act_age game turns) makes the
+# Borg detect the attacker (detect_reads times an episode: Detect Invisible,
+# True Seeing, a staff, an activation or a spell) and fight what it sees, else
+# strike the adjacent grids in turn (probe_tries blind attacks an episode,
+# while at most probe_max_grids grids may hold it). Hurt, it walks at least
+# distance grids away (a corridor first) and rests there; struck again that
+# far away, or its blind attacks spent, or nowhere to walk, it leaves the
+# level. heal_hp_percent > 0: below that share of HP, drink a cure.
+# 0 = C. Shipped on by the owner (2026-11-21). Impact: see CALIBRATION
+# (#697, #831).
+
+borg_param_recover_unseen_attack_turns: 500
+borg_param_recover_unseen_attack_distance: 10
+borg_param_recover_unseen_heal_hp_percent: 50
+borg_param_recover_unseen_detect_reads: 2
+borg_param_recover_unseen_probe_tries: 10
+borg_param_recover_unseen_probe_max_grids: 3
+borg_param_recover_unseen_act_age: 30
+
+# An unseen shooter (#981): with shot = 1, "You are hit by ...!" (the
+# engine's message for any projection, an arrow, a bolt or a breath, from a
+# monster the Borg cannot see, or any projection while it is blind) enters
+# the mode above as a blow does: no rest near where it struck, Detect
+# Invisible, walk away, drink below heal_hp_percent. A hit is not taken to
+# mean the attacker is adjacent (no blind attacks in an episode of hits only,
+# unless blind or without light) or that it followed (no leave for it); the
+# episode ends when a known monster that casts or shoots dies. 0 = off.
+# Shipped 1 by the owner (2026-11-22) after the borg-zoo#671 pilot
+# (classes-18: acts in 2 of 18 games, no outcome changed); Elf Warrior
+# 1312323730 rested 18 times under a kobold archer out of the light.
+borg_param_recover_unseen_shot: 1
+
+# Cure before a rest (#982): with cure_hp_percent = N > 0, when an HP rest is
+# due below N% of the maximum HP (after the dark-room light) and an awake
+# monster that can move, faster than the Borg by at least speed_edge, is
+# known within distance grids (in view or not), drink one potion instead of
+# resting: the first of Cure Light, Cure Serious and Cure Critical Wounds. Out of view its danger is 0, so borg_heal does not drink, and the
+# recovery heal drinks no Cure Light Wounds. 0 = off. Shipped on at 50 by the
+# owner (2026-11-22), the value of the borg-zoo#671 pilot (classes-18: never
+# acted); Half-Troll Necromancer 2125189042 rested at 2/17 HP with 12 CLW and
+# the crow came back during the rest.
+borg_param_recover_rest_cure_hp_percent: 50
+borg_param_recover_rest_cure_speed_edge: 1
+borg_param_recover_rest_cure_distance: 20
+
+# The prep buffs wait for mana (#1211): 1 = the "some danger" prep spells
+# (Hero, Berserk Strength, Rapid Regeneration — Bless and Smite Evil already
+# require a monster at hand) are not cast while at full HP with SP at or
+# below MAXSP/4, the level that arms the recovery walk. The recorded Priest
+# Borg261124230918 (DL19, full HP, SP 0-2/47, five remembered orc archers
+# pricing the corridor at danger 20-25 = "some danger") cast every
+# regenerated point back into Heroism while pacing between recovery grids,
+# 438 decisions, 27 casts, no rest. The potions and activations are
+# untouched (no mana behind them). 0 = C. Shipped 1 (a bug, like
+# explore_stepable_goals). Not measured yet: the zoo request of #1211.
+
+borg_param_defend_prep_mana_starved: 1
+
+# The mana rest at full HP (#1211): 1 = at full HP the Resting-to-gain-Mana
+# danger gate is the general recovery gate (recover_danger_divisor, 42 here)
+# instead of the stricter recover_mana_rest_danger_divisor (17). Only mana
+# is missing, the recovery veto at the top of borg_recover has already
+# passed at that danger, and the rest ends at the first monster seen or the
+# first blow. The same recorded Priest paced forever: its corridor priced
+# 20-25, above the mana gate's 17 but inside every other recovery window.
+# 0 = C. Shipped 1 (a bug). Not measured yet: the zoo request of #1211.
+
+borg_param_recover_mana_rest_full_hp: 1
+
+# Throws on melee's footing (#568): 1 = a thrown object is rated with the
+# engine's damage (a flask of oil 22, not its 1d4's 2), the engine's hit
+# chance with the throwing skill, no launcher, and melee's danger term
+# (2 turns, full damage) instead of the bolt's (1 turn). 0 = C. Shipped 1
+# (owner, 2026-11-20). Impact: see CALIBRATION (#568).
+
+borg_param_attack_throw_as_melee: 1
+
+# #1200: consider known low-value spare throwing weapons for all classes.
+borg_param_attack_throw_surplus: 1
+borg_param_attack_throw_surplus_max_value: 100
+# #1253: use known junk potions as throws in low-risk fights.
+borg_param_attack_throw_junk_potions: 1
+# #1728 (owner, 2026-12-03: "add it to the possible attacks"): the ammunition
+# kept with no launcher (junk_keep_unlaunched_ammo) is a throw candidate, rated
+# with the engine's thrown damage (a Rounded Pebble about 3 a hit). Not a ranged
+# means for the caution. Shipped on with the fix (RULES 28), not measured;
+# 0 = never thrown, the earlier play.
+borg_param_attack_throw_unlaunched_ammo: 1
+
+# Thrown objects at point blank (#870): the divisor of an adjacent, non-unique
+# throw rated with attack_throw_as_melee. 0 = inherit
+# attack_arrow_point_blank_divisor (5; Rogue 3, Ranger 2); 1 = no penalty, so
+# oil is rated at its damage (about 22 a hit: 1d4 x 3 THROWING x 3 EXPLODE,
+# player-attack.c:1296) against a blow. Shipped 1 (owner, 2026-11-22, #901):
+# casters throw oil at point blank. The melee classes (Warrior, Blackguard,
+# Paladin, Rogue) keep 0 in their class files: "melee is infinite, flasks are
+# not" (a workaround until the Borg saves flasks for when they are needed,
+# #912). Attack on sight already bypasses it. Not measured yet: borg-zoo#636.
+
+borg_param_attack_throw_point_blank_divisor: 1
+
+# Confused attacks by direction (#867, owner 2026-11-21): 1 = a confused
+# Borg (not blind, not hallucinating) may also throw, shoot and use a wand,
+# rod or staff at an adjacent monster. Aimed attacks (melee too) are rated at
+# the engine's confused aim, 11/32, and sent by direction key, never at a
+# target; a staff keeps its full value. The usual chooser picks the best.
+# A blow's damage for fight-or-flee stays C's (full).
+# Next to an immobile confuser (a grey mushroom patch, not a unique) the
+# confusion cure waits and the attack goes first, while there is an attack
+# to make.
+# 0 = C (melee only while confused). Shipped 1 (owner, 2026-11-22, #901:
+# "once you are close to him, you attack with your best attack"). Not
+# measured yet: borg-zoo#636; what is left before it is right in #896.
+
+borg_param_attack_confused_by_direction: 1
+
+# The hunt (#691): borg_flow_kill walks to a monster to fight it. Removed in
+# steps to measure what it is worth: 0 = C; 1 = only the targeted hunts
+# (breeders when a hunt for them applies, dangerous town monsters); 2 = no
+# out-of-view call ("chase old monsters"); 3 = never hunt (borg_attack still
+# fights what is in reach). Impact: see CALIBRATION (#691).
+
+borg_param_kill_flow_mode: 0
+
+# The C Borg's leash, its numbers as parameters (#732, owner 2026-11-20:
+# "remove our leash completely and expose the leash of C with configuration
+# parameters"). Leash = character level x per_level + base steps from the
+# stairs: for picking up items below pickup_max_level; for exploring while
+# the depth is at least the level less depth_margin; it grows by the twitch
+# count once bored (twitches over twitch_after). The values are C's.
+borg_param_flow_leash_per_level: 3
+borg_param_flow_leash_base: 9
+borg_param_flow_leash_unbounded: 250
+borg_param_flow_leash_pickup_max_level: 20
+borg_param_flow_leash_depth_margin: 5
+borg_param_flow_leash_twitch_after: 21
+borg_param_flow_leash_stairs_max_level: 20
+borg_param_flow_leash_take_near_max_level: 10
+borg_param_flow_leash_take_nearness: 5
+borg_param_flow_leash_take_max_level: 20
+# #1080, #1085: breadth-first exploration from the staircases below a
+# class-specific maximum HP threshold. Off for P8 (#1201, owner 2026-11-24,
+# borg-zoo#754). Mixed can apply as soon as its own conditions are met.
+borg_param_explore_breadth_first: 0
+borg_param_explore_bfs_max_hp: 28
+borg_param_explore_bfs_slack: 0
+# The threshold by level (per class with __<class>): max HP below
+# explore_bfs_max_hp + explore_bfs_hp_per_level x CL.
+borg_param_explore_bfs_hp_per_level: 2
+# #1110 (owner, 2026-11-23: "plan a little more food and light if we do
+# that"): while breadth-first exploration applies, the town planner's food
+# target (the five-ration floor included) and light goal (the light reserve
+# included) are this percent of today's. 150: 7.5 rations, 30,000 light turns.
+borg_param_explore_bfs_food_percent: 150
+borg_param_explore_bfs_light_percent: 150
+# #1098 (owner, 2026-11-23: "once there is nothing to explore, take the
+# stairs"): breadth-first with nothing reachable left takes the stairs at once
+# (shipped 1); 0 = stay until the level timer or another reason.
+borg_param_explore_bfs_leave_when_done: 1
+# #1098 (owner, 2026-11-23, option 2): C's own exploration takes the stairs
+# too once it finds nothing it may reach, before the secret-door search.
+# Shipped 1 (owner, 2026-11-23: "merge it but with all settings on").
+borg_param_explore_c_leave_when_done: 1
+# Get out of breadth-first and mixed exploration for the rest of the level
+# when the Borg was teleported (its own teleport, a trap, an unexplained jump;
+# not Phase Door), when up staircases are known and none is reachable over
+# known grids, or (#1711) while no up staircase is known on the level: C's
+# exploration runs then and no leash applies, C's included. Shipped 1
+# (RULES 28); 0 = stay in it.
+borg_param_explore_stair_exit_stranded: 1
+# #1189, #1227: stair-anchored and legacy exploration aim only at unknown
+# grids, rubble and closed doors. GOAL_DARK refuses to dig walls and seams,
+# and repeatedly routing to them can trap the Borg in a loop. Shipped 1.
+# At 0, veins remain exploration goals. Intentional vein digging is separate.
+borg_param_explore_stepable_goals: 1
+# #1098 (second piece of #1080): mixed exploration when breadth-first is
+# inactive and the Borg is unprepared for the depth (where C's leash applies).
+# Depth-first inside a radius R from the nearest staircase; R starts at
+# explore_mix_radius and grows by explore_mix_step only when nothing the Borg
+# can reach is left inside it, up to floor(D / (r - 1)) + floor(max HP / c)
+# (D = explore_mix_sight or the light radius, r = explore_mix_speed_ratio,
+# c = explore_mix_contact_damage x the depth band), at most
+# explore_mix_max_radius and C's leash. Shipped 1 (owner, 2026-11-23: "merge
+# it but with all settings on"), up to explore_mix_max_clevel per class.
+borg_param_explore_mixed: 1
+# #1732 (owner, 2026-12-03): 1 = no mixed exploration while stair scum is
+# active; its safe area emptied the mixed walk's targets and the level was
+# left on the first think. Shipped on under RULES 28; not measured.
+# 0 = both at once (the play before).
+borg_param_explore_mixed_not_in_stair_scum: 1
+borg_param_explore_mix_radius: 2
+borg_param_explore_mix_step: 3
+borg_param_explore_mix_sight: 5
+borg_param_explore_mix_speed_ratio: 2
+borg_param_explore_mix_contact_damage: 5
+# #1208: the cap starts at six steps from the nearest staircase.
+borg_param_explore_mix_max_radius: 6
+# #1160 (owner, 2026-11-23: "all of them should grow in decpercentile by level
+# (and class)"): per mille a character level from CL1, linearly:
+# value x (1000 + dp x (CL - 1)) / 1000, rounded (per class with __<class>).
+# #1208: a cap of 6 growing at 1000 gives 6, 12, 18, 24 and 30 steps at CL1–5.
+# Mixed exploration can stop sooner when the escape model or leash is tighter.
+borg_param_explore_mix_radius_dp: 300
+borg_param_explore_mix_step_dp: 100
+borg_param_explore_mix_max_radius_dp: 1000
+# Level cap for the mixed walk, with class exceptions below. 50 = no cap.
+borg_param_explore_mix_max_clevel: 8
+# #1220: 1 uses max(1, CL - DL + 1) for the class cap and all three radius
+# growth values. 0 uses CL. The leash gate and contact damage use real depth.
+borg_param_explore_mix_depth_adjusted_level: 1
+
+# The holes in C's leash (#1062). Compiled 0 = C; shipped on with the values
+# of the zoo arms (owner, 2026-11-23: "merge with the values to try"),
+# unmeasured until borg-zoo#719 reports (RULES 14). any_stair 1: both leashes measure the nearest known staircase of either
+# kind (a down staircase too), not only up ones, and not the farthest up one.
+# unknown_stair_steps N: with no staircase known or reachable, explore at most
+# N steps from the grid where the Borg arrived. teleported_recall 1: up to
+# recall_max_level, a teleport (a trap or the Borg's own teleport, never its
+# Phase Door; of unknown cause, a jump of at least recall_min_jump grids)
+# that leaves every known staircase more than recall_steps steps away reads
+# Word of Recall at danger 0. Steps are walking steps over known terrain
+# (monsters, traps and danger ignored).
+borg_param_flow_leash_any_stair: 1
+borg_param_flow_leash_unknown_stair_steps: 20
+borg_param_flow_leash_teleported_recall: 1
+borg_param_flow_leash_recall_max_level: 5
+borg_param_flow_leash_recall_steps: 30
+borg_param_flow_leash_recall_min_jump: 12
+
+# Phase Door off the floor (#761, owner 2026-11-20: "make sure it picks it
+# up"; case 425904011 at CL1 walked to a Cloak and left a Phase Door 12 or
+# more steps from the stairs, taken by the leash check of take_select).
+# While the Borg holds fewer Scrolls of Phase Door than
+# flow_take_phase_short_below, a Phase Door on the floor is exempt from the
+# two leash checks; with flow_take_phase_first it is also the only object
+# flowed to while one is in reach. 0 = off (C's leash for everything).
+borg_param_flow_take_phase_short_below: 0
+borg_param_flow_take_phase_first: 0
+
+# Bless (#560): cast it with a monster within near_distance grids when the
+# danger is above avoidance / danger_divisor, or the character level is at
+# most max_level, and below avoidance / max_danger_divisor; only at or below
+# the fail rate. A lower danger_divisor or a higher max_level blesses more
+# often; a lower max_danger_divisor stops sooner (beyond it, escapes take
+# over). Change together: these settings form one set.
+# Impact (games of 6 that play differently with the value changed to):
+# defend_bless_near_distance 6: 0; defend_bless_danger_divisor 24: 0;
+# defend_bless_max_level 30: 0; defend_bless_max_danger_divisor 4: 2;
+# defend_bless_fail 50: 0.
+
+borg_param_defend_bless_near_distance: 3
+borg_param_defend_bless_danger_divisor: 12
+borg_param_defend_bless_max_level: 15
+borg_param_defend_bless_max_danger_divisor: 2
+borg_param_defend_bless_fail: 25
+
+
+### Healing ###
+
+# #1194: choose the least wound cure that covers the projected monster reply.
+# Start routine combat healing after 30% HP loss. A lethal reply can trigger
+# healing sooner if a carried cure covers it.
+borg_param_caution_combat_heal: 1
+borg_param_caution_combat_heal_min_loss: 30
+
+# Hurt and outmatched, after every escape was declined, drink a Cure Light,
+# Serious or Critical Wounds potion instead of attacking (#457), once at
+# least this percent of max HP is lost. Lower drinks sooner and uses more
+# potions. 0 = off.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_heal_when_outmatched 0: 0; caution_heal_outmatched_min_loss 100:
+# 0.
+
+borg_param_caution_heal_when_outmatched: 1
+# #934 (seed 829474344): poisoned, no usable poison cure and below this
+# percent of max HP, with an escape at hand: the escapes before the strategic
+# retreat, the retreat when they decline. Shipped 0 (today's play); 75 is the
+# hypothesis.
+borg_param_caution_poisoned_no_cure_retreat_hp_percent: 0
+borg_param_caution_heal_outmatched_min_loss: 50
+
+# Healing potions to keep, in percent of max HP (#491, #487): bought first,
+# never sold below. Class exceptions include 300 for Mages and 100 for
+# Warriors. Change together with borg_param_town_heal_curve_scale_percent.
+
+borg_param_town_heal_reserve_hp_percent: 200
+
+# Count the real HP a potion restores towards the reserve (#487); 0 = count
+# speed-weighted HP.
+# Impact: set to 0, 0 of 6 test games play differently.
+
+borg_param_town_heal_reserve_real_hp: 1
+
+# How much more healing is worth beyond the reserve, in percent of the
+# historical curve (#491): higher buys more potions and less gear. Every
+# class sets its own value (150 for Mages, 50 for Warriors), so this common
+# line is not used now.
+# Impact: set to 250, 0 of 6 test games play differently.
+
+borg_param_town_heal_curve_scale_percent: 100
+
+# Phase Door and flasks of oil by class (#682, owner 2026-11-19). The Phase
+# Door curve stretches as healing's (weight and demand together); the oil
+# scale weights each flask's thrown damage (flasks kept as lantern fuel are
+# not changed). 100 = before #682. Class exceptions are below.
+borg_param_town_phase_curve_scale_percent: 100
+borg_param_town_oil_curve_scale_percent: 100
+
+# #1119: first discretionary radius-one room-lighting cast needs evidence of darkness.
+borg_param_light_first_cast_require_dark: 1
+
+# #1273: spend Light scrolls on quiet dark squares. Recorded replays pin 0.
+borg_param_light_scroll_idle_spend: 1
+
+# #1413: a plain empty lantern shell (left by a refuel from a lantern stack) is
+# released while a fuelled lantern is worn, and a floor lantern is not chased while the
+# carried fuel meets the light goal. 0 = the earlier play. Not measured by the zoo.
+borg_param_light_spare_lanterns: 1
+
+# #1546: the burning torch is not swapped for another (a brighter one included), and the
+# shortest partly burnt torch is lit before a full one. 0 = the earlier play. Not measured by the zoo.
+borg_param_light_burn_partial_torches: 1
+
+# #1546: drop plain partly used torches while a better light is worn and the light left
+# meets the light goal (owner, 2026-11-29: ships on). 0 = the earlier play. Not measured by the zoo.
+borg_param_light_drop_partial_torches: 1
+
+# #1589: judge a light by what the class sees with. A class that needs light keeps and wears
+# only a light that gives light (a Lantern of Shadows is not a replacement or a backup, and a
+# spare one is released); a Necromancer counts the kit's real light, so a Lantern of Shadows
+# with fuel is worn over an empty slot and a plain lantern is not. 0 = the earlier play.
+# Not measured by the zoo (RULES 28).
+borg_param_light_class_vision: 1
+
+# Dark-entry detection (#796): opt in below the spell level gate while retaining response SP.
+borg_param_light_hallway_repeat_guard: 1
+borg_param_light_detect_dark_entry: 0
+borg_param_light_detect_life: 1
+borg_param_light_detect_dark_entry_reserve_sp: 2
+
+# No detection prayer by panel at low level (#685, owner 2026-11-19): below
+# this character level the panel check casts no Detect Evil, Detect Monsters,
+# Read Minds or Seek Battle (items and rods still detect). 0 = C. #728
+# reverted it to 0 for every class (owner, 2026-11-20): a low-level character
+# sees only the grids next to it in a dark room, so it walks into floating
+# eyes, and detection shows them first. #744 (owner, 2026-11-20) sets 10 again
+# for Mage, Druid, Priest, Necromancer and Paladin in their class files
+# (borg-zoo#480, classes-1800 starts 1-360, 100k turns: same deaths, CL +0.53,
+# no floating-eye death); this common line stays 0 for the other classes.
+borg_param_light_detect_evil_spell_min_level: 0
+
+# Thrown oil (#712, owner 2026-11-20): the town planner values each flask of
+# oil kept to throw on a curve of its own, which a stack of shots cannot fill
+# (before, shots saturated the shared ATTACK curve and the flasks went to the
+# Home). Half its value at town_oil_flasks flasks. The Ranger keeps C's
+# behaviour: it has arrows and does not need oil.
+borg_param_town_oil_apart: 1
+borg_param_town_oil_flasks: 10
+
+# Ranger arrows (#716, owner 2026-11-20): the town planner's shot reserve as a
+# soft cap: each shot up to town_ranger_arrows_max is worth the same; past it
+# shots count on C's curve with weight and demand scaled by
+# town_ranger_arrows_curve_scale_percent (as healing's): each worth less than
+# the last. 0 = C (a curve that grows with the trip: 150-200 arrows carried,
+# Phase Door sent home). The Ranger sets 50 and 50 in its class file.
+borg_param_town_ranger_arrows_max: 0
+borg_param_town_ranger_arrows_curve_scale_percent: 0
+
+# Detect Invisible, the town planner (#831, owner: "Scrolls of Detect
+# Invisible are not so worthless after all ... especially for Blackguards and
+# those who do not have a spell to detect invisible"; then "3 is already too
+# big a reserve ... no reserve, better value and a curve that depends on
+# class"). Two Blackguards died resting beside a clear icky thing with no way
+# to reveal it (#663 had made it "never bought"). With town_invisible_count > 0
+# a read (a scroll at 15 gold, or a staff's charges) is worth a diminishing
+# curve like Phase Door's and the flasks': the first is worth
+# town_invisible_percent of the trip's escape weight for a class with no
+# detection (Warriors, Blackguards), town_invisible_evil_percent for one that
+# casts Detect Evil, town_invisible_spell_percent for one that casts Sense
+# Invisible, Detection or Reveal Monsters; the curve reaches half its value at
+# town_invisible_count reads. Nothing is a requirement and nothing is kept
+# aside: it competes with the rest of the purse. 0 = #663 (1% of the support
+# weight, never bought). Impact: see CALIBRATION (#831).
+
+borg_param_town_invisible_count: 2
+# #1503 (owner, 2026-11-29: "and detect invisible", then the 15/8/2 -> 10/5/1
+# proposed "too steep"): the read curve 15/8/2 -> 12/6/2 percent (a fifth off the
+# first two; the spell classes' 2 stays). The prepared copies stay at 3.
+borg_param_town_invisible_percent: 12
+borg_param_town_invisible_evil_percent: 6
+borg_param_town_invisible_spell_percent: 2
+
+# Phase Door reserve (#761, owner 2026-11-20: "we need to value phase doors
+# much more, especially for rangers"): the first town_phase_reserve Phase
+# Doors are a requirement on top of the Phase Door curve, each worth
+# town_phase_reserve_percent of the trip's escape weight, nothing past the
+# reserve, so they are bought before arrows and potions. 0 = off (the curve
+# alone, whose first scroll is worth a fraction of one potion's cure) #863
+# (owner, 2026-11-21: "they tend to run out of them, especially rangers"):
+# 6 for every class, more for the Ranger, Blackguard and Priest (class files),
+# each worth 150 percent of the trip's escape weight (owner, 2026-11-22: "the
+# other ones too": a first 4 left 13-50 percent of the real shopping visits with
+# 5 or fewer, 0-7 percent now).
+# #1503 (owner, 2026-11-29: "a small rebalance of phase door and put its minimum
+# to 3, not 6"; a hypothesis until borg-zoo measures it): the default reserve 6 -> 3.
+# The Priest's 8, the Ranger's and Blackguard's 10 (class overrides below) are
+# unchanged. The copies past the reserve are still valued by the Phase Door curve
+# and its staple knee, so a Borg with gold keeps buying; only the part bought
+# before arrows, oil and potions is smaller.
+# #1550 (owner, 2026-11-29: "reduce those pesky phase door reserves ... Put them
+# to 3, they seem to be always too many"; a hypothesis until borg-zoo measures
+# it): 3 for every class. The Priest's 8 and the Ranger's and Blackguard's 10
+# class overrides are gone, and the purse adds no copies to the reserve
+# (town_wealth_escape_copies 3 -> 0, below). The curve, its knee and
+# town_phase_max still value the scrolls past the reserve.
+# #1606 (owner, 2026-11-30: "valuable, but not required ... 0 as required"):
+# 3 -> 0. No Phase Door is a requirement; the curve and its knee (raised by two,
+# above) value every copy.
+borg_param_town_phase_reserve: 0
+# The curves stop (#1503, owner, 2026-11-29: "even if they have 100k au they stop
+# stocking up"; a hypothesis until borg-zoo measures it). The Phase Door, Word of
+# Recall and Detect Invisible curves are diminishing but never reach nothing, and
+# gold left unspent is worth nothing (borg_town_w_gold 0), so a rich Borg bought
+# about thirty Phase Doors before the pack or the weight stopped it (with an
+# unlimited purse; the owner's 100k was an example, not a target). The planner
+# now offers no more than this many of each in all (the pack counted), never fewer
+# than the kind's reserve; 0 = no cap. Phase Door 15 (the Ranger 20, below), Word of
+# Recall 5, Detect Invisible 5. A Cure Critical Wounds and the poison cures have no
+# such cap (the owner asked CCW to keep buying).
+borg_param_town_phase_max: 15
+borg_param_town_recall_max: 5
+borg_param_town_invisible_max: 5
+# Teleportation and Teleport Level scrolls (owner: teleports are escapes too): 8 of each.
+borg_param_town_teleport_max: 8
+
+# What a large purse wants (#1503, owner, 2026-11-29: borgs "sitting on" a big
+# purse "and not covering their needs"; value rising, not linearly, with the money to
+# spend, healing first, then escape, then protection; ALL objects, the Black Market's
+# and weapons and armor too, so that a rich Borg decides to buy something expensive;
+# affliction cures more important than protection, and "all else" less; "100k" was an
+# example, not a target). A hypothesis until borg-zoo measures it, and every
+# threshold and size below is a placeholder, not derived from any purse.
+# A rich Borg's budget never binds, so an expensive ware is kept out by the pack slot
+# and the weight it costs against its value, and a requirement it has met stays met.
+# So two things rise on the same ramp, nothing up to the threshold (the purse after
+# the urgent needs), then x*x/(1+x*x) of the maximum, x the gold past the threshold
+# over the threshold: half the maximum at twice the threshold, nine tenths at four times:
+# - the weight of every row of a category (_percent), most important first:
+#   healing (the heal curve and reserve, wounds, Cure Critical Wounds, the first
+#   cures, restore life levels); cures (poison, confusion, blindness, fear, cuts,
+#   stun, Remove Curse, the prepared confusion and fear rows; not the prepared poison
+#   rows (Neutralize Poison): the owner asked for fewer poison cures once covered); escape (Phase Door, Word of
+#   Recall, teleports, level escapes, escape devices); protection (the resists, the
+#   combat buff); speed; the stat potions; upkeep (enchantment, identification,
+#   recharging, gain experience, the restore-stat reserve, books, banishment,
+#   destruction); all (every other kind of ware: light, food, detection, and so on;
+#   every ware by its effect, so the Black Market's). The staples' knee rows are not
+#   scaled;
+# - the copies wanted (_copies) of healing (Cure Critical Wounds, the prepared row),
+#   cures (each confusion and fear remedy row, not the poison rows, #1503) and escape (Phase Door on the
+#   reserve; town_phase_max rises with it). Valued, not a carry floor.
+# Gear (armor, weapons, rings: borg_town_w_power) has its own ramp, carried in the
+# model as a policy row. 0 = off. The order of the thresholds is the order of need.
+# The curve's steepness (owner: "the curve is more important" than the thresholds):
+# the ramp is the maximum times x^k/(1+x^k), x the gold past the threshold over the
+# threshold. Nothing at the threshold and half the maximum at twice it whatever k; k
+# sets how sharply it turns: 1 rises at once and saturates slowly, 2 starts gently and
+# saturates quickly, 4 is flat, then steep near twice the threshold, then flat.
+borg_param_town_wealth_curve_power: 2
+borg_param_town_wealth_healing_from: 3000
+borg_param_town_wealth_healing_percent: 100
+borg_param_town_wealth_healing_copies: 4
+borg_param_town_wealth_cures_from: 4000
+borg_param_town_wealth_cures_percent: 100
+borg_param_town_wealth_cures_copies: 2
+borg_param_town_wealth_escape_from: 6000
+borg_param_town_wealth_escape_percent: 75
+# #1550 (owner: Phase Door reserves at 3): no extra Phase Door copies with the purse.
+borg_param_town_wealth_escape_copies: 0
+borg_param_town_wealth_protection_from: 12000
+borg_param_town_wealth_protection_percent: 50
+borg_param_town_wealth_speed_from: 20000
+borg_param_town_wealth_speed_percent: 50
+borg_param_town_wealth_stats_from: 30000
+borg_param_town_wealth_stats_percent: 50
+borg_param_town_wealth_upkeep_from: 16000
+borg_param_town_wealth_upkeep_percent: 50
+borg_param_town_wealth_all_from: 40000
+borg_param_town_wealth_all_percent: 25
+borg_param_town_wealth_gear_from: 5000
+borg_param_town_wealth_gear_percent: 100
+borg_param_town_phase_reserve_percent: 150
+
+# First cures before the Phase Door reserve (#987): a 127-gold Ranger bought
+# 6 Phase Door and no Cure Light Wounds (each reserved scroll, 150 percent of
+# the escape weight, outbids the first cure, which is worth about 170 percent
+# of a full heal's weight at 14 HP), then died to a crow with nothing to
+# drink. With town_first_cure > 0 the first that many healing potions are a
+# requirement, each worth town_first_cure_percent of the trip's escape weight.
+# The percent is a margin on the cure's whole value, not a threshold against
+# town_phase_reserve_percent (the purse decides on whole wares). 0 = off (today).
+# Per class with __<class>. The Ranger ships 2 (owner, 2026-11-22, borg_ranger.txt);
+# the other classes 0 until the zoo measures it (#1006).
+borg_param_town_first_cure: 0
+borg_param_town_first_cure_percent: 200
+
+# #789: reserve of oil available to throw and missiles for the equipped
+# launcher, counted together. Use __<class> for a class override.
+borg_param_town_ranged_reserve: 0
+# #1184: buy a usable ranged reserve for the next trip and recover it
+# in the dungeon. The trace records readiness for watched runs and the Zoo.
+borg_param_town_ranged_readiness: 1
+borg_param_trip_ranged_readiness: 1
+borg_param_ranged_readiness_target: 6
+borg_param_ranged_readiness_damage_depth: 2
+borg_param_ranged_readiness_trace: 1
+
+# Unseen flavours, food and light, per class (#761, owner 2026-11-20). The
+# town planner does not buy unknown flavours to learn them (borg_town_w_knowledge
+# is forced to 0 in the plan); a shop lists true names, and a ware whose flavour
+# the player has not seen shows {unseen}: at birth that is every potion and
+# scroll, Cure Light Wounds and Phase Door included. town_unseen_percent scales
+# what such a ware supplies (Phase Door excepted, it has the town_phase_* lines
+# above). town_food_percent and town_light_percent scale borg_town_w_food and
+# borg_town_w_light for one class (those two have no per-class spelling).
+# 100 = today for all three.
+borg_param_town_unseen_percent: 100
+borg_param_town_food_percent: 100
+borg_param_town_light_percent: 100
+# #1236: Prefer selling inferior same-kind spares and drop cheap stacks
+# before ordinary dungeon pack disposal.
+borg_param_junk_inferior_spares: 1
+
+# #1264: clear known harmful items and outclassed gear before trip reserves.
+# Let a needed resupply exceed the ordinary town weight limit.
+borg_param_junk_exploration_first: 1
+
+# #1310: with town_gear_home_backups, the regular backups kept per slot
+# (each a pair for rings). A backup beyond the first stays only with a
+# property nothing better gives, and only at Home. 0 restores the earlier
+# cleanup. With town_gear_home_backups 0 it is the #1276 cutoff of better
+# options instead (2 before #1310).
+borg_param_junk_gear_alternatives: 1
+
+# #1278: wear upgrades and store one regular backup per slot, plus a
+# useful lighter alternative. Keep up to two Home backups for rings.
+borg_param_town_gear_home_backups: 1
+
+# #1316: a further Home backup that adds a resistance or protection (Free
+# Action, See Invisible, Hold Life, pBlind, pConf, telepathy) no kept piece
+# of its slot and no worn item gives is kept without counting against
+# junk_gear_alternatives, at Home and while Home has room. 0 = #1310's limit.
+borg_param_town_home_backup_protections: 1
+
+# #1416 (owner, 2026-11-28): at most two spare melee weapons in all, at Home
+# and in the pack together, so the Home slots go to consumables. An artifact
+# or a known activation counts like any spare, ranked by the same power, and
+# the protection exemption above does not apply to weapons. A spare past the
+# cap is sold in town or dropped on a quiet dungeon turn. 0 = no cap.
+borg_param_town_home_melee_spares: 0
+# #1586 (owner, 2026-11-30): "the rule replaces the cap, just do not make me
+# carry redundant". Spare melee weapons go to Home with the other spares
+# (town_unload_spares) until displaced; 0 lifts the cap above, which was 2.
+
+# #1573 (owner): at the first chance in town, before the urgent purchases,
+# every spare piece of equipment the Borg has no plan to wear leaves the
+# pack: an identified piece goes to Home while Home accepts it, else it is
+# dropped; an unidentified one goes to a shop that takes it (the transfer
+# identifies it, 0 gold under no-selling), else it is dropped. The swap, the
+# planned upgrade, lights, diggers and throwing weapons stay. A fix of an
+# observed defect, shipped on (RULES 28), not measured; 0 = the earlier play.
+borg_param_town_unload_spares: 1
+
+# #1586 (owner): spares stay at Home until something more important displaces
+# them. With no Home room, a spare for a slot with no spare there displaces the
+# least valuable piece of a slot that already has one (two for rings); worn
+# gear never counts. Shipped on (RULES 28), not measured; 0 = dropped.
+borg_param_town_home_spare_displacement: 1
+# #1586 (owner): the spares a slot may hold at Home before its extras give way
+# (twice this for the ring fingers). 1 = one backup per slot, a pair of rings.
+borg_param_town_home_spares_per_slot: 1
+
+# #1435: split the Home's 24 slots into 16 for gear and 8 for supplies, each
+# ranked by what it covers, with loop guards (docs/CALIBRATION.md). Shipped on
+# at the owner's word (2026-11-29), not measured; 0 = the single pool and the
+# one-third supply goal.
+borg_param_town_home_slot_groups: 1
+
+# Let Home ranking retain stacks in unused slots from the other group.
+borg_param_town_home_borrow_free: 1
+
+# Transfer one gear slot to supplies at each of DL31–34, then keep 12 slots
+# in each group. 0 keeps the fixed slot budgets.
+borg_param_town_home_shift_depth_step: 1
+
+# #1556: when two carried stacks cover the same need (a Staff and a Rod of
+# Curing) and a fundamental supply is short (Cure Critical Wounds, the Recall
+# and light reserves, food, and any consumable the depth gate of the planned
+# trip asks for at the character's level), the stack that adds least gives
+# its slot or its weight to that supply: in town to the Home (sold when the
+# Home is full) when the plan then acquires that supply, in the dungeon as the
+# slot a full pack gives up. A stack with a capability no other carried stack
+# that can act now has stays. Shipped on as a fix (RULES 28), not measured;
+# 0 = the earlier dispositions.
+borg_param_town_overlap_make_way: 1
+
+# #1417: bank the consumables the next depth gates ask the pack for (Teleportation,
+# Healing, Speed, ...) at Home from max depth 5, top them up below target and
+# bring the pack up to a gate before Recall (docs/CALIBRATION.md). Shipped on
+# at the owner's word (2026-11-29), not measured; 0 = the single stack per kind.
+borg_param_town_home_gate_reserve: 1
+
+# #1250: idle use of expendable consumables from DL1.
+borg_param_item_use_idle: 1
+
+# #810 pilot. Total usable fuel turns in equipment and pack, including oil
+# when using a lantern. While using a torch, top up from Home or the General
+# Store after immediate needs and within the normal shopping budget.
+# The separate try-on bonus applies to fueled lantern upgrades.
+# 20,000 turns covers a full 5,000-turn torch and three fresh spares.
+# Set to zero for the original light valuation and retention behavior.
+borg_param_town_light_reserve_turns: 20000
+borg_param_town_lantern_upgrade_power: 0
+
+# A potion that heals at least this percent of max HP in one swallow counts
+# in full, a smaller one less (#491), so a deeper character prefers Cure
+# Serious Wounds, then Healing. Higher shifts purchases to stronger potions.
+# Impact: set to 33, 0 of 6 test games play differently.
+
+borg_param_town_heal_speed_percent: 66
+
+# 1 = after every rest, arm the Detect Invisible defence as the C Borg does
+# (187 reads on 18 games, 57 in town, 171 with nothing unseen); 0 = only an
+# unseen attack arms it (#516).
+# Impact: set to 1, 5 of 6 test games play differently.
+
+borg_param_recover_rest_arms_see_invis: 0
+
+
+
+### Fleeing ###
+
+# Rest at the stairs (#614). recover_rest_reach_stairs = N: on a flight to a
+# staircase at most N flow steps away the Borg does not rest (rod, HP or
+# mana), nor walk to a recovery spot, until it stands on the staircase;
+# potions and cures still work. A farther staircase is a long walk: it rests
+# as before. Raising N holds rests on longer flights. _memory: how long the
+# commitment outlives a re-plan (a new monster) on the same level. caution_stairs_leave_on_monster =
+# 1: in the dungeon, standing on a staircase while it still needs to recover
+# (HP or SP below the maximum), it takes the stairs as soon as a monster
+# threatens it (danger at least _danger_percent of the current HP), instead
+# of fighting; _down = 1 takes a down staircase too, 0 only an up one. 0 = C (it could rest mid-flight, 11 steps short of the
+# stairs, and be caught there).
+# Change together: the two make one rule (reach the stairs, rest there,
+# leave when something comes).
+# Impact: recover_rest_reach_stairs 20: 3 of 6 test games play differently;
+# caution_stairs_leave_on_monster 1: 2 of 6 (up only: 2 of 6); both: 3 of 6.
+
+borg_param_recover_rest_reach_stairs: 0
+borg_param_recover_rest_reach_stairs_memory: 10
+borg_param_caution_stairs_leave_on_monster: 0
+borg_param_caution_stairs_leave_danger_percent: 10
+borg_param_caution_stairs_leave_down: 1
+
+# No rest with a monster near (#615 rule a). recover_rest_monster_turns = N
+# (game turns, 0 = off): no rod, HP/SP or mana rest while an awake monster
+# that can move was known within recover_rest_monster_distance grids in the
+# last N game turns on this level (a monster that comes into view breaks a
+# rest; one that left the screen may come back).
+# Kept when confused, blind, hallucinating, stunned or afraid; the clock
+# clears when the monster that set it dies. The walk to a recovery grid waits too.
+# Impact (18 classes-18 starts, 100,000 turns): 100: 16 of 18 play differently; 200: 16 of 18.
+borg_param_recover_rest_monster_turns: 0
+borg_param_recover_rest_monster_distance: 20
+
+# Read Phase Door only with an awake monster next to the Borg, or one in view
+# with a ranged attack, not while the monster is still distant (#539).
+# 0 = C.
+# Impact: set to 0, 2 of 6 test games play differently.
+
+borg_param_escape_phase_adjacent_only: 1
+
+# The owner's Phase Door rule (#584), at every Phase Door site
+# (docs/PHASE-DOOR.md), before the site's own check: Phase Door only with an
+# awake enemy on an adjacent square and the fight judged lost (lost_test). The rule
+# only refuses the Phase Door: the other escapes go on, and if none acts the
+# Borg attacks (its best attack; at range with nothing adjacent) or, with an
+# awake monster in view, boosts (Speed first; else borg_defend's defences and
+# staves). lost_test: 0 = the danger threshold below; 1 = the fight compared
+# (its best attack of any kind, true damage, needs more turns to kill the
+# adjacent monsters, their HP left, than the danger needs to kill it); 2 = as 1, and the expected landing
+# is safer than here. 0 = each site's own check.
+# Shipped with lost_test 0 at 100% (#661, borg-zoo#347's thr-100 arm, 1,728
+# paired starts on 4acf071f): 77 deaths against 93 with the rule off (55
+# rescued, 39 newly killed, p = 0.12), mean max CL and DL unchanged; the
+# fight tests (1, 2) were neutral leaning worse. Confirmed on fresh starts
+# (borg-zoo#347's main confirmation, classes-1800-b, 3,600 games on
+# 3ba17e2c): 89 deaths against 128 (79 rescued, 40 newly killed, p =
+# 0.00045), CL and DL non-inferior; only Blackguards worse (7 to 11).
+
+borg_param_escape_phase_adjacent_rule: 1
+borg_param_escape_phase_lost_test: 0
+borg_param_escape_phase_lost_danger_percent: 100
+
+# With lost_test 1 or 2 (#625): 1 = the chosen attack counts at its success
+# chance (spell fail rate, device failure), and only for the uses the Borg can
+# pay for: all its mana (owner: the escape reserve is not set aside), a
+# wand's charges, one zap for a rod; then another attack that needs no mana
+# (never the chosen one itself), or melee. 0 = full damage every turn (#612).
+
+borg_param_escape_phase_lost_mana: 1
+
+# The lone-slow bundle (#878, shipped by the owner 2026-11-22, #1046: "I would
+# turn on lone_wolf"). From the Mage 461220874 that retreated from one white
+# worm mass instead of killing it with Magic Missile. A caster kills a lone
+# slow monster at range before retreat and Phase Door (lone_slow_attack; radius 3, 2 casts, 25% of HP, the
+# compiled defaults); the Phase rule judges danger
+# without fear (poison and breeder fear terms off), and the unseen-bump
+# Phase Door only for a bump at most 20 game turns old and danger at least 5.
+# borg-zoo reborn-lone-slow (900 starts, lone-slow-296adfbf): 13 deaths
+# against 25, 20 rescued, 8 newly killed, p = 0.04. Its parts alone (lone,
+# phase-nofear) did nothing; borg-zoo#699 measures the rest at track-p
+# 206cf4e7.
+
+borg_param_lone_slow_attack: 1
+borg_param_escape_phase_lost_damage_only: 1
+# #1083: count the running poison in Phase, outmatched healing and fleeing.
+# Shipped 1 (owner, 2026-12-03: "Turn on escape_phase_lost_poison_pending 1
+# ... if it does not hurt it is ok for me"): borg-zoo run 47159371704 on
+# 6bac5b6f, 540 games per value (normal world and breeders-x8), plays 539 of
+# 540 key for key as 0 and the one other game ends the same; it saves Druid
+# 1200584787 of run 47122368367 when replayed.
+borg_param_escape_phase_lost_poison_pending: 1
+borg_param_caution_unseen_bump_phase_turns: 20
+borg_param_caution_unseen_bump_phase_min_danger: 5
+
+# #1066 (owner, 2026-11-23: "I would put both of escape_phase at 1 and
+# merge"). From the level-1 deaths of track-p 206cf4e7: the Priest 694417276
+# read Phase Door at 41/55 HP into an unexplored room ("0 scary landing grids
+# of 100"), and the Blackguard 2025089708 phased away from its staircase.
+# - escape_phase_unknown_scary: a Phase Door landing grid never seen counts
+#   as scary (escape_phase_unknown_hp_percent 50: only at half HP or more;
+#   escape_phase_unknown_tolerance 75 for the sites with no landing check).
+# - escape_phase_newcomer_wait: a fight lost only because a monster appeared
+#   at range is fought on while the race against the adjacent monsters wins,
+#   HP is at least escape_phase_newcomer_hp_percent (50) of max, and the next
+#   turn cannot cost escape_phase_newcomer_turn_percent (100) of current HP.
+# The replays of the two deaths (on the specimen, one seed each) lived to the
+# cap; no zoo measurement yet (#1073). The unknown switch refuses most Phase
+# Doors in unexplored areas above half HP (71 of 83 in the Priest's replay).
+
+borg_param_escape_phase_unknown_scary: 1
+borg_param_escape_phase_newcomer_wait: 1
+
+# #980: the emergency attack spell (Magic Missile, the reserve spell) only
+# within the current mana (#1056, owner 2026-11-22: "let us change value of
+# attack_reserve_spell_overexert to 0"). At 1 (C) it is cast beyond the
+# current SP and the engine always faints the Borg (player-spell.c:540-553):
+# Mages 592754909 and 1378676237 died paralysed. With 0 no reserve cast can
+# faint. The overexertion experiment is borg-zoo#675.
+
+# Casts within current mana can still use the reserve spell's danger check.
+borg_param_attack_reserve_spell_damage_only: 1
+borg_param_attack_reserve_spell_overexert: 0
+
+# Lightless recovery (#811, #1359). 1 = a monster next to the Borg is the
+# ordinary think's (caution, attack), and when recovery gives up (its action
+# or search limit, no reachable exit, confused without Recall) the ordinary
+# think plays the level instead of the Borg stopping; 0 = #811 alone (the
+# Borg stops). Shipped 1 (owner, 2026-11-27; a hypothesis for the zoo).
+borg_param_lightless_fallback: 1
+
+# #933 (seed 829474344): no strategic retreat from a lone immobile neighbour
+# that melee kills in this many turns while the danger here from every
+# monster over the fight stays below the percent of the HP. The turns ship 0
+# (today's play; 3 is the hypothesis); the percent, read only when the turns
+# are on, is 100.
+borg_param_caution_retreat_immobile_kill_turns: 0
+borg_param_caution_retreat_immobile_danger_percent: 100
+
+# Immobile monsters and blocked stairs (#736, owner 2026-11-20, from the
+# replays of #717's Druid deaths): "the path to the stairs is not clean, so the
+# 'desperate for stairs' should see that the stairs are not reachable"; "it
+# stepped away in the wrong direction ... towards the exit"; "target the mobile
+# one". 0 = C for each.
+# - caution_stairs_clean_path: a desperate walk to the stairs needs a clean
+#   path: an awake monster on or next to it, as dangerous as
+#   caution_stairs_block_danger_percent of the HP, makes them not reachable.
+#   #751 (owner): 2 = only a monster IN BETWEEN (on the path, the staircase
+#   included) blocks it; 3 = on it, or next to it and nearer the staircase
+#   than the Borg (one the walk has to pass); 1 = on or next to it (#736).
+# - caution_immobile_step_to_exit: the step away from an immobile attacker
+#   goes toward the nearest staircase for the paralyser and poison-fight policies.
+# - attack_mobile_threat_first: while a mobile target is a threat
+#   (attack_mobile_threat_percent of the HP), immobile monsters are not targets.
+borg_param_caution_stairs_clean_path: 3
+borg_param_caution_stairs_block_danger_percent: 50
+# #931 (seed 829474344, a white jelly beside the stair flight): the weighted
+# stair flight keeps out of the squares next to a known immobile attacker
+# when another route exists. Shipped 0 (today's play); 1 is the hypothesis.
+borg_param_caution_stairs_immobile_reach: 0
+# #931: the reach-free route at most this many steps costlier than the
+# ordinary one (0 = any); read only with the switch on. 20 is a hypothesis.
+borg_param_caution_stairs_immobile_reach_extra_steps: 20
+# #1125 (owner: "from paralyzing monsters it is necessary to walk away"; a
+# floating eye's paralysis lock killed Necromancer 453254028 at DL1). Without
+# Free Action: next to an awake paralyser the Phase rule's fight is lost; the
+# first action next to a never-moving one is a step out of its reach; no flow
+# enters a known paralyser's reach (stair flights included); and a
+# never-moving monster's record survives the anti-bounce reset and the
+# 2000-turn expiry. Shipped 0 (today's play); 1 is the hypothesis.
+borg_param_escape_paralyser_fight_lost: 0
+borg_param_caution_paralyser_step_away: 0
+borg_param_caution_paralyser_no_reach: 0
+# #1147 (owner: "a list of 'walk_away immobile monster' ... with the eye, the
+# patch and the jelly"; borg-zoo#740: 18 patch deaths confused beside the
+# patch, attacking it). 1 = the scary list's `ranged` entries that never move
+# (and #1125's paralysers without Free Action) are never meleed or walked to,
+# no flow enters their reach (stair flights included), and next to one the
+# first action is to leave: up the staircase underfoot, else a step to the
+# best square (a clean way to the stairs, then away from movers, then toward a
+# room exit, then free space). Cornered, a blow is the last resort. Shipped
+# on by the owner (2026-11-23, merge of #1148) before a zoo measurement: in
+# 60 patches-x8 replays 55 games changed, 1 death against 0, 6 reached DL3
+# against 10. 0 = the play before #1147.
+borg_param_caution_walk_away_immobile: 1
+# #1703 (owner, 2026-12-02: "also any never moving monster we might not
+# know"): 1 = a monster that never moves and has a blow worse than plain
+# damage the Borg is not protected from is a walk-away monster even when the
+# list below does not name it (a brown mold killed Druid 1954553879). Shipped
+# on under RULES 28; not measured. With it on, a monster, listed or not,
+# stops being a walk-away monster once the Borg is protected from all its
+# blows beyond damage; with it off a list entry is enough, as before. The play before #1703 is 0 with the scary list before #1703
+# (sha256 f35bfc49...), which has no mold.
+borg_param_caution_walk_away_unlisted: 1
+# #1147 (review of #1148): cornered next to a walk-away monster and not
+# confused, Phase Door by spell up to this failure rate before a blow.
+borg_param_caution_walk_away_phase_fail: 30
+# #1727 (Rogue 997402916, borg-zoo run 47013395228): 1 = the dark flows'
+# direct paths, the stuck think's monster reset and the twitchy step no
+# longer bypass the walk-away closure above: the direct path neither seeds
+# nor crosses a walk-away reach, the reset keeps the walk-away records, and
+# the twitchy step treats a walk-away reach as a wall. Shipped on under
+# RULES 28; not measured. 0 = the play before #1727.
+borg_param_caution_walk_away_no_bypass: 1
+# #1727 (owner, 2026-12-03; Rogue 997402916 died beside a floating eye in a
+# dead end with a Phase Door unread): 1 = in a dead end (no staircase and
+# nothing to explore reachable without entering a walk-away reach) whose every
+# way out passes a walk-away monster, with no missile (none carried, or no
+# grid of the dead end with a line of fire; with a missile usable from another
+# grid there, it walks to it, never into the reach), the stuck think reads
+# Phase Door (the Phase
+# rule's "no enemy adjacent" and "danger 0" do not veto it, nor a landing
+# check: the Rogue knew no grid around it), then Word of Recall (never Deep
+# Descent: #470 discards it); as soon as neither is left, with no other
+# monster in view, it melees
+# the blocking monster as the last resort. Shipped on under
+# RULES 28; not measured. 0 = the play before #1727.
+borg_param_caution_walk_away_dead_end: 1
+borg_param_caution_remember_never_move: 0
+# #747: Desperate for Stairs (three) stays put for a faster adjacent monster
+# only when its danger is at least this percent of the HP (0 = C: any).
+borg_param_caution_desperate_fast_danger_percent: 50
+# #907: compare current player and observed monster speeds in the faster-neighbour veto.
+borg_param_caution_desperate_fast_haste: 0
+# #908: refuse branch (three) when the walk costs this share of HP. 0 disables the test.
+borg_param_caution_desperate_walk_cost_percent: 0
+# #1123: avoid a recently retreated-from grid on a stair route while it
+# is still dangerous. The hold lasts at most 128 Borg thinks.
+borg_param_caution_retreat_reentry_ticks: 128
+# #932 (seed 829474344): after three strategic retreats undone by the next
+# stair-flow step, let the escape, cure or attack decision act instead.
+borg_param_caution_retreat_oscillation_limit: 3
+# #1130 (owner, 2026-11-23: "it must definitely be fixed"): a stair walk
+# started under boosted bravery is committed; the next thinks continue it with
+# the same avoidance (spread again when the flow buffer was replaced), while
+# recent, budgeted and out of danger. Blackguard 312081895 stayed 60,000 turns
+# between two grids without it.
+borg_param_flow_brave_walk_commit: 1
+# #1153 (owner, 2026-11-23: "why would you ship it off by default, no
+# loopbreaker"): a general movement-loop detector and breaker: 16 moves among
+# at most 3 grids with the map unchanged and no danger: walk to a staircase,
+# else a committed brave walk to one, else close the loop's grids for 20 thinks.
+borg_param_loop_breaker: 1
+# #1190: the detector's window, named so the zoo can measure a wider one
+# (the arm at loop_grids = 4, the question of #1190). These are #1153's
+# guesses (16 moves, 3 grids); a four-grid cycle like #1189's needs 4.
+borg_param_loop_moves: 16
+borg_param_loop_grids: 3
+borg_param_caution_retreat_oscillation_thinks: 3
+# #1023: 1 = a back-away joins the run and is vetoed too (seed 1512540769).
+borg_param_caution_retreat_oscillation_backaway: 0
+
+# #1178 (C's own bookkeeping: stair_more outlives its failed flows until a
+# new level; upstream shape at borg-update.c:2172): 1 = caution's standing
+# "Take stairs down" applies more_refused's descent gates, so a stale flag
+# completes a descent only when the gates agree. Enabled by owner (#1247).
+borg_param_caution_standing_descent_gated: 1
+
+# #1176 (C's defect, borg-caution.c:805/983/996): 1 = note_standing's
+# on_upstair/on_dnstair mean their evident intent (true on the tracked
+# staircase), which makes the danger+standing-on-stair trigger of
+# choose_stairs live. Enabled by owner (#1247).
+borg_param_caution_note_standing_on_stairs: 1
+
+# #1177 (C's defect, borg-flow-stairs.c:193; upstream better-borg-c #540,
+# neo-angband-tracker #629): 1 = more_refused's descent gates (prepared,
+# hunger, sale hold, light) apply even when no up staircase has been seen.
+# Enabled by owner (#1247).
+borg_param_stairs_descent_gates_without_upstair: 1
+# #1705 (owner, 2026-12-02: "when he cannot find an up stair but he knows a
+# down stair, he should go down the stairs and up"): 1 = bored, wanting to
+# rise, with no up staircase known and a down staircase known (connected
+# stairs), the Borg goes down and straight back up for a new level; the
+# preparation gate above does not refuse that descent (food, a held sale,
+# light and Recall still do). Shipped on under
+# RULES 28; not measured. 0 = the play before #1705.
+borg_param_stairs_bounce_without_upstair: 1
+# #1732 (owner, 2026-12-03, Rogue 997402916): 1 = bored, having decided to
+# go up and standing on an up staircase, the Borg presses < in that think
+# (the walk there costs 0 and queues nothing; caution pressed < only at the
+# next think, if something else ended this one). Not under forced descent
+# nor the DL1 Recall hold, nor when stair scum takes the staircase itself.
+# Shipped on under RULES 28; not measured.
+# 0 = the play before #1732.
+borg_param_stairs_take_up_underfoot: 1
+# #1725 (owner, 2026-12-03: "every time he ends up in the WoR decision, he
+# first check if a stair is reachable and take it?"): 1 = before the Recall of
+# the twitch fallback, the bored "no stairs" Recall and the breeder-level
+# Recall, the Borg takes a staircase underfoot (down: a #1705 bounce) or walks
+# to one within recall_stairs_first_max_steps steps by a clean route. Shipped
+# on under RULES 28; not measured. 0 = the play before #1725.
+borg_param_recall_stairs_first: 1
+borg_param_recall_stairs_first_max_steps: 30
+
+# #751 (owner on 247597266): with a ranged attack and nothing adjacent, the
+# desperate walk does not start toward a dangerous monster within this many
+# grids of its path and nearer the stairs (0 = C).
+borg_param_caution_desperate_ranged_first_reach: 0
+# #750: 1 = a flight's stair flow (fleeing, or any bored stair flow up or
+# down while fleeing or leaving) refuses no grid for its danger (a monster
+# near a clear corridor no longer closes it); the path test decides. 0 = C.
+borg_param_caution_stairs_flight_ignore_danger: 1
+# #765: above 0, stair flights block awake monsters and pay this many extra
+# steps for danger equal to current HP. 0 keeps the existing flight routing.
+borg_param_caution_stairs_flight_threat_weight: 5
+# #881: how a weighted flight treats grids its map holds as unknown. 0 = one
+# step like floor (C); 1 = plus caution_stairs_flight_unknown_steps; 2 = refused.
+borg_param_caution_stairs_flight_unknown: 0
+borg_param_caution_stairs_flight_unknown_steps: 5
+# #881 part 2: with a known breeder near, retreat and back-up refuse a dead
+# end (1; a grid whose every known path out passes through the Borg's grid)
+# or also a grid farther from the way out than the Borg's (2). The way out:
+# known floor this many grids from every breeder, and the staircases. 0 = C.
+borg_param_caution_retreat_dead_end: 0
+borg_param_caution_retreat_dead_end_distance: 6
+
+# Clean path for every flight to the stairs (#743, the follow-up of #736):
+# 1 = a flight (a scary level, too much danger, "Looking for any stair")
+# takes only stairs whose path has no dangerous awake monster on or next to
+# it (caution_stairs_block_danger_percent of the HP); with none left the
+# flight does not start and the escapes and the attack decide. 0 = C.
+borg_param_caution_stairs_clean_path_flee: 1
+borg_param_caution_immobile_step_to_exit: 1
+
+# Confusion (#837, owner 2026-11-21, from the three deaths of borg-zoo#566:
+# Mage 834355294 and Necromancer 2074919561 at a grey mushroom patch, Mage
+# 470098014 at a kobold shaman, each with Cure Light Wounds in the pack). 0 = C
+# for each; borg-zoo measures them. Both shipped 1 on the owner's word
+# (2026-11-29: "set it to one ... activate everything and ship all active"),
+# before a measurement; with the Staff of Cure Light Wounds (#1510) on, the
+# staff is a confusion cure under the same switch.
+# - caution_confused_clw_cure: a Potion of Cure Light Wounds is a confusion
+#   cure (20 turns off, object.txt), after Clear Mind, CSW and CCW.
+# - caution_confused_cure_before_walk: a confused Borg carrying a cure does not
+#   start a Desperate for Stairs walk before it. 2: none at all while confused.
+borg_param_caution_confused_clw_cure: 1
+borg_param_caution_confused_cure_before_walk: 1
+borg_param_attack_mobile_threat_first: 1
+borg_param_attack_mobile_threat_percent: 50
+
+# Phase Door settings of two kinds (#584; docs/PHASE-DOOR.md lists every
+# site and its settings):
+# - ordinary_danger_tenths, unique_danger_tenths, unique_min_count,
+#   tolerance and horizon gate escape level 3.1 only: it fires when the
+#   danger is above avoidance x ordinary_danger_tenths / 10 with no unique
+#   near (unique_danger_tenths with at least unique_min_count uniques near),
+#   and phases if at most tolerance of 100 landing grids are scary looking
+#   horizon turns ahead. Change these five together.
+# - antisummon_delay is a shared timer, read at 7 of the 16 sites (escape
+#   2.2, 3.1, 3.3, 4.1, 4.3, 6.1, 8): no Phase Door there for that many turns
+#   after the Borg finished a digging flow (an anti-summon corridor, or a
+#   tunnel dug straight to a monster).
+# Impact (games of 6 that play differently with the value changed to):
+# escape_phase_ordinary_danger_tenths 20: 0;
+# escape_phase_unique_danger_tenths 26: 0; escape_phase_unique_min_count 4:
+# 0; escape_phase_tolerance 50: 0; escape_phase_horizon 4: 0 (all level
+# 3.1); escape_phase_antisummon_delay 100: 0 (the 7 sites).
+
+borg_param_escape_phase_ordinary_danger_tenths: 10
+borg_param_escape_phase_unique_danger_tenths: 13
+borg_param_escape_phase_unique_min_count: 2
+borg_param_escape_phase_tolerance: 25
+borg_param_escape_phase_horizon: 2
+borg_param_escape_phase_antisummon_delay: 50
+
+# Fox Form for a fleeing Druid (#551). With the switch at 1, a Druid about
+# to take a flight step at least min_steps from its goal casts Fox Form
+# (double movement, Free Action) if its fail rate is at most fail. It keeps
+# the shape while it flees or the level is scary. A fox does not fight: it
+# changes back before a melee blow, and an item or a spell changes back in
+# the same command. speed is what a fox's flight is worth in the danger and
+# the stand decision (+10 at normal speed); stand_speed is the same for a
+# Druid that can cast Fox Form but is not a fox yet. Raising min_steps casts
+# on longer flights only; raising fail casts with a riskier spell; lowering
+# the speeds counts more monsters as pursuers (more stands). 0 = never (C).
+# Change together: these settings form one set.
+# Impact: escape_fox_form 1: 1 of 6 test games plays differently (the Druid);
+# the other four: 0 with the switch at 0.
+# Shipped 1 (owner, 2026-11-20, #694): zoo-neutral (borg-zoo#400, 1,800
+# starts: 105 deaths against 105, 3 saved and 3 lost, only Druid games
+# change); adopted as the better way for a Druid to flee.
+
+borg_param_escape_fox_form: 1
+borg_param_escape_fox_form_fail: 25
+borg_param_escape_fox_form_min_steps: 3
+borg_param_escape_fox_form_speed: 10
+borg_param_escape_fox_form_stand_speed: 10
+
+# Fox Form for a Druid's walks in town (#620). With the switch at 1, a Druid
+# at most max_level, about to take a step of a walk in town (a shop, home, a
+# staircase, a flight) at least min_steps from its goal, casts Fox Form
+# (escape_fox_form_fail above sets the highest fail rate) and keeps it while
+# the walk lasts: it crosses town at double speed, and the town monsters get
+# half the turns. It changes back at the shop door (the game shuts it on a
+# fox) and before a blow. Raising min_steps casts on longer walks only (each
+# cast is a turn and mana); raising max_level keeps it longer. 0 = never (C).
+# Impact: set to 1, 1 of 6 test games play differently (the Druid).
+# Shipped 1 (owner, 2026-11-20, #694): zoo-neutral (borg-zoo#413 small, 90
+# starts: 4 deaths against 4, 10 games changed); adopted with escape_fox_form.
+
+borg_param_escape_fox_form_town: 1
+borg_param_escape_fox_form_town_max_level: 20
+borg_param_escape_fox_form_town_min_steps: 10
+
+# Use Bat Form for safe Necromancer scouting and staircase retreats.
+borg_param_escape_bat_form: 1
+
+# #694 (owner: "make the druid learn this spell first"): the rating Fox Form
+# is studied by. C rates it 5, below the 50 a spell needs unless the Borg is
+# bored, so a Druid learns it once bored (still early: within its first few
+# thousand log lines on classes-18). 100 is above Detect Life and Stinking
+# Cloud (95): learned first. Shipped 0 = C's rating (owner, 2026-11-20): on 6
+# Druid starts, first cost levels (sum of CL 45 -> 33, one death).
+borg_param_magic_fox_form_study_rating: 0
+
+# On a scary level with no reachable staircase, attack the monster with the
+# best ranged attack before reading Recall or Phase Door (#539). 0 = C.
+# Impact: set to 0, 2 of 6 test games play differently.
+
+borg_param_caution_scary_ranged_no_stairs: 1
+
+# Fleeing with no up staircase known, walk to a known down staircase (#544),
+# only when cornered (_cornered) and within _max_cost grids of flow (#548).
+# 0 = off. Change together: the three.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_flee_known_down_stairs 1: 0; caution_flee_known_down_cornered 0:
+# 0; caution_flee_known_down_max_cost 80: 0.
+
+borg_param_caution_flee_known_down_stairs: 0
+borg_param_caution_flee_known_down_cornered: 1
+borg_param_caution_flee_known_down_max_cost: 40
+
+# Keep the known staircases when bravery is boosted because the Borg is
+# stuck (#544, #548). 0 = C, which forgets them.
+# Impact: set to 1, 0 of 6 test games play differently.
+
+borg_param_caution_jumpstart_keep_stairs: 0
+
+# The twitch (a random step when the Borg has nothing else to do) never
+# steps into lava without fire immunity: one step deals 100-200 fire
+# damage (#597). 0 = C.
+# Impact: with both #597 settings on, 1 of 18 classes-18 games plays
+# differently; priest-809881907 lives instead of dying in lava.
+
+borg_param_caution_twitch_avoid_lava: 1
+
+# When a monster is marked on every known staircase, the stair flows go
+# there anyway instead of finding no staircase: in town the only staircase
+# was refused for a monster on it, harmless or long gone (#597). 0 = C.
+# Impact: with both #597 settings on, 1 of 18 classes-18 games plays
+# differently (a Druid, one level lower).
+
+borg_param_caution_stair_parked_fallback: 1
+
+# After fleeing town, the stair scum grabs DL1 items near the stairs before
+# going back up. 1 = skip it while the level is scary, the danger here is
+# above caution_stair_scum_danger, or the HP is below the maximum, and go
+# straight back up (#549). 0 = C.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_stair_scum_threat 0: 0; caution_stair_scum_danger 1: 0.
+
+borg_param_caution_stair_scum_threat: 1
+borg_param_caution_stair_scum_danger: 0
+
+# Flee a level announced as dangerous (#1701). On arrival the game names the
+# level's danger feeling; with level_feeling_leave_max = N, a feeling of 1 to
+# N makes the Borg flee the level from its first turn there (the next
+# staircase, up or down), while its character level is below
+# level_feeling_leave_max_clevel. 1 = "Omens of death haunt this place",
+# 2 = "This place seems murderous", 3 = "This place seems terribly
+# dangerous" (owner, 2026-12-02). Raising it leaves more levels and gains
+# less from them; 0 = the feeling is not read (C, and the earlier play).
+# Lowering the character-level cap lets strong characters stay on such
+# levels; 51 = always flee. Not measured: no zoo run chose these values.
+
+borg_param_level_feeling_leave_max: 3
+borg_param_level_feeling_leave_max_clevel: 51
+
+
+### Cornered ###
+
+# Cornered: no Phase Door, teleport or escape, a known monster within the
+# radius, and danger at or above danger_tenths / 10 of the HP (#504). Then
+# the Borg uses every buff it has (fear cure, Speed, Heroism, Berserk
+# Strength, Blessing; spells only at or below spell_fail), reads Monster
+# Confusion against an adjacent unique or a monster more than
+# big_level_margin levels above it, and a melee class does not retreat.
+# 0 = off. Lower danger_tenths or a larger radius counts it cornered sooner.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_cornered 0: 2; caution_cornered_danger_tenths 20: 1;
+# caution_cornered_radius 4: 0; caution_cornered_big_level_margin 1: 0;
+# caution_cornered_spell_fail 50: 0.
+
+borg_param_caution_cornered: 1
+borg_param_caution_cornered_danger_tenths: 10
+borg_param_caution_cornered_radius: 2
+borg_param_caution_cornered_big_level_margin: 0
+borg_param_caution_cornered_spell_fail: 25
+# #913: emergency Speed. Drink a Potion of Speed (or cast Haste Self) after
+# the healing paths (and, where they act, the #1140 poison race, the immobile
+# step-away and borg_defend), before the swap, the stair walks, the retreat
+# and the escapes, when the danger of the awake monsters within the radius
+# that are faster than the Borg by the margin (a haste forecast: observed FAST
+# counted, monster SLOW not, mon-move.c:1928-1938) reaches this percent of the
+# HP. Compiled 0 (off) and shipped 0 (owner, 2026-11-23: of the cave-spider
+# switches only #941's speed flag ships on). Candidate settings to try: 50
+# (the share #747's stair test ships, caution_desperate_fast_danger_percent),
+# radius 2, margin 5. The rule reads the Borg's fast flag, not
+# trait_timed_sync: with #941 off it can fire before the game's first Potion
+# of Speed, and after it the stuck flag makes it return at its guard; only a
+# drink after the game's first Speed (any rule's) needs #941. A failed Haste
+# Self cast leaves it eligible again.
+# 50, 2 and 5 are hypotheses until borg-zoo measures them (RULES 14).
+borg_param_caution_emergency_speed_danger_percent: 0
+borg_param_caution_emergency_speed_radius: 2
+borg_param_caution_emergency_speed_margin: 5
+# #719 (owner): cornered, throw or shoot first while no monster is adjacent
+# and a ranged attack does damage; buff once one is next to it. 1 = the
+# cornered boost, 2 = also the breeder fight's boost; 0 = buff first.
+# Shipped 1 (owner, 2026-11-20): measured neutral and rare (starts 1-90: it
+# acts 4 times in 3 games, deaths 4 and 4).
+borg_param_caution_cornered_throw_first: 1
+
+
+### Breeders ###
+
+# With breeders on the level and no easy escape, stand and fight: breeders no
+# longer make the level scary or the Borg flee, and while only breeders are
+# near it does not retreat (#503). An easy escape is a free staircase within
+# easy_escape_steps grids, Phase Door, teleport, Teleport Level, an escape
+# or Word of Recall; a smaller value stands more often. Standing, with a
+# breeder within stand_radius grids and nothing else near, it neither
+# retreats nor backs away. 0 = C (flee breeders). Turns on the hunt below.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_breeder_easy_escape_steps 10: 1;
+# caution_breeder_stand_radius 10: 0.
+
+borg_param_caution_breeder_easy_escape_steps: 5
+borg_param_caution_breeder_stand_radius: 5
+
+# The hunt (#503, #558): below CL10, every class hunts breeders while at most
+# this many are known on the level (Mages and Necromancers with spells, with
+# half their mana). Higher hunts larger groups; 0 = no hunt. A class value
+# in the class files overrides it (none set now, #574).
+# Impact: set to 8, 0 of 6 test games play differently.
+
+borg_param_caution_breeder_hunt_max_count: 4
+
+# The hunt: at this percent of max HP or more, with a breeder it would hunt,
+# do not rest (breeders multiply while it rests) (#558). Lower hunts while
+# more hurt; 0 = rest as C.
+# The hunt: judge a hunted breeder on its bite, without the +200 armour
+# corrosion fear of acid; a green worm mass's 1d3 bite read 630 (#558). At 0
+# the hunt never walks to an acid breeder, and the rest switch does nothing
+# for them. Change together: the two.
+# Impact (games of 6 that play differently with the value changed to):
+# recover_breeder_hunt_hp_percent 100: 0.
+
+borg_param_recover_breeder_hunt_hp_percent: 50
+
+# Fighting breeders with no easy escape and danger at or above this many
+# tenths of the HP (5 = half), use the cornered buffs (#504). Lower buffs
+# sooner and uses more potions; 0 = never.
+# Impact: set to 10, 0 of 6 test games play differently.
+
+borg_param_caution_breeder_boost_danger_tenths: 5
+
+# Breeder exit (#544): with only breeders near, one adjacent, and danger at
+# or above the HP (or surrounded), walk to the nearest known corridor or
+# doorway at least this distance from every breeder. 0 = off.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_breeder_exit_distance 12: 0.
+
+borg_param_caution_breeder_exit_distance: 6
+
+# Slower crowd exit (#690, generalising the breeder exit): surrounded, the
+# danger here at or above the HP, and every awake monster within reach
+# slower than the Borg by the margin (energy per game turn) or never moving:
+# walk to the nearest known corridor, doorway or staircase at least this
+# distance from all of them, else to any open grid that far; with neither,
+# the distance comes down to 2. A faster awake monster near holds it. 0 = off.
+
+borg_param_caution_slow_crowd_exit: 0
+borg_param_caution_slow_crowd_exit_distance: 6
+borg_param_caution_slow_crowd_exit_margin_percent: 25
+
+# Avoid breeder colonies (#556): remember where breeders were seen for
+# caution_breeder_avoid_turns Borg turns; every flow but a kill flow (stairs,
+# flight, exploration, items, the breeder exit) refuses the grids within
+# caution_breeder_avoid_radius of one (the Borg's first step excepted), and a
+# Phase Door landing there counts as scary. 0 = off.
+
+borg_param_caution_breeder_avoid_radius: 1
+borg_param_caution_breeder_avoid_turns: 50
+
+# Fight through (#556, owner): when fleeing finds no route around the
+# remembered breeders, take the route through them; retreat and back-away
+# stand down for caution_breeder_through_turns Borg turns after, while the
+# danger is below the HP. 0 = the flight looks elsewhere.
+
+borg_param_caution_breeder_avoid_fight_through: 1
+borg_param_caution_breeder_through_turns: 5
+
+# Stuck behind breeders (#556): when the Borg is stuck (no flow finds a
+# route) while remembered breeders block it, the marks are ignored for this
+# many Borg turns. 0 = never.
+
+borg_param_caution_breeder_stuck_turns: 20
+
+# The breeder policy (#722, owner): one setting for the breeder switches.
+# -1 = use explicitly configured switches (see harness/README.md).
+# 0 = C. 1 = stand when there is no easy
+# escape, and hunt few breeders below CL10 (#503, #558). 2 = and never rest
+# while breeders are known: hunt them or leave (#644). 3 = and kill them first
+# while the kills outpace the breeding, at any count and level (#556); the
+# level is lost once more breeders are known than the class clears
+# (caution_breeder_hunt_max_count, per class) or the breeding wins; on a lost
+# level the Borg leaves, searching for stairs, and reads Recall after
+# lost_recall_turns game turns (owner: "search for stairs first, but if paths
+# are blocked by breeders, recall at some point"). 4 = and paths avoid
+# colonies (#556). 5 = and walk out of a breeder room (#544).
+# Impact: see CALIBRATION (#722).
+
+borg_param_caution_breeder_policy: 3
+# Moot with caution_breeder_rate_leave 1 (shipped, #1740): no lost-level
+# Recall hold or timer. It has no off value of its own (0 = Recall at once).
+borg_param_caution_breeder_lost_recall_turns: 500
+
+# Kill breeders first (#556, owner): stand and hunt breeders while the
+# breeding can be stopped (the known breeders' expected births a turn, times
+# births_percent, below the Borg's kills a turn with its best attack of any
+# kind, the attack planner's own choice), at any count and level
+# and whether or not it carries an escape; danger at or above the HP pauses the
+# stand (and the hunt) for that think only: the usual caution acts (retreat,
+# escape), but no level-long leave, breeder flee or scary level follows from
+# the pause (#722). Once the breeding outpaces the kills the level is lost
+# to them and the breeder flees act (with caution_breeder_avoid the flight
+# avoids the colony). 0 = #503's stand and #558's hunt.
+
+borg_param_caution_breeder_stoppable_births_percent: 200
+borg_param_caution_breeder_stoppable_confirm: 5
+
+# Breeders: leave, then flee, by the kills against the births (#1740, owner,
+# 2026-12-03: "they should both compare kill rate with breeding rate, but
+# with different thresholds"). 1 = the stoppable test above decides twice:
+# at the leave threshold (births_percent x 100 / leave_fraction_percent:
+# 400% at 50) an ordinary leave (the kill flow still takes breeders, then
+# the leave block walks to the stairs; withdrawn when no breeder is known);
+# at births_percent (200%) the level is lost and the Borg flees (after the
+# attack, before the kill flows). No level lost by the count, no lost-level
+# Recall hold or timer, and during the leave or flight a breeder on the stair
+# path is judged on its damage alone. 0 = the play before #1740.
+# Shipped 1 (owner, 2026-12-04: "let us use them and switch off those that
+# become moot"). Replays in breeders-x8: Paladin 1285833235 and Druid
+# 1169386844 live where they died; a hypothesis until borg-zoo#966 is read.
+borg_param_caution_breeder_rate_leave: 1
+borg_param_caution_breeder_leave_fraction_percent: 50
+# C's breeder flee and scary level (#1740: "a setting to turn C1 / C3 on"):
+# caution's "Fleeing (breeder level)", borg_check_breeders's "Ignoring
+# breeders" leave and flee, and mice and worm masses as scary guys by count,
+# where the stand does not hold. 0 = none of them. 1 = the play before #1740.
+# Shipped 0 with rate_leave 1 (owner, 2026-12-04). It also turns off the
+# breeder entries of the scary list and makes caution_breeder_flee_max_level
+# moot.
+borg_param_caution_breeder_c_flee: 0
+
+
+### Scary monsters ###
+
+# Named scary monsters (the list below) make a level scary: the Borg leaves,
+# flees and does not hunt (#503, #518). 0 = only the resist-based scares
+# (nether, blindness, chaos, confusion, poison), which apply either way.
+# Impact: set to 0, 6 of 6 test games play differently.
+
+borg_param_caution_scary_named_monsters: 1
+
+# The named scary monsters, by class and character level (#518), and the
+# monsters to ignore (#621, flag ignore; on whatever the switch above says);
+# none = the C Borg's compiled list, with no ignore lines. harness/run.sh
+# and the zoo copy the file next to borg.txt and pin its hash.
+
+borg_scary_list: "scary_monsters.txt"
+
+# #760: attack categories; compiled 0, shipped 1 by owner decision.
+borg_param_attack_on_sight: 1
+# #969: below this percent of max HP a kill-on-sight entry (the grey mushroom
+# patch, #869) is not attacked on sight when a known Cure Light, Serious or
+# Critical Wounds potion is in the pack or an escape is at hand (stairs
+# underfoot, up or down, or a Phase Door that can be read). The floor only
+# stops the attack on sight: the ordinary attack and caution then decide, and
+# may still decline the cure (their own heal gates). Otherwise the attack comes first, confused or
+# not (#869, owner): confused, no scroll reads and a walk mostly goes astray. 0 = no floor (9085c266: 11 of 28 deaths swung
+# confused at the patch until death, CLW in the pack).
+borg_param_attack_kill_on_sight_min_hp_percent: 50
+# #1064: when that floor declines the attack, the cure it counted is drunk in
+# the same think (confused: Cure Serious, then Critical, which cure the
+# confusion; then Cure Light, which shortens it by 20 turns) unless it does not
+# outlive the next turn and an escape is at hand (it then takes the stairs
+# underfoot or Phase Door in the same think, and drinks after all if the Phase
+# Door's own gates refuse it), and #867's "attacking first" hold of the
+# confusion cure does not apply to that confuser. Druid 781905420 (8 CLW) died
+# neither attacking nor drinking with this 0. 0 = #969 alone.
+borg_param_attack_kill_on_sight_floor_cure: 1
+# #842: fast-fragile monsters (the policy: no HP gate, Phase Door or stairs
+# underfoot as the only alternative; the stats characterization; no healing
+# potion in contact). Compiled 0. Shipped by owner decision 2026-11-21 ("everything
+# reviewed, can we ship with your suggested settings?"): the policy and the heal
+# ban on the named entries (crow, wild cat); by_stats, the landing test and the
+# 75% escape stay 0 / default until the zoo (borg-zoo#596) has measured them.
+# On the 8 crow cases of 3b4924ba: 8 dead of 8 off, 1 on (direction only).
+borg_param_fast_fragile_policy: 1
+borg_param_fast_fragile_by_stats: 0
+borg_param_fast_fragile_no_heal: 1
+borg_param_fast_fragile_escape_percent: 100
+borg_param_fast_fragile_phase_landing: 0
+borg_param_fast_fragile_speed_margin: 5
+borg_param_fast_fragile_kill_turns: 2
+borg_param_fast_fragile_damage_percent: 25
+borg_param_fast_fragile_group_max: 2
+# #914: above 0, more than this many marked attackers in contact skip the
+# fast-fragile attack on every marked target (one out of contact too) and lift
+# the heal ban whether or not an escape is available (a group exception to
+# #842). No hand-off to caution is guaranteed: other attack-on-sight entries,
+# the lone-target attack and the winning fight can act first, and caution
+# heals before its Phase Door. At 0 nothing is counted: today's play.
+# Shipped 0 (owner, 2026-11-23: of the cave-spider switches only #941's speed
+# flag ships on); 1 is the value to try, a hypothesis (seed 2008390085, three
+# cave spiders: it changes that game, no survival effect is measured).
+# With fast_fragile_by_stats = 0 only crows and wild cats are marked, neither
+# declares friends, but independent spawns (a crow and a wild cat too) can
+# still be adjacent. The zoo has not measured it (borg-zoo#652).
+borg_param_fast_fragile_contact_max: 0
+# #1745 (owner, 2026-12-04): a fast-fragile monster (crow, wild cat) awake in
+# view underground, the Borg not stranded and inside stair scum's safe area (its
+# leash, not its max-HP threshold): run for the nearest known staircase instead
+# of the attack on sight; no Phase Door. No known route, or outside the safe
+# area: today's play. 0 = today's play (Gnome Ranger 1756050355 and Half-Orc
+# Ranger 413321922 die). A hypothesis, nothing measured (borg-zoo#973).
+borg_param_fast_fragile_stairs: 1
+# #926: the heal floor (percent of max HP), the quantile of "the next turn
+# kills" (0 = the mean, 100 = the maximum) and the Borg's own cut/poison in
+# it. 0 = the play before #1072. Shipped together (#1072, owner 2026-11-23:
+# "can we turn on the fast-fragile bundle", "heal floor 50, 75th percentile,
+# count_dot 1"), from #926's cases: the quantile Dwarf Necromancer 1398933929
+# (HP 8 against a wild cat: median 8, 75th percentile above), the floor Elf
+# Priest 1294425391, the cut/poison count Half-Elf Necromancer 798380952.
+# Not measured yet: borg-zoo#711.
+borg_param_fast_fragile_heal_floor: 50
+borg_param_fast_fragile_escape_quantile: 75
+borg_param_fast_fragile_count_dot: 1
+# #877: the Borg's own light radius. 1 = the engine's, cur_light - 1
+# (cave-view.c:658; a torch lights distance 1), 0 = C's (cur_light: two
+# grids with a torch, so unseen monsters two grids away are deleted). With 1
+# the lit shape is the engine's too, and the dark flow, dark frontier, Light
+# Beam and Call Light read that radius (#884). Shipped 1 (#1078, owner
+# 2026-11-23: "let us set cave_light_engine_radius to 1"). Measured only on an
+# old build (borg-zoo#625, 360 starts: 9 deaths against 8); borg-zoo#702 and
+# the belief arms of PR #709 measure it on the current code.
+borg_param_cave_light_engine_radius: 1
+# #929: a ranged attack with no hit message. 1 = a miss at a monster in view
+# is a miss, not a wall (a thrown or fired miss prints nothing,
+# player-attack.c:1278-1280), and no guessed wall lands on the Borg's own
+# grid. 0 = C's guess (granite under the Borg after every miss at an
+# adjacent target). Shipped 1 (owner, 2026-11-22, #1069), before a zoo
+# measurement.
+borg_param_update_miss_wall_guess: 1
+# #879: ranged attacks at a monster the Borg saw recently and believes is
+# still at its last grid (dark, beyond its light), weighted by the chance it
+# is there (100 - decay per monster turn; 100 if immobile or asleep). Melee
+# never. Pairs with cave_light_engine_radius = 1. Shipped 1 with decay 5
+# (owner, 2026-11-23: "let us switch to light+belief, decay 5"), on borg-zoo#702's
+# belief full tier at track-p f8725bc0 (900 starts: light+belief-decay5 13
+# deaths, ctl 23, light 17, light+belief at decay 20 15; p 0.087 against ctl,
+# descriptive). The decay grid 10/5/0 on an independent block (starts 1-900)
+# is requested on borg-zoo#702; max_age and decay remain hypotheses.
+borg_param_unseen_belief: 1
+borg_param_unseen_max_age: 10
+borg_param_unseen_decay_percent: 5
+borg_param_unseen_max_shots: 3
+# #889: follow-ups of the belief, each shipped 0 until the zoo measures it.
+# unseen_death_stops_shots 1 = "It dies." after a shot whose only believed
+# target was one record ends the shots at it (the record is kept);
+# unseen_light_reveal 1 = Light Room at a believed HURT_LIGHT monster within
+# two grids on an unlit grid, once per sighting (2 = any believed monster);
+# unseen_spread 1 = erratic movers and a blast's reach spread the belief.
+borg_param_unseen_death_stops_shots: 0
+borg_param_unseen_light_reveal: 0
+borg_param_unseen_spread: 1
+# #885: 1 = a floor the engine shows dark loses a stale BORG_LIGHT (lit once
+# by a monster's light). #917: 1 = passable rubble stops the Borg's view, as
+# the engine's (terrain.txt: no LOS). Both shipped 1 (owner, 2026-11-23:
+# "merge with both"), the `both` arm of borg-zoo#736's full tier at
+# 7bfbe121 (classes-1800 starts 901-1800, 900 per arm): 5 deaths against 9
+# for ctl (8 rescued, 4 newly killed, p 0.39), DL5 reached 33 against 19.
+# A lead, not a result (RULES 14); `dark` alone was 9 against 9.
+borg_param_update_dark_clears_light: 1
+borg_param_view_rubble_blocks_sight: 1
+# #789: town hunt, ranged scoring bonus, and HP retreat floor.
+borg_param_town_hunt: 0
+borg_param_town_hunt_ranged_bonus_percent: 0
+borg_param_town_hunt_min_hp_percent: 0
+# The basic kit (#840, owner 2026-11-21: "we need a mode 'not enough basic
+# kit' and they have to scale down their curiosity until their kit is
+# sufficient again"). The kit score is the weighted share met of cures,
+# Phase Door, a ranged option (missiles or flasks of oil), light turns and
+# food, each capped at 1 (kit_*_target, kit_weight_*, two level bands at
+# kit_band_split_level, applied up to kit_max_level). Each switch below is
+# its own arm and every one ships 0 (today's play) until the zoo measures it
+# (borg-zoo request on the PR). The targets and weights are hypotheses.
+#   kit_leash = 1: leash = kit_leash_min + (C's leash - kit_leash_min) x
+#     score^kit_leash_power while the kit is short (the hunts and item
+#     detours the leash refuses stay refused);
+#   kit_descent_min_percent: no descent below this score (percent; 0 = off);
+#   kit_leave_danger_percent: at a danger of this share of its HP, a Borg
+#     short of kit takes the up stairs it stands on, or flees to the stairs;
+#   kit_restock = 1 (remedy a): the kit (and kit_restock_light_turns) in
+#     borg_restock at every depth, once the purse has grown by
+#     kit_restock_min_gold since the Borg left town;
+#   kit_start_reserve = 1 (remedy b): the town planner reserves
+#     kit_start_cure_reserve cures and kit_start_phase_reserve Phase Door
+#     before missiles and oil (per class: borg_param_kit_start_reserve__ranger = 1);
+#   kit_money_first = 1 (remedy c): up to kit_money_first_max_level, short of
+#     kit and too poor to fix it, no descent below DL1 and a leash of at
+#     least kit_money_leash until it can pay for a trip to town.
+borg_param_kit_leash: 0
+borg_param_kit_descent_min_percent: 0
+borg_param_kit_leave_danger_percent: 0
+# #1214: return for a short healing reserve when town can cover the deficit.
+borg_param_restock_healing: 1
+borg_param_restock_healing_min_potions: 2
+# #1593: the pack cleanups in the dungeon (a full pack, an overweight one) never
+# drop or drink a healing potion stack that restock_healing_min_potions counts on,
+# and never drink one potion of a stack of several (that frees no slot, so the
+# cleanup ran again and drank the stack down). A full pack then gives up its
+# least valuable other stack, the ones the first pass leaves for town included.
+# A fix of an observed defect, shipped on (RULES 28), not measured; 0 = the
+# earlier play, where a Ranger drank one of its two potions at full HP and went
+# back to town for a third, again and again. Needs restock_healing.
+borg_param_junk_keep_restock_potions: 1
+# #1593: a return to town for a short healing reserve (not an empty one) that
+# starts within this many game turns of the last visit that restocked it, with
+# no new maximum depth, is held and noted "# Restock loop". The hold does not
+# wait for gold: it ends when the last potion is spent (a depletion returns),
+# when the window has passed, or at a new maximum depth. The loop of #1593 came
+# round every 1500 to 2500 game turns. 0 = no check. Needs restock_healing.
+borg_param_restock_healing_repeat_turns: 5000
+# #1625: a healing return with no route (no reachable up staircase, no Recall)
+# owned the level-exit decision: borg_leave_level returned the failed route
+# search before any ordinary exit choice, in every caller (a Ranger "Going to
+# town" 226 times, #935, is the suspected case; source-traced, not reproduced).
+# At 1 the failure leaves the exit to the ordinary choice, which carries the
+# healing need itself: it climbs, or explores for up stairs and dives (a
+# descent is held while rising, #483). It raises no town flag and reads no
+# Recall (follow_return has, with the flight-survival gate). A fix of a loop,
+# shipped on (RULES 28), not measured; 0 = the earlier play. Needs
+# restock_healing.
+borg_param_restock_return_route_fallback: 1
+# #1626: the dungeon quiver dump and the make-way drop of a covered stack (#1556)
+# dropped where the Borg stood, on a trap, a glyph or a pile too, where the
+# stack scatters (it is not under the Borg, so it is not ignored there) and the
+# walk picks it up again into the quiver or the freed slot. At 1 they step to
+# clear floor first, as the other ignored drops do (#1397, #1549). A fix of a
+# defect found by tracing the engine (the recorded dump itself landed), shipped
+# on (RULES 28), not measured; 0 = the earlier play.
+borg_param_junk_clear_floor_quiver_makeway: 1
+# #1728 (owner, 2026-12-03): while no launcher is wielded, the quiver dump keeps
+# up to this many shots, arrows and bolts (uncursed, not negatively enchanted,
+# whole stacks, the throwable ones first) instead of dumping them as bad ammo,
+# and they are the first thing dropped (ignored, so not picked up again) when
+# a pack slot or weight is needed. 40 = one quiver allocation. Rogue 997402916
+# dumped 19 pebbles, then found a Sling of Power and had nothing to shoot. A
+# fix, shipped on (RULES 28), not measured; 0 = the dump before #1728.
+borg_param_junk_keep_unlaunched_ammo: 40
+# #1597 (owner, 2026-11-30: "apply the same logic of removing duplicates and
+# leave staples"): the dungeon cleanups no longer hold for town a reserve stack
+# whose every capability another carried stack that can act now also supplies
+# (#1556's overlap rule), the least valuable first, so one cover stays: a Staff
+# of Cure Light Wounds beside the potions, a Rod of Curing beside a Staff of
+# Curing. Shipped on as the owner's rule (RULES 28), not measured; 0 = every
+# first-of-kind reserve stack is held for town as before.
+borg_param_junk_release_covered_reserves: 1
+# #1603 (owner, 2026-11-30: "do a general guard"): the dungeon cleanups skip a
+# stack whose removal would make a supply check send the Borg back to town
+# (light, fuel, food, Phase Door, the per-depth cure counts, Heal and *Healing*,
+# the kit) when none does now, so a cleanup never starts a trip to buy back what
+# it removed (the loop of #1593, for any supply). Shipped on as the owner's rule
+# (RULES 28), not measured; 0 = no such check.
+borg_param_junk_keep_return_supplies: 1
+# #1663: the slowed dungeon drop sheds supply copies only when the speed they
+# regain, at the carry cost of the last departure from town (#1664), is worth
+# more than they lose on the supply curves: the town's own rule, so what the
+# town just bought is not dropped on DL1 (a Priest bought 16 flasks of oil and
+# dropped 8 at once, its staple). Below 100 a modest slowdown is kept (#1665
+# ships the pair with town_carry_speed_percent). Shipped as a fix (RULES 28),
+# not measured; 0 = one copy a turn down to the staple targets.
+borg_param_junk_slow_shed_percent: 100
+# #1667: the town leaves room for loot below the next speed band, and the
+# dungeon lets the load grow past what it left town with before it sheds, so
+# a pickup no longer makes the slowed drop throw away supplies the town just
+# paid for (the Priest of #1663 left town 0.1 lb under a band edge, took a
+# fifth torch and dropped two flasks of oil). Room: percent of a band (a
+# tenth of the weight limit). Slack: percent of the departure's load (owner:
+# leave with 100 lb, shed from 140 lb). The dungeon also does not walk to
+# more copies of a held potion, scroll or food than their speed is worth.
+# Shipped as fixes (RULES 28), not measured (#1666); 0 = the earlier play.
+borg_param_town_carry_loot_room: 50
+borg_param_junk_slow_shed_slack: 40
+# #1680 (owner, 2026-12-01): the dungeon's slack in speed points instead: the
+# load may cost at most one speed point more than the load the Borg left town
+# with. The Gnome Mage of #1677 died at Slow (-3), 129 lb under a 150 lb limit;
+# 40% of a departure near 86 lb alone reaches -3. -1 = the percent above.
+# Replays of 90,000 turns: the Mage's dungeon time at -3 fell from 80% to 15%.
+# Shipped as a fix (RULES 28), not measured.
+borg_param_junk_slow_shed_slack_points: 1
+borg_param_flow_take_carry_cost: 1
+# #1668: the arrival unload prices a copy against the load it arrives with,
+# the purchase solve after it against the lighter pack, where the same copy can
+# cost no speed (a speed band is a step). A Priest handed a Novice's Handbook
+# over for nothing and bought one back for 25 gold 11 game turns later. With
+# town_arrival_no_buyback a kind the arrival sells, drops or stores is not
+# bought or taken back on the same visit; with junk_town_exact_loss the arrival's
+# supply drop prices a batch as the slowed dungeon drop does (the exact loss,
+# oil's throwing bottles before its fuel). Shipped as fixes (RULES 28), not
+# measured; 0 = the earlier play.
+borg_param_town_arrival_no_buyback: 1
+borg_param_junk_town_exact_loss: 1
+# town_visit_no_buyback (#1673): the same for every disposal of the visit,
+# not only the arrival's: the planner re-solves after each sale on the lighter
+# pack and bought the copy straight back (a Cure Light Wounds potion handed to
+# the Alchemist for nothing, one bought for 20 gold 16 game turns later). An
+# identical copy only; a better or recharged item of the kind is still bought.
+# Shipped as a fix (RULES 28), not measured; 0 = the earlier play.
+borg_param_town_visit_no_buyback: 1
+# town_partial_no_slot_cost (#1673): the cause of most of those buy-backs. The
+# dispositions charged a whole pack slot to the copies past a stack's floor
+# (town_store_keep_min), though the copies kept still fill it: the fourth Cure
+# Light Wounds potion of four, worth 316 against a slot's 2500, was given away
+# and bought back. With it, such copies go only for what they really cost
+# (weight, through the carry cost) or when they are worth nothing. Shipped as
+# a fix (RULES 28), not measured; 0 = the earlier play.
+borg_param_town_partial_no_slot_cost: 1
+# junk_shed_unvalued (#1681): while the load costs speed, the arrival unload and
+# the slowed dungeon drop shed first, together, the copies the supply curves
+# value at nothing (Remove Hunger past the food floor, an Identify Rune backlog:
+# a requirement's copies past its target), even when they reach no lower band
+# alone, and a potion, scroll or food that serves only requirements is a
+# candidate at all (keeping one copy). Before, each cut had to cross a band by
+# itself: a Gnome Mage (#1677) kept 21 Identify Rune and 18 Remove Hunger, about
+# 20 lb, at Slow (-3). Shipped as a fix (RULES 28), not measured; 0 = the
+# earlier play.
+borg_param_junk_shed_unvalued: 1
+# junk_shed_group and junk_spare_books (#1681): below ground and on arrival a
+# stack's cut had to reach a speed band by itself, so light stacks (a spare
+# spellbook, a few scrolls) were never shed however slow the load. With
+# junk_shed_group the cheapest copies of several stacks are priced together
+# against the band they reach (as the town planner's speed group does); Word of
+# Recall, the teleport and level escapes and the healing potions are never in a
+# group (owner; Phase Door may be). With junk_spare_books a spellbook's copies
+# past its requirement are candidates. Shipped as fixes (RULES 28), not
+# measured; 0 = the earlier play.
+borg_param_junk_shed_group: 1
+borg_param_junk_spare_books: 1
+borg_param_kit_restock: 0
+borg_param_kit_start_reserve: 0
+borg_param_kit_money_first: 0
+# stair_scum (#1061, the owner's proposal from the level-1 death review of
+# 206cf4e7): an exploration mode while max HP < stair_scum_max_hp (per class,
+# __<class>) + stair_scum_max_hp_race_delta (per race, __<race>: human,
+# half_elf, elf, hobbit, gnome, dwarf, half_orc, half_troll, dunadan,
+# high_elf, kobold) and no monster detection (Detect Monsters, Reveal
+# Monsters or Detection castable, a Rod of Detection carried). A grid is
+# safe when a monster first seen there (the engine's light radius, a lit
+# room's nearest unseen entry, 1 behind a door), acting
+# stair_scum_speed_ratio times per player action, lands fewer than HP /
+# stair_scum_contact_damage attacks on the walk to the nearest known
+# staircase (known, trap-free grids) and the stair command. Exploration,
+# items, monster hunts and every voluntary step stay in the safe area,
+# nearest the staircase first; outside it the Borg walks back onto the
+# staircase; a door it opens is peeked through (a step back, a turn's
+# wait); a door seen opened near the area, or a door sound no changed door
+# explains, holds it on the staircase for stair_scum_alarm_turns game
+# turns; nothing left in the area: it takes a staircase (DL1-2 first,
+# within the depth plan); on a staircase a threat the fight race does not
+# take is left by the stairs. Every number is a hypothesis until the zoo
+# measures it (borg-zoo#721: arms at max HP 20, 25, 30, the slack dials).
+# #1208 (owner, 2026-11-24): every class uses stair scumming below 28
+# maximum HP. Warriors get 4 base slack steps. Other classes retain their
+# configured class values.
+borg_param_stair_scum: 1
+borg_param_stair_scum_max_hp: 28
+borg_param_stair_scum_max_hp_race_delta: 0
+borg_param_stair_scum_speed_ratio: 2
+borg_param_stair_scum_contact_damage: 4
+# The dial to loosen it (owner, 2026-11-23): steps beyond the strict safe
+# walk (0 = strict: a torch at 12 HP, 1 step; 2 = "two or three steps").
+borg_param_stair_scum_slack_steps: 2
+# ... and a rate (owner, 2026-11-23): tenths of a step of slack per max HP
+# point, per class (__<class>) and race (__<race>); 1 = a step per 10 HP.
+borg_param_stair_scum_slack_per_hp_tenths: 0
+# ... and by level (owner, 2026-11-23): percent of a step of slack per
+# character level above 1, rounded down; 50 = a Druid at slack 1 has 2 at CL3.
+# 50 by default (owner: "stair_scum_slack_per_level_percent: 50 as default");
+# it acts only with stair_scum = 1.
+borg_param_stair_scum_slack_per_level_percent: 50
+borg_param_stair_scum_alarm_turns: 100
+# #759: damage-race fight test; compiled 0, shipped 1 by owner decision.
+borg_param_caution_winning_fight: 1
+# #992: reserve this share of HP in the priority fight verdict. 0 uses the current verdict.
+borg_param_caution_winning_fight_margin_percent: 0
+# #758: flight Recall survival gate; compiled 0, shipped 1 by owner decision.
+borg_param_caution_recall_survival: 1
+borg_param_caution_recall_survival_delay: 34
+# #880: the forecast prices POISON (dice + timer) and status blows as HP and
+# never vetoes on a breeder; compiled 0, shipped 1 (owner, 2026-11-22).
+borg_param_caution_recall_blow_model: 1
+
+# A monster is also scary when one character turn of its melee can take at
+# least this percent of max HP: Fang is scary to a 10-HP Mage, not to an
+# 80-HP Warrior (#505). Lower makes more monsters scary; 0 = off. Spells are
+# not counted.
+# Impact: set to 120, 0 of 6 test games play differently.
+
+borg_param_caution_scary_damage_percent: 50
+
+# Flee a scary level only while the escape is real: a free staircase within
+# the breeders' easy_escape_steps, an escape item, or no scary monster awake
+# and as fast as the character. Otherwise stand and fight with the cornered
+# buffs. A monster that never moves is never scary (#530). 0 = always flee.
+# Impact: set to 0, 4 of 6 test games play differently.
+
+borg_param_caution_scary_stand: 1
+
+# 1 = a scary level stays scary until a new level (the C latch). 0 = checked
+# again each scan: with no scary monster left, the scare's leave and flee are
+# withdrawn. Door scares stay latched. Needs caution_scary_stand (#515).
+# Impact: set to 0, 4 of 6 test games play differently.
+
+borg_param_caution_scary_latch: 1
+
+# 1 = the level stops being scary once the last scary monster known was
+# killed, with the latch on or off; forgetting the monster is not enough, it
+# has not left the level (#590). 0 = the latch decides.
+# Change together: needs caution_scary_stand = 1 (the flag is decided after
+# each scan only there).
+# Impact: set to 1 it fires in 3 of 6 test games; shipped 1 (owner, 2026-11-20).
+
+borg_param_caution_scary_unlatch_kill: 1
+
+# 1 = the level stops being scary once a named-list or damage-rule scary
+# monster is known hurt or afraid (the thresholds below), or is killed, with
+# the latch on or off; forgetting it is not enough (#593). 0 = off.
+# Change together: needs caution_scary_stand = 1, and reads the thresholds
+# caution_scary_hurt_percent and caution_scary_afraid.
+# Impact: set to 1, 14 of 18 classes-18 games play differently (it clears
+# the flag 51 times: 23 hurt or afraid, 28 killed); no deaths either way.
+# Shipped 1 (#671, borg-zoo#400, all 1,800 classes-1800 starts on 3ba17e2c):
+# 93 deaths against 105 (28 rescued, 16 newly killed, p = 0.096), mean max CL
+# +0.09 and DL +0.05 (both significant). The confirmation on fresh starts
+# (reborn-calmed-confirm, 3,600 games, #696): 128 deaths against 130
+# (p = 0.89), mean max CL +0.10 [+0.06, +0.15]. Neutral on deaths, helpful on
+# progress.
+
+borg_param_caution_scary_unlatch_calmed: 1
+
+# A named-list or damage-rule scary monster that has lost this percent of
+# its HP, or (with the flag) is afraid, scares no more: Grip fled from one
+# flask of oil (#539). Lower calms monsters sooner; 0 and 0 = C. With the
+# latch at 1 it only stops the level from becoming scary; at 0 it also ends
+# the scare.
+# Impact (games of 6 that play differently with the value changed to):
+# caution_scary_hurt_percent 100: 0; caution_scary_afraid 0: 0.
+
+borg_param_caution_scary_hurt_percent: 50
+borg_param_caution_scary_afraid: 1
+
+# 1 = in town no monster makes the level scary (the named list, the damage
+# rule, the resist scares): the Borg meets town monsters by its danger rules,
+# fights them or walks past, instead of fleeing to DL1 and coming back to
+# finish shopping (#604, owner). The five town residents on the list (the
+# battle-scarred veteran, the mean-looking mercenary, the filthy street
+# urchin, the squint-eyed rogue, Farmer Maggot) made most of the town
+# scares: at least 697 in 18 games. 0 = C.
+# Impact: not on the file's 6-game measure; set to 1, 18 of 18 games (9
+# classes x seeds 2001/2002, race 0, 100,000 turns) play differently.
+
+borg_param_caution_town_never_scary: 0
+
+# The scary list's level, lowered for town residents (#622, owner): a town
+# monster on the list stops being scary this many character levels sooner,
+# so the order stays (the veteran and the mercenary longest) and the town
+# scare ends earlier. Higher ends it sooner: 11 or more ends the list's town
+# scares at once (as caution_town_never_scary, but only for the list). Each
+# level less brings more thefts (the urchin, the squint-eyed rogue): on 18
+# games 1 at 3, 13 at 6, 16 at 11. 0 = the list as it is. Shipped 3
+# (owner, 2026-11-19).
+# Impact: not on the file's 6-game measure; on 18 classes-18 games (100,000
+# turns), 0: 0 deaths, sum of CL 99; 3: 0, 102; 6: 1, 99; 11: 2, 98.
+
+borg_param_caution_town_scary_levels_less: 3
+
+# In town, while scary or fleeing, a path step no more dangerous than the
+# Borg's own grid is never refused (#647). C refuses any grid above the
+# flow's fear: a thief next to a low-level Borg makes its grid and every
+# grid toward the stairs too dangerous, and it cannot leave. 0 = C.
+# Impact: see CALIBRATION (#647).
+
+borg_param_caution_town_flee_no_worse: 0
+
+
+### The C Borg's own settings ###
+
+# Kept from the C Borg's borg.txt: equipment taste, risk, swaps, chests,
+# enchanting. None is tuned by this project yet.
+
+# Worship: extra value for equipment that improves one attribute (an AC
+# worshipper scores a point of AC at 3000 instead of 2000), so it trades
+# other qualities for it. borg_worships_gold also sells everything, even
+# unidentified, and climbs rather than recalls to sell (no effect after
+# CL20).
+# Impact (games of 6 that play differently with the value changed to):
+# worships_damage TRUE: 0; worships_speed TRUE: 0; worships_hp TRUE: 0;
+# worships_mana TRUE: 0; worships_ac TRUE: 4; worships_gold TRUE: 0.
+
+borg_worships_damage: false
+borg_worships_speed: false
+borg_worships_hp: false
+borg_worships_mana: false
+borg_worships_ac: false
+borg_worships_gold: false
+
+# borg_plays_risky: dive regardless of character level and stay in fights
+# rather than teleport; faster and more deaths. borg_kills_uniques: do not
+# go deeper while three or more uniques of the levels above are alive.
+# Impact (games of 6 that play differently with the value changed to):
+# plays_risky TRUE: 6; kills_uniques TRUE: 0.
+
+borg_plays_risky: false
+borg_kills_uniques: false
+
+# Carry swap items (equipment with a needed resist) and wear one when in
+# danger; lets it dive deeper, at two pack slots each.
+# Impact: set to FALSE, 0 of 6 test games play differently.
+
+borg_uses_swaps: true
+
+# #1315: the max depth from which the weapon and armour swaps are carried
+# (C Borg: 50, "they are heavy"). A digger skips this gate. Lower carries a
+# resist swap sooner, at two pack slots. A hypothesis.
+
+borg_param_swap_carry_min_depth: 50
+
+# #1320: value a carried digger as the weapon swap by its digging power (the
+# DIG_1/2/3 level plus its tunnelling modifier), so the max-depth 25-40
+# tunnelling reward applies. 0 reads pval as the C Borg does, which 4.2
+# diggers leave at 0. A hypothesis.
+borg_param_swap_digger_tunnel: 1
+
+# #1361: a digger is a digger. It tunnels, which the engine does with a
+# carried digger by itself, and is wielded only with no combat weapon. Under
+# the ranked gear plan the routine wear trial does not wield a digger over a
+# worn combat weapon (the plan put the weapon back, so a recorded Priest
+# wielded 2,026 times on a staircase), the plan replaces a worn digger with
+# any combat weapon it can wear, and the remove trial does not take a lone
+# wielded digger off to bare hands. 0 keeps the inherited choices.
+borg_param_wear_digger_keeps_weapon: 1
+
+# #1505: the ranked gear plan weighs a candidate without the weapon it
+# displaces and without its own pack copy, so near a speed threshold of the
+# load it can wear a piece that really slows the character. The routine
+# trial weighs the whole kit and wielded the other piece back, one wield per
+# turn (a recorded Paladin: 976 wields between 'Narthanc' and a War Hammer
+# <+1 STR>, at a load of 1,329 against a threshold of 1,320 that only
+# 'Narthanc' crosses). With 1 the plan's upgrade is declined while that trial
+# says it lowers the power measured now. 0 keeps the inherited choice.
+borg_param_wear_ranked_power_check: 1
+
+# #1587: a stair flight alternated `+9` against a remembered kobold in
+# granite 577 times (game turns 1,163,452 to 1,169,870): the engine's "You
+# chip away futilely" says the grid holds no monster (it attacks one before
+# it digs), but only a GOAL_KILL flow forgot the record. With 1 the record
+# at the grid acted on is forgotten whatever the goal, and the flow is
+# replanned. 0 keeps the inherited choice.
+borg_param_futile_dig_forgets_target: 1
+
+# #1587: vault excavation spent 3,467 digs (35 `T` commands, each repeated
+# by the engine for up to 99 turns) on one granite wall with a nonzero chance
+# of digging it. This many `T` commands per wall grid on a level, then the
+# grid is left and the vault flow takes another wall or ends (Stone to Mud,
+# tried first, is the better way when the Borg has it). 10 is about 1,000
+# digs, 90% for a granite chance of 4 in 1600 per turn. Hypothesis: no
+# measurement chose it. 0 = no budget.
+borg_param_vault_dig_max_commands: 10
+
+# #1464: one digging tool is enough. Of the diggers worn or carried only the
+# best stays: the most digging power (DIG_1/2/3 level plus the tunnelling
+# modifier), then the lighter, then the better combat bonuses. The others
+# are released like any spare. A digger at Home is no alternative and the
+# only usable digger stays. 0 keeps the inherited comparison, which kept a
+# weaker shovel unless two better ones were carried. A hypothesis.
+borg_param_digger_keep_best: 1
+
+# Open chests whose trap difficulty is within this of its disarming skill.
+# Higher opens riskier chests. Read only with
+# borg_param_chest_disarm_engine_chance: 0 (#1726), as the device skill.
+# Impact: set to 14, 0 of 6 test games play differently.
+
+borg_chest_fail_tolerance: 7
+
+# Stop enchanting a weapon or armour at this bonus (+10 or so for ammo).
+# Higher spends more time and scrolls on enchanting.
+# Impact: set to 24, 0 of 6 test games play differently.
+
+borg_enchant_limit: 12
+
+# Retired from this file (#576, owner 2026-11-18); each is read at the value
+# shown, its compiled default, which is what this file shipped:
+# - borg_buy_strategy_default = 0, borg_buy_strategy_current_classes = 0,
+#   borg_buy_strategy_reserve410_classes = 0, borg_buy_identify = 0: the C
+#   chooser's buying strategy (the rejected better-borg-c#410 reserve and the
+#   learning purchases), never reached with borg_town_plan = 1;
+# - borg_uses_dynamic_calcs = FALSE: the formula section went with #519;
+# - borg_restore_ignore_settings = FALSE, borg_allow_strange_opts = FALSE.
+# A line naming one still sets it; retiring them in the core is #599.
+
+# The munchkin start, its by-class variant, the lunal mode and self-lunal
+# were removed: there is one play mode. An old borg.txt that names one at
+# its "off" value starts with a warning; one that would turn a removed mode
+# on is refused at start-up (docs/TRIP-POLICY.md, "Migration").
+
+
+# Class-specific overrides (#520). Other classes inherit the common values above.
+# warrior
+borg_param_town_quiver_extra_slot_percent__warrior: 90
+borg_param_attack_preference_warrior_melee_permille: 1800
+borg_param_attack_preference_warrior_projectile_permille: 1200
+borg_param_attack_preference_warrior_thrown_permille: 1200
+borg_param_town_heal_curve_scale_percent_warrior: 50
+borg_param_town_heal_reserve_hp_percent_warrior: 100
+borg_param_town_devices_percent__warrior: 75
+borg_param_town_phase_curve_scale_percent__warrior: 42
+borg_param_caution_breeder_hunt_max_count__warrior: 7
+borg_param_prepared_dl2_min_clevel__warrior: 6
+borg_param_prepared_dl34_min_hp__warrior: 0
+borg_param_prepared_dl34_min_clevel__warrior: 7
+borg_param_prepared_dl59_min_hp__warrior: 0
+borg_param_prepared_dl59_min_clevel__warrior: 8
+borg_param_prepared_mid_clevel_offset__warrior: -4
+borg_param_prepared_deep_clevel_offset__warrior: 7
+borg_param_prepared_deep_min_clevel__warrior: 0
+borg_param_prepared_deep_max_clevel__warrior: 40
+borg_param_town_staple_clw__warrior: 7
+borg_param_town_staple_phase__warrior: 10
+borg_param_town_staple_oil__warrior: 15
+borg_param_attack_throw_point_blank_divisor__warrior: 0
+borg_param_stair_scum_slack_steps__warrior: 4
+borg_param_explore_mix_max_clevel__warrior: 5
+borg_param_town_quiver_trim_reserve__warrior: 55
+borg_param_town_departure_free_weight__warrior: 150
+# mage
+borg_param_town_quiver_extra_slot_percent__mage: 30
+borg_param_attack_preference_mage_spell_permille: 2000
+borg_param_attack_preference_mage_device_permille: 1200
+borg_param_town_heal_curve_scale_percent_mage: 150
+borg_param_town_heal_reserve_hp_percent_mage: 300
+borg_param_town_devices_percent__mage: 150
+borg_param_light_detect_evil_spell_min_level__mage: 10
+borg_param_prepared_dl34_min_hp__mage: 0
+borg_param_prepared_dl34_min_clevel__mage: 11
+borg_param_prepared_dl59_min_hp__mage: 0
+borg_param_prepared_dl59_min_clevel__mage: 13
+borg_param_prepared_mid_clevel_offset__mage: 5
+borg_param_prepared_deep_clevel_offset__mage: 10
+borg_param_prepared_deep_min_clevel__mage: 0
+borg_param_prepared_deep_max_clevel__mage: 40
+borg_param_town_staple_csw__mage: 5
+borg_param_town_staple_ccw__mage: 3
+borg_param_explore_bfs_max_hp__mage: 32
+borg_param_explore_bfs_hp_per_level__mage: 1
+borg_param_town_quiver_trim_reserve__mage: 30
+borg_param_town_departure_free_weight__mage: 60
+# druid
+borg_param_town_quiver_extra_slot_percent__druid: 62
+borg_param_attack_preference_druid_spell_permille: 1700
+borg_param_town_heal_curve_scale_percent_druid: 125
+borg_param_town_heal_reserve_hp_percent_druid: 250
+borg_param_town_oil_curve_scale_percent__druid: 150
+borg_param_light_detect_evil_spell_min_level__druid: 10
+borg_param_prepared_dl2_min_clevel__druid: 8
+borg_param_prepared_dl34_min_hp__druid: 0
+borg_param_prepared_dl34_min_clevel__druid: 10
+borg_param_prepared_dl59_min_hp__druid: 0
+borg_param_prepared_dl59_min_clevel__druid: 12
+borg_param_prepared_mid_clevel_offset__druid: 0
+borg_param_prepared_deep_clevel_offset__druid: 15
+borg_param_prepared_deep_min_clevel__druid: 0
+borg_param_prepared_deep_max_clevel__druid: 48
+borg_param_town_staple_clw__druid: 5
+borg_param_town_staple_csw__druid: 5
+borg_param_town_staple_ccw__druid: 3
+borg_param_town_staple_oil__druid: 9
+borg_param_explore_bfs_max_hp__druid: 33
+borg_param_explore_mix_max_clevel__druid: 7
+borg_param_town_departure_free_weight__druid: 80
+# priest
+borg_param_town_quiver_extra_slot_percent__priest: 46
+borg_param_attack_preference_priest_spell_permille: 1700
+borg_param_town_heal_curve_scale_percent_priest: 125
+borg_param_town_heal_reserve_hp_percent_priest: 250
+borg_param_town_devices_percent__priest: 125
+borg_param_town_phase_curve_scale_percent__priest: 71
+borg_param_town_oil_curve_scale_percent__priest: 150
+borg_param_light_detect_evil_spell_min_level__priest: 10
+borg_param_prepared_dl2_min_clevel__priest: 10
+borg_param_prepared_dl34_min_hp__priest: 0
+borg_param_prepared_dl34_min_clevel__priest: 12
+borg_param_prepared_dl59_min_hp__priest: 0
+borg_param_prepared_dl59_min_clevel__priest: 14
+borg_param_prepared_mid_clevel_offset__priest: 0
+borg_param_prepared_deep_clevel_offset__priest: 15
+borg_param_prepared_deep_min_clevel__priest: 0
+borg_param_prepared_deep_max_clevel__priest: 48
+borg_param_town_staple_csw__priest: 5
+borg_param_town_staple_ccw__priest: 3
+borg_param_town_staple_oil__priest: 8
+borg_param_explore_mix_max_clevel__priest: 9
+borg_param_town_quiver_trim_reserve__priest: 45
+borg_param_town_departure_free_weight__priest: 90
+# necromancer
+borg_param_town_quiver_extra_slot_percent__necromancer: 30
+borg_param_attack_preference_necromancer_spell_permille: 1800
+borg_param_attack_preference_necromancer_device_permille: 1200
+borg_param_town_heal_curve_scale_percent_necromancer: 150
+borg_param_town_heal_reserve_hp_percent_necromancer: 300
+borg_param_town_devices_percent__necromancer: 150
+borg_param_light_detect_evil_spell_min_level__necromancer: 10
+borg_param_prepared_dl2_min_clevel__necromancer: 10
+borg_param_prepared_dl34_min_hp__necromancer: 0
+borg_param_prepared_dl34_min_clevel__necromancer: 13
+borg_param_prepared_dl59_min_hp__necromancer: 0
+borg_param_prepared_dl59_min_clevel__necromancer: 14
+borg_param_prepared_mid_clevel_offset__necromancer: 5
+borg_param_prepared_deep_clevel_offset__necromancer: 10
+borg_param_prepared_deep_min_clevel__necromancer: 0
+borg_param_prepared_deep_max_clevel__necromancer: 40
+borg_param_town_staple_clw__necromancer: 5
+borg_param_town_staple_csw__necromancer: 5
+borg_param_town_staple_ccw__necromancer: 3
+borg_param_town_staple_oil__necromancer: 14
+borg_param_explore_mix_max_clevel__necromancer: 9
+borg_param_town_quiver_trim_reserve__necromancer: 35
+borg_param_town_departure_free_weight__necromancer: 70
+# paladin
+borg_param_town_quiver_extra_slot_percent__paladin: 67
+borg_param_attack_preference_paladin_melee_permille: 1800
+borg_param_attack_preference_paladin_spell_permille: 1200
+borg_param_town_heal_curve_scale_percent_paladin: 75
+borg_param_town_heal_reserve_hp_percent_paladin: 150
+borg_param_town_phase_curve_scale_percent__paladin: 57
+borg_param_town_oil_curve_scale_percent__paladin: 125
+borg_param_light_detect_evil_spell_min_level__paladin: 10
+borg_param_caution_breeder_hunt_max_count__paladin: 6
+borg_param_prepared_dl34_min_hp__paladin: 0
+borg_param_prepared_dl34_min_clevel__paladin: 10
+borg_param_prepared_dl59_min_hp__paladin: 0
+borg_param_prepared_dl59_min_clevel__paladin: 12
+borg_param_prepared_mid_clevel_offset__paladin: 0
+borg_param_prepared_deep_clevel_offset__paladin: 9
+borg_param_prepared_deep_min_clevel__paladin: 0
+borg_param_prepared_deep_max_clevel__paladin: 42
+borg_param_town_staple_clw__paladin: 5
+borg_param_town_staple_phase__paladin: 10
+borg_param_town_staple_oil__paladin: 11
+borg_param_attack_throw_point_blank_divisor__paladin: 0
+borg_param_explore_bfs_max_hp__paladin: 31
+borg_param_stair_scum_slack_steps__paladin: 4
+borg_param_town_quiver_trim_reserve__paladin: 50
+borg_param_town_departure_free_weight__paladin: 120
+# rogue
+borg_param_town_quiver_extra_slot_percent__rogue: 76
+borg_param_attack_preference_rogue_projectile_permille: 1300
+borg_param_attack_preference_rogue_thrown_permille: 1600
+borg_param_attack_arrow_point_blank_divisor_rogue: 3
+borg_param_town_devices_percent__rogue: 135
+borg_param_town_phase_curve_scale_percent__rogue: 71
+borg_param_town_oil_curve_scale_percent__rogue: 125
+borg_param_caution_breeder_hunt_max_count__rogue: 6
+borg_param_prepared_dl2_min_clevel__rogue: 7
+borg_param_prepared_dl34_min_hp__rogue: 0
+borg_param_prepared_dl34_min_clevel__rogue: 8
+borg_param_prepared_dl59_min_hp__rogue: 0
+borg_param_prepared_dl59_min_clevel__rogue: 10
+borg_param_prepared_mid_clevel_offset__rogue: 0
+borg_param_prepared_deep_clevel_offset__rogue: 12
+borg_param_prepared_deep_min_clevel__rogue: 0
+borg_param_prepared_deep_max_clevel__rogue: 45
+borg_param_town_staple_phase__rogue: 10
+borg_param_attack_throw_point_blank_divisor__rogue: 0
+borg_param_explore_bfs_max_hp__rogue: 33
+borg_param_stair_scum_slack_steps__rogue: 3
+borg_param_explore_mix_max_clevel__rogue: 6
+borg_param_town_quiver_trim_reserve__rogue: 60
+# ranger
+borg_param_attack_preference_ranger_projectile_permille: 2000
+borg_param_attack_arrow_point_blank_divisor_ranger: 2
+borg_param_town_devices_percent__ranger: 115
+borg_param_town_phase_curve_scale_percent__ranger: 85
+borg_param_town_phase_max__ranger: 20
+borg_param_town_first_cure__ranger: 2
+borg_param_town_oil_curve_scale_percent__ranger: 50
+borg_param_caution_breeder_hunt_max_count__ranger: 6
+borg_param_prepared_dl2_min_clevel__ranger: 8
+borg_param_prepared_dl34_min_hp__ranger: 0
+borg_param_prepared_dl34_min_clevel__ranger: 9
+borg_param_prepared_dl59_min_hp__ranger: 0
+borg_param_prepared_dl59_min_clevel__ranger: 11
+borg_param_prepared_mid_clevel_offset__ranger: 0
+borg_param_prepared_deep_clevel_offset__ranger: 10
+borg_param_prepared_deep_min_clevel__ranger: 0
+borg_param_prepared_deep_max_clevel__ranger: 43
+borg_param_town_oil_apart__ranger: 0
+borg_param_town_ranger_arrows_max__ranger: 50
+borg_param_town_ranger_arrows_curve_scale_percent__ranger: 50
+borg_param_town_staple_clw__ranger: 7
+borg_param_town_staple_phase__ranger: 13
+borg_param_town_staple_oil__ranger: 6
+borg_param_explore_bfs_max_hp__ranger: 41
+borg_param_stair_scum_slack_steps__ranger: 3
+borg_param_explore_mix_max_clevel__ranger: 7
+borg_param_town_quiver_trim_reserve__ranger: 70
+borg_param_town_departure_free_weight__ranger: 110
+# blackguard
+borg_param_town_quiver_extra_slot_percent__blackguard: 39
+borg_param_attack_preference_blackguard_melee_permille: 1600
+borg_param_attack_preference_blackguard_spell_permille: 1400
+borg_param_town_phase_curve_scale_percent__blackguard: 28
+borg_param_caution_breeder_hunt_max_count__blackguard: 8
+borg_param_prepared_dl2_min_clevel__blackguard: 7
+borg_param_prepared_dl34_min_hp__blackguard: 0
+borg_param_prepared_dl34_min_clevel__blackguard: 9
+borg_param_prepared_dl59_min_hp__blackguard: 0
+borg_param_prepared_dl59_min_clevel__blackguard: 10
+borg_param_prepared_mid_clevel_offset__blackguard: -4
+borg_param_prepared_deep_clevel_offset__blackguard: 7
+borg_param_prepared_deep_min_clevel__blackguard: 0
+borg_param_prepared_deep_max_clevel__blackguard: 40
+borg_param_town_staple_clw__blackguard: 7
+borg_param_town_staple_phase__blackguard: 10
+borg_param_town_staple_oil__blackguard: 14
+borg_param_attack_throw_point_blank_divisor__blackguard: 0
+borg_param_explore_bfs_max_hp__blackguard: 27
+borg_param_stair_scum_slack_steps__blackguard: 4
+borg_param_explore_mix_max_clevel__blackguard: 6
+borg_param_town_departure_free_weight__blackguard: 135
+
+# #802: ship the unseen blocker profile exercised in #781's review trials.
+borg_param_caution_unseen_bump_turns: 200
+borg_param_caution_unseen_bump_response: 1
+borg_param_caution_unseen_bump_heal_hp_percent: 50
+borg_param_caution_unseen_bump_throw_tries: 3
+
+# #829: a teleport curse stops every teleport (the engine's "Teleportation forbidden!").
+borg_param_escape_teleport_block: 1
+
+# #1067: a trap next to the arrival stairs cuts a weak Borg off (Warrior
+# 1868115537: a poison pit four steps from its up staircase; below 60 HP every
+# known trap is a wall to the flows, so it explored on and died 5 steps from
+# the stairs). Shipped on by the owner, 2026-11-23 ("merge but set the values
+# to try"), before a zoo measurement (borg-zoo request linked in the
+# handover): recover at the stairs after a trap that hurts (trap_recover,
+# below trap_recover_max_hp = 60 max HP), reopen a way back a trap cuts
+# (trap_way_back: disarm, or walk onto a trap that cannot kill when the stairs
+# are wanted), leave the level at its second distinct trap
+# (trap_leave_level_count = 2). The near-arrival count stays off.
+borg_param_trap_recover: 1
+borg_param_trap_way_back: 1
+borg_param_trap_leave_level_count: 2
+borg_param_trap_leave_near_count: 0
+
+# #1726: chests. The Priest 514583778 (zoo run 47013395228) tried a
+# LOSE_CON chest nine times on DL1, judged on its device skill against the
+# tolerance 7; every try set the needle off and the stat drain killed it.
+# Judge a known trapped chest by the engine's own disarm chance (the disarm
+# skill for its kinds of trap, less its pval) and try only when a try sets
+# the trap off at most chest_trap_fire_max_percent percent of the time (25:
+# a chance of 50 or more; a hypothesis); a chest refused, or whose trap went
+# off, is given up for the level. Shipped on (RULES 28), not measured.
+# Before: 0, 25 (unread), 0.
+borg_param_chest_disarm_engine_chance: 1
+borg_param_chest_trap_fire_max_percent: 25
+borg_param_chest_give_up_after_trap: 1
+
+# #1151: a worn dullness, sickliness, weakness or clumsiness curse takes its
+# stats (curse.txt) in the Borg's own stats, as in the engine
+# (player-calcs.c:calc_bonuses). Off, the Borg believed a CL17 Gnome Mage
+# wearing a sickliness and dullness cap had 5 more STR, DEX, CON, INT and WIS
+# than it did: its weight allowance was 5 STR too high, and the power model
+# never priced the curse against the cap's AC.
+borg_param_trait_curse_stats: 1
+
+# #1140: deal with poison (one switch, owner 2026-11-23; zoo run 45121432449,
+# borg-cemetery#146). The HP the poison still takes, ceil(counter /
+# (adj_con_fix[CON] + 1)), against the HP and the Cure Light/Serious Wounds
+# carried. On: note it; use a poison cure it carries once the poison is
+# poison_cure_pending_percent of the HP; drink CLW/CSW late while safe (at HP
+# <= the next turn's poison + poison_late_drink_margin, or when the heal
+# fits); leave for town when the poison outlasts HP + healing; the Alchemist
+# first in town (Neutralize Poison or CCW if affordable, else enough CLW), no
+# sale paying nothing; a fight the pending poison would finish is lost.
+# Shipped on by the owner, 2026-11-23 ("merge with deal_with_poison 1"), before
+# a zoo measurement (borg-zoo#745); the values are hypotheses (RULES 14).
+borg_param_deal_with_poison: 1
+borg_param_poison_late_drink_margin: 2
+borg_param_poison_cure_pending_percent: 50
+
+# The town planner keeps a class book it owns while a spell of it is
+# castable now. Above 0, also when a spell is learnt within this many levels
+# (#1004): a Ranger's Lesser Charms (first spell at CL3) and a Rogue's First
+# Spells (CL5) were sold at CL1 and bought back later. Purchases are
+# unchanged. 0 disables look-ahead.
+borg_param_town_book_lookahead_levels: 1
+# Keep the last owned copy of each class spellbook, including dungeon books.
+borg_param_town_keep_last_class_book: 1
+
+# #1498 (owner, 2026-11-29: "it must be set to one"): a Potion of True Seeing
+# is the last item of the blind-cure chain. A Warrior (zoo run 46223496874,
+# seed 212818316) died blind at CL17/DL7 holding three; its engine effect is
+# CURE:BLIND (object.txt). Hypothesis: no zoo measurement yet.
+borg_param_caution_blind_true_seeing: 1
+
+# #1712, #1713, #1714 (owner, 2026-12-02): blind, the Borg's danger is wrong
+# both ways (monsters it cannot see read 0 without fear, the fear sum sits at
+# the 2000 cap), so it drank the cheapest blindness cure every think and never
+# healed its HP. The Human Rogue 1935149248 (zoo run 46873531621) died blind on
+# DL16 with 9 Cure Critical Wounds and a Rod of Curing it never zapped.
+# blind_heal_rounds: blind, with HP at most this many rounds of the damage it
+# is observed to take (the largest HP loss between two thinks over
+# blind_damage_window game turns), heal first with the cheapest cure that
+# covers that damage (each also cures blindness), or teleport by staff or
+# activation when no heal outlasts the next round. caution_blind_rod_curing:
+# zap the Rod of Curing for blindness or confusion first (1) or last (2).
+# escape_phase_unseen_adjacent: an unseen monster's blow on this square counts
+# as an enemy next to the Borg for the Phase rule. Shipped on (owner,
+# 2026-12-03, after the reviews of #1716): rounds 3, the rod first and the
+# Phase change; 0 retains the earlier play. Not yet measured (borg-zoo#946).
+borg_param_blind_heal_rounds: 3
+borg_param_blind_damage_window: 30
+borg_param_caution_blind_rod_curing: 1
+borg_param_escape_phase_unseen_adjacent: 1
+borg_param_escape_phase_unseen_blow_turns: 20
+
+# #1507-#1510 (owner, 2026-11-29: "set them to one"): use for the attack and
+# utility wares the Borg never used, each with its use rule and each off the
+# never-used kinds (#443) while on, so the planner may buy and keep it. Every
+# one is a hypothesis: no zoo measurement yet (RULES 14). The Staff of Cure
+# Light Wounds cures confusion with caution_confused_clw_cure (now 1), as the
+# potion.
+borg_param_item_use_cure_light_staff: 1
+borg_param_item_use_second_sight: 1
+# #1558: a potion or mushroom before a staff or rod for the same need.
+borg_param_item_use_consumables_first: 1
+# #1656 (owner, 2026-11-30): off. The mushroom's TIMED_INC:IMAGE (25+5d5
+# turns) costs the Borg its item attacks and its reading of the monster list,
+# which it cannot play through; it stays a never-used kind, not bought, and
+# discarded as a harmful consumable.
+borg_param_item_use_emergency_mushroom: 0
+borg_param_item_use_restoration_rod: 1
+borg_param_attack_dragons_breath_wand: 1
+borg_param_attack_dispel_undead_scroll: 1

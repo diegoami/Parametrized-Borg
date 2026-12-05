@@ -116,6 +116,9 @@ pub struct SpellRating {
 /// Druid learns it once bored; with `magic_fox_form_study_rating` above 0
 /// that rating replaces C's.
 pub(crate) fn study_rating(spell: &BorgMagic) -> i32 {
+    if spell.spell_enum == BAT_FORM && crate::borg_escape::bat_form_on() {
+        return 55;
+    }
     let fox = crate::params::value(crate::params::Param::magic_fox_form_study_rating);
     study_rating_with(spell.spell_enum == FOX_FORM, i32::from(spell.rating), fox)
 }
@@ -236,7 +239,7 @@ static RATINGS_NECROMANCER: [SpellRating; 26] = [
     rating(c"Nether Bolt", 95, NETHER_BOLT),
     rating(c"Sense Invisible", 85, SENSE_INVISIBLE),
     rating(c"Create Darkness", 5, CREATE_DARKNESS),
-    rating(c"Bat Form", 5, BAT_FORM), // !FIX !TODO shapechange
+    rating(c"Bat Form", 5, BAT_FORM),
     rating(c"Read Minds", 85, READ_MINDS),
     rating(c"Tap Unlife", 85, TAP_UNLIFE),
     rating(c"Crush", 95, CRUSH),
@@ -414,7 +417,7 @@ pub fn borg_get_spell_entry(st: &BorgState, book: i32, entry: i32) -> Option<usi
 }
 
 /// Find the spell index for a given spell (`borg_get_spell_number`)
-fn borg_get_spell_number(st: &BorgState, spell: borg_spells) -> i32 {
+pub(crate) fn borg_get_spell_number(st: &BorgState, spell: borg_spells) -> i32 {
     // The borg must be able to "cast" spells
     if st.magic.magics.is_empty() {
         return -1;
@@ -543,6 +546,11 @@ pub fn borg_spell_okay(st: &BorgState, spell: borg_spells) -> bool {
 
     // Do not cut into reserve mana (for final teleport)
     if st.borg.tr(BI_CURSP) - i32::from(as_.power) < reserve_mana {
+        // Tap Unlife costs no mana and can replenish the escape reserve.
+        if spell == TAP_UNLIFE && as_.power == 0 && crate::borg_fight_attack::necromancer_spell_scoring() {
+            return true;
+        }
+
         // nourishing spells okay
         if borg_spell_has_effect(spell_num, EF_NOURISH as u16) {
             return true;
@@ -708,6 +716,9 @@ pub fn borg_spell(st: &mut BorgState, spell: borg_spells) -> bool {
 
     // increment the spell counter
     st.magic.magics[spell_num].times += 1;
+
+    // borg-reborn-rs (#1062): the cause of the next jump
+    crate::borg_leash::own_spell(st, spell);
 
     // Success
     true

@@ -45,6 +45,12 @@ pub struct IoState {
     key_history_head: i16,
     /// Direction to give if the game asks for one (`borg_queued_direction`).
     queued_direction: keycode_t,
+    /// borg-reborn-rs (#939): the item to give if the game asks which item
+    /// an activation's effect works on ("Recharge which item?"). Not flushed
+    /// with the key queue: the failure message that flushes it comes before
+    /// the engine's own repeat reaches the prompt. Set only by an
+    /// activation, taken once, forgotten at the next think.
+    queued_item: keycode_t,
     /// `borg_confirm_target`
     pub confirm_target: bool,
 }
@@ -61,11 +67,43 @@ impl IoState {
         }
         keys
     }
+
+    /// borg-reborn-rs (#1726, review of 5e81e36a): drop the queued keys
+    /// past the first `len` (the keys one think added) and put back the
+    /// direction a prompt would be answered with.
+    pub(crate) fn unqueue_after(&mut self, len: usize, direction: (keycode_t, bool)) {
+        if self.key_queue.is_empty() { return; }
+        let n = self.key_queue.len();
+        self.key_head = ((self.key_tail as usize + len) % n) as i16;
+        (self.queued_direction, self.confirm_target) = direction;
+    }
+
+    /// borg-reborn-rs (#1726): the direction a prompt would be answered
+    /// with, for `unqueue_after`.
+    pub(crate) fn direction_state(&self) -> (keycode_t, bool) {
+        (self.queued_direction, self.confirm_target)
+    }
 }
 
 #[cfg(test)]
 mod core_trace_queue_tests {
     use super::*;
+    #[test]
+    fn queued_item_survives_a_flush_and_is_given_once() {
+        // #939: the failure message flushes the keys, then the engine's repeat
+        // opens the item prompt; the answer is remembered apart from the queue.
+        let mut st = BorgState::default();
+        st.io.key_queue = vec![0; KEY_SIZE];
+        borg_queue_item(&mut st, u32::from(b'r'));
+        borg_flush_keys(&mut st);
+        assert_eq!(borg_get_queued_item(&mut st), u32::from(b'r'));
+        assert_eq!(borg_get_queued_item(&mut st), 0, "a second prompt is escaped");
+        // ... and a think ends the activation that owned it
+        borg_queue_item(&mut st, u32::from(b'r'));
+        borg_clear_queued_item(&mut st);
+        assert_eq!(borg_get_queued_item(&mut st), 0, "a stale answer is never given");
+    }
+
     #[test]
     fn queued_keys_preserve_wrap_order_and_do_not_consume() {
         let mut io = IoState { key_queue: vec![0; KEY_SIZE], key_head: 1, key_tail: (KEY_SIZE - 1) as i16, ..IoState::default() };
@@ -298,12 +336,18 @@ pub fn borg_inkey(st: &mut BorgState, take: bool) -> keycode_t {
 
 /// Forget all queued keys (`borg_flush`).
 pub fn borg_flush(st: &mut BorgState) {
+    st.fight_attack.pending_unseen.clear();
+    borg_flush_keys(st);
+}
+
+/// Clear queued input after the message parser classifies the failure.
+pub(crate) fn borg_flush_keys(st: &mut BorgState) {
     crate::borg_caution::unseen_bump_cancel_shot(st); // #781 review: command cancelled
     st.io.key_tail = st.io.key_head;
     st.io.queued_direction = 0;
     // borg-reborn-rs (#551, review of #594): the flag belongs to the queued
     // `v`; flushed with it, or the next item command would be answered `r`.
-    st.borg.fox_revert = false;
+    st.borg.shape_revert = false;
 }
 
 /// Remember a direction in case the game asks (`borg_queue_direction`).
@@ -317,6 +361,25 @@ pub fn borg_get_queued_direction(st: &mut BorgState) -> keycode_t {
     let k = st.io.queued_direction;
     st.io.queued_direction = 0;
     k
+}
+
+/// borg-reborn-rs (#939): remember the key that answers the item prompt the
+/// activation just queued may open (`borg_queue_direction`'s counterpart).
+pub fn borg_queue_item(st: &mut BorgState, k: keycode_t) {
+    st.io.queued_item = k;
+}
+
+/// borg-reborn-rs (#939): take the remembered item key, 0 once it has been
+/// given (a second prompt is escaped, never answered twice).
+pub fn borg_get_queued_item(st: &mut BorgState) -> keycode_t {
+    std::mem::take(&mut st.io.queued_item)
+}
+
+/// borg-reborn-rs (#939): forget the remembered item key. The Borg does not
+/// think while the engine repeats a command, so a think means the activation
+/// that owned the key is over (answered, cancelled or flushed).
+pub fn borg_clear_queued_item(st: &mut BorgState) {
+    st.io.queued_item = 0;
 }
 
 /// Round-trip a name through wide characters, as the screen does, so it

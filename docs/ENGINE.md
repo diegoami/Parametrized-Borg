@@ -5,20 +5,47 @@ frontend (TE.2), bindings (TE.3) and build (TE.4) follow.*
 
 ## The tree: `engine/angband/`
 
-Upstream Angband at `574b618c3bfec595f3503a58f8e488b1c4ae3a46`,
+Upstream Angband at `c14fa18b0c94c29904ce834f243a5d2af1152935`,
 **byte for byte** (`engine/UPSTREAM`). It was extracted from the upstream
 repository (`git archive` of that commit), not from borg-rs. Its tree id,
-`88b243a5eba440cef82007fd5a2c6477467a95f7`, equals the commit's tree.
+`096169a136fd6f9ecfc078cbbb91696337444418`, equals the commit's tree.
 `engine/tests/test_engine.py` checks that at `HEAD` and refuses local
 changes. The tree is never edited: changes are patches applied to a copy at
 build time (`engine/apply-patches.sh DEST`).
 
-Re-pinned from `42cd156ac` on 2026-11-20 (#724, owner: "update engine"):
+Re-pinned from `574b618c` on 2026-11-30 (#1591, owner: "move the engine
+first, and then take v16"): `c14fa18b` is upstream `master` 17 commits later,
+and the engine borg-rs `4.2.6-impact-v16` plays (#1585 refreshes borg-core to
+it). The changes that touch the game: the monster lore functions refactored
+(`mon-lore.c` and its callers in `mon-attack.c`, `mon-blows.c`, `mon-move.c`,
+`mon-timed.c`, `mon-util.c`, `project-mon.c`, `obj-slays.c`,
+`effect-handler-general.c`, `cmd-cave.c`), with a new constant
+`lore_cast_threshold` (`constants.txt`, `init.c/.h`); `lore.txt` and
+`window.prf` (the death save, a `<player>` entry); and debugging commands
+that use `wiz_hack_map()` keep to the UI boundary (a new `EVENT_HACK_MAP`,
+`game-event.c/.h`). Three commits are the C Borg's (`src/borg`, listed in
+`engine/upstream-borg.txt`); the rest are CI, Windows, SDL2 and doxygen.
+No file is added or removed, so the core source list is unchanged. The patch
+series applied unchanged (one more hunk at a new offset: 08, 18 lines; 10's
+fuzz 2 on `borg-commands.c` predates this pin). The bindings gain one field,
+`angband_constants::lore_cast_threshold`, in what was padding (offset 150):
+no other offset or size moves. borg-core's own headers (borg-rs's, at
+`borg-core/PIN`) lacked the field and `EVENT_HACK_MAP`. They read correctly
+anyway: the field is in padding, the events borg-core uses keep their
+values, and it reaches `game_event_data` only through a pointer. But
+`EVENT_END` was 64, not 65, so `engine.rs`'s `N_GAME_EVENTS` guard was one
+slot too permissive (review of #1595). `headers/game_event_h.rs` and
+`init_h.rs` are now borg-rs v16's, declared hooked until #1585 moves `PIN`. Every game plays as before:
+smoke-borg-rs 4/4, smoke-borg-rs-defaults 4/4, smoke-rust 4/4,
+smoke-exact-rust 3/3, full-rust 45/45 identical, so no reference is
+re-recorded (each `REFERENCE` still names the engine it was made on).
+
+The previous re-pin: re-pinned from `42cd156ac` on 2026-11-20 (#724, owner: "update engine"):
 `574b618c` is upstream `master` 10 commits later. The changes that touch the
 game: trap display made consistent (`cave-map.c`, `ui-target.c`,
 `ui-display.c`, `trap.c`, `trap.h`), two effect handlers
 (`effect-handler-attack.c`, `effect-handler-general.c`), `datafile.c` and
-`obj-init.c`. Three commits are the C Borg's (`src/borg`, not built here; the
+`obj-init.c`. Three commits are the C Borg's (`src/borg`; the
 fixes are carried into borg-core and listed in `engine/upstream-borg.txt`);
 the rest are CI, Windows and SDL2. The patch series applied unchanged (two
 hunks at new offsets: 02, 5 lines; 09, 2 lines), the core source list is
@@ -69,6 +96,7 @@ the test checks the rest:
 | `07-command-boundary` | `ui-game.c` | `borgh_command_hook()` at each game-command boundary |
 | `08-town-queries` | `store.c/.h`, `obj-gear.c/.h` | M13 read-only exact-stack price and inventory-capacity queries, under `BORG_HARNESS` (#328) |
 | `09-synthetic-start` | `game-world.c` | Harness-only wrapper around native leave/generate/arrival before synthetic Borg activation (#371); normal game loop and generation rules unchanged |
+| `10-borg-selection` | `cmd-misc.c`, `borg/borg-commands.c` | Shared Ctrl-Z prompt, PBorg default, session Borg switching, and help for the fallback core (#1288, #1301) |
 
 **The declared exception:** `04-fixed-date` splits
 `struct tm *date = localtime(&cur_time);` into a declaration and an
@@ -118,12 +146,10 @@ Our CMake project (docs/SPEC.md §3.6; task TE.4):
   remade by `engine/apply-patches.sh` whenever a patch changes), our
   frontend, and the Rust Borg's staticlib (`cargo build -p borg-reborn-rs
   --features borgh`), into `game/angband`, with the data in `game/lib`;
-- it does not build the C Borg (`src/borg/`): the Rust Borg exports
-  `do_cmd_borg` in its place;
-- the source list is a copy of upstream's (`engine/sources.cmake`, 150 of
-  upstream's 209 core sources: all but the 59 of `src/borg/`), and
-  `engine/tests/test_build.py` checks that it is upstream's list minus the C
-  Borg;
+- it builds CBorg (`src/borg/`) alongside the Rust static library. The
+  shared Ctrl-Z prompt defaults to PBorg and accepts `B` to switch Borgs;
+- the source list in `engine/sources.cmake` copies all 209 upstream core
+  sources. `engine/tests/test_build.py` checks that the lists match;
 - the flags are upstream's: C99 with GNU extensions, `-O3` in Release, the
   warnings, `ALLOW_BORG`, the self-contained data paths `./lib/`, plus
   `BORG_HARNESS` and `USE_BORGH` for our hooks and frontend;

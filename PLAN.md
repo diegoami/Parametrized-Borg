@@ -21,7 +21,8 @@ for tracks without their own exception; it does not apply to new P work.
 
 We work in spurts. A **milestone** is a named set of tasks. Inside a
 milestone a session works normally: one task per branch and PR, and it
-**merges its own PR into `main` once CI is green** (RULES 1).
+merges its task PR after CI passes and the owner confirms the review is done
+([RULES 1a](RULES.md)). The track-specific base branches apply.
 
 **When the last task of a milestone is merged, the session stops.** It does
 not start the next milestone. It opens the **review PR** instead:
@@ -62,9 +63,9 @@ as history; M1's engine tree and harness came from borg-rs and are replaced in E
 
 The POC showed that a Borg built here from first principles does not beat
 borg-rs. The repository now hosts **borg-rs's decision core**
-(`borg-core/`, vendored at borg-rs v12, now at `8c5d000a`, `borg-core/PIN`;
-docs/SPEC.md §2 amendment) with **errands** around it (docs/ERRANDS.md). The
-engine is upstream `574b618c` (#724; `42cd156ac`, the commit borg-rs plays,
+(`borg-core/`, vendored at borg-rs v12, now at `62899a63`, tag `4.2.6-impact-v16`, #1585, `borg-core/PIN`;
+docs/SPEC.md §2 amendment) with **errands** around it (docs/archive/ERRANDS.md; retired 2026-11-27, #1339). The
+engine is upstream `c14fa18b` (#1591; `574b618c` until 2026-11-30, #724; `42cd156ac`, the commit borg-rs plays,
 until 2026-11-20, #216). borg-rs's core is the one that plays: shipped in
 `harness/borg.txt` since #479, and the harness default since #606. Our own
 core (`BORG_CORE=reborn`) is frozen: **M5–M7 are paused**, their open issues
@@ -93,7 +94,11 @@ v12).
 | **P1. Fight-or-flee parameters and the trace** | `P1` | the parameter table (#219); caution (#219), danger and escape (#220), recovery (#221) as parameters; the decision trace (#222) | every threshold of those four files a parameter or listed as game data; full 45/45 at the defaults; a changed parameter changes play and the trace shows it; the trace in run outputs and death dossiers | implementation on main; owner accepted retrospective review; #260 promotion delegated (supersedes #251) |
 | **P2. Attack, defence and items** | `P2` | the thresholds of `borg_fight_attack.rs`, `borg_fight_defend.rs`, `borg_item_use.rs`, `borg_power.rs` as parameters | as P1 | implementation on main (#247, #249, #250, #252); owner accepted retrospective review; #260 promotion delegated |
 | **P3. Sweeps** | `P3` | the parameters as zoo profile settings (docs/ZOO-INTERFACE.md); a sweep prompt for the owner | the zoo adapter sets a parameter through a profile, checked by the zoo contract test | implementation on main (#253, #254); owner accepted retrospective review; #260 promotion delegated |
-| **P7. Through the first five levels** (owner, 2026-11-20, after an external review) | `P7` | Safe progress through DL2–5 on the shipped borg-rs core. Find what keeps a Borg from descending: the first failed preparedness requirement per trip (#795), and the resolved settings of every character (#798). Change only the most frequent actionable DL3/DL5 blocker, one class at a time. Measure the shipped fight and Recall switches (borg-zoo#535), the Ranger Phase Door reserve (#797, borg-zoo#536), the Blackguard reading of the Phase Door rule (borg-zoo#537) and the low-level detection exception (#796) | Two endpoints, fixed before each comparison. **Tactical changes:** deaths by 100,000 engine turns, with mean CL and depth within a prespecified margin. **Descent changes:** alive at the cap having reached DL5 (primary), with a prespecified survival margin. Every report gives rescued/newly-killed pairs, unfinished games and per-class results. Confirmation on a seed block not yet read for any decision (`classes-1800-b` has been read several times; the zoo opens a new one) | **in progress** (accepted 2026-11-21, PR #799); issues #795–#798 |
+| **P7. Through the first five levels** (owner, 2026-11-20, after an external review) | `P7` | Safe progress through DL2–5 on the shipped borg-rs core. Find what keeps a Borg from descending: the first failed preparedness requirement per trip (#795), and the resolved settings of every character (#798). Change only the most frequent actionable DL3/DL5 blocker, one class at a time. Measure the shipped fight and Recall switches (borg-zoo#535), the Ranger Phase Door reserve (#797, borg-zoo#536), the Blackguard reading of the Phase Door rule (borg-zoo#537) and the low-level detection exception (#796) | Two endpoints, fixed before each comparison. **Tactical changes:** deaths by 100,000 engine turns, with mean CL and depth within a prespecified margin. **Descent changes:** alive at the cap having reached DL5 (primary), with a prespecified survival margin. Every report gives rescued/newly-killed pairs, unfinished games and per-class results. Confirmation on a seed block not yet read for any decision (`classes-1800-b` has been read several times; the zoo opens a new one) | **folded into P8, not promoted** (owner, 2026-11-22: "go with 2, fold it back into track-p. We have not really released P7 anyway"). Closed for review on 2026-11-22; the review on #939 (Codex) and the fixes that followed (#959–#963, #971, #973, #976, #1001) showed it was cut too early. The fixes are on `track-p`; #939 is closed unmerged and `promote/P7` deleted. P7 is promoted with P8. Accepted 2026-11-21, PR #799; issues #795–#798 |
+| **P8. Stabilize P7** (owner, 2026-11-22) | `P8` | Make P7 safe to ship: the bugs P7 brought or exposed (issues labelled `bug` and `P8`), the P7 review fixes, the measurement tasks, and P7's exit measurements. Also the position belief (#879, PR #890; owner, 2026-11-22: "890 is a must ship"). No new capability: a new one is P9 | **Stable:** a full zoo run at the `track-p` head (900 classes-1800 starts, shipped settings, as run 45028029063) has no more deaths than `main` and no new leading killer, and no `ship-blocker` issue is open. Then one milestone review of P7 and P8 together, a zoo run of the reviewed commit, promotion to `main`, and release S1 | **in progress** |
+| **P9. New capabilities after P7** (owner, 2026-11-22) | `P9` | The capabilities planned during P7 that are not fixes: devices in town (#895, #918, #919), stair flight through unknown grids (#881), the breeder policy (#882), what is left of confused attacks by direction (#896: the switch itself, `attack_confused_by_direction = 1`, is already shipped by #901 and part of the P8 baseline), flask saving (#912), the focused planner (#977), rubble in ball scoring (#1017). **Until P8 is promoted, their PRs may merge into `track-p` only shipped off** (every new value at its neutral setting in `harness/pborg.yaml`), so play and the P8 measurement are unchanged; each is turned on in P9 after its own zoo comparison | as P7 | waits for the P8 promotion |
+
+**P7 promotion from a fixed branch** (owner, 2026-11-22): ended the same day. P7 was folded back into `track-p` (above); `promote/P7` is deleted, and the gate is again the one above: P8, with P7, is promoted from `track-p` at its milestone.
 
 Pre-rule dependency exception: P1–P3 were already on `main` at `8351f0a3`.
 For those milestones, owner acceptance of the retrospective review #259
@@ -119,9 +124,9 @@ promoted to `main`.
 | **R1. The frame** | `R1` | `borg-next` and the typed view (#223); the shadow-check harness (#224); the carry procedure tried on one borg-rs change (#225) | `BORG_SHADOW=off` 45/45; a trivial port with zero mismatches in CI; the carry cost written down | **done**: accepted and merged in #266; tag `r1` |
 | **R2. Fight or flee** | `R2` | danger, caution, escape, recovery ported (#209, 6,500 lines) | `check`: zero mismatches on the full suite; `switch`: 45/45; the measured report (lines, time, mismatches, carry cost); R3–R5 re-estimated from it | **done**: accepted #302/#329; tags `r2`, `r2.1` |
 | **R3. Attack and defence** | `R3` | `borg_fight_attack.rs`, `borg_fight_defend.rs` (8,200 lines) | as R2 | **done**: owner accepted #427 (2026-11-16) |
-| **R4. Items** | `R4` | power, wearing, item use, activations, shopping (9,000 lines) | as R2 | **in progress**: final review #438 |
-| **R4.5. Catch up with the core that plays** (owner, 2026-11-21) | `R4.5` | borg-core's changes since R's pin `2f74e1c5` (P5–P7 and work merged on main: +20,119/−2,582 lines in `borg-core/src` at main `ab775d48`, the largest share, 8,565, in the six files R2/R3 own) carried into `borg-next/` up to one owner-named main pin (#856) | as R2, at that pin with the shipped `harness/borg.txt`; the carry report gives the residual backlog and re-estimates R5 | not started; needs R4 (#438) |
-| **R5. Paths and the think** | `R5` | flows, and `borg_think_dungeon`'s priority list into modes and goals (7,000 lines) | as R2, and the errands run on the modes frame | not started |
+| **R4. Items** | `R4` | power, wearing, item use, activations, shopping (9,000 lines) | as R2 | owner accepted #1093 at `40cbaf27` ([R4 acceptance](https://github.com/diegoami/borg-reborn-rs/blob/d74c8a98a68f6821e92389e0c05bf49e776e23dc/docs/R4-ACCEPTANCE.md)) |
+| **R4.5. Catch up with the core that plays** (owner, 2026-11-21) | `R4.5` | borg-core's changes since R's pin `2f74e1c5` (P5–P7 and work merged on main: +20,119/−2,582 lines in `borg-core/src` at main `ab775d48`, the largest share, 8,565, in the six files R2/R3 own) carried into `borg-next/` up to one owner-named main pin (#856) | as R2, at that pin with the shipped `harness/borg.txt`; the carry report gives the residual backlog and re-estimates R5 | complete; both shadow modes matched all 45 native starts. Owner accepted `e898abb5` (#1286). [R4.5 acceptance](https://github.com/diegoami/borg-reborn-rs/blob/d74c8a98a68f6821e92389e0c05bf49e776e23dc/docs/R45-ACCEPTANCE.md) |
+| **R5. Paths and the think** | `R5` | flows, and `borg_think_dungeon`'s priority list into modes and goals (7,000 lines) | as R2 (the errands it also named were retired, #1339) | in progress ([R5 preflight](https://github.com/diegoami/borg-reborn-rs/blob/d74c8a98a68f6821e92389e0c05bf49e776e23dc/docs/handover/2026-11-26-r5-preflight.md)) |
 | **R6. Our perception** (optional) | `R6` | engine reads in place of borg-rs's screen reading | breaks parity on purpose; judged by the zoo | not started |
 
 Estimates (2026-11-14, to be redone after R2): R1 1–2 weeks, R2 2–3, R3–R5
@@ -136,7 +141,7 @@ Releases ship the Borg as it plays on `main`, bundled with Angband, for people w
 
 | Milestone | What it delivers | Exit (all must hold) | State |
 | --- | --- | --- | --- |
-| **S0. A preview prerelease** (`v0.1.0-alpha.1`, marked pre-release on GitHub) | The shipped borg-rs core on `main` at the release commit, with its shipped `harness/borg.txt`, class files, scary list and plans. Upstream Angband `574b618c` unchanged, with our harness hooks and frontend. A Linux package and a source archive, with licences. A short `PLAYING.md` (install, watch, stop, the main settings; the README's setup part of #816) and release notes that say plainly it is experimental | The release workflow (#819) makes a draft **pre-release**; the package, unpacked on a clean Linux machine, runs `watch-borg.sh` and a headless game as `PLAYING.md` says; smoke on the release commit matches `smoke-borg-rs`; the notes list the known problems (the Borg rarely gets past DL2-3, which is P7's work; the open bug issues) and, if a zoo run of that commit exists, its numbers as a description (RULES 14), not as a claim; the owner publishes it | not started; issues #816 (README part), #819 |
+| **S0. A preview prerelease** (`v0.1.0-alpha.1`, marked pre-release on GitHub) | Draft built from `47b9bbb6` on 2026-11-22, with that revision’s `harness/borg.txt`, class files, scary list and plans. Upstream Angband `574b618c` unchanged, with our harness hooks and frontend. A Linux package and a source archive, with licences. A short `PLAYING.txt` (install, watch, stop, the main settings; the README's setup part of #816) and release notes that say plainly it is experimental | The release workflow (#819) makes a draft **pre-release**; the package, unpacked on a clean Linux machine, starts `./angband` directly and passes the workflow’s headless check; smoke on the release commit matches `smoke-borg-rs`; the notes list the known problems (the Borg rarely gets past DL2-3, which is P7's work; the open bug issues) and, if a zoo run of that commit exists, its numbers as a description (RULES 14), not as a claim; the owner publishes it | draft prepared at `47b9bbb6` with Linux, Windows and source archives; publication awaits the owner |
 | **S1. The first playable release** (`v0.1.0`) | As S0, at a later commit, with the full user guide (#817) | As S0, not marked pre-release; and borg-zoo's measurement of that exact commit in the notes (deaths, CL, depth, alive at DL5); the owner judges the known problems small enough for a release | not started; after S0, typically once P7 is accepted |
 
 Later releases follow the same exit at later commits.
@@ -200,10 +205,10 @@ with a **Needs** line linking the issues it depends on. The issue body is
 the task's specification. This file keeps the milestones, their exit
 criteria and the method; it no longer lists tasks.
 
-- [M1 tasks](https://github.com/diegoami/borg-reborn-rs/milestone/1): #3 (T1.0, source refresh) to #11 (T1.8)
-- [E tasks](https://github.com/diegoami/borg-reborn-rs/milestone/8): #71 (TE.1) to #79 (TE.9), from docs/SPEC.md §10
-- [M2 tasks](https://github.com/diegoami/borg-reborn-rs/milestone/2): #12 to #16 (all done)
-- [M3 tasks](https://github.com/diegoami/borg-reborn-rs/milestone/3): #17 to #24 (#24 breaks M4–M7 into tasks)
+- [M1 tasks](https://github.com/diegoami/Parametrized-Borg/milestone/1): #3 (T1.0, source refresh) to #11 (T1.8)
+- [E tasks](https://github.com/diegoami/Parametrized-Borg/milestone/8): #71 (TE.1) to #79 (TE.9), from docs/SPEC.md §10
+- [M2 tasks](https://github.com/diegoami/Parametrized-Borg/milestone/2): #12 to #16 (all done)
+- [M3 tasks](https://github.com/diegoami/Parametrized-Borg/milestone/3): #17 to #24 (#24 breaks M4–M7 into tasks)
 
 ```sh
 gh issue list --milestone "E. Our own integration" --state open
@@ -263,7 +268,7 @@ track-p→main review. R4 consumes the exact accepted pin in its own carry
 ## P5: validation reproducibility and evidence receipts (2026-11-18)
 
 **Done: owner accepted the P5 milestone review and explicitly delegated
-[#626](https://github.com/diegoami/borg-reborn-rs/pull/626), promoted to main
+[#626](https://github.com/diegoami/Parametrized-Borg/pull/626), promoted to main
 at `324697eda0c74ac0f462cfa78053d66dc97b66dc`.** Task #374/#579 integrated
 at `f357404e`, #375/#608 at `7e3ea58f`, and review fixes #629/#630 at
 `9e0402d4`, after green CI and owner review disposition. The final milestone
@@ -314,7 +319,9 @@ paragraph records the original milestone process.
 
 ## P6: neutral enchant/decurse calibration contract (2026-11-19)
 
-**In track-p; milestone review/promotion #822 awaits fixes and re-review.**
+**Promoted to main in [#822](https://github.com/diegoami/borg-reborn-rs/pull/822) at `f57499d0`.**
+
+Pre-promotion review record (November 2026):
 #680/#773, #774/#783 and #814/#818 are integrated. Review of exact
 `562979d3` found the neutral implementation sound and requested a main sync,
 clearer validation wording and this status update. Follow-up #860 reconciles
@@ -326,8 +333,7 @@ passed its pilot at exact `07aa4b1e` versus `a3635ad8`: 36/36 cells complete,
 18/18 paired play hashes equal, ten compiled defaults verified. Those results
 and the older Zoo #520 full45 remain scoped to their exact builds; neither
 proves compatibility of the #860 combination with newer main. A fresh pinned
-Zoo request covers that combination. P6 owner acceptance and main promotion
-remain pending. R4 ownership/carry remains separate.
+Zoo request covers that combination. Owner acceptance and promotion were pending at that checkpoint. R4 ownership/carry remains separate.
 
 1. **Source startup (#706/#708):** synchronize accepted main `324697ed`
    into the next P branch, report all six moving sources and perform the

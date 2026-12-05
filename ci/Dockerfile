@@ -38,7 +38,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # X11, OpenSSL), the bindings check (libclang; clang, from which bindgen
 # learns clang's own headers, without which the Windows layouts lack
 # stdbool.h; the MinGW-w64 headers), the harness and its checks (python3,
-# git, curl, xz, bc, gawk as on the runner image, ...).
+# git, curl, xz, bc, gawk as on the runner image, ...) and ccache (CI's
+# C compiler cache, .github/actions/ccache).
 #
 # The snapshot is served over HTTPS only, and the base image has no CA
 # certificates: they come first, from the image's own archive (HTTP, the
@@ -52,13 +53,36 @@ RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends \
       "ca-certificates=${BOOTSTRAP_CA_CERTIFICATES}" "openssl=${BOOTSTRAP_OPENSSL}" \
  && rm -rf /var/lib/apt/lists/*
-RUN apt-get update -qq --snapshot "${APT_SNAPSHOT}" \
- && apt-get install -y -qq --no-install-recommends --snapshot "${APT_SNAPSHOT}" \
+# The packages come from the archive snapshot (the pin: the same lists on
+# every build). snapshot.ubuntu.com goes down for minutes to hours (502/503),
+# and a bare `apt-get update` then only warns, so the install fails with
+# "Unable to locate package". So: the update fails on any fetch error
+# (Error-Mode=any), is tried three times with a pause, and downloads retry.
+# If the snapshot is still down, the build falls back to the regular archive
+# (archive.ubuntu.com, the lists of the day) and says so in its log: the
+# one pin that decides the games, GCC's exact package version, is still
+# demanded by the install (it fails if the archive no longer has it), and
+# ci/check-toolchain.sh checks the compilers in every job. The other
+# packages may then be newer than the snapshot's, so the image is not
+# byte-for-byte the snapshot's one; that is the price of a build that does
+# not wait for a third party (the 2026-12-04 outage, #1745 CI runs).
+RUN snap="--snapshot ${APT_SNAPSHOT}"; ok=; \
+    for i in 1 2 3; do \
+      if apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any update -qq ${snap}; then ok=1; break; fi; \
+      echo "snapshot fetch failed (try $i of 3)" >&2; sleep $((i * 10)); \
+    done; \
+    if [ -z "$ok" ]; then \
+      echo "SNAPSHOT UNREACHABLE: building from the regular archive (GCC pin still enforced)" >&2; \
+      snap=""; rm -rf /var/lib/apt/lists/*; \
+      apt-get -o Acquire::Retries=5 -o APT::Update::Error-Mode=any update -qq; \
+    fi \
+ && { if [ -n "$ok" ]; then echo "snapshot ${APT_SNAPSHOT}"; else echo "regular archive"; fi; } > /etc/borg-ci-apt-source \
+ && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends ${snap} \
       ca-certificates openssl \
       "gcc-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "g++-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" "cpp-${GCC_MAJOR}=${GCC_PACKAGE_VERSION}" libc6-dev binutils make cmake pkg-config \
       libx11-dev libssl-dev libncurses-dev \
       libclang-dev clang mingw-w64-x86-64-dev \
-      python3 git curl xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux bc gawk \
+      python3 git curl xz-utils zstd gzip bzip2 zip unzip file patch less procps util-linux bc gawk ccache \
  && for t in gcc g++ cpp; do ln -sf "/usr/bin/$t-${GCC_MAJOR}" "/usr/local/bin/$t"; done \
  && ln -sf /usr/local/bin/gcc /usr/local/bin/cc \
  && ln -sf /usr/local/bin/g++ /usr/local/bin/c++ \

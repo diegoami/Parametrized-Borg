@@ -1,0 +1,14 @@
+flags=menu,start-depth=2,start-monsters=kobold:2:4
+start_monsters=kobold:2:4
+synthetic=1
+start_depth=2
+start_build=birth
+dungeon_mode=one_way
+synthetic_contract=borg-reborn-rs/synthetic-start@2
+pborg_yaml_sha256=92d101703e6d453eb84348cceeedbe488bf014224218532a13934029a361a13c
+profile=harness/profiles/reborn-default.txt
+profile_sha256=372785a3dfab6020d2e0881a0be7a8db42d70c39ad6db40f9599d3a6d1c2fc91
+borg_core=borg-rs
+borg_scary_list=scary_monsters.txt
+borg_scary_list_sha256=64df9439d931730c639433a88c677f4fcd41ced1723a1761cc5598fc028caade
+params_core_sha256=2253baaf531398898819ef4b7a04238471cbbc06f829042ccd4c700c15ddd89f

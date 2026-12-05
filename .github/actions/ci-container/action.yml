@@ -26,6 +26,12 @@ runs:
         # The workspace and RUNNER_TEMP (the step scripts, GITHUB_ENV and
         # GITHUB_OUTPUT) are under the work directory: the same paths inside.
         work="$(dirname "$(dirname "$GITHUB_WORKSPACE")")"
+        # Cargo's downloads go to the runner's ~/.cargo, where rust-cache
+        # restores and saves them; the image keeps its own toolchain.
+        mkdir -p "$HOME/.cargo/registry" "$HOME/.cargo/git"
         docker run -d --name ci --user "$(id -u):$(id -g)" -e HOME=/tmp \
-          -v "$work:$work" borg-ci:local sleep infinity >/dev/null
+          -v "$work:$work" \
+          -v "$HOME/.cargo/registry:/usr/local/cargo/registry" \
+          -v "$HOME/.cargo/git:/usr/local/cargo/git" \
+          borg-ci:local sleep infinity >/dev/null
         docker exec ci cat /etc/borg-ci-toolchain

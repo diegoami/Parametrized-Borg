@@ -37,7 +37,7 @@ use crate::borg_flow_kill::{
     borg_flow_kill_direct, borg_near_monster_type,
 };
 use crate::borg_flow_misc::{
-    borg_flow_recover, borg_flow_shop_entry, borg_flow_spastic, borg_flow_vault,
+    borg_continue_recovery, borg_flow_recover, borg_flow_shop_entry, borg_flow_spastic, borg_flow_vault,
     borg_flow_vein, borg_twitchy,
 };
 use crate::borg_flow_stairs::{borg_flow_stair_both, borg_flow_stair_less, borg_flow_stair_more};
@@ -45,14 +45,15 @@ use crate::borg_flow_take::{borg_delete_take, borg_flow_take};
 use crate::borg_io::{borg_keypress, borg_note, ESCAPE, KC_ENTER};
 use crate::borg_item_enchant::borg_enchanting;
 use crate::borg_item_use::{
-    borg_activate_item, borg_read_scroll, borg_recharging, borg_use_staff, borg_use_things,
+    borg_activate_item, borg_read_scroll, borg_recharging, borg_use_idle, borg_use_staff,
+    borg_use_things,
 };
 use crate::borg_item_wear::{
     borg_swap_rings, borg_test_stuff, borg_wear_recharge, borg_wear_rings, borg_wear_stuff,
 };
 use crate::borg_junk::{
-    borg_destroy_floor, borg_drop_hole, borg_drop_junk, borg_drop_slow, borg_dump_quiver,
-    borg_remove_stuff,
+    borg_destroy_floor, borg_dispose_cursed_spare, borg_drop_hole, borg_drop_junk, borg_drop_slow,
+    borg_dump_quiver, borg_remove_stuff, CursedSpareAction,
 };
 use crate::borg_light::{borg_check_light, borg_light_beam, borg_maintain_light, BorgNeed};
 use crate::borg_magic::borg_spell;
@@ -89,11 +90,15 @@ use crate::state::BorgState;
 pub struct ThinkDungeonState {
     /// `borg_feeling_danger`
     pub feeling_danger: i32,
+    /// borg-reborn-rs (#1701): when `feeling_danger` was announced
+    /// (`time.now`), so a feeling is believed only on its own level.
+    pub(crate) feeling_danger_time: Option<crate::borg::BorgTime>,
     /// `borg_feeling_stuff`
     pub feeling_stuff: i32,
     pub(crate) lightless: crate::borg_lightless::Recovery,
     /// borg-reborn-rs (#830): the take-off of a cursed item being tried.
     pub(crate) cursed: crate::borg_cursed::Removal,
+    pub(crate) healing_restock: crate::borg_healing_restock::Restock,
 }
 
 /// `GOAL_KILL` (borg-flow.h)
@@ -107,13 +112,11 @@ const GOAL_DARK: i32 = 4;
 /// `GOAL_XTRA` (borg-flow.h)
 const GOAL_XTRA: i32 = 5;
 /// `GOAL_BORE` (borg-flow.h)
-const GOAL_BORE: i32 = 6;
+pub(crate) const GOAL_BORE: i32 = 6;
 /// `GOAL_FLEE` (borg-flow.h)
 const GOAL_FLEE: i32 = 7;
 /// `GOAL_VAULT` (borg-flow.h)
 const GOAL_VAULT: i32 = 8;
-/// `GOAL_RECOVER` (borg-flow.h)
-const GOAL_RECOVER: i32 = 9;
 /// `GOAL_DIGGING` (borg-flow.h)
 const GOAL_DIGGING: i32 = 10;
 
@@ -185,6 +188,43 @@ fn nearest_up_stair(st: &BorgState, mut b_j: i32) -> i32 {
     b_j
 }
 
+/// The return leash of `borg_think_dungeon` ("Return to Stair (wandered
+/// too far)"): the distance from the nearest known up staircase beyond which
+/// the Borg walks back to it, or `None` where it does not apply. Shared with
+/// the breadth-first exploration (#1080), which never targets past it.
+///
+/// With `any_stair` (`flow_leash_any_stair`, #1062) a known down staircase
+/// also makes it apply; without it, a known up staircase only (C's).
+pub(crate) fn return_leash_with(st: &BorgState, any_stair: bool) -> Option<i32> {
+    // borg-reborn-rs (`explore_stair_exit_stranded`): teleported, or the up
+    // staircases unreachable: no return leash.
+    if crate::borg_leash::stranded(st) {
+        return None;
+    }
+    if !((st.stairs.less.num != 0 || (any_stair && st.stairs.more.num != 0))
+        && (st.borg.tr(BI_MAXHP) < 30 || st.borg.tr(BI_CLEVEL) < 15)
+        && st.borg.tr(BI_CDEPTH) >= st.borg.tr(BI_CLEVEL) - 5)
+    {
+        return None;
+    }
+    // C's own literal, 3 x CL + 14 (not `flow_leash_per_level`/`_base`, which are
+    // `borg_get_leash`'s 3 and 9): the kit scales this one separately.
+    let mut leash = st.borg.tr(BI_CLEVEL).wrapping_mul(3).wrapping_add(14);
+    // borg-reborn-rs (#840): a short kit shortens it (never below 3: "close
+    // enough" below clears the return, so a smaller one would flap).
+    if crate::borg_kit::leash_active(st) {
+        leash = crate::borg_kit::leash(st, leash, leash, 0).max(3);
+    }
+    Some(leash)
+}
+
+/// #1080: the distance (`distance`, as the return leash measures it) from
+/// `at` to the nearest known up staircase, or `None` with none known.
+pub(crate) fn up_stair_distance(st: &BorgState, at: loc) -> Option<i32> {
+    let t = &st.stairs.less;
+    (0..usize::try_from(t.num).unwrap_or(0)).map(|i| engine::distance(at, loc { x: t.x[i], y: t.y[i] })).min()
+}
+
 /// "Start leaving" and "Start fleeing", each with its note.
 fn start_leaving_fleeing(st: &mut BorgState, why: &str) {
     /* Start leaving */
@@ -229,6 +269,9 @@ fn borg_think_dungeon_brave(st: &mut BorgState) -> bool {
 
     /* Attack monsters */
     if crate::borg_fight_attack::borg_attack(st, true) {
+        // borg-reborn-rs (#1727): the fight changed; a dead end's firing
+        // search starts anew.
+        crate::borg_caution::dead_end_fight_changed(st);
         return true;
     }
 
@@ -265,9 +308,20 @@ fn borg_think_dungeon_brave(st: &mut BorgState) -> bool {
             return true;
         }
 
+        // borg-reborn-rs (#1062): the return leash's walk back goes to the
+        // nearest staircase of either kind (`flow_leash_any_stair`).
+        if st.leash.return_any && borg_flow_stair_both(st, GOAL_FLEE, false) {
+            borg_note(st, "# Looking for stairs. Goal_less, any stair, brave.");
+            // borg-reborn-rs (#1130): the walk is committed.
+            crate::borg_flow::commit_brave_walk(st, crate::borg_flow::BraveStairs::Any);
+            return true;
+        }
+
         /* Try to find some stairs up */
         if borg_flow_stair_less(st, GOAL_FLEE, false) {
             borg_note(st, "# Looking for stairs. Goal_less, brave.");
+            // borg-reborn-rs (#1130): the walk is committed.
+            crate::borg_flow::commit_brave_walk(st, crate::borg_flow::BraveStairs::Up);
             return true;
         }
     }
@@ -304,11 +358,15 @@ fn borg_think_dungeon_brave(st: &mut BorgState) -> bool {
         /* Try to find some stairs up */
         if st.borg.stair_less && borg_flow_stair_less(st, GOAL_FLEE, false) {
             borg_note(st, "# Looking for stairs. Flee, brave.");
+            // borg-reborn-rs (#1130): the walk is committed.
+            crate::borg_flow::commit_brave_walk(st, crate::borg_flow::BraveStairs::Up);
             return true;
         }
 
         /* Try to find some stairs down */
         if st.borg.stair_more && borg_flow_stair_more(st, GOAL_FLEE, false, true) {
+            // borg-reborn-rs (#1130): the walk is committed.
+            crate::borg_flow::commit_brave_walk(st, crate::borg_flow::BraveStairs::Down);
             return true;
         }
     }
@@ -406,6 +464,12 @@ fn borg_think_dungeon_brave(st: &mut BorgState) -> bool {
         return true;
     }
 
+    // borg-reborn-rs (#1098): as in the ordinary think, nothing left to
+    // explore leaves before the secret-door search.
+    if crate::borg_flow_dark::exhausted_this_think(st) && borg_leave_level(st, false) {
+        return true;
+    }
+
     /* Search for secret door via spell before spastic */
     if check_light_for_doors(st) {
         return true;
@@ -469,15 +533,26 @@ fn borg_check_bounciness(st: &mut BorgState) -> bool {
         st.takes.nxt = 1;
 
         /* Forget old monsters */
+        // borg-reborn-rs (#1125, `caution_remember_never_move`): except
+        // those that never move (a floating eye forgotten here at 500 was
+        // walked next to, seed 453254028).
+        let mut kept: i16 = 0;
         let mut i = 1;
         while i < i32::from(st.kills.nxt) {
-            borg_delete_kill(st, i);
+            let kill = st.kills.kills[i as usize];
+            if kill.r_idx != 0 && crate::borg_caution::remember_record(st, usize::from(kill.r_idx)) {
+                let name = String::from_utf8_lossy(engine::race_name(usize::from(kill.r_idx))).into_owned();
+                borg_note(st, &format!("# Keeping the never-moving {name} at ({},{}) through the bounce reset (#1125)", kill.pos.y, kill.pos.x));
+                kept += 1;
+            } else {
+                borg_delete_kill(st, i);
+            }
             i += 1;
         }
 
         /* No monsters here */
-        st.kills.cnt = 0;
-        st.kills.nxt = 1;
+        st.kills.cnt = kept;
+        st.kills.nxt = crate::borg_caution::kills_tail(&st.kills.kills, st.kills.nxt);
     }
 
     if st.borg.tr(BI_CDEPTH) != 0 && st.borg.antibounce_count >= 700 {
@@ -489,6 +564,10 @@ fn borg_check_bounciness(st: &mut BorgState) -> bool {
 fn borg_check_breeders(st: &mut BorgState) -> bool {
     // borg-reborn-rs (#722): a level lost to breeders, searched long enough
     // for stairs: Recall.
+    // borg-reborn-rs (#1725): a staircase first (`recall_stairs_first`).
+    if crate::borg_caution::breeder_recall_due(st) && crate::borg_flow_stairs::recall_stairs_first(st) {
+        return true;
+    }
     if crate::borg_caution::breeder_recall_due(st) && crate::borg_escape::borg_recall(st) {
         borg_note(st, "# Leaving a level lost to breeders (recall): no stairs reached in time.");
         return true;
@@ -502,7 +581,9 @@ fn borg_check_breeders(st: &mut BorgState) -> bool {
 
     /* Caution from breeders */
     // borg-reborn-rs (#503): not without an easy escape: stand and fight.
-    if (i32::from(st.borg.mon.breeders) >= (st.borg.tr(BI_CLEVEL) + 2).min(5))
+    // borg-reborn-rs (#1740): only with caution_breeder_c_flee.
+    if crate::borg_caution::breeder_c_flee_on()
+        && (i32::from(st.borg.mon.breeders) >= (st.borg.tr(BI_CLEVEL) + 2).min(5))
         && (st.borg.tr(BI_RECALL) <= 0 || st.borg.tr(BI_CLEVEL) < 35)
         && !crate::borg_caution::breeder_stand(st)
         // borg-reborn-rs (#722, lead b): not from a one-think pause.
@@ -520,6 +601,41 @@ fn borg_check_breeders(st: &mut BorgState) -> bool {
         start_leaving_fleeing(st, "no recall");
     }
 
+    false
+}
+
+/// The twitchy think's Phase Door (or a longer teleport): borg-reborn-rs
+/// (#1153) shares it with the loop breaker for a boxed-in Borg. The caller
+/// keeps the bound (`times_twitch` < 3 a level).
+pub(crate) fn twitch_phase(st: &mut BorgState) -> bool {
+    let longer = |st: &mut BorgState| {
+        borg_dimension_door(st, 90)
+            || borg_spell(st, TELEPORT_SELF)
+            || borg_spell(st, PORTAL)
+            || borg_shadow_shift(st, 90)
+    };
+    if borg_allow_teleport(st)
+        && (crate::borg_escape::phase_door(
+            st,
+            crate::borg_escape::PhaseSite::TwitchyThink,
+            crate::borg_escape::PhaseCheck::None,
+            None,
+            |st| {
+                borg_spell(st, PHASE_DOOR)
+                    || {
+                        let act = st.act.tele_phase;
+                        borg_activate_item(st, act)
+                    }
+                    || {
+                        let sv = st.item_val.sv_scroll_phase_door;
+                        borg_read_scroll(st, sv)
+                    }
+                    || longer(st)
+            },
+        ) || (st.borg.phase_gate_refused == Some(st.borg.time.now) && longer(st)))
+    {
+        return true;
+    }
     false
 }
 
@@ -542,6 +658,7 @@ fn boost_bravery(st: &mut BorgState, n: i32, to: i32, before: impl FnOnce(&mut B
 
     /* Try anything */
     let done = borg_think_dungeon_brave(st);
+
 
     /* Reset "avoidance" */
     st.borg.avoidance = st.borg.tr(BI_CURHP) as i16;
@@ -580,6 +697,14 @@ fn boost_bravery(st: &mut BorgState, n: i32, to: i32, before: impl FnOnce(&mut B
 /// then takes a nap to recover from damage, but gets yanked
 /// back to town before he can collect his reward.
 pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
+    // borg-reborn-rs (#1206, review 3): capture the escape context before
+    // re-planning goals, so opened doors belong to one continuous escape.
+    crate::borg_flow::escape_context_tick(st);
+    crate::borg_healing_restock::observe_dungeon(st);
+    crate::borg_flow::observe_flight_retreats(st);
+    crate::borg_loop::observe(st); // borg-reborn-rs (#1153)
+    crate::borg_blind::observe(st); // borg-reborn-rs (#1714)
+    crate::borg_chest::expire(st); // borg-reborn-rs (#1726)
     let mut b_j = -1;
     let lightless = crate::borg_lightless::update(st);
 
@@ -610,9 +735,6 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         crate::borg_io::borg_warning(st, "*****WARNING***** Borg Clock Overflow");
     }
 
-    /* no longer trying an unknown object */
-    st.borg.trying_unknown = false;
-
     /* if standing on something valueless, destroy it */
     /* this can be done first because it takes no "turns" */
     if !lightless && borg_destroy_floor(st) {
@@ -642,6 +764,10 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         start_leaving_fleeing(st, "boredom");
     }
 
+    // borg-reborn-rs (#1701): flee a level announced as dangerous
+    // (level_feeling_leave_max), before the caution picks the stairs.
+    crate::borg_level_feeling::think(st);
+
     /* am I fighting a unique or a summoner, or scaryguy? */
     let dist = if st.borg.tr(BI_MAXCLEVEL) < 15 {
         i32::from(engine::z_info().max_sight)
@@ -658,8 +784,11 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     if !lightless && st.borg.tr(BI_CDEPTH) == 1 && st.borg.goal.fleeing_to_town {
         /* Try to grab a close item while I'm down here */
         // borg-reborn-rs (#549): not while threatened
-        // (`caution_stair_scum_threat`): go straight back up instead.
-        if !crate::borg_caution::stair_scum_threatened(st) && borg_think_stair_scum(st) {
+        // (`caution_stair_scum_threat`) or during a committed return (#1260).
+        if !crate::borg_stair_scum::returning_to_stairs(st)
+            && !crate::borg_caution::stair_scum_threatened(st)
+            && borg_think_stair_scum(st)
+        {
             return choice!("borg_think_stair_scum");
         }
 
@@ -690,21 +819,60 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     }
 
     /* Keep borg on a short leash */
-    if st.stairs.less.num != 0
-        && (st.borg.tr(BI_MAXHP) < 30 || st.borg.tr(BI_CLEVEL) < 15)
-        && st.borg.tr(BI_CDEPTH) >= st.borg.tr(BI_CLEVEL) - 5
-    {
-        /* Check for an existing "up stairs" */
-        b_j = nearest_up_stair(st, b_j);
-
-        // C's own literal, 3 x CL + 14 (not `flow_leash_per_level`/`_base`, which are
-        // `borg_get_leash`'s 3 and 9): the kit scales this one separately.
-        let mut leash = st.borg.tr(BI_CLEVEL).wrapping_mul(3).wrapping_add(14);
-        // borg-reborn-rs (#840): a short kit shortens it (never below 3: "close
-        // enough" below clears the return, so a smaller one would flap).
-        if crate::borg_kit::leash_active(st) {
-            leash = crate::borg_kit::leash(st, leash, leash, 0).max(3);
+    // borg-reborn-rs (#1062): with `flow_leash_any_stair` the nearest known
+    // staircase of either kind; the walk back goes to the nearest of them.
+    let any_stair = crate::borg_leash::any_stair(st);
+    if !st.borg.goal.less {
+        st.leash.return_any = false;
+        st.leash.returning = false;
+    }
+    // borg-reborn-rs (`explore_stair_exit_stranded`): when the Borg is
+    // teleported, loses its way to the up staircases, or knows none (#1711),
+    // a committed stair-anchored exploration flow is dropped, so exploration
+    // plans again (C's methods), and a walk back this leash started ends
+    // (`return_leash_with` is off then). `returning` marks the leash's own
+    // return in either stair mode; the depth correction's climb stays. When
+    // it ends (an up staircase known and reachable), the unleashed flow
+    // planned while stranded is dropped too, so the stair-anchored
+    // exploration plans again (review of #1715).
+    match crate::borg_leash::stranding_change(st) {
+        Some(crate::borg_leash::Stranding::Began) => {
+            let why = crate::borg_leash::stranded_reason(st).unwrap_or("stranded");
+            let (up, down) = (st.stairs.less.num, st.stairs.more.num);
+            borg_note(st, &format!("# Stranded ({why}; up staircases known {up}, down {down}): no leash, C's exploration."));
+            if i32::from(st.borg.goal.type_0) == GOAL_DARK {
+                borg_note(st, "# Stranded: exploring on afresh.");
+                st.borg.goal.type_0 = 0;
+            }
+            // Stair scum's committed walk back or departure, from the old safe area.
+            if crate::borg_stair_scum::stranded_cancel(st) {
+                borg_note(st, "# Stranded: no stair scum departure.");
+            }
         }
+        Some(crate::borg_leash::Stranding::Ended) => {
+            let (up, down) = (st.stairs.less.num, st.stairs.more.num);
+            borg_note(st, &format!("# Leashed again (up staircases known {up}, down {down}): stair-anchored exploration."));
+            if i32::from(st.borg.goal.type_0) == GOAL_DARK {
+                borg_note(st, "# Leashed again: the exploration planned while stranded is dropped.");
+                st.borg.goal.type_0 = 0;
+            }
+        }
+        None => {}
+    }
+    if st.leash.returning && st.borg.goal.less && crate::borg_leash::stranded(st) {
+        borg_note(st, "# Leash off (stranded): no return to the stairs.");
+        st.borg.goal.less = false;
+        st.borg.goal.type_0 = 0;
+        st.leash.return_any = false;
+        st.leash.returning = false;
+    }
+    if let Some(leash) = return_leash_with(st, any_stair) {
+        /* Check for an existing "up stairs" */
+        // borg-reborn-rs (#1062): with `flow_leash_any_stair`, a return starts
+        // on the walking steps to the nearest staircase of either kind; it
+        // ends on them only if this leash started it (`return_leash`).
+        let (b_go, b_near) = crate::borg_leash::return_leash(st, nearest_up_stair(st, b_j));
+        b_j = b_go;
 
         /* Return to the upstair-- too far away? */
         if !st.borg.goal.less && b_j > leash {
@@ -715,16 +883,20 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
 
                 /* Start returning */
                 st.borg.goal.less = true;
+                st.leash.return_any = any_stair;
+                st.leash.returning = true;
             }
         }
         /* Clear the flag to Return to the upstair-- we are close enough now */
-        else if st.borg.goal.less && b_j < 3 {
+        else if st.borg.goal.less && b_near != -1 && b_near < 3 {
             /* Note */
             borg_note(st, "# Close enough to Stair.");
 
             /* Clear the flag */
             st.borg.goal.less = false;
             st.borg.goal.type_0 = 0;
+            st.leash.return_any = false;
+            st.leash.returning = false;
         }
     }
 
@@ -734,6 +906,22 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     // borg-reborn-rs (#840): the purse in town, and a note when the kit's
     // score or leash moves (only with a kit switch on).
     crate::borg_kit::tick(st);
+
+    // borg-reborn-rs (#1147, `caution_walk_away_immobile`): out of a
+    // walk-away monster's reach (the eye, the patches, the jellies) first,
+    // to the square the owner's order ranks best, or up the staircase it
+    // stands on. Before #1125's paralyser step (review of #1148, finding 5):
+    // that step does not take the staircase underfoot (#1139).
+    if crate::borg_caution::walk_away_step(st) {
+        return choice!("walk_away_step");
+    }
+
+    // borg-reborn-rs (#1125, `caution_paralyser_step_away`): out of a
+    // never-moving paralyser's reach first, before any fight, rest, cure or
+    // escape (without Free Action, standing next to it is a lost fight).
+    if crate::borg_caution::paralyser_step_away(st) {
+        return choice!("paralyser_step_away");
+    }
 
     // borg-reborn-rs (#830): a harmful curse comes off at once, before any
     // fight or flight (the curse itself keeps monsters awake and in view).
@@ -749,8 +937,9 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     let town_retreat = crate::borg_town_hunt::enabled(st)
         && st.borg.goal.fleeing && st.borg.goal.fleeing_to_town;
 
-    // #760/#759: an attack-on-sight target or a winning fight owns the
-    // action before even an out-of-light wait or a depth-return flight.
+    // #760/#759/#878: an attack-on-sight target, a lone slow monster (with
+    // lone_slow_attack) or a winning fight owns the action before even an
+    // out-of-light wait or a depth-return flight.
     if town_hunt == crate::borg_town_hunt::Hunt::Acted
         || (!town_retreat && crate::borg_caution::fight_before_flight(st))
     {
@@ -764,9 +953,41 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     }
 
     // borg-reborn-rs (#811): recovery owns the decision through handoff.
-    if lightless {
-        crate::borg_lightless::recover(st);
+    // #1359: when it gave the level back (`lightless_fallback`) it queued
+    // nothing, and this turn goes on with the ordinary think.
+    if lightless && crate::borg_lightless::recover(st) {
         return choice!("lightless_recovery");
+    }
+
+    // borg-reborn-rs (#1062): a jump that left every known staircase far
+    // reads Word of Recall at danger 0 (`flow_leash_teleported_recall`).
+    if crate::borg_leash::teleported_recall(st) {
+        return choice!("leash_teleported_recall");
+    }
+
+    // borg-reborn-rs (#1705): the first think after a stair bounce's
+    // descent, standing on the connected up staircase, goes straight back up,
+    // at any character level ("Needing to get back on correct depth" below
+    // waits for an up staircase known and CL below 10). The pending bounce is
+    // used up by this think whatever it finds (review of #1704): a `>` that
+    // did not take leaves the Borg at the same depth, and a later ordinary
+    // descent must not climb back.
+    if let Some(from) = st.borg.mon.stair_bounce_from.take() {
+        if st.borg.tr(BI_CDEPTH) == from + 1
+            && feat_at(st, st.borg.c.x, st.borg.c.y) == FEAT_LESS
+            && !force_descend()
+        {
+            borg_note(st, "# Stair bounce: back up the connected staircase (#1705)");
+            borg_keypress(st, key(b'<'));
+            return choice!("stair_bounce_back");
+        }
+    }
+
+    // borg-reborn-rs (#1725, review of #1731): on the staircase a walk taken
+    // instead of a stuck Recall went to, take it before caution's own stair
+    // takes (a down one as a #1705 bounce).
+    if crate::borg_flow_stairs::recall_walk_arrived(st) {
+        return choice!("recall_stairs_arrival");
     }
 
     /* Keep borg on a suitable level */
@@ -816,6 +1037,53 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("borg_caution");
     }
 
+    // borg-reborn-rs (#1273): discard known Light scrolls after caution.
+    if crate::borg_junk::borg_discard_light_scrolls(st) {
+        return choice!("borg_discard_light_scrolls");
+    }
+
+    if crate::borg_junk::borg_discard_town_consumable(st) {
+        return choice!("borg_discard_town_consumable");
+    }
+
+    // borg-reborn-rs (#1371, review of #1372): a refused stat-trade potion
+    // the engine's pickup_always put in the pack goes on a quiet turn.
+    if crate::borg_junk::borg_discard_refused_stack(st) {
+        return choice!("borg_discard_refused_stack");
+    }
+
+    // borg-reborn-rs (#1153; review of #1158: caution first): a movement loop
+    // (n moves among a few grids, the map unchanged, no danger) is broken, or
+    // its exit continued, before any other flow.
+    if crate::borg_loop::break_loop(st) {
+        return choice!("break_loop");
+    }
+
+    if st.borg.tr(BI_CDEPTH) != 0 && crate::borg_town_live::unload_on_arrival(st)
+        && crate::borg_junk::borg_discard_harmful_item(st, false)
+    {
+        return choice!("borg_discard_harmful_item");
+    }
+
+    // #1231: free cursed pack slots before ordinary shopping or item flows.
+    if !crate::borg_town_live::arrival_pending(st) {
+        match borg_dispose_cursed_spare(st) {
+            Some(CursedSpareAction::Refuel) => return choice!("borg_refuel_from_cursed_spare"),
+            Some(CursedSpareAction::Drop) => return choice!("borg_drop_cursed_spare"),
+            None => {}
+        }
+    }
+
+    if crate::borg_healing_restock::returning(st) && borg_leave_level(st, false) {
+        return choice!("healing_restock_return");
+    }
+
+    // borg-reborn-rs (#1061): handle the door alarm, peek and return to the
+    // stair-scumming radius before continuing with the ordinary flows.
+    if crate::borg_stair_scum::think(st) {
+        return choice!("stair_scum");
+    }
+
     // #789: use the normal scary-town stair flow for a retreat without
     // restoring the named scare. The ordinary ladder remains the fallback.
     if town_retreat {
@@ -828,15 +1096,23 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1239): finish an observed loadout transaction
+    // before the usual wear and junk passes can touch its two pieces.
+    if st.borg.tr(BI_CDEPTH) == 0
+        && (crate::borg_town_live::arrival_pending(st) || crate::borg_town_live::loadout_pending(st))
+        && borg_choose_shop(st)
+    {
+        if crate::borg_town_live::execute_outside(st) { return true; }
+        let shop = i32::from(st.borg.goal.shop);
+        if shop >= 0 && borg_flow_shop_entry(st, shop) {
+            return choice!("town_loadout_to_shop");
+        }
+    }
+
     if crate::borg_town_live::choose_overflow(st)
         && borg_flow_shop_entry(st, i32::from(st.borg.goal.shop))
     {
         return choice!("town_excess_to_shop");
-    }
-
-    // borg-reborn-rs (#208): an errand steers here, after caution.
-    if crate::shell::steer(st) {
-        return choice!("errand_steer");
     }
 
     /*** if returning from dungeon in bad shape...***/
@@ -856,6 +1132,12 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
             if borg_wear_stuff(st) {
                 return choice!("borg_wear_stuff");
             }
+        }
+
+        // borg-reborn-rs (#1140, `deal_with_poison`): a poison cure bought
+        // for the triage is drunk at once.
+        if crate::borg_poison::town_cure(st) {
+            return choice!("poison_town_cure");
         }
 
         /* Recover from damage */
@@ -883,6 +1165,10 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("borg_leave_level");
     }
 
+    if crate::borg_junk::borg_drop_inferior_spare(st) {
+        return choice!("borg_drop_inferior_spare");
+    }
+
     /* Learn useful spells immediately */
     if borg_play_magic(st, false) {
         return choice!("borg_play_magic");
@@ -904,8 +1190,17 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("borg_flow_kill_corridor");
     }
 
+    /* borg-reborn-rs (#889): Light Room at a believed light-sensitive
+     * monster in its sphere (unseen_light_reveal) */
+    if crate::borg_unseen_belief::light_reveal(st) {
+        return choice!("unseen_light_reveal");
+    }
+
     /* Attack monsters */
     if crate::borg_fight_attack::borg_attack(st, false) {
+        // borg-reborn-rs (#1727): the fight changed; a dead end's firing
+        // search starts anew.
+        crate::borg_caution::dead_end_fight_changed(st);
         return choice!("borg_attack");
     }
 
@@ -919,6 +1214,13 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     }
     if borg_wear_rings(st) {
         return choice!("borg_wear_rings");
+    }
+
+    // borg-reborn-rs (#1067): a trap set off or a trap that cuts the way
+    // back: recover at the stairs, reopen the way, leave a trap-dense level.
+    // Before the item flows (review of #1086).
+    if crate::borg_trap_way::think(st) {
+        return choice!("borg_trap_way");
     }
 
     /* Continue flowing towards objects */
@@ -955,9 +1257,11 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
 
     /* Continue flowing to a safe grid on which I may recover */
     // borg-reborn-rs (#614, review of #616): not while committed to stairs.
+    // borg-reborn-rs (#1061): nor while stair_scum rests on its staircase.
     if !crate::borg_recover::holding_for_stairs(st)
         && !crate::borg_recover::holding_for_monster(st)
-        && borg_flow_old(st, GOAL_RECOVER) {
+        && !crate::borg_stair_scum::holds_on_stairs(st)
+        && borg_continue_recovery(st) {
         return choice!("borg_flow_old");
     }
 
@@ -970,6 +1274,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
      * should work closely with borg_recover. */
     if !crate::borg_recover::holding_for_stairs(st)
         && !crate::borg_recover::holding_for_monster(st)
+        && !crate::borg_stair_scum::holds_on_stairs(st)
         && borg_flow_recover(st, 50) {
         return choice!("borg_flow_recover");
     }
@@ -1088,6 +1393,13 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
 
         /* Try to find some stairs */
         if st.borg.mon.scary && borg_flow_stair_both(st, GOAL_FLEE, false) {
+            return choice!("borg_flow_stair_both");
+        }
+
+        // borg-reborn-rs (#1062): the return leash's walk back goes to the
+        // nearest staircase of either kind (`flow_leash_any_stair`).
+        if st.leash.return_any && borg_flow_stair_both(st, GOAL_FLEE, false) {
+            borg_note(st, "# Looking for stairs. Goal_less, any stair, Fleeing.");
             return choice!("borg_flow_stair_both");
         }
 
@@ -1233,9 +1545,19 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("borg_recharging");
     }
 
+    let balanced_disposal = crate::borg_town_live::unload_on_arrival(st);
+    if balanced_disposal && borg_drop_slow(st) {
+        return choice!("borg_drop_slow");
+    }
+
     /* Drop junk */
     if borg_drop_junk(st) {
         return choice!("borg_drop_junk");
+    }
+
+    // Prefer ordinary junk disposal, then use expendable supplies before a forced drop (#1250).
+    if borg_use_idle(st) {
+        return choice!("borg_use_idle");
     }
 
     /* Drop items to make space */
@@ -1244,7 +1566,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     }
 
     /* Drop items if we are slow */
-    if borg_drop_slow(st) {
+    if !balanced_disposal && borg_drop_slow(st) {
         return choice!("borg_drop_slow");
     }
 
@@ -1264,6 +1586,10 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     }
 
     /*** Leave the level XXX XXX XXX ***/
+
+    if crate::borg_ranged::return_to_town(st) {
+        return choice!("ranged_restock");
+    }
 
     /* Leave the level */
     if (st.borg.goal.leaving && !crate::borg_caution::recall_restricts(st) && st.borg.mon.unique == 0)
@@ -1433,6 +1759,20 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("borg_flow_dark");
     }
 
+    // borg-reborn-rs (#1061): stair_scum has used up the grids inside its
+    // radius: a new level.
+    if crate::borg_stair_scum::leave(st) {
+        return choice!("stair_scum_leave");
+    }
+
+    // borg-reborn-rs (#1098; owner, 2026-11-23: "once there is nothing to
+    // explore, take the stairs"): C's far exploration just found nothing
+    // (`explore_c_leave_when_done`): leave before the door-finding spell and
+    // the secret-door search below.
+    if crate::borg_flow_dark::exhausted_this_think(st) && borg_leave_level(st, false) {
+        return choice!("borg_leave_level");
+    }
+
     /*** Deal with shops ***/
 
     /* Visit the shops */
@@ -1526,6 +1866,16 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         return choice!("wait_for_recall");
     }
 
+    // borg-reborn-rs (#1727, `caution_walk_away_dead_end`): nothing above
+    // acted. In a dead end whose every way out passes a walk-away monster,
+    // with no missile: Phase Door, then Word of Recall, and a blow at the
+    // blocking monster only as the last resort (never Deep Descent; before the
+    // bravery boosts and the twitchy step, which walked Rogue 997402916 back
+    // next to a floating eye).
+    if crate::borg_caution::walk_away_dead_end(st) {
+        return choice!("walk_away_dead_end");
+    }
+
     /*** Nothing to do ***/
 
     /* Twitching in town can be fatal.  Really he should not become twitchy
@@ -1563,29 +1913,12 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         /* Phase */
         /* borg-reborn-rs (#584): through the one Phase Door decision; no
          * check, as before. */
-        if borg_allow_teleport(st)
-            && crate::borg_escape::phase_door(
-                st,
-                crate::borg_escape::PhaseSite::TwitchyThink,
-                crate::borg_escape::PhaseCheck::None,
-                None,
-                |st| {
-                    borg_spell(st, PHASE_DOOR)
-                        || {
-                            let act = st.act.tele_phase;
-                            borg_activate_item(st, act)
-                        }
-                        || {
-                            let sv = st.item_val.sv_scroll_phase_door;
-                            borg_read_scroll(st, sv)
-                        }
-                        || borg_dimension_door(st, 90)
-                        || borg_spell(st, TELEPORT_SELF)
-                        || borg_spell(st, PORTAL)
-                        || borg_shadow_shift(st, 90)
-                },
-            )
-        {
+        /* borg-reborn-rs (#1094, review of #1096): the longer-range
+         * teleports are not a Phase Door landing; when #1066's never-seen
+         * gate refused the decision, they are still tried, in the same
+         * order. Any other refusal stops them, as before. */
+        // borg-reborn-rs (#1153): one function, shared with the loop breaker.
+        if twitch_phase(st) {
             /* Success */
             return choice!("twitch_phase");
         }
@@ -1688,6 +2021,12 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1725): a staircase underfoot or a clean walk to one
+    // before the Recall (`recall_stairs_first`).
+    if st.borg.tr(BI_CDEPTH) != 0 && crate::borg_flow_stairs::recall_stairs_first(st) {
+        return choice!("recall_stairs_first");
+    }
+
     /* Recall to town */
     if st.borg.tr(BI_CDEPTH) != 0 && borg_recall(st) {
         /* Note */
@@ -1709,8 +2048,26 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     st.takes.nxt = 1;
 
     /* No monsters here */
-    st.kills.cnt = 0;
-    st.kills.nxt = 1;
+    // borg-reborn-rs (#1727, `caution_walk_away_no_bypass`): except the
+    // walk-away monsters, whose reach stays closed to the moves below (Rogue
+    // 997402916 forgot a floating eye here every other think and twitched
+    // back next to it). Without one to keep, the reset is C's.
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    let keep: Vec<usize> = (1..n)
+        .filter(|&i| st.kills.kills[i].r_idx != 0 && crate::borg_caution::stuck_reset_keeps(st, usize::from(st.kills.kills[i].r_idx)))
+        .collect();
+    if keep.is_empty() {
+        st.kills.cnt = 0;
+        st.kills.nxt = 1;
+    } else {
+        for i in 1..n {
+            if st.kills.kills[i].r_idx != 0 && !keep.contains(&i) {
+                borg_delete_kill(st, i as i32);
+            }
+        }
+        st.kills.cnt = keep.len() as i16;
+        st.kills.nxt = crate::borg_caution::kills_tail(&st.kills.kills, st.kills.nxt);
+    }
 
     /* Attempt to dig to the center of the dungeon */
     if borg_flow_kill_direct(st, true) {

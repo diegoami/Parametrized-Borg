@@ -14,11 +14,63 @@ use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Default)]
 struct Selection {
+    healing_potions: Option<i32>,
     name: Option<&'static str>,
     source: Option<&'static str>,
-    errand: Option<(String, Option<i32>)>,
     attacks: Vec<AttackRanking>,
     prepared: Vec<PreparedCheck>,
+    store_exit: Option<StoreExit>,
+}
+
+/// borg-reborn-rs (#1395): a town planner action as the trace records it:
+/// the store it targets, the action code and its four arguments (the
+/// `TownAction` of borg_town_shadow.rs).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct PlannedAction {
+    pub(crate) shop: i32,
+    pub(crate) code: i64,
+    pub(crate) at: [i64; 4],
+}
+
+/// borg-reborn-rs (re-review of #1414): one attempt inside a store visit:
+/// the action chosen there before execution could clear it, and its
+/// outcome (`queued`, a reason it was not, or what settlement then found).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct StoreAttempt {
+    pub(crate) action: PlannedAction,
+    pub(crate) outcome: String,
+}
+
+/// borg-reborn-rs (#1395): a store left without a transaction, and why. Only
+/// the live town planner records it, when it leaves a store with no command
+/// queued. `requested` is the store action chosen outside that brought the
+/// Borg in, kept for the whole visit; `attempts` each action tried inside
+/// during the visit, follow-up re-entries of the same store included
+/// (reviews of #1414); `planned_shop` and `planned_action` are the goal
+/// still held at exit (-1 and `None` once cleared).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct StoreExit {
+    shop: i32,
+    reason: String,
+    requested: Option<PlannedAction>,
+    attempts: Vec<StoreAttempt>,
+    planned_shop: i32,
+    planned_action: Option<i64>,
+}
+
+/// Record why the store of this think is left without a transaction.
+pub(crate) fn record_store_exit(
+    shop: i16, reason: &str, requested: Option<PlannedAction>, attempts: Vec<StoreAttempt>,
+    planned_shop: i16, planned_action: Option<i64>,
+) {
+    FRAMES.with(|frames| {
+        if let Some(frame) = frames.borrow_mut().last_mut() {
+            frame.store_exit = Some(StoreExit {
+                shop: i32::from(shop), reason: reason.into(), requested, attempts,
+                planned_shop: i32::from(planned_shop), planned_action,
+            });
+        }
+    });
 }
 
 /// One native attack-selector invocation. Multiple attempts in one think are
@@ -205,6 +257,8 @@ struct Line {
     depth: i32,
     hp: i32,
     max_hp: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    healing_potions: Option<i32>,
     sp: i32,
     max_sp: i32,
     danger: i32,
@@ -223,6 +277,8 @@ struct Line {
     trip_id: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     previous_prepared_outcome: Option<PreparedOutcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    store_exit: Option<StoreExit>,
 }
 
 fn failure(error: impl std::fmt::Display) -> ! {
@@ -242,22 +298,29 @@ pub(crate) fn begin() -> bool {
     if path.is_none() {
         return false;
     }
-    let errand = crate::shell::trace_errand();
-    FRAMES.with(|frames| {
-        let mut frames = frames.borrow_mut();
-        let errand = match errand {
-            Ok(value) => value,
-            Err(()) => frames.last().and_then(|f| f.errand.clone()),
-        };
-        frames.push(Selection {
-            errand,
-            ..Selection::default()
-        });
-    });
+    FRAMES.with(|frames| frames.borrow_mut().push(Selection::default()));
     true
 }
 
+thread_local! {
+    /// borg-reborn-rs (#1153): the last checks chosen, newest last, kept
+    /// whether or not the trace is written (the loop detector's note).
+    static RECENT: RefCell<std::collections::VecDeque<&'static str>> = const { RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// #1153: the last (up to 4) checks chosen, oldest first.
+pub(crate) fn recent_choices() -> Vec<&'static str> {
+    RECENT.with(|r| r.borrow().iter().copied().collect())
+}
+
 pub(crate) fn selected(name: &'static str, source: &'static str) {
+    RECENT.with(|r| {
+        let mut r = r.borrow_mut();
+        r.push_back(name);
+        while r.len() > 4 {
+            r.pop_front();
+        }
+    });
     FRAMES.with(|frames| {
         if let Some(frame) = frames.borrow_mut().last_mut() {
             frame.name = Some(name);
@@ -275,6 +338,14 @@ macro_rules! choice {
     }};
 }
 pub(crate) use choice;
+
+pub(crate) fn observe_healing_potions(st: &BorgState) {
+    FRAMES.with(|frames| {
+        if let Some(frame) = frames.borrow_mut().last_mut() {
+            frame.healing_potions = Some(crate::borg_healing_restock::carried_potions(st));
+        }
+    });
+}
 
 pub(crate) fn finish(st: &mut BorgState, active: bool, acted: bool) {
     if !active {
@@ -295,13 +366,9 @@ pub(crate) fn finish(st: &mut BorgState, active: bool, acted: bool) {
         "dungeon"
     };
     let danger = crate::borg_danger::borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false);
-    let errand = match crate::shell::trace_errand() {
-        Ok(Some(value)) => Some(value),
-        Ok(None) if matches!(check, "errand_handoff" | "errand_steer") => frame.errand,
-        Ok(None) => None,
-        Err(()) => frame.errand,
-    }
-    .map(|(name, target)| Errand { name, target });
+    // borg-reborn-rs (#1339): the errands are retired; the field stays in
+    // the schema (always null) so that readers of core-trace@2 keep working.
+    let errand: Option<Errand> = None;
     let mut line = Line {
         schema: "borg-reborn-rs/core-trace@2".into(),
         think: 0,
@@ -311,6 +378,7 @@ pub(crate) fn finish(st: &mut BorgState, active: bool, acted: bool) {
         depth,
         hp: st.borg.tr(BI_CURHP),
         max_hp: st.borg.tr(BI_MAXHP),
+        healing_potions: frame.healing_potions,
         sp: st.borg.tr(BI_CURSP),
         max_sp: st.borg.tr(BI_MAXSP),
         danger,
@@ -321,7 +389,7 @@ pub(crate) fn finish(st: &mut BorgState, active: bool, acted: bool) {
             leaving: st.borg.goal.leaving,
             fleeing: st.borg.goal.fleeing,
             fleeing_to_town: st.borg.goal.fleeing_to_town,
-            rising: st.borg.goal.rising,
+            rising: st.rising_to_town(),
         },
         errand,
         keys: st.io.queued_keys(),
@@ -330,6 +398,7 @@ pub(crate) fn finish(st: &mut BorgState, active: bool, acted: bool) {
         prepared: frame.prepared,
         trip_id: None,
         previous_prepared_outcome: None,
+        store_exit: frame.store_exit,
     };
     let writer = WRITER.get_or_init(|| {
         let path = PATH
@@ -430,6 +499,7 @@ mod tests {
             depth: 3,
             hp: 12,
             max_hp: 40,
+            healing_potions: Some(1),
             sp: 2,
             max_sp: 9,
             danger: 15,
@@ -452,9 +522,22 @@ mod tests {
             prepared: vec![],
             trip_id: None,
             previous_prepared_outcome: None,
+            store_exit: Some(StoreExit {
+                shop: 4, reason: "the planned ware is gone".into(),
+                requested: Some(PlannedAction { shop: 4, code: 1, at: [4, 2, 1, 0] }),
+                attempts: vec![StoreAttempt {
+                    action: PlannedAction { shop: 4, code: 1, at: [4, 2, 1, 0] },
+                    outcome: "the purchase made no progress".into(),
+                }],
+                planned_shop: -1, planned_action: None,
+            }),
         };
         let text = serde_json::to_string(&line).unwrap();
         assert!(!text.contains('\n'));
         assert_eq!(serde_json::from_str::<Line>(&text).unwrap(), line);
+
+        let mut old: serde_json::Value = serde_json::from_str(&text).unwrap();
+        old.as_object_mut().unwrap().remove("healing_potions");
+        assert_eq!(serde_json::from_value::<Line>(old).unwrap().healing_potions, None);
     }
 }

@@ -24,7 +24,7 @@ use crate::borg_headers::borg_h::{
     BORG_STOP_DLEVEL, BORG_STOP_KING, BORG_USES_DYNAMIC_CALCS,
 };
 use crate::headers::game_event_h::{
-    game_event_data, game_event_type, EVENT_LEAVE_GAME, EVENT_MESSAGE_FLUSH,
+    game_event_data, game_event_type, EVENT_LEAVE_GAME,
 };
 use crate::headers::list_options_h::{
     OPT_birth_connect_stairs, OPT_birth_force_descend, OPT_birth_no_recall,
@@ -109,7 +109,7 @@ pub const BORG_SETTINGS: [BorgSetting; BORG_MAX_SETTINGS as usize] = [
     i(c"borg_chest_fail_tolerance", 7),
     i(c"borg_delay_factor", 0),
     i(c"borg_money_scum_amount", 0),
-    b(c"borg_self_scum", true),
+    b(c"borg_self_scum", false),
     i(c"borg_enchant_limit", 12),
     i(c"borg_dump_level", 1),
     i(c"borg_save_death", 1),
@@ -122,7 +122,7 @@ pub const BORG_SETTINGS: [BorgSetting; BORG_MAX_SETTINGS as usize] = [
     i(c"borg_buy_strategy_reserve410_classes", 0),
     i(c"borg_buy_identify", 0),
     b(c"borg_town_no_stores", false),
-    i(c"borg_town_plan", 0),
+    i(c"borg_town_plan", 1),
     i(c"borg_town_w_light", 100),
     i(c"borg_town_w_food", 100),
     i(c"borg_town_w_bleeding", 100),
@@ -148,10 +148,10 @@ pub const BORG_SETTINGS: [BorgSetting; BORG_MAX_SETTINGS as usize] = [
     i(c"borg_town_home_discount", 500),
     i(c"borg_town_w_space", 25),
     i(c"borg_town_power_scale", 40000),
-    i(c"borg_trip_policy", 0),
+    i(c"borg_trip_policy", 1),
     i(c"borg_trip_depth_margin", 0),
-    i(c"borg_trip_pack_slack", 2),
-    i(c"borg_trip_unknown_stacks", 4),
+    i(c"borg_trip_pack_slack", -1),
+    i(c"borg_trip_unknown_stacks", 2),
     i(c"borg_trip_return_gold", 0),
     i(c"borg_town_w_attack", 100),
     i(c"borg_town_w_magic", 100),
@@ -161,9 +161,9 @@ pub const BORG_SETTINGS: [BorgSetting; BORG_MAX_SETTINGS as usize] = [
     i(c"borg_town_support_turns", 1000),
     i(c"borg_town_w_ranger_missiles", 250),
     i(c"borg_town_ranger_missile_turns", 50),
-    i(c"borg_sum_excluded_from_black_market", 0),
-    i(c"borg_black_market_max_percentage", -1),
-    i(c"borg_town_max_non_missile_copies", 0),
+    i(c"borg_sum_excluded_from_black_market", 500),
+    i(c"borg_black_market_max_percentage", 60),
+    i(c"borg_town_max_non_missile_copies", 35),
 ];
 
 /// What a retired setting may still say in an old borg.txt (borg-rs#60).
@@ -339,7 +339,7 @@ fn borg_free_txt_file(st: &mut BorgState) {
 }
 
 /// What the borg.txt parser reads from and writes to: the open file, the
-/// formula loader and the outputs. The game uses [`TxtFile`]; the unit
+/// formula loader and the outputs. The game uses [`ConfigLines`]; the unit
 /// tests use a fake.
 pub(crate) trait TxtEnv {
     fn st(&mut self) -> &mut BorgState;
@@ -353,25 +353,34 @@ pub(crate) trait TxtEnv {
     fn term_fresh(&mut self);
 }
 
-/// The borg.txt of the game (`None` once closed).
-struct TxtFile<'a> {
+/// The PBorg configuration after decoding YAML and before legacy validation.
+struct ConfigLines<'a> {
     st: &'a mut BorgState,
-    fp: Option<engine::ReadFile>,
+    lines: std::str::Lines<'a>,
 }
 
-impl TxtEnv for TxtFile<'_> {
+impl ConfigLines<'_> {
+    fn next_line(lines: &mut std::str::Lines<'_>, buf: &mut [u8], len: usize) -> bool {
+        let Some(line) = lines.next() else { return false };
+        let bytes = line.as_bytes();
+        let count = bytes.len().min(len - 1);
+        buf[..count].copy_from_slice(&bytes[..count]);
+        buf[count] = 0;
+        true
+    }
+}
+
+impl TxtEnv for ConfigLines<'_> {
     fn st(&mut self) -> &mut BorgState {
         self.st
     }
     fn getl(&mut self, buf: &mut [u8; TXT_BUF]) -> bool {
-        self.fp
-            .as_mut()
-            .expect("borg.txt is open")
-            .getl(buf, TXT_BUF - 1)
+        Self::next_line(&mut self.lines, buf, TXT_BUF - 1)
     }
     fn load_formulas(&mut self) {
-        let fp = self.fp.as_mut().expect("borg.txt is open");
-        crate::borg_formulas::borg_load_formulas_from(self.st, |buf, len| fp.getl(buf, len));
+        crate::borg_formulas::borg_load_formulas_from(self.st, |buf, len| {
+            Self::next_line(&mut self.lines, buf, len)
+        });
     }
     fn warning(&mut self, what: &str) {
         borg_warning(self.st, what);
@@ -383,6 +392,7 @@ impl TxtEnv for TxtFile<'_> {
 
 /// The default borg.txt that `borg_init_txt_file()` writes when there is
 /// none (each piece is one `file_putf()`).
+#[cfg(test)]
 pub(crate) fn default_txt_file() -> Vec<Vec<u8>> {
     let mut out: Vec<Vec<u8>> = vec![
         b"# BORG.txt default settings \n".to_vec(),
@@ -682,14 +692,7 @@ fn judged(common: &[i32], values: &[(usize, i32)]) -> (bool, Vec<&'static str>) 
     (cfg != before, errors)
 }
 
-/// Initialize borg.txt (`borg_init_txt_file`). Returns whether a warning
-/// was given.
-///
-/// The config starts with the default values before borg.txt is opened, so
-/// a borg.txt that is missing and cannot be written, or cannot be read back,
-/// leaves the defaults in place (milestone6 patch 0059; before it, C read
-/// through a NULL `borg_cfg` and the first Rust `cfg` read panicked;
-/// c-bugs.md section 38).
+/// Initialize PBorg from pborg.yaml. Returns whether a warning was given.
 pub fn borg_init_txt_file(st: &mut BorgState) -> bool {
     borg_free_txt_file(st);
     crate::borg_trait::borg_trait_init(st);
@@ -702,51 +705,10 @@ pub fn borg_init_txt_file(st: &mut BorgState) -> bool {
         st.init.init_failure = true;
     }
 
-    // allocate the config data and start it with the default values, so
-    // every early return below leaves the defaults in place
-    st.core.cfg = BORG_SETTINGS.iter().map(|s| s.default_value).collect();
-
-    let path = engine::path_build_user(TXT_BUF, b"borg.txt");
-
-    // Open the file
-    let mut fp = engine::file_open_read(&path);
-
-    // No file, use defaults
-    if fp.is_none() {
-        // Complain
-        engine::msg(st, b"*****WARNING***** You do not have a proper BORG.TXT file!");
-        engine::msg(st, b"writing borg.txt to the \\user\\ subdirectory with default values");
-        engine::msg(st, &[b"Which is: ".as_slice(), &path].concat());
-        engine::event_signal(st, EVENT_MESSAGE_FLUSH);
-
-        let Some(mut out) = engine::file_open(&path, engine::WriteMode::Write) else {
-            borg_warning(
-                st,
-                "*****WARNING***** unable to write default BORG.TXT file!",
-            );
-            return true;
-        };
-        for piece in default_txt_file() {
-            // file_putf(fp, ...): file_put of the formatted text
-            out.put(&piece);
-        }
-        out.close();
-        fp = engine::file_open_read(&path);
-        if fp.is_none() {
-            borg_warning(st, "*****WARNING***** unable to read default BORG.TXT file!");
-            return true;
-        }
-    }
-
-    let fp = fp.expect("borg.txt opened above");
-    let mut file = TxtFile { st, fp: Some(fp) };
+    let text = crate::config_file::borg_txt_contents()
+        .unwrap_or_else(|error| crate::config_file::config_file_error(error));
+    let mut file = ConfigLines { st, lines: text.lines() };
     let (formulas_found, old_formulas_found) = read_txt_settings(&mut file);
-
-    // Close it
-    if let Some(fp) = file.fp.take() {
-        fp.close();
-    }
-
     let warning = finish_txt_settings(&mut file, formulas_found, old_formulas_found);
     // borg-reborn-rs (#520): the common values of the settings with class
     // lines, then the current character's class lines (a reload with `$`
@@ -971,6 +933,8 @@ extern "C" fn borg_leave_game(
 pub fn borg_prepare_race_class_info(st: &mut BorgState) {
     // borg-reborn-rs (#520): the class whose parameter values apply.
     crate::params::set_class(engine::class_cidx() as i32);
+    // borg-reborn-rs (#1061): and the race whose values apply.
+    crate::params::set_race(engine::race_ridx() as i32);
     // ... and the class lines of the `borg_*` settings.
     apply_class_settings(&mut st.core, engine::class_cidx() as i32);
     crate::params::write_settings_receipt();
@@ -991,8 +955,8 @@ pub fn borg_prepare_race_class_info(st: &mut BorgState) {
 /// Initialize the Borg (`borg_init`).
 pub fn borg_init(st: &mut BorgState) {
     // borg-reborn-rs (#219): validate once before RNG or decisions.
-    // borg-reborn-rs (#305): opt-in separate plan file, validated before play.
-    crate::errands_plan::initialize();
+    // borg-reborn-rs (#704, #1339): a world nothing loaded stops the game.
+    crate::config_file::check_world();
     crate::params::initialize();
     // borg-reborn-rs (#518): a scary list is read and checked before play.
     let _ = crate::scary_list::selected();
@@ -1023,7 +987,7 @@ pub fn borg_init(st: &mut BorgState) {
     // Initialize borg.ini options
 
     // Message
-    borg_note(st, "Initializing the Borg... (borg.txt)");
+    borg_note(st, "Initializing PBorg... (pborg.yaml)");
     let warning_given = borg_init_txt_file(st);
 
     // Initialize game options
@@ -1469,7 +1433,7 @@ mod tests {
     }
 
     #[test]
-    fn default_file_matches_c() {
+    fn default_file_writes_the_compiled_settings() {
         let text: Vec<u8> = default_txt_file().concat();
         let text = String::from_utf8(text).unwrap();
         assert!(text.starts_with("# BORG.txt default settings \n"));
@@ -1479,16 +1443,16 @@ mod tests {
             "borg_buy_strategy_default = 0\n\
              borg_buy_strategy_current_classes = 0\nborg_buy_strategy_reserve410_classes = 0\n\
              borg_buy_identify = 0\nborg_town_no_stores = FALSE\n\
-             borg_town_plan = 0\nborg_town_w_light = 100\nborg_town_w_food = 100\n\
+             borg_town_plan = 1\nborg_town_w_light = 100\nborg_town_w_food = 100\n\
              borg_town_w_bleeding = 100\nborg_town_w_poison = 100\nborg_town_w_escape = 50\n\
              borg_town_w_knowledge = 25\nborg_town_w_power = 50\nborg_town_w_trip = 50\n\
              borg_town_share = 10\nborg_town_light_depth = 15\nborg_town_food_trip = 10\n\
              borg_town_target_depth = 0\nborg_town_trip_turns = 0\nborg_town_w_gold = 0\n\
              borg_town_depth_gain = 1\nborg_town_explore_turns = 1000\nborg_town_stair_turns = 50\nborg_town_food_turns = 3000\nborg_town_light_turns = 5000\nborg_town_risk = 1000\nborg_town_home_discount = 500\nborg_town_w_space = 25\nborg_town_power_scale = 40000\n\
-             borg_trip_policy = 0\nborg_trip_depth_margin = 0\nborg_trip_pack_slack = 2\n\
-             borg_trip_unknown_stacks = 4\nborg_trip_return_gold = 0\n\
+             borg_trip_policy = 1\nborg_trip_depth_margin = 0\nborg_trip_pack_slack = -1\n\
+             borg_trip_unknown_stacks = 2\nborg_trip_return_gold = 0\n\
              borg_town_w_attack = 100\nborg_town_w_magic = 100\nborg_town_w_support = 50\n\
-             borg_town_w_restore = 100\nborg_town_attack_turns = 100\nborg_town_support_turns = 1000\nborg_town_w_ranger_missiles = 250\nborg_town_ranger_missile_turns = 50\nborg_sum_excluded_from_black_market = 0\nborg_black_market_max_percentage = -1\nborg_town_max_non_missile_copies = 0\n"
+             borg_town_w_restore = 100\nborg_town_attack_turns = 100\nborg_town_support_turns = 1000\nborg_town_w_ranger_missiles = 250\nborg_town_ranger_missile_turns = 50\nborg_sum_excluded_from_black_market = 500\nborg_black_market_max_percentage = 60\nborg_town_max_non_missile_copies = 35\n"
         ));
         assert!(!text.contains("munchkin") && !text.contains("lunal"));
     }
@@ -1598,7 +1562,7 @@ mod tests {
         ("borg_buy_strategy_reserve410_classes", b'i', 0, "0"),
         ("borg_buy_identify", b'i', 0, "0"),
         ("borg_town_no_stores", b'b', 0, "FALSE"),
-        ("borg_town_plan", b'i', 0, "0"),
+        ("borg_town_plan", b'i', 1, "0"),
         ("borg_town_w_light", b'i', 100, "100"),
         ("borg_town_w_food", b'i', 100, "100"),
         ("borg_town_w_bleeding", b'i', 100, "100"),
@@ -1622,10 +1586,10 @@ mod tests {
         ("borg_town_home_discount", b'i', 500, "500"),
         ("borg_town_w_space", b'i', 25, "25"),
         ("borg_town_power_scale", b'i', 40000, "40000"),
-        ("borg_trip_policy", b'i', 0, "0"),
+        ("borg_trip_policy", b'i', 1, "0"),
         ("borg_trip_depth_margin", b'i', 0, "0"),
-        ("borg_trip_pack_slack", b'i', 2, "2"),
-        ("borg_trip_unknown_stacks", b'i', 4, "4"),
+        ("borg_trip_pack_slack", b'i', -1, "2"),
+        ("borg_trip_unknown_stacks", b'i', 2, "4"),
         ("borg_trip_return_gold", b'i', 0, "0"),
         ("borg_town_w_attack", b'i', 100, "100"),
         ("borg_town_w_magic", b'i', 100, "100"),
@@ -1635,9 +1599,9 @@ mod tests {
         ("borg_town_support_turns", b'i', 1000, "1000"),
         ("borg_town_w_ranger_missiles", b'i', 250, "250"),
         ("borg_town_ranger_missile_turns", b'i', 50, "50"),
-        ("borg_sum_excluded_from_black_market", b'i', 0, "0"),
-        ("borg_black_market_max_percentage", b'i', -1, "-1"),
-        ("borg_town_max_non_missile_copies", b'i', 0, "0"),
+        ("borg_sum_excluded_from_black_market", b'i', 500, "0"),
+        ("borg_black_market_max_percentage", b'i', 60, "-1"),
+        ("borg_town_max_non_missile_copies", b'i', 35, "0"),
 
     ];
 
@@ -1690,18 +1654,27 @@ mod tests {
         }
     }
 
-    /// The upstream C Borg's defaults are the ones borg-rs keeps (RULES 1 of
-    /// the zoo: a parameter enters it with a default that reproduces the
-    /// original behaviour).
     #[test]
-    fn upstream_defaults_are_unchanged() {
+    fn upstream_settings_keep_their_types_and_documented_defaults() {
         for (name, kind, default) in UPSTREAM_SETTINGS {
             if retired_setting(name).is_some() {
                 continue;
             }
             let s = setting(name).unwrap_or_else(|| panic!("{name} is missing from the table"));
             assert_eq!(s.kind, *kind, "{name}");
-            assert_eq!(s.default_value, *default, "{name}");
+            let expected = OUR_DEFAULTS.iter().find(|(n, _)| n == name).map_or(*default, |(_, v)| *v);
+            assert_eq!(s.default_value, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn compiled_settings_match_the_shipped_profile() {
+        let text = crate::config_file::yaml_settings(include_str!("../../harness/pborg.yaml")).unwrap();
+        let mut shipped = FakeTxt::new(text.as_bytes());
+        read_txt_settings(&mut shipped);
+        assert!(shipped.st.core.cfg_class.is_empty(), "compile any new class-scoped Borg setting");
+        for (setting, value) in BORG_SETTINGS.iter().zip(shipped.st.core.cfg) {
+            assert_eq!(setting.default_value, value, "{:?}", setting.name);
         }
     }
 
@@ -1728,7 +1701,7 @@ mod tests {
     }
 
     /// The C parser table carries the Rust table's settings, in the same
-    /// order, with the same kinds and defaults, plus the retired mode
+    /// order, with the same kinds and recorded default differences, plus the retired mode
     /// settings (borg-rs#60) that the C oracle keeps: the C Borg reads the
     /// Rust-only ones (and ignores them), so a drift between the two would
     /// make the two backends read different configurations. The retired
@@ -1736,7 +1709,14 @@ mod tests {
     /// `harness/diff` accepts.
     /// borg-reborn-rs (#493): settings whose compiled default is ours, not
     /// borg-rs's C table's (the C reference keeps its own value).
-    const OUR_DEFAULTS: &[(&str, i32)] = &[("borg_town_w_gold", 0)];
+    const OUR_DEFAULTS: &[(&str, i32)] = &[
+        ("borg_town_w_gold", 0),
+        ("borg_self_scum", 0),
+        ("borg_town_plan", 1),
+        ("borg_trip_policy", 1),
+        ("borg_trip_pack_slack", -1),
+        ("borg_trip_unknown_stacks", 2),
+    ];
 
     #[test]
     fn the_c_table_matches_the_rust_table() {
@@ -1790,18 +1770,23 @@ mod tests {
         }
     }
 
-    /// The two borg.txt copies carry the same settings, and between them they
-    /// name every setting in the table and no retired one.
+    /// The parity YAML carries the same settings as the donor's C reference.
     #[test]
-    fn the_borg_txt_copies_agree_and_name_every_setting() {
-        let harness = borg_txt_settings(include_str!("../borg.txt"));
-        let shipped = borg_txt_settings(include_str!("../c-reference/borg.txt"));
-        assert_eq!(harness, shipped, "the two borg.txt copies disagree");
+    fn donor_yaml_matches_the_c_reference_and_names_every_setting() {
+        let yaml = crate::config_file::yaml_settings(include_str!("../pborg.yaml")).unwrap();
+        let harness = borg_txt_settings(&yaml);
+        let mut shipped = borg_txt_settings(include_str!("../c-reference/borg.txt"));
+        for (_, value) in &mut shipped {
+            if value.eq_ignore_ascii_case("false") || value.eq_ignore_ascii_case("true") {
+                value.make_ascii_uppercase();
+            }
+        }
+        assert_eq!(harness, shipped, "donor YAML and C settings disagree");
         for s in BORG_SETTINGS.iter().take(crate::borg_headers::borg_h::BORG_SUM_EXCLUDED_FROM_BLACK_MARKET as usize) {
             let name = s.name.to_str().unwrap();
             assert!(
                 harness.iter().any(|(n, _)| n == name),
-                "{name} is missing from the borg.txt files"
+                "{name} is missing from the donor settings"
             );
         }
         for (name, _) in &harness {
@@ -1815,7 +1800,8 @@ mod tests {
     /// default is a product choice, and it is listed.
     #[test]
     fn the_borg_txt_values_follow_the_declaration() {
-        let harness = borg_txt_settings(include_str!("../borg.txt"));
+        let yaml = crate::config_file::yaml_settings(include_str!("../pborg.yaml")).unwrap();
+        let harness = borg_txt_settings(&yaml);
         // the configured values are compared case-insensitively: one of the
         // borg.txt lines says "false" in lower case
         let value_of = |name: &str| -> String {
@@ -1846,7 +1832,7 @@ mod tests {
     #[test]
     fn reborn_profile_sets_the_black_market_limits() {
         use crate::borg_headers::borg_h::{BORG_BLACK_MARKET_MAX_PERCENTAGE, BORG_SUM_EXCLUDED_FROM_BLACK_MARKET, BORG_TOWN_MAX_NON_MISSILE_COPIES};
-        let (cfg, _) = cfg_of(include_bytes!("../../harness/borg.txt"));
+        let (cfg, _) = cfg_of(crate::config_file::yaml_settings(include_str!("../../harness/pborg.yaml")).unwrap().as_bytes());
         assert_eq!(cfg[BORG_BLACK_MARKET_MAX_PERCENTAGE as usize], 60);
         assert_eq!(cfg[BORG_SUM_EXCLUDED_FROM_BLACK_MARKET as usize], 500);
         assert_eq!(cfg[BORG_TOWN_MAX_NON_MISSILE_COPIES as usize], 35);

@@ -397,6 +397,12 @@ fn borg_perma_aux_hero(st: &mut BorgState) -> i32 {
         return 0;
     }
 
+    // borg-reborn-rs (review of #1584): nor while the shortest HERO would
+    // expire before the next action (slowed), which would recast it.
+    if !crate::borg_caution::heroism_spell_boosts_now(st) {
+        return 0;
+    }
+
     /* XXX Dark */
 
     if !borg_spell_okay_fail(st, HEROISM, fail_allowed) {

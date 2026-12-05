@@ -1,0 +1,14 @@
+# A world of every mold (#1703): every race that is not a mold gets its rarity
+# multiplied by 8 (monster.txt at c14fa18b; each mold keeps its depth and
+# rarity 1), so a mold's allocation weight against a rarity-r race is about 8x
+# (the engine truncates 100 / rarity, mon-make.c:113, so the realised odds
+# differ; the zoo measures the encounters). The level's monster count is
+# unchanged. Molds never move (monster_base.txt `mold`: NEVER_MOVE). Their
+# blows, by depth: grey (1) and yellow (3) only hurt; brown (6) confuses,
+# green (8) terrifies, disenchanter (10) disenchants, hairy (10) poisons; red
+# (19) burns, shimmering (27) shocks, death (47) disenchants and drains
+# experience. A brown mold killed Druid 1954553879 (borg-zoo run 46866994157).
+# A stress test for the walk-away rule (#1147) and its unlisted never-movers
+# (#1703); molds-x8 favours the grey mold alone (#1022).
+favour = grey mold, yellow mold, brown mold, green mold, disenchanter mold, hairy mold, red mold, shimmering mold, death mold
+favour_weight = 8

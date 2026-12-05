@@ -2,10 +2,8 @@
 #
 # Compiles a patched copy of the pristine upstream tree (engine/angband/,
 # engine/patches/), our headless frontend (engine/frontend/) and the Rust
-# Borg's staticlib into game/angband, with the game data in game/lib. The
-# C Borg (src/borg/) is not built: the Rust Borg exports do_cmd_borg in its
-# place. Upstream's own CMakeLists.txt is not used (it lists src/borg/
-# inside its core library); its source list is copied in sources.cmake.
+# Borg's staticlib alongside the native C Borg. The executable is installed
+# as game/angband, with the game data in game/lib.
 #
 #   cmake -S engine -B build/rust [-DBORG_FEATURES=test-hallucinate] [-DSUPPORT_X11=ON]
 #         [-DSUPPORT_GCU=ON] [-DBORG_RUST_TARGET=x86_64-pc-windows-gnu]
@@ -63,7 +61,7 @@ include("${ENGINE}/sources.cmake")
 list(TRANSFORM ANGBAND_CORE_SOURCES PREPEND "${TREE}/")
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/game")
-add_compile_options(-Wall -Wextra -pedantic -Wno-unused-parameter)
+add_compile_options("$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-pedantic;-Wno-unused-parameter>")
 
 # #823/#824: macOS and Windows packages carry no OpenSSL of their own; link
 # libcrypto statically there (Linux links the system's libcrypto.so.3).
@@ -82,6 +80,9 @@ add_executable(angband ${ANGBAND_CORE_SOURCES} ${FRONTENDS})
 file(STRINGS "${ENGINE}/UPSTREAM" SYNTHETIC_PIN_LINE REGEX "^commit=")
 string(REPLACE "commit=" "" SYNTHETIC_PIN "${SYNTHETIC_PIN_LINE}")
 target_compile_definitions(angband PRIVATE SYNTHETIC_ENGINE_PIN="${SYNTHETIC_PIN}")
+if(BORG_FEATURES MATCHES "(^|,)test-junk-consumables(,|$)")
+    target_compile_definitions(angband PRIVATE BORGH_TEST_JUNK_CONSUMABLES)
+endif()
 set_target_properties(angband PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 target_include_directories(angband PRIVATE "${TREE}/src" "${ENGINE}/frontend")
 # As upstream's self-contained build (SC_INSTALL): data in ./lib/ next to the
@@ -93,6 +94,12 @@ target_compile_definitions(angband PRIVATE
 # Windows: upstream's main.c (not main-win.c) in console mode, as its own
 # GCU and test frontends build it; borgh and gcu register through it.
 if(WIN32)
+    enable_language(RC)
+    set(icon_dir "${ENGINE}/frontend/windows")
+    target_sources(angband PRIVATE "${icon_dir}/p-borg.rc")
+    target_include_directories(angband PRIVATE "$<$<COMPILE_LANGUAGE:RC>:${icon_dir}>")
+    set_source_files_properties("${icon_dir}/p-borg.rc" PROPERTIES
+        OBJECT_DEPENDS "${icon_dir}/p-borg.ico")
     target_compile_definitions(angband PRIVATE WIN32_CONSOLE_MODE)
 endif()
 if(SUPPORT_GCU AND WIN32)
@@ -100,7 +107,7 @@ if(SUPPORT_GCU AND WIN32)
     # --static), not the DLL import library upstream's detection finds.
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(NCURSESW REQUIRED ncursesw)
-    target_compile_options(angband PRIVATE ${NCURSESW_STATIC_CFLAGS})
+    target_compile_options(angband PRIVATE "$<$<COMPILE_LANGUAGE:C>:${NCURSESW_STATIC_CFLAGS}>")
     target_compile_definitions(angband PRIVATE USE_GCU USE_NCURSES HAVE_USE_DEFAULT_COLORS
         NCURSES_STATIC MSYS2_ENCODING_WORKAROUND)
     # After the objects that use it (link order), with its own static deps.

@@ -25,13 +25,16 @@ session, a local one, any model, or a person. It is the only entry point;
 
 ## What this repository is
 
-The Angband Borg reborn in Rust: a ground-up redesign of how the Borg
-**plays**. **[docs/SPEC.md](docs/SPEC.md) is the top-level contract.** The
-game is upstream Angband `574b618c` byte for byte; the integration (patch
+Parametrized-Borg is a Rust automatic player for Angband. The project makes
+as many gameplay decisions configurable as possible. We test combinations
+of thresholds, weights, and class-specific settings in repeatable runs to
+find configurations that improve survivability and play across a full run.
+**[docs/SPEC.md](docs/SPEC.md) is the top-level contract.** The
+game is upstream Angband `c14fa18b` byte for byte; the integration (patch
 series, frontend, bindings, build, harness, tools) is ours. borg-rs is a
 reference to copy from, except its decision core, vendored at a pin as
-`borg-core/` with our errands around it (SPEC §2 amendment, the repivot of
-2026-11-14; docs/ERRANDS.md). Our own core depends on nothing of borg-rs. Parity
+`borg-core/` with our hooks around it (SPEC §2 amendment, the repivot of
+2026-11-14; the errands it first carried were retired on 2026-11-27, #1339). Our own core depends on nothing of borg-rs. Parity
 with the C Borg is not a goal. [borg-zoo](https://diegoami.github.io/borg-zoo/)
 measures our Borg and makes every comparison (SPEC §6), through the zoo
 contract ([docs/ZOO-INTERFACE.md](docs/ZOO-INTERFACE.md)). Perception is
@@ -41,7 +44,7 @@ checked against the engine itself (T2.5).
 
 The Borg's knowledge of the game has three inputs, in this order:
 
-1. **The engine** (`engine/angband/`, at `574b618c`). It is the only
+1. **The engine** (`engine/angband/`, at `c14fa18b`). It is the only
    authority: a formula, a table, a prompt or a key sequence is checked in
    `src/` or `lib/gamedata/` and cited there (RULES 16).
 2. **The manuals** (S14): **our Angband Strategy Manual**, in
@@ -79,7 +82,7 @@ current report pages with pointers. All P/R tracks follow this ownership rule.
 
 Work in a worktree of your own, never in the shared main checkout
 (RULES 5a): `git worktree add .worktrees/<name> -b task/Tn.m-short-name
-origin/<base>` (`track-p` for a P task, otherwise `main`).
+origin/<base>` (`track-p` for P, `feature/track-r` for R, `main` for general tasks).
 
 ```sh
 git status --short
@@ -106,9 +109,9 @@ harness/diff --suite smoke --expect-impl rust harness/out/smoke harness/referenc
 ```
 
 **Which core a run plays** (owner, #606). With no `BORG_CORE`, the harness
-plays the core `harness/borg.txt` names: **borg-rs** (`borg-core/`), the one
-the zoo runs and the only one that reads `harness/borg.txt` and its
-`borg_param_*` settings. Its reference is `harness/reference/smoke-borg-rs`.
+plays the core selected by `harness/pborg.yaml`.
+The shipped selection is **borg-rs** (`borg-core/`), which reads the
+`borg_param_*` settings from the run’s `user/pborg.yaml`. Its reference is `harness/reference/smoke-borg-rs`.
 `BORG_CORE=reborn` plays our own reborn core, which reads
 `harness/profiles/reborn-default.txt` instead; its references are
 `smoke-rust`, `smoke-exact-rust` and `full-rust`. A change to a borg-rs
@@ -117,7 +120,7 @@ says which core each check ran. A PR that changes how the borg-rs core plays
 at the shipped settings re-records `smoke-borg-rs` in the same PR, after
 merging main (`harness/make-reference.sh` from a clean build), as reborn-core
 changes do with `smoke-rust`: CI compares the PR merged with main.
-To change a shipped value in `harness/borg.txt`: edit it, commit, then run
+To change a shipped value in `harness/pborg.yaml`: edit it, commit, then run
 `scripts/rerecord-smoke-borg-rs.sh`, which builds, plays the smoke suite,
 re-records the reference and commits it; push both commits together.
 
@@ -152,8 +155,9 @@ PRs. Keep promotion unmerged until the owner accepts the milestone review
 and CI passes. The owner merges the promotion or explicitly delegates that
 reviewed merge. Then the next milestone may start. Keep the reviewed head
 fixed while the review is active; record a new exact pin after fixes.
-Synchronize needed `main` changes through a CI-checked PR into `track-p`,
-preserving the other track's work. Do not force-push the integration branch.
+Keep `track-p` current with `main` through CI-checked sync PRs. Check branch
+ancestry before merging P work or pinning a promotion or Zoo release
+candidate (RULES 1b). Do not force-push the integration branch.
 This P-specific rule overrides the generic merge instructions below; other
 tracks keep their own authorized workflow.
 
@@ -243,7 +247,7 @@ both in the review PR.
 owner launched, a session the owner asked to review, a tool), post the
 finished review on the PR it reviews (on the issue, when there is no PR),
 through whatever write path you have: `gh pr comment <number> --repo
-diegoami/borg-reborn-rs --body-file <file>` (`gh issue comment` for an
+diegoami/Parametrized-Borg --body-file <file>` (`gh issue comment` for an
 issue), a connected GitHub App or connector, or an MCP GitHub server. Post
 a conversation comment, never a GitHub review body, *approve* or *request
 changes*. Head it with the reviewer the owner named (model and tool),
@@ -263,19 +267,21 @@ paths, and repeats the command at its end.
 
 | Path | What |
 | --- | --- |
-| `README.md` | For players: requirements, setup, building, watching the Borg, a headless run, which core plays, changing its settings |
+| `README.md` | The front door: a release package or a build from source (Angband in `engine/angband/`, patched at build time), starting the Borg, and a table of where to read next |
+| `docs/user/GUIDE.md` | Layer 1, for players (#817): install, watching, the Borg's commands (checked against `borg-core/src/borg_commands.rs` by `borg-reborn-rs/tests/repository.rs`), `pborg.yaml`, headless games, the recorder, deaths and the zoo; shipped in the release packages |
+| `docs/contributing/` | Layer 2, for contributors (#817): how we work, building and testing, changing play, investigating, measuring with the zoo, every related repository and its pin. RULES.md and this file stay the authority |
 | `docs/` | Current documents by audience, indexed in [docs/README.md](docs/README.md); `architecture/` (the C Borg, borg-core, the reborn plan, the layered design), `validation/` (per-PR receipts and dossier maps, with a map of their old `docs/` paths), `reviews/`, `archive/` (documents that no longer apply, each with when and why), `handover/` |
 | `pins.json` | The pinned commits of every related repository |
 | `docs/strategy/`, `docs/c-borg/` (with `fixes/`), `docs/design/`, `docs/research/borg-agent/` | **Our documents moved here from our other repositories** (owner, 2026-11-21): the Angband Strategy Manual; the C Borg's specification, plan and defect catalogue, and better-borg-c's verified fixes; the shipped core's design (town planner, trip policy, ...); borg-agent's knowledge. Ours to change; [docs/DOCUMENTATION-MAP.md](docs/DOCUMENTATION-MAP.md) separates our documents from other authors' (the game's manual and the original C Borg's, untouched in `engine/angband/`) |
 | `reference/` | Copies of our documents that a live tool still produces or reads: the zoo's pages, borg-runner's manuals and run notes, the death dossiers, borg-rs's own records. Never edited here; `scripts/check-reference.py` checks they are their source's bytes at the pin (reference/README.md) |
 | `docs/research/` | Research digests (deaths and issues by subsystem) |
 | `borg-core/` | borg-rs's decision core, vendored at its pin with our declared files and hooks: the core that plays by default ([docs/architecture/borg-core.md](docs/architecture/borg-core.md)) |
-| `harness/borg.txt`, `harness/borg_<class>.txt`, `harness/scary_monsters.txt`, `harness/plans/` | The shipped core's settings, per-class values, scary list and plans |
+| `harness/pborg.yaml`, `harness/scary_monsters.txt` | The shipped core's settings, per-class values and scary list |
 | `borg-reborn-rs/` | The Rust crate: the engine boundary and core selector, and our frozen reborn core: `engine.rs` (the only `unsafe`, the engine boundary), `borg.rs` (the control loop), `strategy.rs` (L5: the first strategy's modes, goals and budgets), `danger.rs` (M3's danger placeholder, the C Borg's danger sum lifted), `executor.rs` (L6: actions to key sequences, the prompt catcher, expected effects), `path.rs` (L4's paths: per-think distance maps with threat-aware costs), `town.rs` (town sessions: the handover, the state records, the object log), `observation.rs`, `world.rs`, `knowledge.rs`, `params.rs`, `trace.rs`, `bindings.rs` (generated by `engine/bindings/generate.sh`) |
 | `scripts/refresh-sources.py` | Reports what moved since each pin: commits, new death cases, new tags (new control arms), changed C Borg functions we cite, updated issues. `--update` refreshes pins, `reference/` copies and the death index in their own PR (RULES 21) |
 | `reference/deaths/INDEX.md` | Generated index of every Borg death we know of: better-borg-c, borg-rs and ours |
 | `scripts/setup.sh` | Tools check and pinned checkouts in `vendor/` (ignored by git). A checkout found at another revision is reported, not moved; `--checkout` moves clean ones, `--strict` fails on any mismatch. To read a pin regardless of the checkout: `git -C vendor/NAME show COMMIT:path`. It also keeps the primary checkout's `vendor/borg-cemetery` at `death-tools-pin.txt`, the death tools' fallback when the sibling borg-cemetery has moved past the pin (#902); unlike the other pins it moves a clean one without `--checkout`, except under `--strict` |
-| `engine/` | The engine integration (docs/ENGINE.md): `angband/` (upstream `574b618c`, byte for byte, never edited, RULES 9), `patches/` (our harness hooks), `frontend/` (mode `borgh`), `bindings/` (bindgen), `CMakeLists.txt` and `sources.cmake` (our build), `tests/` |
+| `engine/` | The engine integration (docs/ENGINE.md): `angband/` (upstream `c14fa18b`, byte for byte, never edited, RULES 9), `patches/` (our harness hooks), `frontend/` (mode `borgh`), `bindings/` (bindgen), `CMakeLists.txt` and `sources.cmake` (our build), `tests/` |
 | `harness/` | build (`build.sh`), run, suite, diff, identity, boundary and zoo checks, references; see [harness/README.md](harness/README.md) |
 | `ci/`, `rust-toolchain.toml` | The CI container and the one toolchain: `Dockerfile` (Ubuntu 24.04, the zoo's GCC 13.3.0, Rust 1.100.0, bindgen, all pinned; every Linux job of `ci.yml` runs in it), `rust-toolchain.toml` (the Rust every rustup build here uses), `check-toolchain.sh` (fails when a build's `cc` or `rustc` is not the pinned one) and `run.sh`, which runs any command in the same image locally; see [ci/README.md](ci/README.md) |
 | `tools/export-death.py` | Thin pointer to the cemetery-owned exporter; normal dossiers go to borg-cemetery (RULES 12) |

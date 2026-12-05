@@ -18,10 +18,9 @@
 // borg-reborn-rs (#221): named recovery values; default arithmetic/order preserved.
 use crate::params::{value as param, Param};
 use crate::borg_danger::borg_danger;
-use crate::borg_inventory::borg_slot;
 use crate::borg_io::{borg_keypress, borg_note, KC_ENTER};
 use crate::borg_item_use::{
-    borg_activate_item, borg_eat, borg_quaff_crit, borg_quaff_potion, borg_recover_hunger,
+    borg_activate_item, borg_eat, borg_quaff_crit, try_in_order, UseKind::{Consumable, Device, Other}, borg_quaff_potion, borg_recover_hunger,
     borg_use_staff_fail, borg_zap_rod,
 };
 use crate::borg_light::{borg_check_light_only, borg_maintain_light, BorgNeed};
@@ -36,12 +35,19 @@ use crate::borg_headers::borg_trait_h::{
     BI_CDEPTH, BI_CLEVEL, BI_CRSFEAR, BI_CURHP, BI_CURSP, BI_FOOD, BI_ISAFRAID, BI_ISBLIND,
     BI_ISCONFUSED, BI_ISCUT, BI_ISFIXALL, BI_ISFIXCON, BI_ISFIXDEX, BI_ISFIXEXP, BI_ISFIXINT,
     BI_ISFIXSTR, BI_ISFIXWIS, BI_ISHEAVYSTUN, BI_ISHUNGRY, BI_ISIMAGE, BI_ISPOISONED, BI_ISSTUN,
-    BI_ISWEAK, BI_MAXHP, BI_MAXSP,
+    BI_ISWEAK, BI_LIGHT, BI_MAXHP, BI_MAXSP,
 };
+use crate::headers::list_player_flags_h::PF_COMBAT_REGEN;
 use crate::headers::list_tvals_h::{TV_FOOD, TV_MUSHROOM, TV_ROD};
 use crate::headers::ui_event_h::keycode_t;
 use crate::headers::z_type_h::loc;
 use crate::state::BorgState;
+
+/// borg-reborn-rs (#1510): whether the cut is small enough for the Staff of
+/// Cure Light Wounds (`item_use_cure_light_cut_max`).
+fn cure_light_cuts_ok() -> bool {
+    crate::borg_item_use::cure_light_cut_ok(i32::from(engine::player_timed(crate::headers::list_player_timed_h::TMD_CUT)))
+}
 
 /// `GOAL_RECOVER` (borg-flow.h): the goal of flowing somewhere safe to rest.
 const GOAL_RECOVER: i16 = 9;
@@ -197,9 +203,12 @@ fn rest(st: &mut BorgState, c: u8) {
 /// Like C, this assumes the slot exists (the caller has checked
 /// `borg.has[kind]`); a missing rod would index `borg_items[-1]` in C and
 /// panics here.
-fn rod_charging(st: &mut BorgState, sval: i32) -> bool {
-    let slot = borg_slot(st, TV_ROD as i32, sval);
-    st.items.items[slot as usize].pval == 0
+pub(crate) fn rod_charging(st: &mut BorgState, sval: i32) -> bool {
+    // borg-reborn-rs (#1475): a charged stack, if there is one; none means
+    // every stack is charging (the plain choice, with the switch at 0, is the
+    // smallest pile, charging or not).
+    let slot = crate::borg_inventory::borg_slot_charged(st, TV_ROD as i32, sval);
+    slot < 0 || st.items.items[slot as usize].pval == 0
 }
 
 /// Attempt to recover from damage and such after a battle.
@@ -379,6 +388,8 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         && (borg_activate_item(st, st.act.restore_exp)
             || borg_activate_item(st, st.act.restore_st_lev)
             || borg_activate_item(st, st.act.restore_life)
+            // borg-reborn-rs (#1508): RESTORE_EXP, with the stats.
+            || crate::borg_item_use::borg_zap_restoration_rod(st)
             || borg_spell(st, REVITALIZE)
             || borg_spell(st, REMEMBRANCE)
             || (st.borg.tr(BI_CURHP) > param(Param::recover_unholy_min_hp) && borg_spell(st, UNHOLY_REPRIEVE)))
@@ -393,7 +404,10 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         || st.borg.tr(BI_ISFIXDEX) != 0
         || st.borg.tr(BI_ISFIXCON) != 0
         || st.borg.tr(BI_ISFIXALL) != 0)
-        && (borg_spell(st, RESTORATION) || borg_spell(st, REVITALIZE))
+        && (borg_spell(st, RESTORATION)
+            || borg_spell(st, REVITALIZE)
+            // borg-reborn-rs (#1508): RESTORE_STAT for all five.
+            || crate::borg_item_use::borg_zap_restoration_rod(st))
     {
         return true;
     }
@@ -410,12 +424,16 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     // Cure stun
     // (the HEAL1 and HEAL2 activations cure only cuts, not stun; patch 0134)
+    // borg-reborn-rs (#1558): `try_in_order` puts the consumables first
+    // under `item_use_consumables_first`; at 0 the order is as written.
     if st.borg.tr(BI_ISSTUN) != 0
         && q < param(Param::recover_costly_stun_chance)
-        && (borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_quaff_crit(st, false))
+        && try_in_order(st, &[
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_crit(st, false)),
+        ])
     {
         return true;
     }
@@ -434,12 +452,15 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     // Cure cuts
     if st.borg.tr(BI_ISCUT) != 0
         && q < param(Param::recover_costly_cut_chance)
-        && (borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_activate_item(st, st.act.heal1)
-            || borg_activate_item(st, st.act.heal2)
-            || borg_quaff_crit(st, st.borg.tr(BI_CURHP) < param(Param::recover_critical_ccw_hp)))
+        && try_in_order(st, &[
+            (Device(&|st| cure_light_cuts_ok() && crate::borg_item_use::cure_light_staff_fires(st)), &|st| cure_light_cuts_ok() && crate::borg_item_use::borg_use_cure_light_staff(st)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Other, &|st| borg_activate_item(st, st.act.heal1)),
+            (Other, &|st| borg_activate_item(st, st.act.heal2)),
+            (Consumable, &|st| { let low = st.borg.tr(BI_CURHP) < param(Param::recover_critical_ccw_hp); borg_quaff_crit(st, low) }),
+        ])
     {
         return true;
     }
@@ -462,14 +483,29 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     // Cure blindness
     // (Waybread cures only poison, so it is not tried here; patch 0134)
+    // borg-reborn-rs (#1712, review of #1716, finding 5): with
+    // `caution_blind_rod_curing` 1 the Rod of Curing comes first here too,
+    // outside `try_in_order`; otherwise it stays last, as written.
     if st.borg.tr(BI_ISBLIND) != 0
         && q < param(Param::recover_costly_blind_chance)
-        && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-            || borg_quaff_crit(st, false)
-            || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
-            || borg_zap_rod(st, st.item_val.sv_rod_curing))
+        && recover_rod_of_curing(st)
+    {
+        borg_note(st, "# Fixing Blindness (Rod of Curing, #1712).");
+        return true;
+    }
+    if st.borg.tr(BI_ISBLIND) != 0
+        && q < param(Param::recover_costly_blind_chance)
+        && try_in_order(st, &[
+            (Consumable, &|st| borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_fast_recovery)),
+            // borg-reborn-rs (#1509): CURE:BLIND, then telepathy.
+            (Consumable, &|st| crate::borg_item_use::borg_eat_second_sight(st)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_light)),
+            (Device(&|st| crate::borg_item_use::cure_light_staff_fires(st)), &|st| crate::borg_item_use::borg_use_cure_light_staff(st)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+            (Consumable, &|st| borg_quaff_crit(st, false)),
+            (Device(&|st| crate::borg_item_use::staff_fires(st, st.item_val.sv_staff_curing)), &|st| borg_use_staff_fail(st, st.item_val.sv_staff_curing)),
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_curing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_curing)),
+        ])
     {
         return true;
     }
@@ -477,9 +513,17 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     // Cure confusion
     if st.borg.tr(BI_ISCONFUSED) != 0
         && q < param(Param::recover_costly_confusion_chance)
+        && recover_rod_of_curing(st)
+    {
+        borg_note(st, "# Fixing Confusion (Rod of Curing, #1712).");
+        return true;
+    }
+    if st.borg.tr(BI_ISCONFUSED) != 0
+        && q < param(Param::recover_costly_confusion_chance)
         && (borg_eat(st, TV_MUSHROOM as i32, st.item_val.sv_mush_cure_mind)
             || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
             || borg_quaff_crit(st, false)
+            || crate::borg_item_use::borg_use_cure_light_staff(st)
             || borg_use_staff_fail(st, st.item_val.sv_staff_curing)
             || borg_activate_item(st, st.act.cure_confusion)
             || borg_zap_rod(st, st.item_val.sv_rod_curing))
@@ -511,10 +555,14 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     // Heal damage
     if st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP) / param(Param::recover_costly_heal_hp_divisor)
         && q < param(Param::recover_costly_heal_chance)
-        && (borg_zap_rod(st, st.item_val.sv_rod_healing)
-            || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
-            || borg_quaff_crit(st, false)
-            || borg_activate_item(st, st.act.cure_serious))
+        // borg-reborn-rs (#1558): the second effect: any of these meets this
+        // need (HP back above the divisor's share, out of danger).
+        && try_in_order(st, &[
+            (Device(&|st| crate::borg_item_use::rod_fires(st, st.item_val.sv_rod_healing)), &|st| borg_zap_rod(st, st.item_val.sv_rod_healing)),
+            (Consumable, &|st| borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)),
+            (Consumable, &|st| borg_quaff_crit(st, false)),
+            (Other, &|st| borg_activate_item(st, st.act.cure_serious)),
+        ])
     {
         return true;
     }
@@ -562,21 +610,19 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
 
     /*** Just Rest ***/
 
-    // Rest until healed
-    let rest_sp = rest_sp_floor(st);
-    let rest_hp = st.borg.tr(BI_ISBLIND) == 0
+    // Rest until healed or a timed condition clears.
+    let timed_recovery = [BI_ISCONFUSED, BI_ISIMAGE, BI_ISAFRAID, BI_ISSTUN, BI_ISHEAVYSTUN]
+        .iter().any(|&condition| st.borg.tr(condition) != 0);
+    let combat_regen = engine::player_has(PF_COMBAT_REGEN);
+    let (y, x) = (st.borg.c.y, st.borg.c.x);
+    let bat_walk = crate::borg_escape::bat_form_defers_rest(st);
+    let rest_hp = !bat_walk && st.borg.tr(BI_ISBLIND) == 0
         && st.borg.tr(BI_ISPOISONED) == 0
         && st.borg.tr(BI_ISCUT) == 0
         && st.borg.tr(BI_ISWEAK) == 0
         && st.borg.tr(BI_ISHUNGRY) == 0
-        && (st.borg.tr(BI_ISCONFUSED) != 0
-            || st.borg.tr(BI_ISIMAGE) != 0
-            || st.borg.tr(BI_ISAFRAID) != 0
-            || st.borg.tr(BI_ISSTUN) != 0
-            || st.borg.tr(BI_ISHEAVYSTUN) != 0
-            || st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP)
-            || st.borg.tr(BI_CURSP) < rest_sp)
-        && borg_flow_misc::borg_check_rest(st, st.borg.c.y, st.borg.c.x)
+        && complete_rest_due(st, timed_recovery, combat_regen)
+        && borg_flow_misc::borg_rest_safe(st, y, x)
         && !st.borg.mon.scary
         && p <= i32::from(
             st.danger.fear_region[(st.borg.c.y / 11) as usize][(st.borg.c.x / 11) as usize],
@@ -600,7 +646,17 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
     if rest_hp && !hunt_first {
         // check for then call lite in dark room before resting
         if !borg_check_light_only(st) {
-            borg_note(st, "# Resting to recover HP/SP...");
+            // borg-reborn-rs (#982): badly hurt, with a fast monster awake
+            // near, drink a cure instead of the rest it would break (after
+            // the light, as C lights before it rests; review of #999).
+            if cure_before_rest(st) {
+                return true;
+            }
+            if timed_recovery && combat_regen && st.borg.tr(BI_CURHP) == st.borg.tr(BI_MAXHP) {
+                borg_note(st, "# Resting to clear a timed condition...");
+            } else {
+                borg_note(st, "# Resting to recover HP/SP...");
+            }
 
             // Rest until done
             rest(st, b'&');
@@ -625,9 +681,17 @@ pub fn borg_recover(st: &mut BorgState) -> bool {
         }
     }
 
-    // Hack to recharge mana if a low level mage or priest
-    if mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
-        && p < i32::from(st.borg.avoidance) / param(Param::recover_mana_rest_danger_divisor)
+    // Rest until HP and SP are full (player-util.c:1500-1501).
+    // Combat regenerators have no mana-rest floor because their SP drains.
+    if !bat_walk && mana_rest_sp_floor(st).is_some_and(|floor| st.borg.tr(BI_CURSP) < floor)
+        && p < mana_rest_danger_gate(
+            param(Param::recover_mana_rest_full_hp) != 0,
+            st.borg.tr(BI_CURHP),
+            st.borg.tr(BI_MAXHP),
+            i32::from(st.borg.avoidance),
+            param(Param::recover_danger_divisor),
+            param(Param::recover_mana_rest_danger_divisor),
+        )
         && borg_flow_misc::borg_check_rest(st, st.borg.c.y, st.borg.c.x)
         && st.borg.tr(BI_ISWEAK) == 0
         && st.borg.tr(BI_ISCUT) == 0
@@ -738,7 +802,7 @@ fn withdraw_own_leave(own: bool, leaving: bool, fleeing: bool) -> bool {
 /// A rest that is due is held for breeders: decide, act on the decision,
 /// and say whether the rest is held. Kept when confused, blind,
 /// hallucinating or stunned: walking then is worse (#615 rule a).
-fn hold_for_breeders(st: &mut BorgState) -> bool {
+pub(crate) fn hold_for_breeders(st: &mut BorgState) -> bool {
     let d = breeder_rest_decision(st);
     apply_breeder_rest(st, d);
     d != BreederRest::Rest
@@ -764,16 +828,58 @@ pub(crate) fn note_unseen_attack(st: &mut BorgState, who: &[u8]) {
     if !unseen_name(who) {
         return;
     }
+    note_unseen(st, false);
+}
+
+/// borg-reborn-rs (#981): `recover_unseen_shot` is on and `msg` is the
+/// engine's message for a projection that hit the Borg from a monster it
+/// cannot see, or any projection while it is blind:
+/// `msg("You are hit by %s!", projections[typ].blind_desc)`
+/// (`project-player.c:798-799, 840-842, 886-888`, the only producer of the
+/// message). It covers every projection (`projection.txt`'s `blind-desc`:
+/// arrows, bolts, breaths, spit), so it says nothing about the distance. A
+/// kobold archer out of the light is such a monster: not invisible, only
+/// unseen (#981).
+pub(crate) fn unseen_shot_message(msg: &[u8]) -> bool {
+    param(Param::recover_unseen_shot) != 0 && unseen_shot_text(msg)
+}
+
+fn unseen_shot_text(msg: &[u8]) -> bool {
+    msg.starts_with(b"You are hit by ") && msg.ends_with(b"!")
+}
+
+/// borg-reborn-rs (#981): an unseen monster's projection hit the Borg
+/// (`SHOT_BY:`): an unseen attack, as #697's blow.
+pub(crate) fn note_unseen_shot(st: &mut BorgState) {
+    note_unseen(st, true);
+}
+
+/// #697's record of an unseen attack; `ranged`: a projection's hit (#981),
+/// not a blow.
+fn note_unseen(st: &mut BorgState, ranged: bool) {
     let now = engine::game_turn();
     let (x, y) = (st.borg.c.x, st.borg.c.y);
     let turns = param(Param::recover_unseen_attack_turns);
     let recent = unseen_recent(turns, now, st.borg.unseen_turn);
     let far = engine::distance(loc { x, y }, loc { x: st.borg.unseen_x, y: st.borg.unseen_y })
         >= param(Param::recover_unseen_attack_distance);
-    st.borg.unseen_followed = unseen_followed_next(st.borg.unseen_followed, recent, far);
+    // borg-reborn-rs (review of #998): only a blow struck far from the last
+    // attack is news that the attacker moved; a projection hits from where it
+    // stands, so a hit after the Borg walked away is not "followed".
+    st.borg.unseen_followed = unseen_followed_next(st.borg.unseen_followed, recent, moved_far(far, ranged));
+    // A new episode: the window lapsed, or the mode had ended (its end also
+    // clears the clock, so `recent` is false then too; review of #998).
+    let new_episode = turns > 0 && (!recent || !st.borg.unseen_mode);
+    st.borg.unseen_shot_only = episode_shot_only(st.borg.unseen_shot_only, new_episode, ranged);
     st.borg.unseen_turn = now;
     st.borg.unseen_x = x;
     st.borg.unseen_y = y;
+    // borg-reborn-rs (#1713): a blow, not a projection: the attacker is next
+    // to the Borg.
+    if !ranged {
+        st.borg.unseen_blow_turn = now;
+        st.borg.unseen_blow_at = (x, y);
+    }
     // borg-reborn-rs (#831): the blow is news about where the attacker is:
     // the grids found empty are no longer known to be. A blow after the
     // window lapsed starts a new episode, with its own budgets.
@@ -790,12 +896,75 @@ pub(crate) fn note_unseen_attack(st: &mut BorgState, who: &[u8]) {
     }
 }
 
+/// borg-reborn-rs (#1712, review of #1716, finding 5): the Rod of Curing
+/// first in the costly blindness and confusion cures, under
+/// `caution_blind_rod_curing` 1; the danger here is measured only then.
+fn recover_rod_of_curing(st: &mut BorgState) -> bool {
+    crate::borg_caution::rod_curing_place() == 1 && {
+        let danger = borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false);
+        crate::borg_caution::rod_of_curing(st, 1, danger)
+    }
+}
+
 /// borg-reborn-rs (#697): "followed" after a new unseen attack: set when it
 /// struck far (at least the distance) from the last one within the window;
 /// kept while the attacks stay within the window (it stays set, so the Borg
 /// leaves); cleared when the window had lapsed (and on a new level).
 fn unseen_followed_next(followed: bool, recent: bool, far: bool) -> bool {
     recent && (followed || far)
+}
+
+/// borg-reborn-rs (#981, review of #998): the attack says the attacker moved
+/// far: a blow struck far from the last attack. A hit does not.
+fn moved_far(far: bool, ranged: bool) -> bool {
+    far && !ranged
+}
+
+/// borg-reborn-rs (#981, review of #998): the episode's kind after an unseen
+/// attack: set when the episode starts (`new_episode`), and lost for good by
+/// the first blow in it.
+fn episode_shot_only(shot_only: bool, new_episode: bool, ranged: bool) -> bool {
+    ranged && (new_episode || shot_only)
+}
+
+/// borg-reborn-rs (#981, review of #998): the blind attack on the adjacent
+/// grids. A monster in view on a grid the Borg sees is visible unless it is
+/// invisible (`mon-util.c:359-388`), and Detect Invisible answers that case;
+/// so in an episode of projection hits only, the attacker is known to be
+/// adjacent no more than anywhere else, unless the Borg is blind or has no
+/// light. A blow in the episode says it is adjacent.
+fn probe_fits_episode(shot_only: bool, blind: bool, no_light: bool) -> bool {
+    !shot_only || blind || no_light
+}
+
+/// borg-reborn-rs (#981, review of #998): an episode of projection hits
+/// only ends when a known monster that casts or shoots (`ranged_attack`, its
+/// race's spells) dies: a death the Borg saw and located, which may be the
+/// attacker's. No other death ends it.
+fn shooter_death_ends(mode: bool, shot_only: bool, ranged_attack: u8) -> bool {
+    mode && shot_only && ranged_attack != 0
+}
+
+/// Called with the kill index of a located death (`DIED:`, before the record
+/// is deleted).
+pub(crate) fn unseen_monster_died(st: &mut BorgState, k: i32) {
+    let kill = st.kills.kills[k as usize];
+    if !shooter_death_ends(st.borg.unseen_mode, st.borg.unseen_shot_only, kill.ranged_attack) {
+        return;
+    }
+    end_unseen_episode(st);
+    let name = String::from_utf8_lossy(crate::borg_flow_kill::borg_race_name(i32::from(kill.r_idx)).to_bytes());
+    borg_note(st, &format!("# Mode: over (a {name}, which casts or shoots, died after unseen hits)"));
+}
+
+/// The end of an episode: the mode, the clock and the episode's state.
+fn end_unseen_episode(st: &mut BorgState) {
+    st.borg.unseen_mode = false;
+    st.borg.unseen_turn = 0;
+    st.borg.unseen_followed = false;
+    st.borg.unseen_probe = None;
+    st.borg.unseen_found = None;
+    st.borg.unseen_shot_only = false;
 }
 
 /// borg-reborn-rs (#697): an unseen attack at game turn `at` (0: none) is
@@ -835,6 +1004,11 @@ fn unseen_rest_held(st: &mut BorgState) -> bool {
 /// off). `max * percent` stays in `i32` (HP up to a few thousand, percent up
 /// to 100).
 fn unseen_heal_due(percent: i32, cur: i32, max: i32) -> bool {
+    hp_below_percent(percent, cur, max)
+}
+
+/// Strictly below `percent` of `max` (0 = never).
+fn hp_below_percent(percent: i32, cur: i32, max: i32) -> bool {
     percent > 0 && cur * 100 < max * percent
 }
 
@@ -855,6 +1029,85 @@ fn unseen_heal(st: &mut BorgState) -> bool {
         borg_note(st, "# Healing: an unseen attacker, HP low.");
     }
     healed
+}
+
+/// borg-reborn-rs (#982, owner's example: "below N% HP with a fast awake
+/// monster known on the level, drink before resting"): an HP rest is due,
+/// the HP is below `recover_rest_cure_hp_percent` of the maximum, and an
+/// awake monster that can move is known within `recover_rest_cure_distance`
+/// grids (in view or not: a record outlives its sight, and its `awake` is
+/// the last state the Borg saw), faster than the Borg by at least
+/// `recover_rest_cure_speed_edge` (`forecast_monster_speed`, the race's speed
+/// plus 10 if it was seen faster, against the Borg's current speed). Its
+/// danger here is 0 once it is out of
+/// view, so neither `borg_heal` (no heal at danger 0) nor the costly heal
+/// above (no Cure Light Wounds) drinks; the rest is broken by its return
+/// (the Necromancer of #982 rested at 2/17 HP with 12 CLW, and the crow came
+/// back during the rest). Drink one potion this decision, the first the
+/// Borg has of Cure Light, Cure Serious and Cure Critical Wounds (the raw
+/// quaff, as `unseen_heal`); the next decision looks again. With none, rest
+/// as before.
+fn cure_before_rest(st: &mut BorgState) -> bool {
+    let percent = param(Param::recover_rest_cure_hp_percent);
+    if !hp_below_percent(percent, st.borg.tr(BI_CURHP), st.borg.tr(BI_MAXHP)) {
+        return false;
+    }
+    let edge = param(Param::recover_rest_cure_speed_edge);
+    let range = param(Param::recover_rest_cure_distance);
+    let me = engine::player_combat_speed();
+    let kills = &st.kills.kills[1..st.kills.nxt.max(1) as usize];
+    let Some(i) = fast_mover_known(
+        kills,
+        st.borg.c,
+        range,
+        |kill| fast_enough(kill, me, edge),
+        |r| engine::race_flag_has(usize::from(r), crate::headers::list_mon_race_flags_h::RF_NEVER_MOVE),
+    ) else {
+        return false;
+    };
+    let kill = kills[i];
+    let healed = borg_quaff_potion(st, st.item_val.sv_potion_cure_light)
+        || borg_quaff_potion(st, st.item_val.sv_potion_cure_serious)
+        || borg_quaff_potion(st, st.item_val.sv_potion_cure_critical);
+    if healed {
+        let name = String::from_utf8_lossy(crate::borg_flow_kill::borg_race_name(i32::from(kill.r_idx)).to_bytes());
+        let d = engine::distance(st.borg.c, kill.pos);
+        let over = crate::borg_caution::forecast_monster_speed(&kill) - me;
+        let (cur, max) = (st.borg.tr(BI_CURHP), st.borg.tr(BI_MAXHP));
+        let seen = if kill.seen { "in view" } else { "out of view" };
+        borg_note(st, &format!("# Cure before rest: HP {cur}/{max}, a fast awake {name} (speed +{over} over the Borg) known {d} grids away, {seen} (#982)."));
+    }
+    healed
+}
+
+/// #982: the monster is faster than the Borg (`me`, its current speed) by at
+/// least `edge`: its race's speed, plus 10 if it was seen faster.
+fn fast_enough(kill: &crate::borg_flow_kill::BorgKill, me: i32, edge: i32) -> bool {
+    crate::borg_caution::forecast_monster_speed(kill) - me >= edge
+}
+
+/// #982: the position in `kills` of the nearest awake monster that can move
+/// (`never_moves` is false) and is `fast` enough, within `range` grids (the
+/// engine's distance).
+fn fast_mover_known(
+    kills: &[crate::borg_flow_kill::BorgKill],
+    c: loc,
+    range: i32,
+    fast: impl Fn(&crate::borg_flow_kill::BorgKill) -> bool,
+    never_moves: impl Fn(u16) -> bool,
+) -> Option<usize> {
+    kills
+        .iter()
+        .enumerate()
+        .filter(|(_, kill)| {
+            kill.r_idx != 0
+                && kill.awake
+                && engine::distance(c, kill.pos) <= range
+                && !never_moves(kill.r_idx)
+                && fast(kill)
+        })
+        .min_by_key(|(_, kill)| engine::distance(c, kill.pos))
+        .map(|(i, _)| i)
 }
 
 /// borg-reborn-rs (#831): the directions a blind attack tries, in order, as
@@ -934,6 +1187,7 @@ fn unseen_deal(st: &mut BorgState) -> bool {
     if !unseen_active(st) {
         if st.borg.unseen_mode {
             st.borg.unseen_mode = false;
+            st.borg.unseen_shot_only = false;
             borg_note(st, "# Mode: invisible attacker gone (no blow for a while)");
         }
         return false;
@@ -966,6 +1220,7 @@ fn unseen_detect(st: &mut BorgState) -> bool {
 /// enough to drink a cure first (`recover_unseen_heal_hp_percent`).
 fn unseen_probe(st: &mut BorgState) -> bool {
     if param(Param::recover_unseen_probe_tries) <= 0
+        || !probe_fits_episode(st.borg.unseen_shot_only, st.borg.tr(BI_ISBLIND) != 0, st.borg.tr(BI_LIGHT) == 0)
         || unseen_probes_spent(st)
         || st.borg.tr(BI_ISAFRAID) != 0
         || st.borg.tr(BI_ISCONFUSED) != 0
@@ -998,12 +1253,8 @@ pub(crate) fn unseen_mode_message(st: &mut BorgState, msg: &[u8]) -> Option<&'st
         return None;
     }
     if mode_ends_on(msg, st.borg.unseen_detects) {
-        let note = if unseen_kill_message(msg) { "# Mode: invisible attacker killed" } else { "# Mode: over (a monster died after a detection was read)" };
-        st.borg.unseen_mode = false;
-        st.borg.unseen_turn = 0;
-        st.borg.unseen_followed = false;
-        st.borg.unseen_probe = None;
-        st.borg.unseen_found = None;
+        let note = mode_end_note(unseen_kill_message(msg), st.borg.unseen_shot_only);
+        end_unseen_episode(st);
         return Some(note);
     }
     let Some(g) = st.borg.unseen_probe else { return None };
@@ -1024,6 +1275,17 @@ pub(crate) fn unseen_mode_message(st: &mut BorgState, msg: &[u8]) -> Option<&'st
 /// A kill message that ends the mode: that of an unseen monster, or (with a
 /// detection read in the episode, `detects`) any of the game's death messages
 /// of a monster the Borg did not necessarily see.
+/// The note of an episode that ends on a message: a kill of a monster the
+/// Borg cannot see, or a death after a detection; an episode of projection
+/// hits only has no invisible attacker known (#981, review of #998).
+fn mode_end_note(unseen_kill: bool, shot_only: bool) -> &'static str {
+    match (unseen_kill, shot_only) {
+        (true, true) => "# Mode: unseen attacker killed",
+        (true, false) => "# Mode: invisible attacker killed",
+        (false, _) => "# Mode: over (a monster died after a detection was read)",
+    }
+}
+
 #[inline(always)]
 fn mode_ends_on(msg: &[u8], detects: i32) -> bool {
     unseen_kill_message(msg) || (detects > 0 && revealed_kill_message(msg))
@@ -1122,6 +1384,12 @@ fn hunt_before_rest(hunt: bool, cur_hp: i32, max_hp: i32, hp_percent: i32) -> bo
     hp_percent > 0 && hunt && i64::from(cur_hp) * 100 >= i64::from(max_hp) * i64::from(hp_percent)
 }
 
+fn complete_rest_due(st: &BorgState, timed_recovery: bool, combat_regen: bool) -> bool {
+    timed_recovery
+        || st.borg.tr(BI_CURHP) < st.borg.tr(BI_MAXHP)
+        || (!combat_regen && st.borg.tr(BI_CURSP) < rest_sp_floor(st))
+}
+
 fn rest_sp_floor(st: &BorgState) -> i32 {
     let tenths = if st.borg.tr(BI_CDEPTH) > param(Param::recover_rest_high_depth) {
         param(Param::recover_rest_high_sp_tenths)
@@ -1131,17 +1399,60 @@ fn rest_sp_floor(st: &BorgState) -> i32 {
     st.borg.tr(BI_MAXSP) * tenths / 10
 }
 
+/// #1211: the danger gate of the "Resting to gain Mana" branch. At full HP
+/// the only missing resource is mana, and the general recovery veto at the
+/// top of `borg_recover` has already passed at this danger
+/// (`recover_danger_divisor`) — so the stricter mana-only gate
+/// (`recover_mana_rest_danger_divisor`) refuses exactly the state the
+/// recovery walk was armed for: the recorded Priest (Borg261124230918) paced
+/// between recovery grids forever because its corridor sat at danger 20-25,
+/// above the mana gate's 17 but inside the recovery gate's 42. The rest
+/// itself is not more exposing than the cures and preps the same danger
+/// allows: it ends at the first monster seen or the first blow. 0 = C.
+fn mana_rest_danger_gate(full_hp: bool, curhp: i32, maxhp: i32, avoidance: i32, general_div: i32, mana_div: i32) -> i32 {
+    if full_hp && curhp >= maxhp {
+        avoidance / general_div
+    } else {
+        avoidance / mana_div
+    }
+}
+
 fn mana_rest_sp_floor(st: &BorgState) -> Option<i32> {
     let sp = st.borg.tr(BI_MAXSP);
-    (sp != 0 && (st.borg.tr(BI_CLEVEL) <= param(Param::recover_mana_rest_max_level)
-        || st.borg.tr(BI_CDEPTH) >= param(Param::recover_mana_rest_deep_depth)))
-        .then(|| sp * param(Param::recover_mana_rest_sp_tenths) / 10)
+    // Combat regeneration drains SP on world ticks (game-world.c:648,
+    // player-util.c:507). The all-points rest cannot fill that mana pool.
+    (sp != 0
+        && !engine::player_has(PF_COMBAT_REGEN)
+        && (st.borg.tr(BI_CLEVEL) <= param(Param::recover_mana_rest_max_level)
+            || st.borg.tr(BI_CDEPTH) >= param(Param::recover_mana_rest_deep_depth)))
+    .then(|| sp * param(Param::recover_mana_rest_sp_tenths) / 10)
 }
 
 /// #796: a discretionary spell should not make either existing recovery
-/// branch start resting solely because of mana. No recovery decision changes.
+/// branch start resting solely because of mana.
 pub(crate) fn recovery_sp_floor(st: &BorgState) -> i32 {
     rest_sp_floor(st).max(mana_rest_sp_floor(st).unwrap_or(0))
+}
+
+#[cfg(test)]
+mod complete_rest_tests {
+    use crate::borg_headers::borg_trait_h::BI_MAX;
+    use super::*;
+
+    #[test]
+    fn combat_regenerator_can_clear_conditions_at_full_hp() {
+        let mut st = BorgState::default();
+        st.borg.trait_.resize(BI_MAX as usize, 0);
+        st.borg.trait_[BI_CURHP as usize] = 40;
+        st.borg.trait_[BI_MAXHP as usize] = 40;
+        st.borg.trait_[BI_CURSP as usize] = 1;
+        st.borg.trait_[BI_MAXSP as usize] = 12;
+        assert!(complete_rest_due(&st, true, true));
+        assert!(!complete_rest_due(&st, false, true));
+        assert!(complete_rest_due(&st, false, false));
+        st.borg.trait_[BI_CURHP as usize] -= 1;
+        assert!(complete_rest_due(&st, false, true));
+    }
 }
 
 #[cfg(test)]
@@ -1228,8 +1539,58 @@ mod rest_at_stairs_tests {
 }
 
 #[cfg(test)]
+mod mana_rest_gate_tests {
+    use super::mana_rest_danger_gate;
+
+    /// #1211: at full HP the general recovery gate governs; C's stricter
+    /// mana gate stays for everything else and at the off switch.
+    #[test]
+    fn full_hp_reads_the_general_recovery_gate() {
+        // avoidance 170, general divisor 4 (42), mana divisor 10 (17).
+        assert_eq!(mana_rest_danger_gate(true, 170, 170, 170, 4, 10), 42, "full HP: the recovery gate");
+        assert_eq!(mana_rest_danger_gate(true, 169, 170, 170, 4, 10), 17, "hurt: C's mana gate");
+        assert_eq!(mana_rest_danger_gate(false, 170, 170, 170, 4, 10), 17, "0 retains C's gate");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #982: the monster that makes a badly hurt Borg drink before resting:
+    /// awake, able to move, fast enough, anywhere on the level; the nearest.
+    #[test]
+    fn a_fast_awake_monster_on_the_level() {
+        use crate::borg_flow_kill::BorgKill;
+        let kill = |r_idx: u16, awake: bool, x: i32, speed: u8| BorgKill {
+            r_idx,
+            awake,
+            pos: loc { x, y: 10 },
+            speed,
+            ..Default::default()
+        };
+        let me = loc { x: 10, y: 10 };
+        // The production predicate, the Borg at normal speed (110), edge 1.
+        let fast = |k: &BorgKill| fast_enough(k, 110, 1);
+        let mold = |r: u16| r == 9;
+        let crow = kill(5, true, 19, 120);
+        assert_eq!(fast_mover_known(&[crow], me, 20, fast, mold), Some(0), "the crow of #982, 9 grids away, out of view");
+        assert_eq!(fast_mover_known(&[kill(5, true, 40, 120)], me, 20, fast, mold), None, "30 grids away: beyond the range");
+        assert_eq!(fast_mover_known(&[kill(5, false, 12, 120)], me, 20, fast, mold), None, "asleep (last seen)");
+        assert_eq!(fast_mover_known(&[kill(6, true, 12, 110)], me, 20, fast, mold), None, "as fast as the Borg");
+        assert_eq!(fast_mover_known(&[kill(9, true, 12, 120)], me, 20, fast, mold), None, "never moves");
+        assert_eq!(fast_mover_known(&[kill(0, true, 12, 120)], me, 20, fast, mold), None, "a dead record");
+        let near = kill(7, true, 15, 130);
+        assert_eq!(fast_mover_known(&[crow, near], me, 20, fast, mold), Some(1), "the nearest");
+        let mut hasted = kill(6, true, 12, 110);
+        hasted.observed_fast = true;
+        assert!(fast_enough(&hasted, 110, 1), "a normal-speed race seen faster counts +10");
+        assert!(!fast_enough(&crow, 120, 1), "a hasted Borg: the crow is no faster");
+        assert!(fast_enough(&crow, 110, 10) && !fast_enough(&crow, 110, 11), "edge in engine speed");
+        assert!(!hp_below_percent(0, 2, 17), "recover_rest_cure_hp_percent 0: off");
+        assert!(hp_below_percent(25, 2, 17), "2/17 HP is below 25%");
+        assert!(!hp_below_percent(50, 50, 100), "strictly below");
+    }
 
     #[test]
     fn breeders_are_hunted_before_resting() {
@@ -1339,6 +1700,44 @@ mod unseen_tests {
         assert!(!st.borg.unseen_mode && st.borg.unseen_turn == 0, "the episode is over");
     }
 
+    /// #981 (review of #998): an episode of projection hits only is not
+    /// ended by a death message (the death of a known caster or shooter ends
+    /// it, `unseen_monster_died`), and its notes name no invisible attacker.
+    #[test]
+    fn a_shot_only_episode_and_its_end() {
+        use super::{episode_shot_only, mode_end_note, probe_fits_episode, shooter_death_ends};
+        let mut st = BorgState::default();
+        st.borg.unseen_mode = true;
+        st.borg.unseen_turn = 100;
+        st.borg.unseen_shot_only = true;
+        assert_eq!(unseen_mode_message(&mut st, b"The kobold archer dies."), None, "no detection read: a death message does not end it");
+        assert!(st.borg.unseen_mode);
+        assert!(shooter_death_ends(true, true, 1), "a caster or shooter died");
+        assert!(!shooter_death_ends(true, true, 0), "a grey mold died");
+        assert!(!shooter_death_ends(true, false, 1), "a blow's episode");
+        assert!(!shooter_death_ends(false, true, 1), "no episode");
+        assert_eq!(mode_end_note(true, true), "# Mode: unseen attacker killed");
+        assert_eq!(mode_end_note(true, false), "# Mode: invisible attacker killed");
+        assert!(episode_shot_only(false, true, true), "a hit starts the episode");
+        assert!(!episode_shot_only(true, false, false), "a blow in it: no longer");
+        assert!(!episode_shot_only(false, false, true), "a hit after a blow does not make it one");
+        assert!(episode_shot_only(true, false, true), "hits only");
+        assert!(!episode_shot_only(true, true, false), "a blow starts a new episode");
+        assert!(!probe_fits_episode(true, false, false), "hits only, with light: no blind attack");
+        assert!(probe_fits_episode(true, true, false), "blind");
+        assert!(probe_fits_episode(true, false, true), "no light");
+        assert!(probe_fits_episode(false, false, false), "a blow");
+    }
+
+    /// #981 (review of #998): a hit far from the last attack is not "followed".
+    #[test]
+    fn a_hit_is_not_a_follow() {
+        use super::moved_far;
+        assert!(!moved_far(true, true), "a far hit");
+        assert!(moved_far(true, false), "a far blow");
+        assert!(!moved_far(false, false), "a near blow");
+    }
+
     /// #831: a melee kill of a monster the Borg cannot see (`mon-util.c:1070`:
     /// "You have killed %s.", "it"; the other two names are accepted defensively); a seen one's is "slain" or "destroyed".
     #[test]
@@ -1359,6 +1758,31 @@ mod unseen_tests {
         assert!(!unseen_heal_due(0, 1, 100), "0 is off");
         assert!(unseen_heal_due(100, 99, 100), "100: below the maximum");
         assert!(!unseen_heal_due(100, 100, 100));
+    }
+
+    /// #981: the engine's message for a bolt from a monster the Borg cannot
+    /// see is "You are hit by <blind-desc>!" (`project-player.c:887`, the
+    /// blind descriptions of `projection.txt`); a blow's is not.
+    #[test]
+    fn unseen_shot_messages() {
+        use super::{unseen_shot_message, unseen_shot_text};
+        for m in [
+            b"You are hit by something sharp!".as_slice(),
+            b"You are hit by something hard!",
+            b"You are hit by fire!",
+            b"You are hit by something!",
+        ] {
+            assert!(unseen_shot_text(m), "{}", String::from_utf8_lossy(m));
+        }
+        for m in [
+            b"Something hits you.".as_slice(),
+            b"You hear a soft twang.",
+            b"The kobold archer fires a small arrow.",
+            b"You are hit by something sharp",
+        ] {
+            assert!(!unseen_shot_text(m), "{}", String::from_utf8_lossy(m));
+        }
+        assert!(!unseen_shot_message(b"You are hit by something sharp!"), "off by default (today's play)");
     }
 
     /// #697: the names the game gives a monster the Borg cannot see.
@@ -1391,5 +1815,20 @@ mod unseen_tests {
         assert!(unseen_followed_next(true, true, false), "stays set within the window");
         assert!(!unseen_followed_next(true, false, true), "the window lapsed");
         assert!(!unseen_followed_next(false, false, true), "a first attack");
+    }
+}
+
+#[cfg(test)]
+mod cure_light_staff_tests {
+    /// #1510: object.txt: the staff takes 20 off a cut and off confusion, and
+    /// cures blindness, which is why only a small cut is its business
+    /// (`item_use_cure_light_cut_max`, 40: two uses).
+    #[test]
+    fn the_staff_does_what_the_data_says() {
+        let object = include_str!("../../engine/angband/lib/gamedata/object.txt");
+        let staff = object.split("name:Cure Light Wounds\ntype:staff").nth(1).unwrap().split("\n\n").next().unwrap();
+        assert!(staff.contains("effect:TIMED_DEC:CUT\ndice:20"));
+        assert!(staff.contains("effect:TIMED_DEC:CONFUSED\ndice:20"));
+        assert!(staff.contains("effect:CURE:BLIND"));
     }
 }

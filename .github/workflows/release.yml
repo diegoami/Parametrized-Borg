@@ -178,6 +178,7 @@ jobs:
       - run: BORG_IMPL=rust harness/build.sh
       - run: BORG_IMPL=rust harness/suite.sh smoke harness/out/release-smoke-headless
       - run: harness/diff --suite smoke --expect-impl rust harness/out/release-smoke-headless harness/reference/smoke-borg-rs
+      - run: python3 .github/scripts/run-engine-test.py engine/tests/test_borg_file_config.py BorgFileConfigTest.test_missing_file_plays_like_the_shipped_settings
       - run: cp -a build/rust build/release-headless
       # The window build (X11, curses and borgh frontends in one binary): the
       # same check.
@@ -236,16 +237,16 @@ jobs:
       - run: |
           mkdir /tmp/clean && cd /tmp/clean
           tar -xzf /tmp/release/*.tar.gz
-          cd borg-reborn-rs-*
+          cd Parametrized-Borg-*
           sha256sum -c --quiet SHA256SUMS
-          ls LICENSES/angband-copying.rst LICENSES/borg-reborn-rs-GPL-2.0.txt LICENSES/rust-crates.txt PLAYING.txt
+          ls LICENSES/angband-copying.rst LICENSES/Parametrized-Borg-GPL-2.0.txt LICENSES/rust-crates.txt PLAYING.txt
           # CI's runner (not shipped), on the unpacked package.
           BORG_PACKAGE_DIR="$PWD" "$GITHUB_WORKSPACE/src/scripts/release/play-headless.sh" /tmp/game 101 0 0 20000
           ref="$GITHUB_WORKSPACE/src/harness/reference/smoke-borg-rs/smoke-warrior-1"
           for f in keys messages state; do xz -dc "$ref/$f.log.xz" | cmp - "/tmp/game/$f.log"; done
           echo "the package plays smoke-warrior-1's keys, messages and states"
       - run: |
-          cd /tmp/clean/borg-reborn-rs-*
+          cd /tmp/clean/Parametrized-Borg-*
           set +e
           # Started directly, as PLAYING.txt says (no launcher is shipped).
           LANG=C.UTF-8 LC_ALL=C.UTF-8 timeout 15 xvfb-run -a ./angband -uReleaseCheck
@@ -294,6 +295,7 @@ jobs:
           done
           echo "OPENSSL_ROOT_DIR=$b/opt/openssl@3" >> "$GITHUB_ENV"
       - run: BORG_IMPL=rust BORG_GCU=ON harness/build.sh
+      - run: python3 .github/scripts/run-engine-test.py engine/tests/test_borg_file_config.py BorgFileConfigTest.test_missing_file_plays_like_the_shipped_settings
       - run: harness/identity.sh binary-impl build/rust/game/angband | grep -qx rust
       - run: BORG_IMPL=rust harness/suite.sh smoke harness/out/release-smoke-macos
       - run: BORG_IMPL=rust harness/suite.sh smoke harness/out/release-smoke-macos-2
@@ -327,7 +329,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/clean" && cd "$RUNNER_TEMP/clean"
           tar -xzf "$RUNNER_TEMP"/package/*.tar.gz
-          cd borg-reborn-rs-*
+          cd Parametrized-Borg-*
           shasum -a 256 -c --quiet SHA256SUMS
           ls LICENSES/angband-copying.rst LICENSES/openssl.txt PLAYING.txt
           BORG_PACKAGE_DIR="$PWD" /bin/bash "$GITHUB_WORKSPACE/scripts/release/play-headless.sh" "$RUNNER_TEMP/g1" 101 0 0 20000 >/dev/null
@@ -345,7 +347,7 @@ jobs:
           PATH: /usr/bin:/bin:/usr/sbin:/sbin
           TERM: xterm-256color
         run: |
-          cd "$RUNNER_TEMP"/clean/borg-reborn-rs-*
+          cd "$RUNNER_TEMP"/clean/Parametrized-Borg-*
           set +e
           perl -e 'alarm 15; exec @ARGV' script -q /dev/null /bin/bash -c 'stty cols 100 rows 30; LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 ./angband -mgcu -uMacCheck' </dev/null >/dev/null
           rc=$?
@@ -411,7 +413,7 @@ jobs:
           d=$(cygpath -u '${{ runner.temp }}')/excl
           m=$(cygpath -m "$d")
           mkdir -p "$d"/{user,save,archive,panic,scores}
-          harness/prepare-borg-txt.sh "$d/user"
+          harness/prepare-pborg-config.sh "$d/user"
           printf 'keep me\n' > "$d/existing.build"
           cd build/rust/game
           set +e
@@ -430,7 +432,7 @@ jobs:
           d=$(cygpath -u '${{ runner.temp }}')/savecheck
           w=$(cygpath -w "$d")
           mkdir -p "$d"/{user,save,archive,panic,scores}
-          harness/prepare-borg-txt.sh "$d/user"
+          harness/prepare-pborg-config.sh "$d/user"
           cd build/rust/game
           set +e
           ./angband.exe -mborgh -n -uBorg "-duser=$w\user" "-dsave=$w\save" "-darchive=$w\archive" \
@@ -444,6 +446,10 @@ jobs:
       - run: |
           ldd build/rust/game/angband.exe
           ! ldd build/rust/game/angband.exe | grep -i '/ucrt64/'
+      - name: Check the executable's Windows icon group
+        run: |
+          objdump -p build/rust/game/angband.exe > icon-resources.txt
+          grep -E '^[[:xdigit:]]+   Entry: ID: 0x00000e,' icon-resources.txt
       - uses: actions/download-artifact@v4
         with:
           name: release-docs
@@ -463,7 +469,7 @@ jobs:
             $hash, $file = $line -split '  ', 2
             if ((Get-FileHash -Algorithm SHA256 $file).Hash.ToLower() -ne $hash) { throw "checksum: $file" }
           }
-          foreach ($f in 'LICENSES\angband-copying.rst', 'LICENSES\openssl.txt', 'PLAYING.txt', 'lib\save', 'lib\user\borg.txt') { if (-not (Test-Path $f)) { throw "missing $f" } }
+          foreach ($f in 'LICENSES\angband-copying.rst', 'LICENSES\openssl.txt', 'PLAYING.txt', 'lib\save', 'lib\user\pborg.yaml') { if (-not (Test-Path $f)) { throw "missing $f" } }
           # CI's runner (not shipped), on the unzipped package.
           $env:BORG_PACKAGE_DIR = (Get-Location).Path
           $runner = "$env:GITHUB_WORKSPACE\scripts\release\windows\play-headless.ps1"
@@ -476,7 +482,7 @@ jobs:
           $p = Start-Process -FilePath .\angband.exe -ArgumentList '-mborgh -n -uDirect -- -seed 101 -race 0 -class 0 -turns 2000 -menu-letters -save-on-stop lib/save/Direct' -NoNewWindow -Wait -PassThru -RedirectStandardError "$env:RUNNER_TEMP\direct.err"
           Get-Content "$env:RUNNER_TEMP\direct.err" -Tail 5
           if (-not (Test-Path lib\save\Direct) -or (Get-Item lib\save\Direct).Length -eq 0) { throw 'a game started directly did not save' }
-          if (-not (Select-String -Path lib\user\borg.txt -Pattern '^borg_reborn_core = borg-rs$' -Quiet)) { throw 'lib\user\borg.txt does not select the borg-rs core' }
+          if (-not (Select-String -Path lib\user\pborg.yaml -Pattern '^borg_reborn_core: "borg-rs"$' -Quiet)) { throw 'lib\user\pborg.yaml does not select the borg-rs core' }
       - run: |
           t=$(cygpath -u '${{ runner.temp }}')
           python3 scripts/release/compare-games.py harness/reference/smoke-borg-rs \
@@ -552,6 +558,6 @@ jobs:
           SHA: ${{ needs.setup.outputs.sha }}
         run: |
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --draft --target "$SHA" \
-            --title "borg-reborn-rs $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            --title "Parametrized-Borg $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
             $([[ "$VERSION" == *-* ]] && echo --prerelease) \
             "$RUNNER_TEMP"/upload/*

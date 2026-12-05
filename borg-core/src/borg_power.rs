@@ -510,7 +510,9 @@ pub(crate) fn borg_power_equipment(st: &BorgState) -> i32 {
     // Reward light radius
     // necromancers like the dark
     if tr(BI_CLASS) == CLASS_NECROMANCER {
-        value = sub(value, i64::from(tr(BI_LIGHT) - 1) * i64::from(param(Param::power_equipment_light_penalty)));
+        // borg-reborn-rs (#1589): `light_class_vision` reads the engine's cur_light, so a
+        // Lantern of Shadows (negative light, more unlight sight) outranks an empty slot.
+        value = sub(value, i64::from(crate::borg_light::necromancer_light(st) - 1) * i64::from(param(Param::power_equipment_light_penalty)));
     } else if tr(BI_LIGHT) <= param(Param::power_equipment_light_threshold) {
         value = add(value, i64::from(tr(BI_LIGHT)) * i64::from(param(Param::power_equipment_light_weight)));
     } else if tr(BI_LIGHT) > param(Param::power_equipment_light_threshold_2) {
@@ -1767,7 +1769,8 @@ fn borg_power_inventory(st: &BorgState) -> i32 {
     // Apply "encumbrance" from weight
 
     // XXX XXX XXX Apply "encumbrance" from weight
-    if tr(BI_WEIGHT) > tr(BI_CARRY) / 2 {
+    // borg-reborn-rs (#1577): not in a durable try-on (`borg_town_carry::durable`).
+    if tr(BI_WEIGHT) > tr(BI_CARRY) / 2 && !crate::borg_town_carry::durable() {
         // *HACK*  when testing items, the borg puts them in the last empty
         // slot so this is POSSIBLY just a test item
         // (C starts at `PACK_SLOTS`, one past the last usable pack slot)

@@ -58,7 +58,7 @@ use crate::headers::list_mon_spells_h::{
     RSF_S_HI_DEMON, RSF_S_HI_DRAGON, RSF_S_HI_UNDEAD, RSF_S_HOUND, RSF_S_HYDRA, RSF_S_KIN,
     RSF_S_MONSTER, RSF_S_MONSTERS, RSF_S_SPIDER, RSF_S_UNDEAD, RSF_S_UNIQUE, RSF_S_WRAITH,
 };
-use crate::headers::list_mon_timed_h::{MON_TMD_CONF, MON_TMD_FAST, MON_TMD_FEAR, MON_TMD_STUN};
+use crate::headers::list_mon_timed_h::{MON_TMD_CONF, MON_TMD_FAST, MON_TMD_FEAR, MON_TMD_SLOW, MON_TMD_STUN};
 use crate::headers::list_terrain_h::{
     FEAT_FLOOR, FEAT_GRANITE, FEAT_MAGMA, FEAT_MORE, FEAT_NONE, FEAT_PERM, FEAT_QUARTZ_K,
 };
@@ -120,6 +120,8 @@ pub struct BorgKill {
     /// #759/#758: Haste observed in the same permitted timer snapshot.
     /// Legacy speed remains the base mspeed so off behavior is unchanged.
     pub observed_fast: bool,
+    /// Current Slow level from the same timer snapshot as Haste.
+    pub observed_slow_level: u8,
     /// Estimates moves
     pub moves: u8,
     /// qty of ranged attacks
@@ -164,6 +166,7 @@ impl BorgKill {
         oy: 0,
         speed: 0,
         observed_fast: false,
+        observed_slow_level: 0,
         moves: 0,
         ranged_attack: 0,
         spell: [0; RSF_MAX as usize],
@@ -358,6 +361,7 @@ fn race_name(r_idx: impl Into<i32>) -> &'static [u8] {
 /// after the hit points.
 fn set_timed_flags(kill: &mut BorgKill, m: &MonsterView) {
     kill.observed_fast = m.m_timed[MON_TMD_FAST as usize] != 0;
+    kill.observed_slow_level = monster_slow_level(m.m_timed[MON_TMD_SLOW as usize]);
     // Is it sleeping
     kill.awake = m.m_timed[MON_TMD_SLEEP] == 0;
 
@@ -371,15 +375,28 @@ fn set_timed_flags(kill: &mut BorgKill, m: &MonsterView) {
     kill.stunned = m.m_timed[MON_TMD_STUN as usize] != 0;
 }
 
+/// mon-timed.c:324-328 and list-mon-timed.h:21 at 574b618c:
+/// the 50-turn Slow timer has five levels, increasing every ten turns.
+fn monster_slow_level(timer: i16) -> u8 {
+    (timer.max(0) as u16).div_ceil(10).min(5) as u8
+}
+
+#[cfg(test)]
+#[test]
+fn observed_slow_uses_the_engine_tiers() {
+    assert_eq!([0, 1, 10, 11, 40, 41, 50].map(monster_slow_level), [0, 1, 1, 2, 4, 5, 5]);
+}
+
 /// Cheat the health (`pct`, `power`, `injury`) from the game monster.
 fn set_health(kill: &mut BorgKill, m: &MonsterView) {
     kill.observed_health = Some((m.hp, m.maxhp));
-    let pct: i32 = if m.maxhp != 0 {
-        // Cheat the "percent" of health (a C `long` division)
-        let max = if m.maxhp > 1 { i64::from(m.maxhp) } else { 1 };
-        (100i64 * i64::from(m.hp) / max) as i32
-    } else {
+    // borg-reborn-rs (#1585): borg-rs v16 estimates health from the health
+    // bar's ten segments, what a player sees, not the exact percentage.
+    let pct = if m.maxhp == 0 {
         100
+    } else {
+        let pct = 100 * i32::from(m.hp) / i32::from(m.maxhp.max(1));
+        (pct.clamp(0, 90) / 10 + 1) * 10
     };
 
     // Compute estimated HP based on number of * in monster health bar
@@ -391,8 +408,12 @@ fn set_health(kill: &mut BorgKill, m: &MonsterView) {
 /// with 1 HP of 9 (pct 11) is estimated at 0 and every attack on it scores
 /// 0 (the overkill caps). With `kill_live_min_power` a living monster's
 /// estimate is at least that much; 0 = off (C's estimate, unchanged).
+///
+/// borg-reborn-rs (#975): the engine kills a monster only when its hp
+/// falls below 0 (`mon_take_hit`, mon-util.c:1300), so a monster at
+/// exactly 0 HP lives and receives the same floor.
 fn live_power(power: i32, hp: i16, floor: i32) -> i32 {
-    if hp > 0 && floor > 0 { power.max(floor) } else { power }
+    if hp >= 0 && floor > 0 { power.max(floor) } else { power }
 }
 
 /// Preload the spells from the race into this individual monster.
@@ -541,6 +562,10 @@ pub fn borg_delete_kill(st: &mut BorgState, i: i32) {
         return;
     }
 
+    // borg-reborn-rs (#1727): a dead end's firing search against this
+    // monster ends with its record (the slot can be reused).
+    crate::borg_caution::dead_end_kill_forgotten(st, i);
+
     // Note
     note(
         st,
@@ -568,8 +593,11 @@ pub fn borg_delete_kill(st: &mut BorgState, i: i32) {
     // Kill the monster
     st.kills.kills[i] = BorgKill::BLANK;
 
-    // One less monster
-    st.kills.cnt = st.kills.cnt.wrapping_sub(1);
+    // A grid may still reference an inactive slot after a reset (#1229).
+    // Only records in the active range contribute to the monster count.
+    if i < st.kills.nxt as usize {
+        st.kills.cnt = st.kills.cnt.wrapping_sub(1);
+    }
 
     // Recalculate danger
     st.danger.wipe = true;
@@ -606,7 +634,7 @@ pub fn borg_sleep_kill(st: &mut BorgState, i: i32) {
 }
 
 /// Determine if a monster should be "viewable" (`borg_follow_kill_aux`)
-fn borg_follow_kill_aux(st: &BorgState, i: usize, y: i32, x: i32) -> bool {
+pub(crate) fn borg_follow_kill_aux(st: &BorgState, i: usize, y: i32, x: i32) -> bool {
     let r_idx = st.kills.kills[i].r_idx;
 
     // Distance to player
@@ -879,8 +907,8 @@ fn borg_new_kill(st: &mut BorgState, r_idx: u32, y: i32, x: i32) -> i32 {
         // Note
         note(st, &[b"# Too many monsters"]);
 
-        // Pick a random monster
-        n = engine::randint0((i32::from(st.kills.nxt) - 1) as u32) + 1 + 1;
+        // The tracking scans visit active slots 1..nxt.
+        n = engine::randint0((i32::from(st.kills.nxt) - 1) as u32) + 1;
 
         // Kill it
         borg_delete_kill(st, n);
@@ -989,6 +1017,8 @@ fn borg_new_kill(st: &mut BorgState, r_idx: u32, y: i32, x: i32) -> i32 {
     {
         st.borg.goal.type_0 = 0;
     }
+    // borg-reborn-rs (#1085): breadth-first exploration re-plans for any.
+    crate::borg_flow_dark::replan_on_new_monster(st);
 
     // Count up out list of Nasties
     let d_char = engine::race(usize::from(kill.r_idx)).d_char as i32; // borg-reborn-rs (#823): wchar_t is 16 bits on Windows
@@ -1269,7 +1299,11 @@ fn borg_guess_race_name(st: &mut BorgState, who: &[u8]) -> u32 {
     let ghost = u32::from(engine::z_info().r_max) - 1;
     let cdepth = st.borg.tr(BI_CDEPTH);
     let score = |i: u32| 1000 - (engine::race(i as usize).level - cdepth).abs();
-    let (r_idx, notes) = guess_race_name(&st.kills, who, ghost, &score);
+    // borg-reborn-rs (#915): `kill_grouped_names` reads the engine's grouped
+    // subjects ("3 cave spiders", mon-msg.c:333-345) instead of guessing the
+    // player ghost (in 4.2 the last race, Morgoth).
+    let grouped = crate::params::value(crate::params::Param::kill_grouped_names) != 0;
+    let (r_idx, notes) = guess_race_name(&st.kills, who, ghost, &score, grouped);
     for n in notes {
         borg_note_bytes(st, &n);
     }
@@ -1279,11 +1313,13 @@ fn borg_guess_race_name(st: &mut BorgState, who: &[u8]) -> u32 {
 /// The search of `borg_guess_race_name`, without side effects: returns the
 /// race and the notes to show. `ghost` is the player ghost race
 /// (`r_max - 1`); `score(i)` is `1000 - ABS(r_info[i].level - depth)`.
+/// `grouped` (#915) also reads a grouped subject, "N <plural>".
 pub fn guess_race_name(
     kills: &KillState,
     who_in: &[u8],
     ghost: u32,
     score: &dyn Fn(u32) -> i32,
+    grouped: bool,
 ) -> (u32, Vec<Vec<u8>>) {
     let mut notes = Vec::new();
     let mut who: &[u8] = who_in;
@@ -1311,6 +1347,19 @@ pub fn guess_race_name(
         notes.push([b"# Handling offscreen monster (", who, b")"].concat());
     }
 
+    // borg-reborn-rs (#915): a grouped subject, "N <plural>" (mon-msg.c:333-345):
+    // the race's own plural (`race->plural`, in the table) or the engine's
+    // plural_aux form, name + "s" or + "es" after an 's' (mon-desc.c:27-36).
+    if grouped {
+        if let Some(name) = grouped_name(who) {
+            if let Some(r) = grouped_race(kills, name, score) {
+                return (r, notes);
+            }
+            notes.push([b"# Grouped monster not known (", who, b") (#915)"].concat());
+            return (ghost, notes);
+        }
+    }
+
     // Assume player ghost
     if !prefix(who, b"The ") && !prefix(who, b"the ") {
         // Message
@@ -1323,6 +1372,24 @@ pub fn guess_race_name(
     // Skip the prefix
     let who = &who[4..];
 
+    // Success
+    let b_i = best_normal(kills, who, score);
+    if b_i != 0 {
+        return (b_i as u32, notes);
+    }
+
+    // No match found
+    notes.push([b"# Assuming player ghost (", who, b")(b)"].concat());
+
+    // Oops
+    (ghost, notes)
+}
+
+/// The best "normal" race named `who` (0: none), the scan of
+/// `borg_guess_race_name`: the binary search finds the last matching entry,
+/// the scan runs backwards, the depth score breaks ties (the earlier entry
+/// wins equal scores).
+fn best_normal(kills: &KillState, who: &[u8], score: &dyn Fn(u32) -> i32) -> i32 {
     // Binary search over the normal names
     let m = search_last_le(&kills.normal_text, who);
 
@@ -1351,17 +1418,61 @@ pub fn guess_race_name(
         b_i = i;
         b_s = s;
     }
+    b_i
+}
 
-    // Success
-    if b_i != 0 {
-        return (b_i as u32, notes);
+/// borg-reborn-rs (#915): the name of a grouped subject, "3 cave spiders" →
+/// "cave spiders" (a count of one or more digits, a space, a name).
+pub(crate) fn grouped_name(who: &[u8]) -> Option<&[u8]> {
+    let digits = who.iter().take_while(|b| b.is_ascii_digit()).count();
+    if digits == 0 || who.get(digits) != Some(&b' ') || who.len() <= digits + 1 {
+        return None;
     }
+    Some(&who[digits + 1..])
+}
 
-    // No match found
-    notes.push([b"# Assuming player ghost (", who, b")(b)"].concat());
+/// borg-reborn-rs (#915): how many monsters a message's subject names: N
+/// for a grouped subject "N <plural>" (mon-msg.c:339-344) with
+/// `kill_grouped_names` on, else 1. A death or a blink is then applied to
+/// up to N known monsters of the race (borg_update.rs).
+pub fn grouped_count(who: &[u8]) -> i32 {
+    if crate::params::value(crate::params::Param::kill_grouped_names) == 0 {
+        return 1;
+    }
+    group_size(who)
+}
 
-    // Oops
-    (ghost, notes)
+/// The N of "N <plural>" (1 for any other subject), capped at `i16::MAX`.
+fn group_size(who: &[u8]) -> i32 {
+    if grouped_name(who).is_none() {
+        return 1;
+    }
+    let digits = who.iter().take_while(|b| b.is_ascii_digit()).count();
+    std::str::from_utf8(&who[..digits])
+        .ok()
+        .and_then(|n| n.parse::<i32>().ok())
+        .map_or(i32::from(i16::MAX), |n| n.clamp(1, i32::from(i16::MAX)))
+}
+
+/// borg-reborn-rs (#915): the race of a grouped name: the name as it stands
+/// (a `plural:` of monster.txt is in the normal table), else the engine's
+/// `plural_aux` undone: "-ses" → "-s", then "-s" → "" (mon-desc.c:27-36).
+/// A plural ending in "ses" is ambiguous: `plural_aux` makes it from a name
+/// ending in 's' ("mass" → "masses", the "-es" rule) or in "se" ("horse" →
+/// "horses", the "-s" rule), so both stems are tried, in this order, and the
+/// first one in the table wins. The order matters only if one stem names
+/// one race and the other another; no two races of 574b618c's monster.txt
+/// do (`grouped_subjects_of_every_engine_race` checks every race).
+fn grouped_race(kills: &KillState, name: &[u8], score: &dyn Fn(u32) -> i32) -> Option<u32> {
+    let mut forms: Vec<&[u8]> = vec![name];
+    if name.ends_with(b"ses") {
+        forms.push(&name[..name.len() - 2]);
+    }
+    if name.ends_with(b"s") {
+        // also a name ending in "se" ("horse" → "horses")
+        forms.push(&name[..name.len() - 1]);
+    }
+    forms.into_iter().map(|f| best_normal(kills, f, score)).find(|&r| r != 0).map(|r| r as u32)
 }
 
 /// Attempt to locate a monster which could explain a message involving
@@ -1373,8 +1484,12 @@ pub fn guess_race_name(
 /// monster, then we attempt to match an existing monster, and finally, we
 /// give up.
 pub fn borg_locate_kill(st: &mut BorgState, who: &[u8], mut c: loc, r: i32) -> i32 {
-    // Handle invisible monsters
-    if strnieq(who, b"Something", 9) || strnieq(who, b"It", 3) {
+    // Handle invisible monsters (#915: "N monsters" is the engine's grouped
+    // subject for unseen ones, mon-msg.c:326-331)
+    if strnieq(who, b"Something", 9)
+        || strnieq(who, b"It", 3)
+        || (crate::params::value(crate::params::Param::kill_grouped_names) != 0 && grouped_name(who) == Some(&b"monsters"[..]))
+    {
         // Note
         note(st, &[b"# Invisible monster nearby."]);
         // if I can, cast detect inviso--time stamp it
@@ -1991,6 +2106,9 @@ pub fn borg_flow_kill(st: &mut BorgState, viewable: bool, nearness: i32) -> bool
         b_stair = i;
     }
 
+    // borg-reborn-rs (#1061): stair_scum's map (None: off).
+    let scum = crate::borg_stair_scum::Map::of(st);
+
     // Scan the monster list
     for i in 1..i32::from(st.kills.nxt) {
         let kill = st.kills.kills[i as usize];
@@ -2056,8 +2174,7 @@ pub fn borg_flow_kill(st: &mut BorgState, viewable: bool, nearness: i32) -> bool
         {
             continue;
         }
-        // borg-reborn-rs (#713): no walk to an immobile creature kept at
-        // range; a ranged attack reaches it from where the Borg is.
+        // Ranged-only and walk-away targets are kept at range.
         if crate::borg_caution::kept_at_range(st, usize::from(kill.r_idx)) {
             continue;
         }
@@ -2091,8 +2208,21 @@ pub fn borg_flow_kill(st: &mut BorgState, viewable: bool, nearness: i32) -> bool
             continue;
         }
 
+        // borg-reborn-rs (#1061): outside stair_scum's radius (the monster
+        // comes to the staircase or not at all).
+        if scum.as_ref().is_some_and(|m| !crate::borg_stair_scum::admit(st, m, y, x)) {
+            continue;
+        }
+
         // Skip ones that make me wander too far
-        if b_stair != -1 && st.borg.tr(BI_CLEVEL) < 10 {
+        // borg-reborn-rs (#1062): with `flow_leash_any_stair`, the nearest
+        // staircase of either kind in walking steps (`borg_leash::far_while_near`).
+        let kill_leash = st.borg.tr(BI_CLEVEL) * 5 + 9;
+        if let Some(skip) = crate::borg_leash::far_while_near(st, y, x, kill_leash) {
+            if st.borg.tr(BI_CLEVEL) < 10 && skip {
+                continue;
+            }
+        } else if b_stair != -1 && st.borg.tr(BI_CLEVEL) < 10 {
             // Check the distance of this monster to the stair
             let (sy, sx) = st.stairs.less.at(b_stair as usize);
             let j = borg_distance(sy, sx, y, x);
@@ -2864,7 +2994,11 @@ pub fn borg_near_monster_type(st: &mut BorgState, dist: i32) {
     // borg-reborn-rs (#503): breeders make no level scary when the Borg
     // stands and fights them (no easy escape).
     // borg-reborn-rs (#722, lead b): a one-think pause is still a stand here.
-    let breeder_stand = crate::borg_caution::breeder_stand(st) || crate::borg_caution::breeder_stand_paused(st);
+    // borg-reborn-rs (#1740): without caution_breeder_c_flee breeders make no
+    // scary guys.
+    let breeder_stand = !crate::borg_caution::breeder_c_flee_on()
+        || crate::borg_caution::breeder_stand(st)
+        || crate::borg_caution::breeder_stand_paused(st);
     let named = crate::borg_caution::scary_named_monsters();
     // borg-reborn-rs (#530): with caution_scary_stand, the level's scary
     // flag is decided after the scan: flee while the escape is real.
@@ -3202,11 +3336,16 @@ pub fn borg_shoot_scoot_safe(st: &mut BorgState, emergency: i32, turns: i32, b_p
         return false;
     }
 
+    // borg-reborn-rs (#1066, review of #1075): under the never-seen policy
+    // an unknown landing grid is scary here too.
+    let unknown_scary = crate::borg_escape::phase_unknown_policy(st);
+
     // Simulate 100 attempts
     let mut n = 0;
     for _k in 0..100 {
         let mut x = 0;
         let mut y = 0;
+        let mut never_seen = false;
 
         // Pick a location
         let mut i = 0;
@@ -3236,6 +3375,11 @@ pub fn borg_shoot_scoot_safe(st: &mut BorgState, emergency: i32, turns: i32, b_p
 
             // Skip unknown grids
             if u32::from(ag.feat) == FEAT_NONE {
+                // borg-reborn-rs (#1066): or count them as scary.
+                if unknown_scary {
+                    never_seen = true;
+                    break;
+                }
                 i += 1;
                 continue;
             }
@@ -3254,6 +3398,12 @@ pub fn borg_shoot_scoot_safe(st: &mut BorgState, emergency: i32, turns: i32, b_p
 
             // Stop looking.
             break;
+        }
+
+        // borg-reborn-rs (#1066): a landing never seen is scary.
+        if never_seen {
+            n += 1;
+            continue;
         }
 
         // No location: assume that there are unknown spots that you would
@@ -3568,7 +3718,6 @@ mod tests {
         assert_eq!(live_power(9 * 11 / 100, 1, 0), 0);
         assert_eq!(live_power(9 * 11 / 100, 1, 1), 1);
         assert_eq!(live_power(5, 5, 1), 5);
-        assert_eq!(live_power(0, 0, 1), 0);
         // Off is C's estimate for every input, a negative one included.
         assert_eq!(live_power(-5, 1, 0), -5);
         assert_eq!(live_power(-5, 1, 1), 1);
@@ -3578,6 +3727,56 @@ mod tests {
             let pct = 100 / maxhp;
             assert_eq!(maxhp * pct / 100, 0, "{maxhp}");
             assert_eq!(live_power(maxhp * pct / 100, 1, 1), 1, "{maxhp}");
+        }
+    }
+
+    #[test]
+    fn a_monster_at_zero_hp_lives() {
+        // #975: mon_take_hit kills only at hp < 0 (mon-util.c:1300). The
+        // grey mold of 282602274 (2 HP, an arrow for 2: hp 0, pct 0) and
+        // the grey mushroom patch of 1723941400 (3 HP, a hit for 3).
+        for maxhp in [2, 3] {
+            let pct = 0;
+            assert_eq!(live_power(maxhp * pct / 100, 0, 1), 1, "{maxhp}");
+            assert_eq!(live_power(maxhp * pct / 100, 0, 2), 2, "{maxhp}");
+        }
+        // A zero floor preserves the estimate.
+        assert_eq!(live_power(0, 0, 0), 0);
+        // A larger estimate stays intact.
+        assert_eq!(live_power(5, 5, 1), 5);
+        assert_eq!(live_power(0, 1, 1), 1);
+        // A negative hp (a dead record, never in view) keeps the estimate.
+        assert_eq!(live_power(-1, -1, 1), -1);
+    }
+
+    #[test]
+    fn tracked_health_matches_health_bar_segments() {
+        let mut monster = MonsterView {
+            midx: 1,
+            grid: loc { x: 0, y: 0 },
+            hp: 0,
+            maxhp: 0,
+            m_timed: [0; crate::headers::list_mon_timed_h::MON_TMD_MAX as usize],
+            mspeed: 110,
+            ridx: None,
+            attr: 0,
+            mimics: false,
+        };
+        let mut kill = BorgKill::default();
+        for (hp, maxhp, power, injury) in [
+            (0, 0, 0, 0),
+            (0, 9, 0, 90),
+            (1, 13, 1, 90),
+            (9, 100, 10, 90),
+            (10, 100, 20, 80),
+            (89, 100, 90, 10),
+            (90, 100, 100, 0),
+            (101, 100, 100, 0),
+        ] {
+            monster.hp = hp;
+            monster.maxhp = maxhp;
+            set_health(&mut kill, &monster);
+            assert_eq!((kill.power, kill.injury), (power, injury), "{hp}/{maxhp} HP");
         }
     }
 
@@ -3613,6 +3812,119 @@ mod tests {
         (text, what)
     }
 
+    fn guess_race_name_c(k: &KillState, who: &[u8], ghost: u32, score: &dyn Fn(u32) -> i32) -> (u32, Vec<Vec<u8>>) {
+        guess_race_name(k, who, ghost, score, false)
+    }
+
+    #[test]
+    fn grouped_subjects_are_read_with_the_switch_only() {
+        let mut k = KillState::default();
+        (k.unique_text, k.unique_what) = table(&[("Grip", 4)]);
+        (k.normal_text, k.normal_what) = table(&[
+            ("cave spider", 9),
+            ("jackal", 11),
+            ("mean-looking mercenaries", 20),
+            ("mean-looking mercenary", 20),
+            ("wild dog", 12),
+            ("wolf", 13),
+            ("wolves", 13),
+            ("worm mass", 14),
+        ]);
+        let ghost = 99;
+        let flat = |_: u32| 1000;
+        // the zoo death 2008390085 (#915): "3 cave spiders start moving faster."
+        let (r, notes) = guess_race_name(&k, b"3 cave spiders", ghost, &flat, false);
+        assert_eq!((r, notes), (99, vec![b"# Assuming player ghost (3 cave spiders) (a)".to_vec()]));
+        assert_eq!(guess_race_name(&k, b"3 cave spiders", ghost, &flat, true), (9, vec![]));
+        assert_eq!(guess_race_name(&k, b"12 jackals", ghost, &flat, true).0, 11, "two digits");
+        assert_eq!(guess_race_name(&k, b"2 wolves", ghost, &flat, true).0, 13, "a monster.txt plural");
+        assert_eq!(guess_race_name(&k, b"4 mean-looking mercenaries", ghost, &flat, true).0, 20);
+        assert_eq!(guess_race_name(&k, b"2 worm masses", ghost, &flat, true).0, 14, "plural_aux's -es");
+        let (r, notes) = guess_race_name(&k, b"3 orcs", ghost, &flat, true);
+        assert_eq!((r, notes), (99, vec![b"# Grouped monster not known (3 orcs) (#915)".to_vec()]));
+        assert_eq!(guess_race_name(&k, b"The cave spider", ghost, &flat, true).0, 9, "singular unchanged");
+        assert_eq!(guess_race_name(&k, b"Grip", ghost, &flat, true).0, 4, "uniques unchanged");
+        assert_eq!(grouped_name(b"3 monsters"), Some(&b"monsters"[..]));
+        assert_eq!(grouped_name(b"3"), None);
+        assert_eq!(grouped_name(b"3x spiders"), None);
+        assert_eq!(grouped_name(b"cave spiders"), None);
+        // borg_locate_kill's invisible test compares "It" with its NUL
+        // (strnieq, 3 bytes): "It (offscreen)" goes to the offscreen branch,
+        // and so does "3 monsters (offscreen)" (#915 review, finding 1)
+        assert_eq!((group_size(b"3 cave spiders"), group_size(b"15 jackals")), (3, 15));
+        assert_eq!((group_size(b"The cave spider"), group_size(b"Grip"), group_size(b"2-headed hydra")), (1, 1, 1));
+        assert_eq!(group_size(b"99999999999 rats"), i32::from(i16::MAX));
+        assert_eq!(grouped_count(b"3 cave spiders"), 1, "compiled 0: one monster, as before");
+        assert!(strnieq(b"It", b"It", 3));
+        assert!(!strnieq(b"It (offscreen)", b"It", 3));
+        assert_ne!(grouped_name(b"3 monsters (offscreen)"), Some(&b"monsters"[..]));
+    }
+
+    /// #915: every non-unique race of the engine's monster.txt, as the engine
+    /// writes it for a group (get_subject, mon-msg.c:338-345: its `plural:`,
+    /// else plural_aux, mon-desc.c:27-36), is read back as a race of that
+    /// name; and the singular "The <name>" still is.
+    #[test]
+    fn grouped_subjects_of_every_engine_race() {
+        let txt = include_str!("../../engine/angband/lib/gamedata/monster.txt");
+        // (name, plural, unique) per race, the race index its position + 1
+        let mut races: Vec<(String, Option<String>, bool)> = Vec::new();
+        for line in txt.lines() {
+            if let Some(n) = line.strip_prefix("name:") {
+                races.push((n.to_string(), None, false));
+            } else if let Some(r) = races.last_mut() {
+                if let Some(p) = line.strip_prefix("plural:") {
+                    r.1 = Some(p.to_string());
+                } else if line.starts_with("flags:") && line.contains("UNIQUE") {
+                    r.2 = true;
+                }
+            }
+        }
+        let mut names: Vec<(Vec<u8>, u32)> = Vec::new();
+        let mut uniques: Vec<(Vec<u8>, u32)> = Vec::new();
+        for (i, (name, plural, unique)) in races.iter().enumerate() {
+            if *unique {
+                uniques.push((name.as_bytes().to_vec(), i as u32 + 1));
+            } else {
+                names.push((name.as_bytes().to_vec(), i as u32 + 1));
+                if let Some(p) = plural {
+                    names.push((p.as_bytes().to_vec(), i as u32 + 1));
+                }
+            }
+        }
+        names.sort();
+        uniques.sort();
+        let mut k = KillState::default();
+        k.unique_text = uniques.iter().map(|(n, _)| n.clone()).collect();
+        k.unique_what = uniques.iter().map(|&(_, w)| w).collect();
+        k.normal_text = names.iter().map(|(n, _)| n.clone()).collect();
+        k.normal_what = names.iter().map(|&(_, w)| w).collect();
+        let ghost = races.len() as u32;
+        let flat = |_: u32| 1000;
+        let name_of = |r: u32| races[r as usize - 1].0.as_str();
+        let mut checked = 0;
+        for (name, plural, unique) in &races {
+            if *unique {
+                continue;
+            }
+            for count in [2, 15] {
+                let who = match plural {
+                    Some(p) => format!("{count} {p}"),
+                    None if name.ends_with('s') => format!("{count} {name}es"),
+                    None => format!("{count} {name}s"),
+                };
+                let (r, notes) = guess_race_name(&k, who.as_bytes(), ghost, &flat, true);
+                assert_eq!((name_of(r), notes.len()), (name.as_str(), 0), "{who}");
+                let off = format!("{who} (offscreen)");
+                assert_eq!(name_of(guess_race_name(&k, off.as_bytes(), ghost, &flat, true).0), name, "{off}");
+            }
+            let the = format!("The {name}");
+            assert_eq!(name_of(guess_race_name(&k, the.as_bytes(), ghost, &flat, true).0), name, "{the}");
+            checked += 1;
+        }
+        assert!(checked > 500, "{checked} races");
+    }
+
     #[test]
     fn guess_race_name_matches_c_search() {
         let mut k = KillState::default();
@@ -3624,20 +3936,20 @@ mod tests {
         // race 3 is level 2, race 7 level 10; depth 8
         let score = |i: u32| 1000 - (if i == 7 { 10 } else { 2 } - 8i32).abs();
 
-        assert_eq!(guess_race_name(&k, b"Grip", ghost, &score), (4, vec![]));
-        assert_eq!(guess_race_name(&k, b"The kobold", ghost, &score).0, 7);
-        assert_eq!(guess_race_name(&k, b"the kobolds", ghost, &score).0, 3);
-        assert_eq!(guess_race_name(&k, b"The cave spiders", ghost, &score).0, 9);
-        let (r, notes) = guess_race_name(&k, b"kobold", ghost, &score);
+        assert_eq!(guess_race_name_c(&k, b"Grip", ghost, &score), (4, vec![]));
+        assert_eq!(guess_race_name_c(&k, b"The kobold", ghost, &score).0, 7);
+        assert_eq!(guess_race_name_c(&k, b"the kobolds", ghost, &score).0, 3);
+        assert_eq!(guess_race_name_c(&k, b"The cave spiders", ghost, &score).0, 9);
+        let (r, notes) = guess_race_name_c(&k, b"kobold", ghost, &score);
         assert_eq!((r, notes), (99, vec![b"# Assuming player ghost (kobold) (a)".to_vec()]));
-        let (r, notes) = guess_race_name(&k, b"The kobold (offscreen)", ghost, &score);
+        let (r, notes) = guess_race_name_c(&k, b"The kobold (offscreen)", ghost, &score);
         assert_eq!(r, 7);
         assert_eq!(notes, vec![b"# Handling offscreen monster (The kobold)".to_vec()]);
-        let (r, notes) = guess_race_name(&k, b"The orc", ghost, &score);
+        let (r, notes) = guess_race_name_c(&k, b"The orc", ghost, &score);
         assert_eq!((r, notes), (99, vec![b"# Assuming player ghost (orc)(b)".to_vec()]));
         // equal scores: the scan runs backwards, the earlier entry wins ties
         let flat = |_: u32| 1000;
-        assert_eq!(guess_race_name(&k, b"The kobold", ghost, &flat).0, 3);
+        assert_eq!(guess_race_name_c(&k, b"The kobold", ghost, &flat).0, 3);
     }
 
     #[test]

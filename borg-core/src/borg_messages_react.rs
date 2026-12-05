@@ -291,11 +291,7 @@ pub fn borg_react_prompted(st: &mut BorgState, buf: &[u8], cursor: loc) -> Optio
 
         // Word of Recall -- cancel
         if buf.starts_with(b"Word of Recall is already") {
-            // this shouldn't happen but can if the borg is "playing with"
-            // and unknown rod
-            if !st.borg.trying_unknown {
-                crate::borg_think::borg_oops(st, "unexpected double Word of Recall");
-            }
+            crate::borg_think::borg_oops(st, "unexpected double Word of Recall");
 
             // no canceling it
             return Some(b'n'.into());
@@ -337,12 +333,34 @@ pub fn borg_react_prompted(st: &mut BorgState, buf: &[u8], cursor: loc) -> Optio
     }
 
     // make sure inventory is used for throws
-    if buf.starts_with(b"Throw which item? (Throw") {
+    // borg-reborn-rs (#1728): a quiver throw queues `|` itself, which leaves
+    // the throwing list for the quiver directly (ui-object.c:978). `/` first
+    // would ring the bell with nothing in the pack or the equipment
+    // (ui-object.c:963-975) and leave the prompt where it was.
+    if buf.starts_with(b"Throw which item? (Throw") && borg_inkey(st, false) != b'|' as keycode_t {
         if verbose(st) {
             borg_note(st, "# switching to inventory for throws");
         }
         // yes step in
         return Some(b'/'.into());
+    }
+
+    // borg-reborn-rs (#939): the Recharge effect asks "Recharge which item?"
+    // (effect-handler-general.c:2140-2157). The engine repeats a device
+    // command up to 99 times (cmd-core.c:105); a failed roll flushes the
+    // key queued for this prompt (cmd-obj.c:91-93), and a later repeat
+    // succeeds on a key the Borg did not send. The Borg is not thinking
+    // during a repeat (borg.rs), so the prompt blocks the game unless it
+    // is answered here: with the item the Borg meant to recharge, once,
+    // else with ESC.
+    if borg_inkey(st, false) == 0 && buf.windows(20).any(|w| w == b"Recharge which item?") {
+        let answer = crate::borg_io::borg_get_queued_item(st);
+        if answer != 0 {
+            borg_note(st, "# Answering the recharge prompt of a repeated activation");
+            return Some(answer);
+        }
+        borg_note(st, "# Unexpected recharge prompt, escaping");
+        return Some(ESCAPE);
     }
 
     // ***MEGA-HACK***

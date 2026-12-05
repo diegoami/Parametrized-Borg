@@ -40,8 +40,8 @@ observed-tier projection has its separately declared inventory/knowledge rules.
 
 Depth is a positive decimal integer below the engine's `max_depth` (the shell
 also bounds its input to 1..999). Zero, malformed/overflowing values, duplicates,
-loaded saves and random birth are refused. Unsupported build/kit options are
-refused by the frontend; this slice supports only the normal `birth` kit.
+loaded saves and random birth are refused. The default example uses the normal birth kit. For the supported Human Warrior
+record format, see [Run-derived P1 character tier](#run-derived-p1-character-tier).
 
 The dungeon is **one-way**, not confined to a single level. Native
 `birth_force_descend` blocks upstairs; `birth_no_recall` blocks recall for these
@@ -77,9 +77,8 @@ Bounded checks: `flock /tmp/angband-validation.lock python3 -m unittest discover
 at each of depths 5/10/20 with a 20-second child wall limit, compare all three
 logs, exercise a real death, and test invalid requests and rejected receipts.
 These tests are included in the existing engine CI job. Raw outputs stay outside
-Git. Run-derived character builds, null-move exposure diagnostics, suite
-generation/classification and build-impact reports are later slices of
-#371 / cemetery #5, not capabilities of this contract.
+Git. [capabilities.json](capabilities.json) declares the supported character
+build schema and limits for this checkout.
 
 ```sh
 BORG_IMPL=rust flock /tmp/angband-validation.lock harness/build.sh
@@ -90,7 +89,7 @@ BORG_CORE=reborn flock /tmp/angband-validation.lock harness/suite.sh smoke harne
 harness/diff --suite smoke --expect-impl rust harness/out/smoke-reborn harness/reference/smoke-rust
 ```
 
-With no `BORG_CORE` a run plays the core `harness/borg.txt` names, borg-rs
+With no `BORG_CORE` a run plays the core `harness/pborg.yaml` names, borg-rs
 (#606); `BORG_CORE=reborn` plays the reborn core.
 
 | File | What |
@@ -107,11 +106,62 @@ With no `BORG_CORE` a run plays the core `harness/borg.txt` names, borg-rs
 | `supervise.py` | Runs the game as a supervised child (wall and stall timeouts); `process.json` records its outcome |
 | `play.sh` | A town session (#191): `play.sh OUTDIR [CHARACTERS]`. The X11 build (`watch-borg.sh --build-only`), `BORG_TOWN_PLAYER=1` (the player has the controls in town, the Borg in the dungeon), the state records (`state.jsonl`), the object log (`objects.log`), the trace, then `feedback.sh`. Not a measured run. Needs a display, X11 bitmap fonts (`xfonts-base`) and a UTF-8 locale |
 | `feedback.sh` | The end-of-session feedback: `feedback.md` and `corrections.jsonl` (`{"line": N, "text": ...}`, N an object log line). Copied from borg-rs |
-| `borg.txt` | The shipped settings of the default (borg-rs) core: the C Borg's settings, the `borg_param_*` thresholds, the `borg_reborn_*` keys (core, errand, stopscared) and the CLASS FILES block. `run.sh` copies it to the run's `user/borg.txt`, which the core reads; the zoo copies it too. The reborn core does not read it (it reads `profiles/`). See [docs/architecture/borg-core.md](../docs/architecture/borg-core.md) |
-| `borg_<class>.txt`, `scary_monsters.txt`, `plans/` | Per-class values (folded into `borg.txt` by `scripts/borg-class-files.py fold`), the scary list `borg_scary_list` names, and errands plans |
+| `pborg.yaml` | The shipped PBorg settings, including class overrides. The harness and Zoo apply run overrides directly to this YAML and record the SHA-256 of the effective `user/pborg.yaml`. Use `PBORG_SET="name=value;..."` to set a core parameter or override an existing key for a harness run. |
+| `scary_monsters.txt` | The scary list selected by `borg_scary_list` (the errands plans that sat beside it in `plans/` were retired, #1339). |
 | `profiles/` | The reborn core's profiles (`reborn-default.txt`; `BORG_CORE=reborn` only), [docs/architecture/reborn-layers.md](../docs/architecture/reborn-layers.md) *Cross-cutting*, *Parameters* |
 | `suites/` | `smoke`, `full` (9 classes × 5 seeds × 100,000 turns, race = (class + k) % 11), and their `-exact` variants |
 | `reference/` | `smoke-borg-rs`: the default (borg-rs) core's smoke outputs (#606). `smoke-rust`, `full-rust`, `smoke-exact-rust`: the reborn core's (`BORG_CORE=reborn`) outputs at the commit their `REFERENCE` names; regression references, not oracles. CI compares `smoke-borg-rs`, `smoke-rust` and `smoke-exact-rust`, and `full-rust` with the test-features build when its scope asks for full |
+
+### Optional borg-rs profiles
+
+Use these overrides with the shipped template. Zoo arms can use the same
+keys in their settings mapping.
+
+- Recall-first shopping uses
+  `PBORG_SET="borg_param_town_shop_overloaded=0;borg_param_town_loadout_power_loss=1"`.
+  Vary the allowance to change how much equipment power the exchange may spend.
+- To repeat the reserve-spell overexertion experiment with the previous
+  damage-only and faint settings, use
+  `PBORG_SET="borg_param_attack_reserve_spell_overexert=1;borg_param_attack_reserve_spell_damage_only=1;borg_param_attack_reserve_faint_percent=25"`.
+  The pinned Zoo pilot used a separate arm with a faint threshold of 100. [borg-zoo#675](https://github.com/diegoami/borg-zoo/issues/675)
+- For a custom breeder policy that starts with the shipped policy 3's
+  six switch values, use this mapping and adjust the switches for each arm.
+
+  ```yaml
+  borg_param_caution_breeder_policy: -1
+  borg_param_caution_breeder_fight: 1
+  borg_param_danger_hunt_breeder_no_acid_fear: 1
+  borg_param_recover_rest_breeders: 1
+  borg_param_caution_breeder_stoppable: 1
+  borg_param_caution_breeder_avoid: 0
+  borg_param_caution_breeder_exit: 0
+  ```
+
+  These values cover the switches only. Policy 3 also enables the lost-level
+  Recall behavior. When porting a historical custom Zoo arm to a newer
+  specimen, carry its six effective switch values explicitly. The pinned
+  breeder-hold pilot, normal pilot, small and medium arms inherited the
+  six values above from `6062b84a`. Their additional hold rule requires
+  that specimen. [borg-zoo#627](https://github.com/diegoami/borg-zoo/issues/627)
+
+For the dangerous-town-monster experiment, enable
+`borg_param_attack_town_dangerous_on_sight=1`. The optional
+`borg_param_attack_town_dangerous_` parameters are `min_damage` (6),
+`bonus_percent` (300), `caster_walk` (0), `wand` (0), and `bonus_whole` (0).
+Set them with `PBORG_SET` for the experimental run.
+
+The borg-rs core warns and ignores these retired profile keys and their
+environment equivalents.
+
+- `escape_teleport_landing_either`, `caution_ranged_vs_immobile`,
+  `caution_immobile_no_return`, `caution_confusion_cure_when_stuck`
+- `danger_mind_blast_upstream`, `caution_retreat_adjacent_faster_upstream`,
+  `messages_dark_rubble_upstream`
+- `caution_retreat_from_faster`, `caution_retreat_faster_margin`,
+  `kill_live_zero_hp`
+
+Remove these keys from current borg-rs profiles. Use the original pinned
+specimens to replay the historical comparisons.
 
 ## The run contract and the logs
 
@@ -120,7 +170,7 @@ With no `BORG_CORE` a run plays the core `harness/borg.txt` names, borg-rs
 | `run.sh` → `tools/depth-stream.py` (T1.4) | After every run, writes `depths.json`: the boundary rule (`exact` or `after-key`), whether the character is alive at the stop, its maximum depth there, and the first engine turn at each depth (the first Borg key after arrival, from `state.log`). An exact survivor that did not stop at the cap fails the run. |
 | `check-boundary.py` (T1.4, new) | For a suite run with and without `exact`: keys before the boundary are a prefix of the normal run's keys, survivors stop at the cap (a living character that stopped earlier for any reason but a victory fails), deaths and victories are the same, `depths.json` agrees with `summary.json`, and the suite file matches the manifest's `suite_sha256`. |
 | `run.sh -- -load FILE`, `check-extra-load.sh` (M1 re-review R3, S1, S2) | A save given in the extra borgh options is handled like `save=NAME`: copied to `OUT/save/input.save` and passed by absolute path, without `-n`. `config.txt` records its `save_sha256`, plus `keep_load_rng=1` for an extra `-keep-load-rng`. `check-extra-load.sh` (in CI) checks that such a load, given by a relative path, resumes the saved game and plays the same keys as `save=NAME`. |
-| `BORG_PROFILE=FILE`, `params.json`, `trace.jsonl` (T2.4, Rust arm) | run.sh gives the reborn Borg its profile (default `harness/profiles/reborn-default.txt`: `name = value` lines in borg.txt's syntax) and its run directory. `config.txt` records the profile and its SHA-256. The Borg writes `params.json` (the parameter table: name, unit, range, default, value, evidence) and `trace.jsonl` (one line per think: turn, mode, goal and budget, the scored candidates of a contact think, choice, the mode rule, cooling modes and goal timing (`why`, #138), invariant violations, profile hash). The trace is written after each decision and never changes play. `tools/export-death.py` keeps `params.json` and the trace's last 200 lines (`trace-tail.jsonl`) in the dossier, with `profile_sha256` and `decision_trace` in `record.json`. CI checks both, in the run outputs and in the dossiers |
+| `BORG_PROFILE=FILE`, `params.json`, `trace.jsonl` (T2.4, Rust arm) | run.sh gives the reborn Borg its profile (default `harness/profiles/reborn-default.txt`: `name = value` lines) and its run directory. `config.txt` records the profile and its SHA-256. The Borg writes `params.json` (the parameter table: name, unit, range, default, value, evidence) and `trace.jsonl` (one line per think: turn, mode, goal and budget, the scored candidates of a contact think, choice, the mode rule, cooling modes and goal timing (`why`, #138), invariant violations, profile hash). The trace is written after each decision and never changes play. `tools/export-death.py` keeps `params.json` and the trace's last 200 lines (`trace-tail.jsonl`) in the dossier, with `profile_sha256` and `decision_trace` in `record.json`. CI checks both, in the run outputs and in the dossiers |
 | `BORG_OBSERVATION_LOG=FILE`, `BORG_WORLD_LOG=FILE`, `BORG_KNOWLEDGE_LOG=FILE` (T2.1–T2.3, Rust arm) | The reborn Borg appends its `Observation` of every think to the first file, one JSON line each (a few hundred KB per think, so for short runs), and its world model's digest after that think to the second. It writes the game's static data (`Knowledge`, one JSON line) to the third at its first think. All are off by default, and recording does not change play. CI records a 3,000-turn run and checks: every observation round-trips; replaying the observations without the game rebuilds the live world after every think; the knowledge matches the game data; and the blows computed from it equal the engine's on every think (`BORG_OBSERVATION_LOG_CHECK=… BORG_WORLD_LOG_CHECK=… BORG_KNOWLEDGE_LOG_CHECK=… cargo test recorded`) |
 | `suite.sh` `run_exit` (M1 re-review) | Writes `RUN/run_exit`, run.sh's exit status, for every run. |
 | `check-characters.py` (E review, finding 1) | Run by `suite.sh`: each run played the race and class its suite line asks for (the names at those indices in `p_race.txt` and `class.txt`). Every suite line has the `menu` flag; without it, the birth screen could leave another character. A mismatch fails the suite. |
@@ -149,9 +199,13 @@ and validates the bytes it applies. Summary/config use
 `borg-reborn-rs/synthetic-start@2`, `start_build=record` and
 `start_build_sha256`. Both birth and record starts use @2. The earlier @1 checkpoint is superseded: it did not prove the cave transition had completed before activation.
 
-The P1 native adapter is intentionally restricted to Human Warriors, levels
+The P1 native adapter is restricted to the character the run started (the
+record's race and class must be the ones the harness birthed, any of them;
+#1378 lifted the Human Warrior limit for applying a record, with Ranger and
+Necromancer fixtures; capture from play is still Human Warrior only), levels
 1..15, and mundane base-kind items with their observed quantities, combat
-bonuses, charges/fuel, equipped slots and kind awareness. It rejects artifacts,
+bonuses, charges/fuel, equipped slots and kind awareness. It does not
+restore spell knowledge. It rejects artifacts,
 egos, curses, brands/slays, nonzero item modifiers, changed kind flags/elements,
 invalid slots/counts, inconsistent experience and HP progression, or a native
 HP/SP calculation that differs from the declared record. It never drops an

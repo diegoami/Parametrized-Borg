@@ -29,7 +29,9 @@ case "$COMMON" in
     "" | "$ROOT"/*) ;;
     *) MOUNTS+=(-v "$COMMON:$COMMON") ;;
 esac
-TTY=()
+# stdin always reaches the command (pipes, redirects); a TTY only when
+# both ends are terminals.
+TTY=(-i)
 [ -t 0 ] && [ -t 1 ] && TTY=(-it)
 [ $# -gt 0 ] || set -- bash
 exec docker run --rm "${TTY[@]}" --user "$(id -u):$(id -g)" -e HOME=/tmp \

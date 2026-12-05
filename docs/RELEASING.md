@@ -8,48 +8,18 @@ are shared with borg-zoo). A release is cut when a milestone is reached.
 
 ## Installing from a release
 
-From the release page, download your platform's package and
-`SHA256SUMS.txt`:
-
-| platform | package | then |
-| --- | --- | --- |
-| Linux x86_64 | `borg-reborn-rs-VERSION-linux-x86_64.tar.gz` | `tar -xzf` it, `cd` into it, `./angband` |
-| macOS, Apple silicon | `borg-reborn-rs-VERSION-macos-arm64.tar.gz` | the same; the first start may need *Open Anyway* (the binaries are not signed) |
-| Windows x86_64 | `borg-reborn-rs-VERSION-windows-x86_64.zip` | *Extract all*, then double-click `angband.exe` in the folder |
-
-Check the download first:
-
-```sh
-sha256sum -c --ignore-missing SHA256SUMS.txt
-```
-
-(macOS: `shasum -a 256 -c --ignore-missing SHA256SUMS.txt`; Windows:
-compare `Get-FileHash` in PowerShell with the file's line.)
-
-`PLAYING.txt` in the package says what each platform needs and how to start
-the game; its `README.md` is upstream Angband's, with a section on the Borg
-(`scripts/release/README-borg.md`): Ctrl-Z, then z. Nothing is installed:
-saves go to `lib/save`, the Borg's settings are `lib/user/borg.txt`.
-
-No `watch-borg` launcher and no `play-headless` runner are shipped (owner,
-`v0.1.0-alpha.1`): the game is started directly; CI plays the packages with
-`scripts/release/play-headless.sh` and `windows/play-headless.ps1`, given the
-package folder as `BORG_PACKAGE_DIR`, and its `lib/` holds empty `save/`, `scores/`, `panic/`
-and `user/archive/` folders and the shipped `lib/user/borg.txt`. Without
-those, a direct start could not save on Windows (the engine creates them only
-on Unix) and played the frozen reborn core. The macOS package is built and
-shipped only with the workflow's `macos` input on. It is off by default:
-macOS plays other games from the same seed, and nobody has watched it play
-yet.
+For installation, controls and save locations, see the [play guide](user/GUIDE.md#from-a-package).
+The table below describes the packages produced by this branch. macOS is
+optional and must be enabled explicitly when dispatching the workflow.
 
 ## What a release contains
 
 | file | what |
 | --- | --- |
-| `borg-reborn-rs-V-linux-x86_64.tar.gz` | `angband` (X11, curses and headless frontends), `angband-headless` (headless only, no X11 library), upstream's `lib/`, the Borg's settings (`lib/user/borg.txt`, read by the game, as `harness/run.sh` prepares a run's, with its scary list; `borg/` holds the same for reference, with the class files and the errands plans), `PLAYING.txt`, `README.md`, the Angband manual as HTML, `LICENSES/`, each binary's `BUILD_ID` and `RELEASE.txt` (commit, upstream commit, borg-rs pin, settings hash), `SHA256SUMS` of every file |
-| `borg-reborn-rs-V-macos-arm64.tar.gz` | only with the `macos` input: as Linux's, with one `angband` (curses and headless frontends; OpenSSL linked in, the system's curses) |
-| `borg-reborn-rs-V-windows-x86_64.zip` | as Linux's, with one static `angband.exe` (curses and headless frontends, OpenSSL and ncurses linked in) |
-| `borg-reborn-rs-V-src.tar.gz` | the committed tree at the release commit plus `cargo-vendor/` (the crates of `Cargo.lock`, each with its licence) and `.cargo/config.toml`, so it builds offline; `SOURCE.txt` says how |
+| `Parametrized-Borg-V-linux-x86_64.tar.gz` | `angband` (X11, curses and headless frontends), `angband-headless` (headless only, no X11 library), upstream's `lib/`, PBorg’s settings (`lib/user/pborg.yaml` and its scary list, with a reference copy in `borg/`), CBorg’s `lib/user/borg.txt`, `PLAYING.txt`, `README.md`, the HTML Angband manual, `docs/GUIDE.md`, `LICENSES/`, each binary's `BUILD_ID` and `RELEASE.txt` (commit, upstream commit, borg-rs pin, settings hash), `SHA256SUMS` of every file |
+| `Parametrized-Borg-V-macos-arm64.tar.gz` | only with the `macos` input: as Linux's, with one `angband` (curses and headless frontends; OpenSSL linked in, the system's curses) |
+| `Parametrized-Borg-V-windows-x86_64.zip` | as Linux's, with one static `angband.exe` (curses and headless frontends, OpenSSL and ncurses linked in) |
+| `Parametrized-Borg-V-src.tar.gz` | the committed tree at the release commit plus `cargo-vendor/` (the crates of `Cargo.lock`, each with its licence) and `.cargo/config.toml`, so it builds offline; `SOURCE.txt` says how |
 | `SHA256SUMS.txt` | every archive's checksum |
 
 The binaries are not stripped: their SHA-256 is the one their `BUILD_ID`
@@ -133,14 +103,6 @@ The workflow runs from the default branch's copy of `release.yml`
 
 ## A dry run
 
-To check the packages without making a release, dispatch with `release`
-off: every job runs except `release`, and the packages are the run's
-artifacts (kept three days). This also works on a branch: *Use workflow
-from* the branch, and the same branch as `ref`.
-
-Use a prerelease version that is clearly scratch, e.g. `v0.0.0-dryrun.1`,
-dispatched on the commit to try. Check the draft and its packages, then
-delete the draft release (Releases → the draft → Delete). A dispatched
-draft creates no tag; a dry run by tag push leaves the tag, which is then
-deleted by hand (`git push origin :refs/tags/v0.0.0-dryrun.1`) with the
-owner's agreement (RULES 5: tags are not moved).
+Dispatch the workflow with `release` off. Select the workflow branch and
+the source `ref`. The package jobs upload artifacts for three days. The
+macOS job runs only if selected. The release job is skipped.

@@ -58,6 +58,23 @@ pub enum Disposition {
 /// The facts of one stack the dispositions read.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct KitItem {
+    /// borg-reborn-rs (#1241): Home admission and retention facts.
+    pub home_role: crate::borg_town_home::Role,
+    /// Schema 15: native carry room, stack merge room, and room under the
+    /// acquisition limit. Zero native room also marks a rejected Home offer.
+    pub home_room: Option<[i32; 3]>,
+    /// A known detection scroll with an explicit protection against disposal.
+    pub protect_disposal: bool,
+    /// This stack holds the reserved copy of an owned class spellbook.
+    pub keep_last_book: bool,
+    /// #1417: a carried stack of a gate-reserve kind: the copies the pack
+    /// keeps (for the next gate and up to the Home's target); the rest may
+    /// go to Home, merging into the stack there (no new slot).
+    pub gate_reserve: Option<i32>,
+    /// A known kind the capability planner deliberately declines.
+    pub home_unwanted: bool,
+    /// A known repeatable consumable subject to the per-kind Home limit.
+    pub home_limited: bool,
     /// Schema 9: the whole withdrawal can join existing carried stock.
     pub joins_pack: bool,
     pub place: Place,
@@ -86,6 +103,26 @@ pub struct KitItem {
     pub unknown_flavour: bool,
     /// Bought this visit: never sold back.
     pub just_bought: bool,
+    /// borg-reborn-rs (#1151, plan schema 20): a pack item known to be
+    /// cursed. While the pack is over its weight allowance, one that adds no
+    /// power is not protected as unknown (its other runes still unknown).
+    pub cursed_spare: bool,
+    /// borg-reborn-rs (#1151, plan schema 20): the light turns one copy
+    /// holds (a torch's turns, a flask's fuel) in `UNIT`s, 0 for anything
+    /// else. The capability model spreads a flask stack's refuelling bottles
+    /// over the whole stack; the light reserve's floor counts real copies.
+    pub fuel: i64,
+    /// borg-reborn-rs (review of #1583, P2): with the carry cost, a Home gear
+    /// row's change in the unloaded durable speed and the Strength modifier
+    /// when worn (`borg_town_carry::worn_effect`); recorded as the kit row's
+    /// fields 16 and 17 while the record has its `carry` row.
+    pub wear: [i32; 2],
+    /// borg-reborn-rs (re-review of #1583 at d3a4a936, P2): the live visit
+    /// bars every move of this row (a refused or out-of-budget deposit, a
+    /// cancelled speed group). It stays in the kit, so its copies still count
+    /// in every per-kind and supply tally, but no disposition moves it. Not
+    /// recorded: only the live re-solve sets it.
+    pub pinned: bool,
 }
 
 /// What the dispositions free for the purchases (the second stage).
@@ -274,7 +311,7 @@ mod tests {
     }
 
     fn item(place: Place, slot: u8, need: i8, qty: i32) -> KitItem {
-        KitItem {
+        KitItem { home_role: Default::default(), home_room: None, keep_last_book: false, gate_reserve: None, protect_disposal: false, home_unwanted: false, home_limited: false,
             joins_pack: false,
             place,
             slot,
@@ -290,6 +327,8 @@ mod tests {
             unknown: false,
             unknown_flavour: false,
             just_bought: false,
+            cursed_spare: false,
+            fuel: 0, wear: [0, 0], pinned: false,
         }
     }
 

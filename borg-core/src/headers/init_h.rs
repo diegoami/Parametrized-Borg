@@ -83,6 +83,7 @@ pub struct angband_constants {
     pub max_range: uint16_t,
     pub start_gold: uint16_t,
     pub food_value: uint16_t,
+    pub lore_cast_threshold: uint16_t,
     pub m_crit_debuff_toh: ::core::ffi::c_int,
     pub m_crit_chance_weight_scl: ::core::ffi::c_int,
     pub m_crit_chance_toh_scl: ::core::ffi::c_int,
