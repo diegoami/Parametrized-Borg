@@ -249,6 +249,34 @@ the curve".
 - **Blocking: the shortage note on the no-gold exit.** This is the CI failure
   above, fixed the way the review asks.
 
+### "A little steep": Detect Invisible 200 -> 150 (owner, 2026-12-05)
+
+Seed 494434901, every class, 100,000 turns at the shipped settings: copies
+bought (not found). Neutralize Poison's curve is unchanged; the owner chose to
+lower the Detect Invisible curve only.
+
+| class | earlier play: NP / DI | DI curve 200: NP / DI | DI curve 150: NP / DI |
+|---|---|---|---|
+| Warrior | 0 / 3 | 2 / 1 | 2 / 1 |
+| Mage | 0 / 0 | 1 / 1 | 1 / 0 |
+| Druid | 0 / 0 | 1 / 1 | 1 / 1 |
+| Priest | 0 / 0 | 0 / 0 | 0 / 0 |
+| Necromancer | 0 / 0 | 1 / 0 | 1 / 0 |
+| Paladin | 0 / 0 | 1 / 10 | 1 / 2 |
+| Rogue | 0 / 5 | 3 / 3 | 4 / 5 |
+| Ranger | 0 / 0 (died of poison) | 1 / 0 | 2 / 0 |
+| Blackguard | 0 / 0 | 3 / 5 | 2 / 5 |
+
+- Every game at the shipped settings reached the cap alive. In the earlier
+  play, the Ranger died of poison.
+- Most first potions come on the first visit, between turns 171 and 441.
+- On ten recorded first visits, the curve at 150 buys a first scroll in one
+  (289 gold), at 200 in three, and at 100 in none.
+- The test adds seed 707's first visit.
+- One game per class, not a measurement.
+- Smoke was re-recorded (1 of 4 runs changed). The engine suite and its
+  fixtures pass locally.
+
 ### Not checked
 
 - The exemption for a Borg that sees invisible, or is covered from poison,
