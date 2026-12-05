@@ -345,6 +345,24 @@ pub fn borg_react_prompted(st: &mut BorgState, buf: &[u8], cursor: loc) -> Optio
         return Some(b'/'.into());
     }
 
+    // borg-reborn-rs (#939): the Recharge effect asks "Recharge which item?"
+    // (effect-handler-general.c:2140-2157). The engine repeats a device
+    // command up to 99 times (cmd-core.c:105); a failed roll flushes the
+    // key queued for this prompt (cmd-obj.c:91-93), and a later repeat
+    // succeeds on a key the Borg did not send. The Borg is not thinking
+    // during a repeat (borg.rs), so the prompt blocks the game unless it
+    // is answered here: with the item the Borg meant to recharge, once,
+    // else with ESC.
+    if borg_inkey(st, false) == 0 && buf.windows(20).any(|w| w == b"Recharge which item?") {
+        let answer = crate::borg_io::borg_get_queued_item(st);
+        if answer != 0 {
+            borg_note(st, "# Answering the recharge prompt of a repeated activation");
+            return Some(answer);
+        }
+        borg_note(st, "# Unexpected recharge prompt, escaping");
+        return Some(ESCAPE);
+    }
+
     // ***MEGA-HACK***
     // This will be hit if the borg uses an unidentified effect that has
     // EF_SELECT/multiple effects. Always pick "one of the following at
