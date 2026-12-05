@@ -7008,7 +7008,7 @@ decision with a constructed kit.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1312` |
+| `town_recall_prepared_depth_percent` | 100 | percent | 0–100 | `borg_think_dungeon_util.rs:1321` |
 
 ## The Borg's own light radius (#877)
 

@@ -1080,6 +1080,9 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
 
     if !force_descend() && crate::borg_stair_scum::needs_supply_return(st) {
         crate::borg_stair_scum::cancel_owned_flow(st);
+        if st.flow.stair_scum_loot && i32::from(st.borg.goal.type_0) == i32::from(GOAL_TAKE) {
+            st.borg.goal.type_0 = 0;
+        }
         st.borg.goal.rising = true;
         start_leaving_fleeing(st, "need food or light");
         if borg_leave_level(st, false) {
