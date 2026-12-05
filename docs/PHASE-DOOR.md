@@ -84,7 +84,7 @@ the mixed planner for the same level and stair-flow frame. The planner grows
 its starting radius, expansion step, and cap using the level selected by
 `explore_mix_depth_adjusted_level` (#1220).
 
-[#1116]: https://github.com/diegoami/borg-reborn-rs/issues/1116
+[#1116]: https://github.com/diegoami/Parametrized-Borg/issues/1116
 
 ## The sites
 

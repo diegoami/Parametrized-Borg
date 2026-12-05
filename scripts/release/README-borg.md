@@ -1,8 +1,8 @@
 
 ## The Borg in this package
 
-This Angband comes with **the Borg reborn**, a computer player written in
-Rust ([borg-reborn-rs](https://github.com/diegoami/borg-reborn-rs)). The
+This Angband comes with **[Parametrized-Borg](https://github.com/diegoami/Parametrized-Borg)**,
+a configurable automatic player written in Rust. The
 package also includes Angband's native CBorg. PBorg uses the **borg-rs
 core**, a Rust translation of CBorg with this project's settings.
 
@@ -37,4 +37,4 @@ commands, including **B** to switch Borgs. CBorg settings live in
   part: `LICENSES/`.
 
 The source of this release, and how the Borg is measured, are at
-https://github.com/diegoami/borg-reborn-rs.
+https://github.com/diegoami/Parametrized-Borg.

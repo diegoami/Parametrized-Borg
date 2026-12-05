@@ -4,13 +4,13 @@
     "reborn-p-core-2ec1f250": {
       "kind": "borg-rs",
       "impl": "rust",
-      "repository": "diegoami/borg-reborn-rs",
+      "repository": "diegoami/Parametrized-Borg",
       "ref": "2ec1f2507ec81f375a7967b2876597865458aa76",
       "exact_turns": true,
       "depth_stream": true,
       "carries": 0,
       "label": "Track P calibrated vendored core, ordinary play",
-      "source": "https://github.com/diegoami/borg-reborn-rs/commit/2ec1f2507ec81f375a7967b2876597865458aa76"
+      "source": "https://github.com/diegoami/Parametrized-Borg/commit/2ec1f2507ec81f375a7967b2876597865458aa76"
     }
   },
   "suites": {

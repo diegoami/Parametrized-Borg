@@ -102,7 +102,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
         prose = re.sub(r'`[^`\n]*`', '', prose)
         targets = re.findall(r'\]\(([^)\s]+)\)', prose)
         self.assertGreater(len(targets), 10)
-        prefix = 'https://github.com/diegoami/borg-reborn-rs/'
+        prefix = 'https://github.com/diegoami/Parametrized-Borg/'
         for target in targets:
             if target.startswith('#'):
                 continue

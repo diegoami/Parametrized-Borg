@@ -144,7 +144,7 @@ path branch in `harness/suite.sh`, C defaults in both scripts, and
 The recipe records SHA-256 identities for both inspected scripts so another
 reader can check those same objects. These were local source checks at the
 #579 task review, whose reviewer did not inspect the donor repository. The
-later [P5 milestone review](https://github.com/diegoami/borg-reborn-rs/pull/626#issuecomment-6998991184)
+later [P5 milestone review](https://github.com/diegoami/Parametrized-Borg/pull/626#issuecomment-6998991184)
 independently checked those donor scripts, the donor full-suite hash and the
 M13 tag. Neither review started a new build or game; the reconstruction's
 historical-capture limits remain unchanged.

@@ -96,7 +96,7 @@ and 404, the mode entered 29 times, no stalls. **No claim of improvement** (RULE
 
 **Left / for the owner:**
 
-- Dungeon-side: a known Detect Invisible scroll is protected from junking (`junk_keep_some`); whether other cheap utility consumables are junked is borg-reborn-rs#846 (to verify, no change proposed). The mode now also ends on any death message of a monster the Borg may have seen once a detection was read in the episode (it is noted `# Mode: over (a monster died after a detection was read)`, since it may be another monster; review finding 3).
+- Dungeon-side: a known Detect Invisible scroll is protected from junking (`junk_keep_some`); whether other cheap utility consumables are junked is Parametrized-Borg#846 (to verify, no change proposed). The mode now also ends on any death message of a monster the Borg may have seen once a detection was read in the episode (it is noted `# Mode: over (a monster died after a detection was read)`, since it may be another monster; review finding 3).
 
 - **A zoo arm** (RULES 20; filed as borg-zoo#580): the shipped settings
   against arm A (`recover_unseen_attack_turns`, `recover_unseen_heal_hp_percent`,
