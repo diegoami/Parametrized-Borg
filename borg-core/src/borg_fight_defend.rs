@@ -3600,6 +3600,15 @@ fn borg_calculate_defense_effectiveness(st: &mut BorgState, what: i32, p1: i32) 
 
 /// Prepare to attack... this is setup for a battle (`borg_defend`).
 pub fn borg_defend(st: &mut BorgState, p1: i32) -> bool {
+    borg_defend_with(st, p1, p1)
+}
+
+/// borg-reborn-rs (#1762, second re-review of #1764): the defence that
+/// reads `p1`, the danger for the next action (which may price a slow
+/// walk-away monster that has just stepped in at 0), for the defences of
+/// this action, and `full`, the full danger, for the escapes and the
+/// removals it scores (`defense_danger`).
+pub(crate) fn borg_defend_with(st: &mut BorgState, p1: i32, full: i32) -> bool {
     /* first try shifting the panels around so we can see better */
     if borg_defend_panel_shift(st) {
         return true;
@@ -3641,7 +3650,7 @@ pub fn borg_defend(st: &mut BorgState, p1: i32) -> bool {
     let mut scores = [0; BD_MAX as usize];
     for g in 0..BD_MAX {
         /* Simulate */
-        scores[g as usize] = borg_calculate_defense_effectiveness(st, g, p1);
+        scores[g as usize] = borg_calculate_defense_effectiveness(st, g, defense_danger(g, p1, full));
     }
 
     /* Nothing good */
@@ -3666,7 +3675,7 @@ pub fn borg_defend(st: &mut BorgState, p1: i32) -> bool {
 
         /* Instantiate */
         let keys = st.io.queued_keys().len();
-        let _ = borg_calculate_defense_effectiveness(st, g as i32, p1);
+        let _ = borg_calculate_defense_effectiveness(st, g as i32, defense_danger(g as i32, p1, full));
 
         /* Success */
         if defense_acted(keys, st.io.queued_keys().len()) {
@@ -3679,6 +3688,18 @@ pub fn borg_defend(st: &mut BorgState, p1: i32) -> bool {
     /* Nothing was carried out (as when nothing was good) */
     st.traits.simulate = true;
     false
+}
+
+/// borg-reborn-rs (#1762, second re-review of #1764): the danger defence
+/// `what` is scored at. The escapes and the removals (Teleport Level,
+/// Destruction, Earthquake, Teleport Away, Banishment, the genocides) end
+/// the fight, so they read the full danger (`full`). The buffs, resists and
+/// the rest read the danger for the next action (`now`).
+fn defense_danger(what: i32, now: i32, full: i32) -> i32 {
+    match what {
+        BD_TPORTLEVEL | BD_DESTRUCTION | BD_EARTHQUAKE | BD_TELE_AWAY | BD_BANISHMENT | BD_MASS_GENOCIDE | BD_GENOCIDE | BD_GENOCIDE_NASTIES => full,
+        _ => now,
+    }
 }
 
 /// borg-reborn-rs (#939): the candidates with a positive score, best first,

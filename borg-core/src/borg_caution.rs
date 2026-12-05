@@ -23,7 +23,7 @@ use crate::borg_danger::borg_danger;
 use crate::borg_escape::{
     borg_escape, borg_freedom, borg_surrounded,
 };
-use crate::borg_fight_defend::borg_defend;
+use crate::borg_fight_defend::borg_defend_with;
 use crate::borg_flow_stairs::{
     borg_flow_stair_less, borg_flow_stair_more, borg_prep_leave_level_spells, more_refused,
 };
@@ -5244,7 +5244,9 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     // Every choice that leaves, escapes or looks past the next action (the
     // fleeing and leaving tests, the stairs, recall, the return to town, the
     // unseen-bump Phase Door, the exits, the cornered-fight tests, the
-    // escapes and the emergency heal) reads the full danger (`full_danger`).
+    // escapes and the emergency heal) reads the full danger (`full_danger`);
+    // so do the escapes and removals `borg_defend` scores
+    // (`borg_defend_with`, second re-review).
     let horizon = p(Param::caution_danger_horizon);
     let pos_danger = with_slow_timing(st, |st| borg_danger(st, st.borg.c.y, st.borg.c.x, horizon, true, false));
     let full_danger = if st.borg.mon.slow_arrived_len == 0 {
@@ -5343,7 +5345,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
             && st.borg.tr(BI_ISCONFUSED) == 0
         {
             // do some defense before running away
-            if borg_defend(st, pos_danger) {
+            if borg_defend_with(st, pos_danger, full_danger) {
                 return true;
             }
 
@@ -5358,7 +5360,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
             }
 
             // do some defense before running away!
-            if borg_defend(st, pos_danger) {
+            if borg_defend_with(st, pos_danger, full_danger) {
                 return true;
             }
         }
@@ -11102,6 +11104,7 @@ mod walk_away_tests {
         assert_eq!(calls, 1, "one opt-in: borg_caution's look around");
         assert!(src.contains("borg_escape(st, full_danger)"), "the escapes see the full danger");
         assert!(src.contains("unseen_bump_response(st, full_danger)"), "re-review, finding 1: the bump's Phase Door too");
+        assert_eq!(src.matches(concat!("borg_defend_with", "(st, pos_danger, full_danger)")).count(), 2, "second re-review: the defences' escapes read the full danger");
         assert!(src.contains("desperate_for_stairs(st, full_danger)") && src.contains("choose_stairs(st, full_danger)"));
         // Finding 5: the blow needs the square to step back to.
         let act = &src[src.find("fn walk_away_act(").unwrap()..src.find("fn slow_leaves(").unwrap()];
@@ -12399,6 +12402,37 @@ pub(crate) mod slow_fixture {
                 assert!(walk_away_step(st));
                 let keys = take_keys(st);
                 assert!(!blow(&keys), "first contact: the step back, keys {keys:?}");
+            }
+            // Second re-review of #1764: the escapes `borg_defend` scores read
+            // the full danger. A charged Staff of Destruction, no teleport:
+            // with the next action's danger 0 (a slow monster that has just
+            // stepped in) and a full danger far past the avoidance, the
+            // dispatcher uses the staff; with both 0 it does nothing.
+            "defend-escape" => {
+                room(st);
+                let kind = (1..engine::k_max())
+                    .find(|&i| {
+                        let k = engine::kind(i);
+                        k.tval as u32 == crate::headers::list_tvals_h::TV_STAFF && i32::from(k.sval) == st.item_val.sv_staff_destruction
+                    })
+                    .expect("a Staff of Destruction in the engine");
+                let staff = &mut st.items.items[0];
+                staff.kind = kind as u32;
+                staff.tval = crate::headers::list_tvals_h::TV_STAFF as u8;
+                staff.sval = engine::kind(kind).sval as u8;
+                staff.iqty = 1;
+                staff.pval = 5;
+                staff.aware = true;
+                staff.ident = true;
+                st.borg.avoidance = 30;
+                st.borg.trait_[BI_CURHP as usize] = 10;
+                st.borg.trait_[BI_ATELEPORT as usize] = 0;
+                st.borg.trait_[BI_AESCAPE as usize] = 0;
+                assert!(!crate::borg_fight_defend::borg_defend_with(st, 0, 0), "no danger: no defence");
+                assert!(take_keys(st).is_empty());
+                assert!(crate::borg_fight_defend::borg_defend_with(st, 0, 3000), "the full danger: the escape");
+                let keys = take_keys(st);
+                assert_eq!(keys.first(), Some(&u32::from(b'u')), "the staff is used: keys {keys:?}");
             }
             // Finding 5: in the pocket, no square to step back to: no hit
             // and run; the cornered path (cure, Phase Door, the last resort).
