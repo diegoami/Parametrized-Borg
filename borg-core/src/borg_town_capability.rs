@@ -171,7 +171,7 @@ pub(crate) const PREP_CCW: usize = DEV_CONTROL + 1;
 /// per Potion of Neutralize Poison, so its percent raises that potion alone,
 /// not every poison cure on the shared poison row (Resist Poison, Mushroom of
 /// Purging, CCW). Held, as the CCW row, only while a dear row is on.
-const PREP_NEUTRALIZE: usize = PREP_CCW + 1;
+pub(crate) const PREP_NEUTRALIZE: usize = PREP_CCW + 1;
 /// borg-reborn-rs (#1103; review of #1112, F1): one copy of a restoring
 /// mushroom (Vigor, Purging) while nothing is drained, a requirement of one on
 /// a row of its own, weighted by `town_restore_stat_percent`. It is not counted
@@ -983,6 +983,18 @@ impl Model {
             let held = if id == MULTI_CURE { r[3] + r[4] } else { r[3] };
             self.value(id, r, (held + n).max(0)) - self.value(id, r, held)
         }).sum()
+    }
+    /// borg-reborn-rs (#1763): whether a copy of the ware at `shop`/`slot`
+    /// supplies row `id`.
+    pub(crate) fn serves(&self, shop: u8, slot: u8, id: usize) -> bool {
+        self.units(i64::from(shop), i64::from(slot), 1).iter().any(|&(cap, n)| cap == id && n > 0)
+    }
+    /// borg-reborn-rs (#1763, owner: "Dropping neutralize poison? That is
+    /// definitely not what I want"): the first-Detect-Invisible row is valued
+    /// and the first-Neutralize-Poison requirement is still short.
+    pub(crate) fn invisible_before_neutralize(&self) -> bool {
+        let (Some(di), Some(np)) = (self.curves.get(FIRST_INVISIBLE), self.curves.get(PREP_NEUTRALIZE)) else { return false };
+        di[1] > 0 && np[1] > 0 && np[2] < 0 && np[3] + np[4] < -np[2]
     }
     pub fn ware(&self, shop: u8, slot: u8, count: i32) -> i64 {
         self.gain(&self.units(i64::from(shop), i64::from(slot), i64::from(count)))
@@ -2647,7 +2659,14 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         i64::from(param(Param::town_invisible_count)),
         scale_percent(risk(BORG_TOWN_W_ESCAPE), invisible_percent(st)),
         cfg(BORG_TOWN_SUPPORT_TURNS).max(1) * UNIT,
-    ).unwrap_or((low_value(ordinary), journey.turns * UNIT));
+    ).map(|(w, d)| {
+        // borg-reborn-rs (#1763, owner: "If I have already many phase doors or
+        // flasks, it is time to buy a DI scroll"): with the first-Detect-Invisible
+        // staple on, the reads past it are worth `town_first_invisible_curve_percent`
+        // of the #831 curve, so the next scroll comes before the next of many
+        // flasks or Phase Doors.
+        if first_invisible_count() > 0 { (scale_percent(w, param(Param::town_first_invisible_curve_percent)), d) } else { (w, d) }
+    }).unwrap_or((low_value(ordinary), journey.turns * UNIT));
     curve(INVISIBLE, invisible_weight, invisible_demand);
     curve(MANA, if t(BI_MAXSP) > 0 { risk(BORG_TOWN_W_MAGIC) } else { 0 }, t(BI_MAXSP).max(1) * exposure);
     curve(IDENTIFY, if t(BI_ALL_NEED_ID) > 0 { cfg(BORG_TOWN_W_KNOWLEDGE) * UNIT } else { 0 }, -UNIT);

@@ -1703,6 +1703,13 @@ borg_param_town_first_neutralize_percent: 100
 # a zoo measurement (RULES 28); 0 = the earlier play (no row).
 borg_param_town_first_invisible: 1
 borg_param_town_first_invisible_percent: 80
+# The reads past the first (owner: "If I have already many phase doors or
+# flasks, it is time to buy a DI scroll"): with the staple on, the #831 curve is
+# worth town_first_invisible_curve_percent of itself. 200 (owner: 300 "seems
+# too steep, reduce that"): the 2nd scroll comes before the flask from about
+# the 14th (Ranger) to the 31st-36th (Blackguard, Priest, Druid), and before
+# the 2nd to 4th Phase Door (#1763). 100 = the #831 curve.
+borg_param_town_first_invisible_curve_percent: 200
 
 # #789: reserve of oil available to throw and missiles for the equipped
 # launcher, counted together. Use __<class> for a class override.

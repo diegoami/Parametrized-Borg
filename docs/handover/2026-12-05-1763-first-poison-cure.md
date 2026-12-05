@@ -1,0 +1,135 @@
+## 2026-12-05: A first Neutralize Poison and a first Detect Invisible as staples (#1763)
+
+[#1763](https://github.com/diegoami/Parametrized-Borg/issues/1763). All
+checks ran on the **default core, borg-rs** (`borg-core/`), with the shipped
+`harness/pborg.yaml`. The reborn core is not touched.
+
+### What was found (step 1, posted on the issue before any change)
+
+Ranger 494434901 was replayed from birth at `fec275c1`. Its keys hash is the
+zoo cell's (`0531fb15…8409`), and it died the same way: poison, turn 38,250.
+Its plan records (`BORG_TOWN_PLAN_RECORD`) show four things:
+
+- **Neutralize Poison was always in stock.** The Alchemist had it on the
+  shelf at every record, from turn 1 to the end.
+- **It was worth 0 all game.** Its only supply row, `poison cure`, has weight
+  only while the Borg is poisoned. Below max depth 2 there are no prepared
+  rows, so the gated 40 percent row never existed for this Borg.
+- **That row would not have helped even without its gates.** At 40 percent of
+  the trip weight, nothing on this seed buys the potion.
+- **The two units are almost the same.** At the shipped settings, the escape
+  weight and the trip weight differ only below exposure 1, so the choice
+  between them changes the number by at most 25 percent.
+
+Each record was re-solved with a one-copy requirement row at a sweep of
+weights. The thresholds and what each purchase displaces are in the
+[evaluation comment](https://github.com/diegoami/Parametrized-Borg/issues/1763#issuecomment-7438417161).
+
+### The owner's decisions (2026-12-05)
+
+- **Neutralize Poison.** The Borg buys a cure (not a protection). It may
+  replace the second Cure Serious Wounds, and the value is 100 percent of the
+  escape weight. The owner accepted the earlier purchase that comes with it:
+  at turn 18,894 the potion replaces the Nature book, the cloak, gloves and
+  boots, and one Phase Door.
+- **Detect Invisible.** It is the same staple as Neutralize Poison, in this
+  PR, at "a little less, say 80" percent.
+  - It must never take the potion's place ("Dropping neutralize poison? That
+    is definitely not what I want").
+  - Past the first, more scrolls should come "rather than the next flask or
+    phase door" once the Borg has many of those: from about 15 flasks.
+  - The curve multiplier went from 300 to 200 ("too steep, reduce that").
+- **Shipping.** Both ship on, and the zoo measures them.
+
+### What changed
+
+- **`town_first_neutralize` (1) and `town_first_neutralize_percent` (100).**
+  The first Potion of Neutralize Poison is a requirement worth 100 percent of
+  the escape weight, the first cure's unit (#987).
+  - It applies from the first visit, with no `town_variety_min_depth` gate
+    and no Recall gate.
+  - It uses the Neutralize Poison row (`PREP_NEUTRALIZE`), so the gated #1137
+    row (`town_prepared_neutralize`) is not read while it is on. With 0 the
+    earlier play comes back.
+  - A Borg whose poison is covered (`covered_afflictions`) needs none.
+  - A copy past the first gets the prepared tail, as before.
+- **`town_first_invisible` (1) and `town_first_invisible_percent` (80).**
+  The first copy of anything that reveals invisible monsters (a scroll, a
+  staff's or rod's charges) is a requirement at 80 percent of the escape
+  weight.
+  - On nine first visits where the Alchemist had it (15 gold), 80 and 100
+    buy the same: one scroll, in place of a Phase Door, a Cure Light Wounds
+    or 5 flasks of oil.
+  - It applies from the first visit and has no tail (#1433).
+  - A Borg that sees invisible (`BI_SINV`), or casts a spell that reveals
+    invisible monsters, needs none.
+  - It has a row of its own, `first: Detect Invisible`, appended after the
+    device-stack marker. `NAMES` now has 100 entries; recorded plans keep
+    their row numbers.
+  - With it on, the model holds every row. The markers and gates stay at
+    weight 0 until they are set, and `town_overlap_make_way` (shipped 1) sets
+    them anyway. The #831 curve and the prepared row stay on top.
+- **The scroll never takes the potion's place** (`borg_town_record::step`).
+  - The trigger: a plan buys the first Detect Invisible and not the first
+    Neutralize Poison, while the potion is still short.
+  - The step is then solved again with the scroll's row unvalued. If that plan
+    buys the potion, it stands.
+  - The next step, with the potion carried, values the scroll again.
+  - It is deterministic, so a replay reaches the same plan.
+  - Without it, the 201-gold Rogue of seed 303 gives up its birth potion for
+    the scroll, at any scroll value from about 18 percent.
+- **`town_first_invisible_curve_percent` (200).** With the staple on, the
+  #831 Detect Invisible curve (the reads past the first) is worth 200 percent
+  of itself.
+  - On four first visits, the 2nd scroll then comes before the flask from
+    about the 14th (Ranger) to the 31st–36th (Blackguard, Priest, Druid).
+  - It also comes before the 2nd to 4th Phase Door.
+  - The curve is stored in the model, so recorded plans replay.
+- **`harness/pborg.yaml`** ships both on, with comments.
+  **`harness/pborg-legacy-defaults.yaml`** keeps them at 0. The compiled
+  defaults match the shipped values (RULES 28).
+- **Tests.**
+  - `the_first_neutralize_poison_replaces_the_second_cure_serious_wounds`
+    replays four of the Ranger's records (fixture in `borg-core/src/testdata/`).
+  - `the_first_detect_invisible_is_bought_on_the_first_visit` replays two
+    first visits (seeds 808 and 303). Seed 808 buys one scroll in place of a
+    Phase Door, and the curve at 200 puts the 2nd scroll between the 2nd and
+    3rd Phase Door and before the 14th flask. The Rogue of seed 303 keeps its
+    Neutralize Poison.
+  - The ignored `neutralize_staple_sweep` is the by-hand evaluation.
+  - Both fixtures are declared ours in `scripts/borg-core-vendor.py`.
+
+### Checked
+
+- `cargo fmt --check -p borg-reborn-rs`, `cargo clippy --workspace
+  --all-targets -- -D warnings`, `cargo test --workspace --exclude borg-core`
+  and `cargo test --release -p borg-core` all pass (1,376 tests).
+- `scripts/tests` and `tools/tests` pass, as do
+  `check-param-citations.py` (re-pointed with `--fix`) and
+  `borg-core-vendor.py check`.
+- Seed 494434901 played to the 100,000-turn cap at the shipped settings: CL5,
+  alive.
+  - It bought the potion at turn 19,054, as the records predicted.
+  - This is one game, not a measurement (RULES 14).
+- `smoke-borg-rs` was re-recorded: see the PR.
+
+### Not checked
+
+- The exemption for a Borg that sees invisible, or is covered from poison,
+  runs only with the engine, so it has no unit test.
+- No zoo measurement yet. Both values are hypotheses.
+
+### Left, and for the owner
+
+- **A zoo request,** filed with this PR: purchases per game, deaths from
+  poison, and CL5 at the cap, paired by start, on and off (0 0 / 0 0).
+  - It should include this seed from birth and a world with poisoners at DL1
+    to DL3.
+  - It should also show what the early staples lose at small purses. The
+    201-gold Rogue of seed 303 gives up its birth Neutralize Poison for the
+    Detect Invisible: the two staples compete in a small purse. Any Detect
+    Invisible value from about 18 percent of the escape weight tips it. The
+    re-solve in `step` now keeps the potion there.
+- **The Mage's birth record** (seed 494434901, class 1) does not replay to its
+  own plan: 33 flasks of oil against the recorded 29. That is older than this
+  work: [#1765](https://github.com/diegoami/Parametrized-Borg/issues/1765).

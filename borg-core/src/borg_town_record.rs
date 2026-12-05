@@ -722,6 +722,7 @@ impl PlanRecord {
 // --- the step: the one core the producer and the replay share ------------
 
 /// What a step reads.
+#[derive(Clone)]
 pub struct StepInput<'a> {
     /// Shopping is finished. Keep urgent needs available while shedding surplus.
     pub departure: bool,
@@ -863,7 +864,28 @@ fn runner_up(groups: &[Group], s: &Solution) -> Option<PlanEntry> {
 
 /// One plan step: the groups, the solve, the ranked plan and the runner-up.
 pub fn step(input: &StepInput) -> StepOutput {
-    step_with(input, true)
+    let out = step_with(input, true);
+    // borg-reborn-rs (#1763, owner: "Dropping neutralize poison? That is
+    // definitely not what I want"; Detect Invisible "rather than the next flask
+    // or phase door"): the first Detect Invisible never takes the place of the
+    // first Neutralize Poison. When this plan buys one and not the other while
+    // the potion is still short, the step is solved again with the Detect
+    // Invisible row unvalued; if that plan buys the potion, it stands. The next
+    // step, with the potion carried, values the scroll again. Deterministic, so
+    // a replay reaches the same plan.
+    if let Some(model) = input.capability.filter(|m| m.invisible_before_neutralize()) {
+        use crate::borg_town_capability::{FIRST_INVISIBLE, PREP_NEUTRALIZE};
+        let buys = |o: &StepOutput, m: &crate::borg_town_capability::Model, id: usize| o.solution.chosen.iter().enumerate()
+            .flat_map(|(g, &k)| &o.groups[g].options[k].picks)
+            .any(|&(i, n)| n > 0 && { let c = &input.candidates[i]; m.serves(c.shop, c.slot, id) });
+        if buys(&out, model, FIRST_INVISIBLE) && !buys(&out, model, PREP_NEUTRALIZE) {
+            let mut without = model.clone();
+            without.curves[FIRST_INVISIBLE][1] = 0;
+            let alt = step_with(&StepInput { capability: Some(&without), ..input.clone() }, true);
+            if buys(&alt, &without, PREP_NEUTRALIZE) { return alt; }
+        }
+    }
+    out
 }
 
 /// borg-reborn-rs (#1556, review of 7c8caf28, P1): `step`, with the make-way rule
@@ -2615,12 +2637,12 @@ mod tests {
     /// #1763 (owner, 2026-12-05: Detect Invisible as the same staple, "a little
     /// less, say 80"): the first Scroll of Detect Invisible at 80 percent of the escape weight
     /// (`town_first_invisible_percent`) on its own row, no tail, at two first
-    /// visits where the Alchemist has it (15 gold): seed 808 (Ranger, 138 gold)
-    /// and seed 303 (Rogue, 201 gold), recorded with the first Neutralize Poison
-    /// on. One copy is bought at each, and only one. The Rogue then gives up the
-    /// Neutralize Poison bought at birth for it, a third CLW and oil: the two
-    /// staples compete for a small purse (any value from about 18 percent tips it),
-    /// as the issue's measurement must show.
+    /// visits where the Alchemist has it (15 gold), recorded with the first
+    /// Neutralize Poison on. Seed 808 (Ranger, 138 gold, the potion not bought):
+    /// one scroll, in place of a Phase Door. Seed 303 (Rogue, 201 gold): the
+    /// scroll alone would take the place of the potion (from about 18 percent),
+    /// so `step` solves again without it and the potion stands (owner: "Dropping
+    /// neutralize poison? That is definitely not what I want").
     #[test]
     fn the_first_detect_invisible_is_bought_on_the_first_visit() {
         let shipped = crate::params::SPECS.iter().find(|s| s.name == "town_first_invisible_percent").unwrap().default;
@@ -2634,9 +2656,33 @@ mod tests {
             let (_, off) = with_kind_row(line, (25, 6), 0).unwrap();
             assert_eq!(has(&off, 25, 6), 0, "{seed}: not bought without the row");
             let (_, on) = with_kind_row(line, (25, 6), escape * i64::from(shipped) / 100).unwrap();
-            assert_eq!(has(&on, 25, 6), 1, "{seed}: one copy: {on:?}");
-            if seed == 303 { assert_eq!((has(&off, 26, 14), has(&on, 26, 14)), (1, 0), "the Rogue's Neutralize Poison gives way"); }
-            if seed == 808 { assert_eq!((has(&off, 25, 1), has(&on, 25, 1)), (1, 0), "the Ranger gives up a Phase Door"); }
+            if seed == 808 {
+                assert_eq!(has(&on, 25, 6), 1, "{seed}: one copy: {on:?}");
+                assert_eq!((has(&off, 25, 1), has(&on, 25, 1)), (1, 0), "the Ranger gives up a Phase Door");
+                // The reads past the first (owner: "If I have already many phase doors
+                // or flasks, it is time to buy a DI scroll"): the #831 curve at
+                // `town_first_invisible_curve_percent` of itself. The 2nd scroll comes
+                // after the 2nd Phase Door, before the 3rd, and before five flasks
+                // (the scroll's price) from the 14th.
+                let curve = crate::params::SPECS.iter().find(|s| s.name == "town_first_invisible_curve_percent").unwrap().default;
+                assert_eq!(curve, 200);
+                let (mut rec, parts) = replay_parts(line).unwrap();
+                let m = rec.capability.as_mut().unwrap();
+                m.curves[13][1] = m.curves[13][1] * i64::from(curve) / 100;
+                let ware = |tval: u8, sval: u8| parts.candidates.iter().find(|c| (c.tval, c.sval) == (tval, sval)).unwrap();
+                let nth = |m: &crate::borg_town_capability::Model, c: &Candidate, n: i32| m.ware(c.shop, c.slot, n) - m.ware(c.shop, c.slot, n - 1);
+                let (scroll, phase, oil) = (ware(25, 6), ware(25, 1), ware(27, 1));
+                let second = nth(m, scroll, 2);
+                assert!(nth(m, phase, 2) > second && second > nth(m, phase, 3), "the 2nd scroll {second} between the 2nd and 3rd Phase Door");
+                let five: i64 = (14..19).map(|n| nth(m, oil, n)).sum();
+                assert!(second > five, "the 2nd scroll {second} before the 14th to 18th flasks {five}");
+            }
+            if seed == 303 {
+                // `step` solves again without the scroll: the potion stands, and the
+                // plan is the one without the row.
+                assert_eq!((has(&off, 26, 14), has(&on, 26, 14)), (1, 1), "the Rogue keeps its Neutralize Poison: {on:?}");
+                assert_eq!(on, off, "the plan without the Detect Invisible row");
+            }
         }
     }
 
@@ -2668,6 +2714,21 @@ mod tests {
                 let Some((out, bought)) = with_kind_row(&lines[seq], kind, w) else { println!("no Neutralize Poison on the shelf"); break };
                 let bought: Vec<String> = bought.iter().map(|(t, v, k)| format!("{k}x{t}:{v}")).collect();
                 println!("W {w} solve {:?} bought {}", out.solve, bought.join(" "));
+                if std::env::var("EVAL_MARGINALS").is_ok() {
+                    // The marginal value of each copy, carried first, of the
+                    // scroll, oil and Phase Door, with the row at `w`.
+                    let (mut rec2, _) = replay_parts(&lines[seq]).unwrap();
+                    let m = rec2.capability.as_mut().unwrap();
+                    let row = crate::borg_town_capability::FIRST_INVISIBLE;
+                    while m.curves.len() <= row { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
+                    m.curves[row] = [row as i64, w, -1000, 0, 0];
+                    if let Ok(scale) = std::env::var("EVAL_CURVE_PERCENT") { m.curves[13][1] = m.curves[13][1] * scale.parse::<i64>().unwrap() / 100; }
+                    for c in parts.candidates.iter().filter(|c| matches!((c.tval, c.sval), (25, 6) | (27, 1) | (25, 1))) {
+                        if (c.tval, c.sval) == (25, 6) { m.supplies.push([i64::from(c.shop), i64::from(c.slot), row as i64, 1000]); }
+                        let v: Vec<i64> = (1..=40).map(|n| m.ware(c.shop, c.slot, n) - m.ware(c.shop, c.slot, n - 1)).collect();
+                        println!("  marg {}:{} price {} {:?}", c.tval, c.sval, c.price, &v[..]);
+                    }
+                }
             }
         }
     }
