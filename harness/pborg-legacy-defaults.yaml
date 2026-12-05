@@ -80,6 +80,7 @@ borg_param_caution_walk_away_immobile: 0
 borg_param_caution_walk_away_no_bypass: 0
 borg_param_caution_walk_away_slow: 0
 borg_param_caution_walk_away_slow_hit: 0
+borg_param_caution_walk_away_slow_timing: 0
 borg_param_caution_walk_away_unlisted: 0
 borg_param_caution_winning_fight: 0
 borg_param_cave_light_engine_radius: 0

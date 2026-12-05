@@ -3238,13 +3238,37 @@ fn walk_away_phase(st: &mut BorgState) -> bool {
 /// rest of the think decides (cures, Phase Door, and a blow at the monster
 /// as the last resort). Returns whether the Borg acted.
 pub(crate) fn walk_away_step(st: &mut BorgState) -> bool {
+    // #1762 (owner, 2026-12-05: "not having the normal think is a recipe for
+    // disaster"): only the monsters that never move here, first in the
+    // think. A slow one comes back every other turn, so its step waits for
+    // the think's survival checks (`slow_walk_away_step`).
+    walk_away_act(st, |st, r| walk_away_immobile(st, r))
+}
+
+/// borg-reborn-rs (#1762): `walk_away_step` for a slow walk-away monster,
+/// asked after `borg_caution` (`borg_think_dungeon`), so the escapes, the
+/// heals and Phase Door, with the danger that knows whether the monster can
+/// strike before the Borg's next action (`slow_cannot_strike_first`), come
+/// first. Then the staircase underfoot, the hit and run, the step back, the
+/// cornered path, as for the monsters that never move.
+pub(crate) fn slow_walk_away_step(st: &mut BorgState) -> bool {
+    walk_away_act(st, walk_away_slow)
+}
+
+/// #1147, #1762: the walk-away action next to a monster of the class `class`.
+fn walk_away_act(st: &mut BorgState, class: impl Fn(&BorgState, usize) -> bool) -> bool {
     if !walk_away_on(st) {
         return false;
     }
-    // #1762: which slow walk-away monsters came in since the last look.
-    let arrived = slow_arrivals(st);
     let (cy, cx) = (st.borg.c.y, st.borg.c.x);
-    let Some(who) = walk_away_next_to(st, cy, cx) else {
+    let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
+    let Some(who) = (1..n).find(|&i| {
+        let kill = &st.kills.kills[i];
+        (i32::from(kill.pos.y) - cy).abs() <= 1
+            && (i32::from(kill.pos.x) - cx).abs() <= 1
+            && kill.r_idx != 0
+            && class(st, usize::from(kill.r_idx))
+    }) else {
         return false;
     };
     let name = String::from_utf8_lossy(engine::race_name(usize::from(st.kills.kills[who].r_idx))).into_owned();
@@ -3271,7 +3295,7 @@ pub(crate) fn walk_away_step(st: &mut BorgState) -> bool {
     let hits = slow && slow_hit_able(st, who);
     if hits
         && hit_and_run(
-            arrived.contains(&who),
+            slow_arrived(st, who),
             walk_away_adjacent_count(st, cy, cx) == 1,
             ranger_kites(st),
         )
@@ -3395,6 +3419,57 @@ fn look_fresh(delta: i32, borg_energy: i32) -> bool {
     borg_energy > 0 && (0..100 + borg_energy).contains(&delta.saturating_mul(borg_energy))
 }
 
+/// borg-reborn-rs (#1762): the look of this think, asked at the top of the
+/// dungeon think (`borg_think_dungeon`, before `walk_away_step`): which slow
+/// walk-away monsters stepped since the Borg's previous action
+/// (`slow_arrivals`), kept for this game turn (`slow_arrived`).
+pub(crate) fn slow_walk_away_look(st: &mut BorgState) {
+    if !walk_away_on(st) || p(Param::caution_walk_away_slow) == 0 {
+        st.borg.mon.slow_arrived_len = 0;
+        return;
+    }
+    let arrived = slow_arrivals(st);
+    let mut list = [0u16; 8];
+    let len = arrived.len().min(list.len());
+    for (k, &i) in arrived.iter().take(len).enumerate() {
+        list[k] = i as u16;
+    }
+    st.borg.mon.slow_arrived = list;
+    st.borg.mon.slow_arrived_len = len as u8;
+    st.borg.mon.slow_arrived_turn = Some(engine::game_turn());
+}
+
+/// #1762: kill `i` stepped since the Borg's previous action, by this game
+/// turn's look.
+fn slow_arrived(st: &BorgState, i: usize) -> bool {
+    st.borg.mon.slow_arrived_turn == Some(engine::game_turn())
+        && st.borg.mon.slow_arrived[..usize::from(st.borg.mon.slow_arrived_len)].iter().any(|&k| usize::from(k) == i)
+}
+
+/// borg-reborn-rs (#1762, owner, 2026-12-05: "having the danger function of
+/// a slow monster dependent on whether it is going to hit next round or
+/// not"): `caution_walk_away_slow_timing`. Kill `i` (`kill`, on its recorded
+/// grid) is a slow walk-away monster that has just stepped, spending its
+/// turn, and the Borg gets two turns for each of its own (`two_turns`, with
+/// `caution_walk_away_slow_hit_speed_bonus`): it cannot act, strike or cast,
+/// before the Borg's next action. `borg_danger` prices it 0 for that action
+/// (`c` 1), on any grid; for more actions it prices it as before. Unsure
+/// (first contact, an old look, a slower Borg): as before.
+pub(crate) fn slow_cannot_strike_first(st: &BorgState, i: i32, kill: &crate::borg_flow_kill::BorgKill) -> bool {
+    p(Param::caution_walk_away_slow_timing) != 0
+        && i > 0
+        && usize::try_from(i).is_ok_and(|i| {
+            i < st.kills.kills.len()
+                && st.kills.kills[i].pos == kill.pos
+                && slow_arrived(st, i)
+                && walk_away_slow(st, usize::from(kill.r_idx))
+        })
+        && two_turns(
+            energy_at(st.borg.tr(BI_SPEED).saturating_add(p(Param::caution_walk_away_slow_hit_speed_bonus))),
+            energy_at(i32::from(kill.speed)),
+        )
+}
+
 /// #1762: the kill indices of the slow walk-away monsters that moved since
 /// the last look, if that look is fresh (`look_fresh`), and the new look:
 /// the slow walk-away monsters within three grids. A monster the last look
@@ -3410,7 +3485,7 @@ fn slow_arrivals(st: &mut BorgState) -> Vec<usize> {
     let mut look = [(0u16, 0i32, 0i32); 8];
     let mut len = 0usize;
     let mut arrived = Vec::new();
-    if p(Param::caution_walk_away_slow_hit) != 0 {
+    if p(Param::caution_walk_away_slow_hit) != 0 || p(Param::caution_walk_away_slow_timing) != 0 {
         let n = usize::try_from(st.kills.nxt).unwrap_or(0).min(st.kills.kills.len());
         for i in 1..n {
             let kill = st.kills.kills[i];

@@ -2053,6 +2053,11 @@ borg_param_caution_walk_away_slow_hit: 1
 # #1762: speed added to the Borg's for that test (owner: "add 3"); with 3 a
 # Borg at 107 hits a speed-100 monster as one at 110 does.
 borg_param_caution_walk_away_slow_hit_speed_bonus: 3
+# #1762 (owner, 2026-12-05): 1 = a slow walk-away monster that has just
+# stepped has no danger for the Borg's next action when the Borg gets two
+# turns for each of its own (speed plus the bonus above): it cannot act
+# before it. Shipped on under RULES 28; not measured. 0 = full danger.
+borg_param_caution_walk_away_slow_timing: 1
 borg_param_caution_remember_never_move: 0
 # #747: Desperate for Stairs (three) stays put for a faster adjacent monster
 # only when its danger is at least this percent of the HP (0 = C: any).

@@ -396,6 +396,12 @@ pub struct BorgMonInfo {
     pub slow_seen: [(u16, i32, i32); 8],
     pub slow_seen_len: u8,
     pub slow_seen_turn: Option<i32>,
+    /// #1762: the kill indices of the slow walk-away monsters that stepped
+    /// since the Borg's previous action, by the look of the game turn
+    /// `slow_arrived_turn` (`slow_walk_away_look`).
+    pub slow_arrived: [u16; 8],
+    pub slow_arrived_len: u8,
+    pub slow_arrived_turn: Option<i32>,
     /// borg-reborn-rs (#1727, `caution_walk_away_dead_end`): the level and
     /// the grid of the walk-away monster the Borg
     /// melees as the last resort, while the conditions hold.

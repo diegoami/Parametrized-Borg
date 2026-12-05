@@ -2178,6 +2178,13 @@ fn danger_one_kill_with(
         return 0;
     }
 
+    // borg-reborn-rs (#1762, `caution_walk_away_slow_timing`): a slow
+    // walk-away monster that has just spent its turn stepping cannot act
+    // before the Borg's next action.
+    if c == 1 && crate::borg_caution::slow_cannot_strike_first(st, i, kill) {
+        return 0;
+    }
+
     // "player ghosts"
     if i32::from(kill.r_idx) >= i32::from(engine::z_info().r_max) - 1 {
         return param(Param::danger_ghost_monster);
