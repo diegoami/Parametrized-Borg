@@ -495,9 +495,7 @@ pub fn borg_think_stair_scum(st: &mut BorgState) -> bool {
     if st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_ISWEAK) != 0
         || crate::borg_stair_scum::short_on_supplies(st)
     {
-        if i32::from(st.borg.goal.type_0) == i32::from(GOAL_TAKE) {
-            st.borg.goal.type_0 = 0;
-        }
+        crate::borg_stair_scum::cancel_owned_flow(st);
         borg_note(st, "# Leaving Scumming Mode. (Town, weak, or short on supplies)");
         return false;
     }
@@ -560,9 +558,7 @@ pub fn borg_think_stair_scum(st: &mut BorgState) -> bool {
     if need == BorgNeed::MetNeed {
         return true;
     } else if need == BorgNeed::UnmetNeed {
-        if i32::from(st.borg.goal.type_0) == i32::from(GOAL_TAKE) {
-            st.borg.goal.type_0 = 0;
-        }
+        crate::borg_stair_scum::cancel_owned_flow(st);
         borg_note(st, "# Leaving Scumming Mode. (need fuel)");
         return false;
     }

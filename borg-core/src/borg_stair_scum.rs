@@ -76,7 +76,9 @@ use crate::borg::BorgTime;
 use crate::borg_cave::{AUTO_MAX_X, AUTO_MAX_Y};
 use crate::borg_cave_util::borg_cave_floor_grid;
 use crate::borg_headers::borg_magic_h::{DETECTION, DETECT_MONSTERS};
-use crate::borg_headers::borg_trait_h::{BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_FOOD, BI_LIGHT, BI_MAXHP};
+use crate::borg_headers::borg_trait_h::{
+    BI_CDEPTH, BI_CLASS, BI_CLEVEL, BI_CURHP, BI_FOOD, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT, BI_MAXHP,
+};
 use crate::borg_io::{borg_keypress, borg_note};
 use crate::engine;
 use crate::headers::list_options_h::OPT_birth_force_descend;
@@ -132,9 +134,9 @@ pub struct StairScumState {
     /// veins or monsters (they pulled the walk back, a vein by the stairs).
     departing: bool,
     /// `FlowState::commit_seq` of the last flow this mode committed (the
-    /// walk back, or the walk to the staircase it leaves by). Another flow
+    /// walk back, the walk to the staircase it leaves by, or nearby loot). Another flow
     /// committed since (an ordinary exit, a restock) has a newer sequence and
-    /// is not this mode's to cancel (`stranded_cancel`).
+    /// is not this mode's to cancel (`cancel_owned_flow`).
     owned_flow: Option<u32>,
     /// The last voluntary DL1 ascent, kept across immediate re-entry.
     last_town_ascent: Option<i32>,
@@ -206,8 +208,13 @@ fn carries(st: &BorgState, tval: i32, sval: i32) -> bool {
     })
 }
 
+fn needs_food(st: &BorgState) -> bool {
+    st.borg.tr(BI_FOOD) <= 0
+        && (st.borg.tr(BI_ISHUNGRY) != 0 || st.borg.tr(BI_ISWEAK) != 0)
+}
+
 pub(crate) fn short_on_supplies(st: &BorgState) -> bool {
-    st.borg.tr(BI_FOOD) <= 0 || st.borg.tr(BI_LIGHT) <= 0
+    needs_food(st) || st.borg.tr(BI_LIGHT) <= 0
 }
 
 fn eligible(st: &BorgState) -> bool {
@@ -217,13 +224,25 @@ fn eligible(st: &BorgState) -> bool {
         && !detects_monsters(st)
 }
 
-/// Stair-scumming needs both food and light. Leave before hunger reaches Weak.
+/// Stop stair-scumming if hungry without food, or if out of light.
 pub(crate) fn active(st: &BorgState) -> bool {
     !short_on_supplies(st) && eligible(st)
 }
 
-pub(crate) fn needs_supply_return(st: &BorgState) -> bool {
-    short_on_supplies(st) && eligible(st)
+/// Ask for an ordinary town return. Use the existing restock delay for food
+/// so a shopping trip that came back empty cannot immediately send us back.
+pub(crate) fn begin_supply_return(st: &mut BorgState) -> bool {
+    let time_since_town = st.borg.time.now.wrapping_sub(st.borg.time.town);
+    if !(st.borg.tr(BI_LIGHT) <= 0
+        || needs_food(st) && time_since_town > value(Param::caution_restock_town_delay))
+        || !eligible(st)
+    {
+        return false;
+    }
+
+    cancel_owned_flow(st);
+    st.borg.goal.rising = true;
+    true
 }
 
 /// The grids the own light shows, by the engine's rule (pure): a light of
@@ -790,7 +809,8 @@ pub(crate) fn returning_to_stairs(st: &BorgState) -> bool {
 }
 
 /// The flow just committed is this mode's (`owned_flow`).
-fn own_flow(st: &mut BorgState) {
+pub(crate) fn own_flow(st: &mut BorgState) {
+    sync_level(st);
     st.stair_scum.owned_flow = Some(st.flow.commit_seq);
 }
 
@@ -808,7 +828,9 @@ pub(crate) fn cancel_owned_flow(st: &mut BorgState) -> bool {
     st.stair_scum.departing = false;
     st.stair_scum.returning = false;
     let goal = i32::from(st.borg.goal.type_0);
-    if mine && (goal == GOAL_BORE || goal == GOAL_MISC) {
+    if mine && (goal == GOAL_BORE || goal == GOAL_MISC
+        || goal == i32::from(crate::borg_flow_take::GOAL_TAKE))
+    {
         st.borg.goal.type_0 = 0;
         return true;
     }
@@ -1308,6 +1330,37 @@ pub(crate) fn run_loot_route_regression(st: &mut BorgState) -> ! {
     borg_flow::borg_flow_enqueue_grid(st, 20, 42);
     borg_flow::spread_stair_scum_loot(st, 6, true, &map);
     assert!(!borg_flow::borg_flow_commit(st, c"Scum item", i32::from(crate::borg_flow_take::GOAL_TAKE)), "no legal route to commit");
+
+    // The real supply handoff cancels a cached scumming route, then asks
+    // for the normal climb to town. It leaves the emergency flags alone.
+    st.borg.trait_[BI_CDEPTH as usize] = 1;
+    st.borg.trait_[BI_MAXHP as usize] = 12;
+    st.borg.trait_[BI_CLEVEL as usize] = 1;
+    st.borg.trait_[BI_FOOD as usize] = 0;
+    st.borg.trait_[BI_LIGHT as usize] = 1;
+    st.borg.trait_[BI_ISHUNGRY as usize] = 0;
+    st.borg.trait_[BI_ISWEAK as usize] = 0;
+    st.borg.time.now = st.borg.time.town;
+    st.borg.goal.type_0 = goal as i16;
+    own_flow(st);
+    assert!(active(st), "a fed Borg with light can still scum");
+    assert!(!begin_supply_return(st));
+    st.borg.trait_[BI_ISHUNGRY as usize] = 1;
+    assert!(!active(st));
+    assert!(!begin_supply_return(st), "do not bounce straight back to town");
+    st.borg.time.now += value(Param::caution_restock_town_delay) + 1;
+    assert!(begin_supply_return(st));
+    assert_eq!(st.borg.goal.type_0, 0);
+    assert!(st.borg.goal.rising);
+    assert!(!st.borg.goal.fleeing && !st.borg.goal.leaving);
+
+    st.borg.goal.rising = false;
+    st.borg.time.now = st.borg.time.town;
+    st.borg.trait_[BI_LIGHT as usize] = 0;
+    st.borg.goal.type_0 = goal as i16;
+    assert!(begin_supply_return(st), "no delay for a missing light");
+    assert_eq!(st.borg.goal.type_0, goal as i16, "leave unrelated loot routes alone");
+
     println!("stair-scum loot routes passed (#1290)");
     std::process::exit(0);
 }
@@ -1323,8 +1376,10 @@ mod tests {
         st.borg.trait_[BI_CDEPTH as usize] = 1;
         st.borg.trait_[BI_MAXHP as usize] = 12;
         st.borg.trait_[BI_LIGHT as usize] = 1;
+        assert!(!short_on_supplies(&st), "fed, with light");
+        st.borg.trait_[BI_ISHUNGRY as usize] = 1;
         assert!(short_on_supplies(&st));
-        assert!(!active(&st), "no food");
+        assert!(!active(&st), "hungry with no food");
 
         st.borg.trait_[BI_FOOD as usize] = 1;
         assert!(!short_on_supplies(&st));
