@@ -1132,7 +1132,11 @@ fn borg_defend_aux_shield(st: &mut BorgState, p1: i32) -> i32 {
         return 0;
     }
 
-    if st.borg.has[st.item_val.kv_mush_stoneskin as usize] <= 0
+    /* borg-reborn-rs (#939): borg_eat declines while shapechanged (the pack
+     * is hidden), so the mushroom is not a way to this defense then. The
+     * simulation scored it, the real call was refused and the think ended
+     * with no key. */
+    if !(st.borg.has[st.item_val.kv_mush_stoneskin as usize] > 0 && !engine::player_is_shapechanged())
         && !borg_equips_item(st, st.act.shroom_stone, true)
     {
         return 0;
@@ -3596,9 +3600,6 @@ fn borg_calculate_defense_effectiveness(st: &mut BorgState, what: i32, p1: i32) 
 
 /// Prepare to attack... this is setup for a battle (`borg_defend`).
 pub fn borg_defend(st: &mut BorgState, p1: i32) -> bool {
-    let mut b_n = 0;
-    let mut b_g = -1;
-
     /* first try shifting the panels around so we can see better */
     if borg_defend_panel_shift(st) {
         return true;
@@ -3636,45 +3637,96 @@ pub fn borg_defend(st: &mut BorgState, p1: i32) -> bool {
         }
     }
 
-    /* Analyze the possible setup moves */
-    for g in 0..BD_MAX {
+    /* borg-reborn-rs (#939): a candidate that is refused when it is carried
+     * out (the simulation cannot see every refusal: borg_eat declines while
+     * shapechanged, cmd-core.c:cmd_get_item hides the pack) queues no key.
+     * Returning "acted" then ends the think with an empty key queue, which
+     * borg.rs answers with "normal abort": the Borg stops and the run
+     * freezes. The next best candidate is tried instead, and when none is
+     * left the defense is not used. */
+    let mut refused = [false; BD_MAX as usize];
+    loop {
         /* Simulate */
-        let n = borg_calculate_defense_effectiveness(st, g, p1);
+        st.traits.simulate = true;
+        let mut b_n = 0;
+        let mut b_g = -1;
 
-        /* Track "best" attack */
-        if n <= b_n {
-            continue;
+        /* Analyze the possible setup moves */
+        for g in 0..BD_MAX {
+            if refused[g as usize] {
+                continue;
+            }
+
+            /* Simulate */
+            let n = borg_calculate_defense_effectiveness(st, g, p1);
+
+            /* Track "best" attack */
+            if n <= b_n {
+                continue;
+            }
+
+            /* Track best */
+            b_g = g;
+            b_n = n;
         }
 
-        /* Track best */
-        b_g = g;
-        b_n = n;
+        /* Nothing good */
+        if b_n <= 0 {
+            return false;
+        }
+
+        /* Note */
+        borg_note(st, &format!("# Performing defense type {} with value {}", b_g, b_n));
+
+        /* Instantiate */
+        st.traits.simulate = false;
+
+        /* Instantiate */
+        let keys = st.io.queued_keys().len();
+        let done = borg_calculate_defense_effectiveness(st, b_g, p1);
+
+        /* Success */
+        if defense_acted(done, keys, st.io.queued_keys().len()) {
+            return true;
+        }
+
+        borg_note(st, &format!("# Defense type {} was refused, trying the next one", b_g));
+        refused[b_g as usize] = true;
     }
-
-    /* Nothing good */
-    if b_n <= 0 {
-        return false;
-    }
-
-    /* Note */
-    borg_note(st, &format!("# Performing defense type {} with value {}", b_g, b_n));
-
-    /* Instantiate */
-    st.traits.simulate = false;
-
-    /* Instantiate */
-    let _ = borg_calculate_defense_effectiveness(st, b_g, p1);
-
-    /* Success */
-    true
 }
 
+/// borg-reborn-rs (#939): a defense was carried out when it returned a value
+/// or queued a key. A candidate that does neither was refused, and the think
+/// has not acted.
+fn defense_acted(value: i32, keys_before: usize, keys_after: usize) -> bool {
+    value > 0 || keys_after > keys_before
+}
 
 /// borg-reborn-rs (#781 review): reuse See Invisible's danger and darkness
 /// gates for the bump response. borg_read_scroll retains blindness,
 /// confusion, amnesia and no-light refusals too.
 pub(crate) fn unseen_detection_safe(st: &BorgState, danger: i32) -> bool {
     danger <= avoid(st) * param(Param::defend_see_invis_max_danger_multiplier) && !dark_here(st)
+}
+
+#[cfg(test)]
+mod refused_defense_tests {
+    use super::defense_acted;
+
+    /// #939: the recorded Druid's stone skin was scored in the simulation and
+    /// refused when carried out: no value, no key. That is not an action.
+    #[test]
+    fn a_refused_candidate_is_not_an_action() {
+        assert!(!defense_acted(0, 0, 0));
+        assert!(!defense_acted(-3, 4, 4));
+    }
+
+    #[test]
+    fn a_value_or_a_queued_key_is_an_action() {
+        assert!(defense_acted(2, 0, 0));
+        assert!(defense_acted(0, 0, 2));
+        assert!(defense_acted(0, 3, 5));
+    }
 }
 
 #[cfg(test)]

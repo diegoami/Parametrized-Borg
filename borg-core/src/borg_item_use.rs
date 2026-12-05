@@ -1559,6 +1559,11 @@ pub fn borg_recharging(st: &mut BorgState) -> bool {
             /* Recharge the item */
             borg_keypress(st, letter(i));
 
+            /* borg-reborn-rs (#939): the engine repeats an activation after
+             * a failed roll (cmd-core.c:105) and flushes the key queued
+             * for the prompt; the prompt is answered from here. */
+            crate::borg_io::borg_queue_item(st, letter(i));
+
             /* Success */
             return true;
         } else {
