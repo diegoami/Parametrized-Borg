@@ -916,7 +916,7 @@ class StairScumLootRoutesTest(unittest.TestCase):
     def test_loot_flow_uses_a_safe_detour_or_yields(self):
         self.run_case("stair-scum-loot-routes", "stair-scum loot routes passed (#1290)", 8, 6)
 
-    def test_low_light_return_then_safe_descent_when_dark(self):
+    def test_low_light_return_then_stop_when_no_dark_exit(self):
         self.run_case("low-light-return", "low-light return and recovery passed (#1758)", 0, 0)
 
     def run_case(self, case, expected, race, player_class):

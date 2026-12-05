@@ -166,7 +166,7 @@ borg_param_light_hallway_repeat_guard: 0
 borg_param_light_scroll_idle_spend: 0
 borg_param_light_spare_lanterns: 0
 borg_param_lightless_fallback: 0
-borg_param_lightless_safe_descent: 0
+borg_param_lightless_stop_without_exit: 0
 borg_param_lone_slow_attack: 0
 borg_param_loop_breaker: 0
 borg_param_prepared_deep_caster_ramp_max_clevel: 44

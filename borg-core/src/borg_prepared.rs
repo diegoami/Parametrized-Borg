@@ -1116,10 +1116,12 @@ fn restock_rule(st: &mut BorgState, depth: i32, check_cures: bool) -> Option<Rea
 }
 
 /// #1758: this reserve applies at every dungeon depth, independently of
-/// the kit score and how much the Borg could spend in town.
+/// the kit score and how much the Borg could spend in town. An early
+/// return with a light still burning observes the usual town-restock delay.
 pub(crate) fn low_light_return(st: &BorgState) -> Option<Reason> {
     let turns = value(Param::restock_light_turns);
     if turns == 0 || st.borg.tr(BI_CDEPTH) == 0 || st.borg.tr(BI_LIGHT) <= 0
+        || st.borg.time.now.wrapping_sub(st.borg.time.town) <= value(Param::caution_restock_town_delay)
         || !crate::borg_light::light_needs_restock(st, turns)
         || engine::player_opt(crate::headers::list_options_h::OPT_birth_force_descend)
     {

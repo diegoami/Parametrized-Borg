@@ -10,10 +10,14 @@ The ordinary town-return decision now has its own low-light reason. It
 triggers while the last usable light still burns, at the owner-selected
 250-fuel-turn threshold. Gold and character level do not gate it. A usable
 spare, refuel, or sufficient light from other equipment avoids the trip.
-The threshold is a hypothesis pending Zoo measurement.
+The usual town-restock delay applies so a Borg that returns from town with
+the same low torch cannot go straight back. Forced descent skips the
+ordinary early return. The threshold is a hypothesis pending Zoo measurement.
+Stair-scumming has its own independently configurable light reserve.
 
-Lightless recovery prefers a known route up or usable Recall. If it can
-find neither and can reach a down staircase over the remembered map, it
-can take that stair once per continuous dark episode. This keeps the Borg
-from alternating endlessly between two floors. The standard trap, monster
-and danger checks still apply to the route.
+Lightless recovery looks for an up route on the remembered map, tries
+usable Recall, and probes the edge of the map within its existing budget.
+When recovery gives up, the Borg logs the reason and stops for intervention
+instead of handing control back to ordinary play. A down staircase is
+ordinary floor for this search. The native regression covers the delay
+after a town visit and stopping on a down stair with no safe way up.

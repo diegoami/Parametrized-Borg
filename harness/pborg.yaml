@@ -1936,13 +1936,11 @@ borg_param_escape_phase_newcomer_wait: 1
 borg_param_attack_reserve_spell_damage_only: 1
 borg_param_attack_reserve_spell_overexert: 0
 
-# Lightless recovery (#811, #1359). 1 = a monster next to the Borg is the
-# ordinary think's (caution, attack), and when recovery gives up (its action
-# or search limit, no reachable exit, confused without Recall) the ordinary
-# think plays the level instead of the Borg stopping; 0 = #811 alone (the
-# Borg stops). Shipped 1 (owner, 2026-11-27; a hypothesis for the zoo).
+# Lightless recovery (#811, #1359). Adjacent threats still use ordinary
+# caution and attacks. #1758 stops automation when recovery runs out of
+# options so ordinary play cannot restart the same dark stair loop.
 borg_param_lightless_fallback: 1
-borg_param_lightless_safe_descent: 1
+borg_param_lightless_stop_without_exit: 1
 
 # #933 (seed 829474344): no strategic retreat from a lone immobile neighbour
 # that melee kills in this many turns while the danger here from every
