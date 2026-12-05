@@ -2029,6 +2029,18 @@ borg_param_caution_walk_away_no_bypass: 1
 # the blocking monster as the last resort. Shipped on under
 # RULES 28; not measured. 0 = the play before #1727.
 borg_param_caution_walk_away_dead_end: 1
+# #1762 (owner, 2026-12-05; creeping copper coins, speed 100 with a poison
+# touch, killed Ranger 494434901 at DL1 in borg-zoo run 47483234718): 1 = a
+# monster that moves but is slower than the Borg by at least the margin
+# below, is no breeder, and has a blow worse than plain damage the Borg is
+# not protected from is a walk-away monster too (no melee, no flow into its
+# reach, the step away first). After the step the Borg shoots it when it has
+# something to shoot or throw, and otherwise leaves the level. Shipped on
+# under RULES 28; not measured. 0 = the play before #1762.
+borg_param_caution_walk_away_slow: 1
+# #1762: monster speed + this <= the Borg's current speed. 10 = two Borg
+# turns per monster turn at normal speed (extract_energy, game-world.c:68).
+borg_param_caution_walk_away_slow_margin: 10
 borg_param_caution_remember_never_move: 0
 # #747: Desperate for Stairs (three) stays put for a faster adjacent monster
 # only when its danger is at least this percent of the HP (0 = C: any).

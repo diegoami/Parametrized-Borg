@@ -2778,7 +2778,9 @@ pub(crate) fn remember_never_move(r_idx: usize) -> bool {
 /// and with `caution_walk_away_immobile` for every walk-away monster, whose
 /// reach stays closed only while its record is kept.
 pub(crate) fn remember_record(st: &BorgState, r_idx: usize) -> bool {
-    remember_never_move(r_idx) || walk_away_listed(st, r_idx)
+    // #1762: not a slow walk-away monster: it moves, so an old record is
+    // not where it is.
+    remember_never_move(r_idx) || walk_away_immobile(st, r_idx)
 }
 
 /// borg-reborn-rs (#1125): the next free index (`kills.nxt`) once the
@@ -2844,7 +2846,20 @@ pub(crate) fn walk_away_on(st: &BorgState) -> bool {
 /// Borg is not protected from (`unlisted_walk_away`). A brown mold
 /// (`SPORE:CONFUSE:1d4`, 68 HP, `monster.txt:1962`) killed Druid 1954553879:
 /// it was on no list, so the Borg stood beside it confused for 500 game turns.
+///
+/// borg-reborn-rs (#1762, owner, 2026-12-05: "treat slow monsters that are
+/// dangerous like the never-moving ones"): with `caution_walk_away_slow`,
+/// also a monster that moves but is slower than the Borg
+/// (`walk_away_slow`), such as creeping copper coins.
 pub(crate) fn walk_away_listed(st: &BorgState, r_idx: usize) -> bool {
+    walk_away_immobile(st, r_idx) || walk_away_slow(st, r_idx)
+}
+
+/// #1147, #1703: `walk_away_listed`'s class of monsters that never move.
+/// Their records are kept across the resets (`remember_record`,
+/// `stuck_reset_keeps`): a monster that never moves is still where it was
+/// seen, one that moves is not.
+fn walk_away_immobile(st: &BorgState, r_idx: usize) -> bool {
     walk_away_on(st)
         && r_idx != 0
         && engine::r_max() != 0
@@ -2894,6 +2909,66 @@ fn unlisted_walk_away(effects: &[&[u8]], has: impl Fn(u32) -> bool) -> bool {
     unprotected_annoying(effects, has)
 }
 
+/// borg-reborn-rs (#1762, owner, 2026-12-05): `caution_walk_away_slow`. Race
+/// `r_idx` is a slow walk-away monster: it moves, is no breeder (the worm
+/// masses are left to the breeder policies, #675, #882), has blows, is
+/// slower than the Borg by at least `caution_walk_away_slow_margin` (the
+/// race's speed against the Borg's current speed, `BI_SPEED`, which counts
+/// the weight it carries and its temporary speed), and has a blow worse than
+/// plain damage the Borg is not protected from (#1703's test). Creeping
+/// copper coins (`monster.txt`: speed 100, `TOUCH:POISON:2d4`) killed Ranger
+/// 494434901: the Borg stood beside them for six of their turns, quaffing
+/// and shooting, though at speed 110 it had two turns for each of theirs
+/// (`extract_energy`, `game-world.c:68`: 5 energy a tick at 100, 10 at 110).
+///
+/// With the default margin of 10 the Borg has at least two turns for each
+/// of the monster's up to speed 120 (10 against 20), 1.5 at 130 (20 against
+/// 30): when the monster steps next to it, spending its turn, the Borg's next
+/// turn comes first and is the step away (`walk_away_step`), so the monster
+/// never gets a blow while a square out of its reach is free. With something
+/// to shoot (`ranged_means`), the turn after is a shot (`borg_attack`); with
+/// nothing, the step starts the leaving (`walk_away_step`).
+pub(crate) fn walk_away_slow(st: &BorgState, r_idx: usize) -> bool {
+    walk_away_on(st)
+        && p(Param::caution_walk_away_slow) != 0
+        && r_idx != 0
+        && engine::r_max() != 0
+        && r_idx < usize::from(engine::r_max()) - 1
+        && slow_walk_away_class(
+            engine::race_flag_has(r_idx, RF_NEVER_MOVE),
+            engine::race_flag_has(r_idx, RF_MULTIPLY),
+            !engine::race_flag_has(r_idx, crate::headers::list_mon_race_flags_h::RF_NEVER_BLOW)
+                && engine::race_blow(r_idx, 0).is_some(),
+            engine::race(r_idx).speed,
+            st.borg.tr(BI_SPEED),
+            p(Param::caution_walk_away_slow_margin),
+            &race_blow_effects(r_idx),
+            |bi| protected(st, bi),
+        )
+}
+
+/// `walk_away_slow` with its tests given: the race `never_move`s (that class
+/// is `walk_away_immobile`'s), is a `breeder`, is an `attacker` (has blows),
+/// moves at `monster_speed` against the Borg's `borg_speed` with `margin`,
+/// and has the blow `effects`; `has` is the Borg's protections.
+#[allow(clippy::too_many_arguments)]
+fn slow_walk_away_class(
+    never_move: bool,
+    breeder: bool,
+    attacker: bool,
+    monster_speed: i32,
+    borg_speed: i32,
+    margin: i32,
+    effects: &[&[u8]],
+    has: impl Fn(u32) -> bool,
+) -> bool {
+    !never_move
+        && !breeder
+        && attacker
+        && monster_speed.saturating_add(margin) <= borg_speed
+        && unprotected_annoying(effects, has)
+}
+
 /// #1147: the first known walk-away monster on grid (`y`, `x`) or next to
 /// it, by kill index.
 fn walk_away_next_to(st: &BorgState, y: i32, x: i32) -> Option<usize> {
@@ -2930,7 +3005,8 @@ pub(crate) fn walk_away_bypass_refuses(st: &BorgState, x: i32, y: i32) -> bool {
 /// (a walk-away monster), as the anti-bounce reset does (`remember_record`),
 /// so its reach stays closed to the moves that follow.
 pub(crate) fn stuck_reset_keeps(st: &BorgState, r_idx: usize) -> bool {
-    p(Param::caution_walk_away_no_bypass) != 0 && walk_away_listed(st, r_idx)
+    // #1762: as `remember_record`, the monsters that never move only.
+    p(Param::caution_walk_away_no_bypass) != 0 && walk_away_immobile(st, r_idx)
 }
 
 /// #1147: a staircase here the Borg may take: up unless the birth option
@@ -3186,6 +3262,14 @@ pub(crate) fn walk_away_step(st: &mut BorgState) -> bool {
             borg_note(st, &format!("# Walk-away step from the {name}: {why} (#1147)"));
             borg_keypress(st, i2d(i32::from(engine::ddd(i))));
             st.borg.goal.type_0 = 0;
+            // borg-reborn-rs (#1762): a slow walk-away monster follows. With
+            // something to shoot, the Borg keeps its distance and shoots
+            // (`borg_attack` on the turns between); with nothing, it leaves
+            // the level, and the slow monster falls behind on the way.
+            let r_idx = usize::from(st.kills.kills[who].r_idx);
+            if slow_leaves(walk_away_slow(st, r_idx), crate::borg_fight_attack::ranged_means(st)) {
+                start_leaving(st, &format!("# Leaving (walk-away: the slow {name} follows and nothing can shoot it, #1762)"));
+            }
             true
         }
         None => {
@@ -3207,6 +3291,13 @@ pub(crate) fn walk_away_step(st: &mut BorgState) -> bool {
             false
         }
     }
+}
+
+/// #1762: after the step away from a `slow` walk-away monster, the Borg
+/// leaves the level when it has no ranged attack (`shoots`); with one it
+/// stays and kites.
+fn slow_leaves(slow: bool, shoots: bool) -> bool {
+    slow && !shoots
 }
 
 /// borg-reborn-rs (#1727, owner, 2026-12-03): `caution_walk_away_dead_end` is
@@ -10640,6 +10731,63 @@ mod walk_away_tests {
         assert!(!unlisted_walk_away(&[b"HURT", b"HURT"], none), "grey mold");
         assert!(!unlisted_walk_away(&[b"HURT"], none), "yellow mold");
         assert!(!unlisted_walk_away(&[], none), "no blows");
+    }
+
+    /// #1762: the slow walk-away class (monster.txt at c14fa18b), against a
+    /// Borg at normal speed (110) with the shipped margin (10).
+    #[test]
+    fn slow_walk_away_class_by_speed_blows_and_protection() {
+        use super::slow_walk_away_class;
+        use crate::borg_headers::borg_trait_h::BI_RPOIS;
+        let none = |_: u32| false;
+        let rpois = |bi: u32| bi == BI_RPOIS;
+        // name, never_move, breeder, speed, blows
+        let copper: (&str, bool, bool, i32, &[&[u8]]) = ("creeping copper coins", false, false, 100, &[b"HURT", b"POISON"]);
+        let cases: &[(&str, bool, bool, i32, &[&[u8]], bool)] = &[
+            (copper.0, copper.1, copper.2, copper.3, copper.4, true),
+            ("giant white tick", false, false, 100, &[b"POISON"], true),
+            // Breeders (MULTIPLY): left to the breeder policies. The blue
+            // icky thing breeds too, though the issue's table lists it.
+            ("blue icky thing", false, true, 100, &[b"POISON", b"EAT_FOOD", b"HURT", b"HURT"], false),
+            ("green worm mass", false, true, 100, &[b"ACID"], false),
+            // Never moves: walk_away_immobile's class, not this one.
+            ("floating eye", true, false, 110, &[b"PARALYZE"], false),
+            // Faster than the Borg.
+            ("cave spider", false, false, 120, &[b"HURT"], false),
+            // A slow monster with plain damage only (no such race at DL15
+            // or less; a constructed case).
+            ("slow biter", false, false, 100, &[b"HURT"], false),
+        ];
+        for &(name, never_move, breeder, speed, blows, walk) in cases {
+            assert_eq!(slow_walk_away_class(never_move, breeder, true, speed, 110, 10, blows, none), walk, "{name}");
+        }
+        let (_, nm, br, sp, blows) = copper;
+        // Poison resistance (or its temporary form, `protected`): fought.
+        assert!(!slow_walk_away_class(nm, br, true, sp, 110, 10, blows, rpois));
+        // No blows: nothing to walk away from.
+        assert!(!slow_walk_away_class(nm, br, false, sp, 110, 10, blows, none));
+        // The Borg's current speed: slowed by its load to 100, the coins are
+        // as fast as it is, and it does not qualify; at 105 (6 energy against
+        // 5) neither, with the margin of 10; hasted to 120, it does.
+        assert!(!slow_walk_away_class(nm, br, true, sp, 100, 10, blows, none));
+        assert!(!slow_walk_away_class(nm, br, true, sp, 105, 10, blows, none));
+        assert!(slow_walk_away_class(nm, br, true, sp, 120, 10, blows, none));
+        // Margin 0: any monster no faster than the Borg; 5: the 105 Borg qualifies.
+        assert!(slow_walk_away_class(nm, br, true, sp, 100, 0, blows, none));
+        assert!(slow_walk_away_class(nm, br, true, sp, 105, 5, blows, none));
+        // A margin near the top of i32 does not overflow.
+        assert!(!slow_walk_away_class(nm, br, true, sp, 110, i32::MAX, blows, none));
+    }
+
+    /// #1762: after the step away from a slow walk-away monster, leave the
+    /// level only without a ranged attack; a never-moving one never starts it.
+    #[test]
+    fn slow_walk_away_leaves_only_without_a_ranged_attack() {
+        use super::slow_leaves;
+        assert!(slow_leaves(true, false));
+        assert!(!slow_leaves(true, true), "shoots: kites");
+        assert!(!slow_leaves(false, false), "never moves: one step is enough");
+        assert!(!slow_leaves(false, true));
     }
 
     #[test]
