@@ -2731,10 +2731,16 @@ mod tests {
                     assert_eq!(on, off, "{seed}: the same plan at {curve}");
                     assert_eq!((has(&on, 26, 14), has(&on, 25, 6)), (1, 0), "{seed}: the potion, no scroll");
                     // The rule's mark: a model built with
-                    // `town_neutralize_before_invisible` holds the appended row.
-                    let marked = |mut rec: PlanRecord| {
+                    // `town_neutralize_before_invisible` marks its appended row.
+                    use crate::borg_town_capability::{NEUTRALIZE_FIRST, NEUTRALIZE_FIRST_MARK};
+                    let padded = |mut rec: PlanRecord, last: usize| {
                         let m = rec.capability.as_mut().unwrap();
-                        while m.curves.len() <= FIRST_INVISIBLE { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
+                        while m.curves.len() <= last { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
+                        rec
+                    };
+                    let marked = |rec: PlanRecord| {
+                        let mut rec = padded(rec, NEUTRALIZE_FIRST);
+                        rec.capability.as_mut().unwrap().curves[NEUTRALIZE_FIRST][2] = NEUTRALIZE_FIRST_MARK;
                         rec
                     };
                     let (r400, _) = at(line, 400);
@@ -2744,6 +2750,11 @@ mod tests {
                     // #1763, or the earlier play) replays without the rule.
                     assert!(!r400.capability.as_ref().unwrap().invisible_before_neutralize(), "no mark: no rule");
                     assert_eq!(bought(&parts, &step(&parts.input(&r400))), plain, "{seed}: unmarked, the plain plan");
+                    // Re-review of baa0a50e: the first-copy row (and the mark's
+                    // row, unmarked) with the rule off is no mark either.
+                    let unmarked = padded(r400.clone(), NEUTRALIZE_FIRST);
+                    assert!(!unmarked.capability.as_ref().unwrap().invisible_before_neutralize(), "the rows without the mark: no rule");
+                    assert_eq!(bought(&parts, &step(&parts.input(&unmarked))), plain, "{seed}: the first-copy row, rule off: the plain plan");
                     let r400 = marked(r400);
                     let kept = bought(&parts, &step(&parts.input(&r400)));
                     assert_eq!(kept, on, "{seed}: `step` keeps the potion");

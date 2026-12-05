@@ -235,6 +235,20 @@ the curve".
 - Smoke is unchanged (4/4), and the full engine suite and its fixture tests
   pass locally.
 
+### Re-review of `baa0a50e` (GPT-6, Codex)
+
+- **Should fix: the first-copy Detect Invisible row turned the rule back on.**
+  The mark was the presence of the `FIRST_INVISIBLE` row, which
+  `town_first_invisible` > 0 also appends.
+  - The rule now has its own appended row, `NEUTRALIZE_FIRST` ("policy:
+    Neutralize Poison before Detect Invisible", `NAMES` has 101 entries).
+  - The row is never valued (weight 0). Its demand is
+    `NEUTRALIZE_FIRST_MARK` only in a model built with the rule.
+  - The test replays seed 303 with the first-copy row and the rule's row, but
+    no mark, and gets the plain plan.
+- **Blocking: the shortage note on the no-gold exit.** This is the CI failure
+  above, fixed the way the review asks.
+
 ### Not checked
 
 - The exemption for a Borg that sees invisible, or is covered from poison,

@@ -711,7 +711,14 @@ pub(crate) const DEVICE_STACK: usize = OFFER + 1;
 pub(crate) const FIRST_INVISIBLE: usize = DEVICE_STACK + 1;
 /// borg-reborn-rs (#1763): every row a Detect Invisible read supplies.
 pub(crate) const INVISIBLE_ROWS: [usize; 3] = [INVISIBLE, PREP_INVISIBLE, FIRST_INVISIBLE];
-const _: () = assert!(FIRST_INVISIBLE + 1 == NAMES.len());
+/// borg-reborn-rs (#1763, re-review of baa0a50e): the potion-before-scroll
+/// rule's own mark (`town_neutralize_before_invisible`), a row appended after
+/// the first-Detect-Invisible row and never valued: its demand is
+/// `NEUTRALIZE_FIRST_MARK` only in a model built with the rule. A model with
+/// the first-copy row and the rule off has no mark.
+pub(crate) const NEUTRALIZE_FIRST: usize = FIRST_INVISIBLE + 1;
+pub(crate) const NEUTRALIZE_FIRST_MARK: i64 = UNIT + 1;
+const _: () = assert!(NEUTRALIZE_FIRST + 1 == NAMES.len());
 const _: () = assert!(GATE_COUNT == crate::borg_prepared::CONSUMABLE_REQUIREMENTS.len());
 /// The most extra afflictions the bonus pays for: a Staff or Rod of Curing
 /// (blindness, cuts, poison, stun, confusion) answers five, four after the first.
@@ -723,7 +730,7 @@ const AFFLICTIONS: [usize; 6] = [POISON, CONFUSION, BLIND, FEAR, CUT, STUN];
 /// (a plan recorded before) scores Detect Invisible with the shared tail, as
 /// then, so a replay does not change an old plan's values.
 pub(crate) const INVISIBLE_UNTAILED: i64 = 1 << 40;
-pub const NAMES: [&str; 100] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
+pub const NAMES: [&str; 101] = ["light turns", "nutrition", "healing HP", "poison cure", "phase", "Recall",
     "ranged damage", "teleport", "level escape", "teleport other", "digging", "trap/door detection",
     "monster detection", "invisible detection", "mapping", "illumination", "speed", "resist fire",
     "resist cold", "resist poison", "resist acid", "resist electricity", "combat buff", "mana",
@@ -736,7 +743,8 @@ pub const NAMES: [&str; 100] = ["light turns", "nutrition", "healing HP", "poiso
     "prepared: Cure Critical Wounds", "prepared: Neutralize Poison", "restore stat reserve", "CSW reserve", "tail policy", "multi-cure bonus", "wealth policy",
     "gate: Recall", "gate: food", "gate: fuel", "gate: teleports", "gate: cures", "gate: Cure Critical Wounds",
     "gate: Cure Serious or Critical Wounds", "action now",
-    "offer before the weight cap", "device stack", "first: Detect Invisible"];
+    "offer before the weight cap", "device stack", "first: Detect Invisible",
+    "policy: Neutralize Poison before Detect Invisible"];
 
 /// Curves: [capability, weight in utility thousandths, demand, carried, Home].
 /// Supplies: [scope (shop 0..7, pack 8, Home 9), slot, capability, units/copy].
@@ -994,16 +1002,17 @@ impl Model {
     /// borg-reborn-rs (#1763, owner: "Dropping neutralize poison? That is
     /// definitely not what I want"): the potion-before-scroll rule applies to
     /// this model. It is on only in a model built with
-    /// `town_neutralize_before_invisible` (or the first-Detect-Invisible row),
-    /// which holds the appended `FIRST_INVISIBLE` row: a record from before
-    /// #1763, and the earlier play, replay unchanged (review of 4388a96e, F1).
+    /// `town_neutralize_before_invisible`, which marks the appended
+    /// `NEUTRALIZE_FIRST` row: a record from before #1763, the earlier play,
+    /// and the first-copy row with the rule off replay unchanged (review of
+    /// 4388a96e, F1; re-review of baa0a50e).
     /// Then a Detect Invisible row is valued (the #831 curve, the prepared row
     /// or the first-copy row) while the pack is short of Neutralize Poison:
     /// below a first-copy requirement or, on the curve, without a potion. The
     /// pack only (review of 4388a96e, F2): a potion left at Home is not carried
     /// on the trip; `step` counts one the plan takes.
     pub(crate) fn invisible_before_neutralize(&self) -> bool {
-        if self.curves.len() <= FIRST_INVISIBLE { return false; }
+        if self.curves.get(NEUTRALIZE_FIRST).is_none_or(|r| r[2] != NEUTRALIZE_FIRST_MARK) { return false; }
         let Some(np) = self.curves.get(PREP_NEUTRALIZE) else { return false };
         let di = INVISIBLE_ROWS.iter().any(|&id| self.curves.get(id).is_some_and(|row| row[1] > 0));
         let want = if np[2] < 0 { -np[2] } else { UNIT };
@@ -2343,7 +2352,8 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // borg-reborn-rs (#1763): the first-Detect-Invisible row is the last row, so
     // with it on the model holds every row (the markers and gates stay weight 0
     // until they are set).
-    let full = if first_invisible_count() > 0 || neutralize_before_invisible_on() { FIRST_INVISIBLE + 1 }
+    let full = if neutralize_before_invisible_on() { NEUTRALIZE_FIRST + 1 }
+        else if first_invisible_count() > 0 { FIRST_INVISIBLE + 1 }
         else if multicure_on() { MULTI_CURE + 1 }
         else if restore_stat { RESTORE_STAT_RESERVE + 1 }
         else if prepared_ccw_on(st) || prepared_neutralize_on(st) || neutralize_row_on() { PREP_NEUTRALIZE + 1 }
@@ -2619,6 +2629,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // visit; nothing to a Borg that sees invisible (BI_SINV) or casts a spell
     // that reveals invisible monsters. Its own curve (#831) and, from
     // `town_variety_min_depth`, its prepared row stay as they are.
+    if neutralize_before_invisible_on() { curve(NEUTRALIZE_FIRST, 0, NEUTRALIZE_FIRST_MARK); }
     let first_invisible = first_invisible_count();
     if first_invisible > 0 {
         let sees = t(crate::borg_headers::borg_trait_h::BI_SINV) > 0 || crate::borg_magic::detects_invisible(st);
@@ -6433,7 +6444,7 @@ fn neutralize_row_on() -> bool { first_neutralize_count() > 0 || neutralize_curv
 /// borg-reborn-rs (#1763, review of 4388a96e, F1): the potion-before-scroll
 /// rule is on (`town_neutralize_before_invisible`), with a Neutralize Poison
 /// row from the first visit. The model then holds the appended
-/// `FIRST_INVISIBLE` row, the rule's mark in the record.
+/// `NEUTRALIZE_FIRST` row with its mark, the rule's own in the record.
 fn neutralize_before_invisible_on() -> bool {
     param(Param::town_neutralize_before_invisible) > 0 && neutralize_row_on()
 }
