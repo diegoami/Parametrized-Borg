@@ -277,6 +277,31 @@ lower the Detect Invisible curve only.
 - Smoke was re-recorded (1 of 4 runs changed). The engine suite and its
   fixtures pass locally.
 
+### See Invisible and other cures (owner, 2026-12-05)
+
+The owner asked whether the purchases fall "when we have resist poison or see
+invisible", and "what if I have other gear to see invisible or cure poison".
+
+- **Resist poison.** Verified poison resistance from the race or a known worn
+  item (`town_covered_cures`, shipped 1) already made the potion worth
+  nothing. A temporary Resist Poison does not count.
+- **See Invisible: new.** With `town_invisible_see_as_spell` (1; legacy 0),
+  a Borg that sees invisible (`BI_SINV`: race, gear, form) values the reads
+  at `town_invisible_spell_percent` (2), as a class whose spell reveals
+  invisible monsters.
+- **Other gear.** The Detect Invisible curve already counted every read that
+  reveals invisible monsters (a staff's or rod's charges, a potion of True
+  Seeing).
+  - New: on the Neutralize Poison curve every carried poison cure counts,
+    from the item's effects: the potion, Cure Critical Wounds, a Mushroom of
+    Purging, a staff's or rod's charges.
+  - The first-copy requirement and the #1137 row still count the potion only.
+- **What it changes.** On seed 494434901's nine classes the purchases barely
+  change (the Warrior buys 3 potions instead of 2). At DL1 and DL2 these
+  Borgs rarely carry such gear.
+- **Not checked.** The supply rule reads engine effects, so it has no unit
+  test; the smoke and engine suites pass locally.
+
 ### Not checked
 
 - The exemption for a Borg that sees invisible, or is covered from poison,
