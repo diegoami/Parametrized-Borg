@@ -89,13 +89,21 @@ cp "$ROOT/engine/angband/src/borg/borg.txt" "$STAGE/lib/user/borg.txt"
 # above holds what the launcher used to set up; CI plays the package with
 # scripts/release/play-headless.sh and windows/play-headless.ps1, which take
 # the package folder as BORG_PACKAGE_DIR).
-if [ "$PLATFORM" = windows ]; then
-    # CRLF, as Notepad expects.
-    python3 -c 'import sys; d=open(sys.argv[1],"rb").read().replace(b"\r\n",b"\n"); open(sys.argv[2],"wb").write(d.replace(b"\n",b"\r\n"))' \
-        "$ROOT/scripts/release/PLAYING.txt" "$STAGE/PLAYING.txt"
-else
-    cp "$ROOT/scripts/release/PLAYING.txt" "$STAGE/PLAYING.txt"
-fi
+python3 - "$ROOT/scripts/release/PLAYING.txt" "$STAGE/PLAYING.txt" "$PLATFORM" <<'PYPLAYING'
+from pathlib import Path
+import sys
+
+template, output, platform = sys.argv[1:]
+section = "all"
+lines = []
+for line in Path(template).read_text().splitlines():
+    if line in {"@all", "@linux", "@windows", "@macos"}:
+        section = line[1:]
+    elif section in {"all", platform}:
+        lines.append(line)
+newline = "\r\n" if platform == "windows" else "\n"
+Path(output).write_bytes((newline.join(lines) + newline).encode("utf-8"))
+PYPLAYING
 # The README players get (owner): upstream Angband's own, without its
 # screenshots (not in the package), then what this package adds, the Borg.
 python3 - "$ROOT/engine/angband/README.md" "$ROOT/scripts/release/README-borg.md" "$STAGE/README.md" "$PLATFORM" <<'PYREADME'
