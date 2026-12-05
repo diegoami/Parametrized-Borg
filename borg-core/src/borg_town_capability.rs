@@ -1823,10 +1823,16 @@ fn supplies_of_kind(item: &borg_item, ctx: &Context, origin: (i64, usize)) -> Ve
         }
         // borg-reborn-rs (#1137): a Neutralize Poison is one copy on its own row
         // (and still one on the shared poison row, as a CCW is).
-        if prepared_neutralize_on(st) && tval == TV_POTION && i32::from(item.sval) == st.item_val.sv_potion_cure_poison
-            && !covered[0] {
+        if (prepared_neutralize_on(st) || first_neutralize_count() > 0) && tval == TV_POTION
+            && i32::from(item.sval) == st.item_val.sv_potion_cure_poison && !covered[0] {
             out.push((PREP_NEUTRALIZE, UNIT));
         }
+    } else if first_neutralize_count() > 0 && tval == TV_POTION
+        && i32::from(item.sval) == st.item_val.sv_potion_cure_poison && !covered[0] {
+        // borg-reborn-rs (#1763): before the variety logic starts (DL1), the
+        // first-Neutralize-Poison row still counts its copies; a Borg whose
+        // poison is covered (`covered_afflictions`) needs none.
+        out.push((PREP_NEUTRALIZE, UNIT));
     }
     // borg-reborn-rs (#863): each healing potion is one copy on its own
     // staple row, whose knee and decay are the kind's (the three share the
@@ -2292,7 +2298,7 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     // Preserve the existing row counts when the restore-stat reserve is off.
     let full = if multicure_on() { MULTI_CURE + 1 }
         else if restore_stat { RESTORE_STAT_RESERVE + 1 }
-        else if prepared_ccw_on(st) || prepared_neutralize_on(st) { PREP_NEUTRALIZE + 1 }
+        else if prepared_ccw_on(st) || prepared_neutralize_on(st) || first_neutralize_count() > 0 { PREP_NEUTRALIZE + 1 }
         else if first_cure > 0 || devices { DEV_CONTROL + 1 } else { 0 };
     while curves.len() < full { curves.push([curves.len() as i64, 0, UNIT, 0, 0]); }
     let count = curves.len();
@@ -2447,6 +2453,8 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
         if count > PREP_NEUTRALIZE {
             for (row, copies, row_percent) in [(PREP_CCW, Param::town_prepared_ccw, Param::town_prepared_ccw_percent),
                 (PREP_NEUTRALIZE, Param::town_prepared_neutralize, Param::town_prepared_neutralize_percent)] {
+                // borg-reborn-rs (#1763): `town_first_neutralize` replaces the gated row.
+                if row == PREP_NEUTRALIZE && first_neutralize_count() > 0 { continue; }
                 let copies = param(copies);
                 // borg-reborn-rs (#1438): the copies the next depth band's gate
                 // wants are a requirement of the trip, not a luxury, so they are
@@ -2532,6 +2540,17 @@ fn observe_supplies(st: &BorgState, stock: &Stock, kit: Option<&[KitItem]>, jour
     if first_cure > 0 {
         curve(FIRST_CURE, scale_percent(risk(BORG_TOWN_W_ESCAPE), param(Param::town_first_cure_percent)) * first_cure,
             -(first_cure * UNIT));
+    }
+    // borg-reborn-rs (#1763, owner: a poison cure is a staple, "in a lesser
+    // quantity but it should be there"): the first `town_first_neutralize`
+    // Potions of Neutralize Poison, each worth `town_first_neutralize_percent`
+    // of the trip's escape weight (the first cure's unit), from the first visit:
+    // no `town_variety_min_depth` and no Recall gate. It takes the
+    // Neutralize Poison row, so the gated #1137 row is not read while it is on.
+    let first_neutralize = first_neutralize_count();
+    if first_neutralize > 0 {
+        curve(PREP_NEUTRALIZE, scale_percent(risk(BORG_TOWN_W_ESCAPE), param(Param::town_first_neutralize_percent)) * first_neutralize,
+            -(first_neutralize * UNIT));
     }
     let damage_scale = journey.level * 2 + 4;
     curve(ATTACK, risk(BORG_TOWN_W_ATTACK), damage_scale * journey.turns * UNIT / cfg(BORG_TOWN_ATTACK_TURNS).max(1));
@@ -6316,6 +6335,10 @@ pub(crate) fn ccw_floor_early(st: &BorgState, journey: &Journey) -> bool {
 fn ccw_floor(on: bool, depth: i64, band_depth: i64, clevel: i32, until_clevel: i32, wanted: i32) -> i32 {
     if on && depth >= band_depth && clevel < until_clevel { wanted } else { 0 }
 }
+
+/// borg-reborn-rs (#1763): the Potions of Neutralize Poison the first-neutralize
+/// row requires (`town_first_neutralize`, 0 = off: the gated #1137 row).
+fn first_neutralize_count() -> i64 { i64::from(param(Param::town_first_neutralize)).max(0) }
 
 /// borg-reborn-rs (#1137): whether the Neutralize Poison row exists.
 fn prepared_neutralize_on(st: &BorgState) -> bool { prepared_on(st) && param(Param::town_prepared_neutralize) > 0 }

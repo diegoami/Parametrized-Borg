@@ -2551,6 +2551,60 @@ mod tests {
     }
 
 
+    /// #1763: the solve of a plan record with `copies` Potions of Neutralize
+    /// Poison required on their own row at `weight` (a copy of the ware feeding
+    /// it), and the kinds (tval, sval, copies) it buys. None: none on the shelf.
+    fn with_neutralize_row(line: &str, weight: i64) -> Option<(StepOutput, Vec<(u8, u8, i32)>)> {
+        let (mut rec, parts) = replay_parts(line).unwrap();
+        let np = parts.candidates.iter().position(|c| c.tval == 26 && c.sval == 14)?;
+        let row = crate::borg_town_capability::NAMES.iter().position(|n| *n == "prepared: Neutralize Poison").unwrap();
+        let m = rec.capability.as_mut().unwrap();
+        while m.curves.len() <= row { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
+        m.curves[row] = [row as i64, weight, -1000, 0, 0];
+        let c = &parts.candidates[np];
+        m.supplies.push([i64::from(c.shop), i64::from(c.slot), row as i64, 1000]);
+        let out = step(&parts.input(&rec));
+        let mut bought = Vec::new();
+        for (g, &o) in out.solution.chosen.iter().enumerate() {
+            for &(ci, k) in &out.groups[g].options[o].picks {
+                bought.push((parts.candidates[ci].tval, parts.candidates[ci].sval, k));
+            }
+        }
+        Some((out, bought))
+    }
+
+    /// #1763 (owner, 2026-12-05): the first Neutralize Poison at 100 percent of
+    /// the escape weight (`town_first_neutralize_percent`), on the records of
+    /// Ranger 494434901 (seed 494434901, `-race 1 -class 7`, `fec275c1`), who
+    /// died of poison never having owned one. It is bought in place of the
+    /// second Cure Serious Wounds (turn 26,028, 75 gold) and at turn 18,894
+    /// (105 gold); it does not take the first CSW (turn 24,287, 87 gold) or
+    /// half the healing of the first visit (turn 551, 121 gold). The escape
+    /// weight is the teleport row's (`risk(BORG_TOWN_W_ESCAPE)`).
+    #[test]
+    fn the_first_neutralize_poison_replaces_the_second_cure_serious_wounds() {
+        let shipped = crate::params::SPECS.iter().find(|s| s.name == "town_first_neutralize_percent").unwrap().default;
+        assert_eq!(shipped, 100);
+        let records = include_str!("testdata/1763-ranger-494434901-plans.jsonl");
+        let has = |b: &[(u8, u8, i32)], tval: u8, sval: u8| b.iter().filter(|x| x.0 == tval && x.1 == sval).map(|x| x.2).sum::<i32>();
+        let mut seen = 0;
+        for (line, gturn, buys) in records.lines().zip([551, 18_894, 24_287, 26_028]).map(|(l, t)| (l, t, matches!(t, 18_894 | 26_028))) {
+            let (rec, base) = replay(line).unwrap();
+            assert_eq!(base.plan, rec.plan, "{gturn}: the record replays");
+            assert_eq!(rec.gturn, gturn);
+            let escape = rec.capability.as_ref().unwrap().curves[7][1];
+            let (_, off) = with_neutralize_row(line, 0).unwrap();
+            assert_eq!(has(&off, 26, 14), 0, "{gturn}: worth nothing, never bought (the death)");
+            let (_, on) = with_neutralize_row(line, escape * i64::from(shipped) / 100).unwrap();
+            assert_eq!(has(&on, 26, 14), i32::from(buys), "{gturn}: bought {buys}: {on:?}");
+            if gturn == 24_287 { assert_eq!(has(&on, 26, 9), 1, "the first Cure Serious Wounds is kept"); }
+            if gturn == 26_028 { assert_eq!((has(&off, 26, 9), has(&on, 26, 9)), (1, 0), "in place of the second CSW"); }
+            if gturn == 551 { assert_eq!(has(&on, 26, 8), 4, "the first visit keeps its 4 Cure Light Wounds"); }
+            seen += 1;
+        }
+        assert_eq!(seen, 4);
+    }
+
     /// #1763 evaluation (by hand): `PLAN_RECORD_FILE=... EVAL_SEQS=4,647
     /// cargo test --release -p borg-core -- --ignored --nocapture neutralize_staple_sweep`.
     /// Each ware's value for one copy, then the solve with a one-copy
@@ -2574,30 +2628,10 @@ mod tests {
                 if v1 == 0 { continue; }
                 println!("ware {i} shop {} slot {} tval {} sval {} price {} qty {} v1 {} v2 {}", c.shop, c.slot, c.tval, c.sval, c.price, c.qty, v1, model.ware(c.shop, c.slot, 2));
             }
-            let np = parts.candidates.iter().position(|c| c.tval == 26 && c.sval == 14);
-            println!("neutralize candidate {np:?}");
-            let Some(np) = np else { continue };
-            let row = crate::borg_town_capability::NAMES.iter().position(|n| *n == "prepared: Neutralize Poison").unwrap();
             for &w in &weights {
-                let mut rec2 = rec.clone();
-                let m = rec2.capability.as_mut().unwrap();
-                while m.curves.len() <= row { let n = m.curves.len() as i64; m.curves.push([n, 0, 1000, 0, 0]); }
-                m.curves[row] = [row as i64, w, -1000, 0, 0];
-                let c = &parts.candidates[np];
-                m.supplies.push([i64::from(c.shop), i64::from(c.slot), row as i64, 1000]);
-                let np_v1 = m.ware(c.shop, c.slot, 1);
-                let out = step(&parts.input(&rec2));
-                let mut bought = Vec::new();
-                for (g, &o) in out.solution.chosen.iter().enumerate() {
-                    for &(ci, k) in &out.groups[g].options[o].picks {
-                        let c = &parts.candidates[ci];
-                        bought.push(format!("{}x{}:{}@{}", k, c.tval, c.sval, c.price));
-                    }
-                }
-                let ranked: Vec<String> = out.solution.ranked(&out.groups).iter().map(|&(g, o)| {
-                    out.groups[g].options[o].picks.iter().map(|&(ci, k)| { let c = &parts.candidates[ci]; format!("{}x{}:{}", k, c.tval, c.sval) }).collect::<Vec<_>>().join("+")
-                }).collect();
-                println!("W {w} np_v1 {np_v1} solve {:?} bought {} ranked {}", out.solve, bought.join(" "), ranked.join(" > "));
+                let Some((out, bought)) = with_neutralize_row(&lines[seq], w) else { println!("no Neutralize Poison on the shelf"); break };
+                let bought: Vec<String> = bought.iter().map(|(t, v, k)| format!("{k}x{t}:{v}")).collect();
+                println!("W {w} solve {:?} bought {}", out.solve, bought.join(" "));
             }
         }
     }

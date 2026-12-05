@@ -1677,6 +1677,23 @@ borg_param_town_phase_reserve_percent: 150
 borg_param_town_first_cure: 0
 borg_param_town_first_cure_percent: 200
 
+# A poison cure as a staple (#1763, owner 2026-12-05: "get a poison cure early
+# on as a staple", "in a lesser quantity but it should be there"). Ranger
+# 494434901 died of poison at DL1, in town, never having owned one: the
+# Alchemist had it in every record, but it was worth 0 (no prepared rows
+# below max depth 2, and the gated #1137 row above). With
+# town_first_neutralize > 0 the first that many Potions of Neutralize Poison
+# are a requirement from the first visit, each worth
+# town_first_neutralize_percent of the trip's escape weight (the first cure's
+# unit), with no depth or Recall gate; it replaces the gated
+# town_prepared_neutralize row. A Borg whose poison is covered needs none.
+# 100 (owner): the lowest value at which that Ranger buys it in place of its
+# second Cure Serious Wounds. It does not displace a 121-gold first visit's
+# healing. Shipped on before a zoo measurement (RULES 28); 0 = the play before
+# #1763 (the gated row). Hypothesis, not measured.
+borg_param_town_first_neutralize: 1
+borg_param_town_first_neutralize_percent: 100
+
 # #789: reserve of oil available to throw and missiles for the equipped
 # launcher, counted together. Use __<class> for a class override.
 borg_param_town_ranged_reserve: 0

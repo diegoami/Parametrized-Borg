@@ -43,6 +43,7 @@ OURS.update({'src/borg_town_home_budget.rs', 'src/borg_town_gate_reserve.rs'})  
 OURS.add('src/borg_town_carry.rs')  # #1577
 OURS.add('src/borg_town_quiver.rs')  # #1652
 OURS.add('src/borg_chest.rs')  # #1726
+OURS.add('src/testdata/1763-ranger-494434901-plans.jsonl')  # #1763: plan records for the first-neutralize test
 # borg-rs files that carry our changes (marked `borg-reborn-rs (#2xx)`, or
 # the package rename and lints table in Cargo.toml).
 HOOKED = {
