@@ -1,6 +1,6 @@
 ## 2026-11-20: flight Recall survival guard (#758)
 
-Implementation: [PR #764](https://github.com/diegoami/borg-reborn-rs/pull/764),
+Implementation: [PR #764](https://github.com/diegoami/Parametrized-Borg/pull/764),
 `task/T758-recall-survival`, worktree `.worktrees/T758-recall`, stacked on
 #763 (#760/#759). Accepted main #762/#754 was synchronized without changing
 its shipped-zero switches. Accepted main `09a70906` (#757/#766) was

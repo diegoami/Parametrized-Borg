@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Runner contention between borg-reborn-rs's CI and borg-zoo's runs (#1437).
+"""Runner contention between Parametrized-Borg's CI and borg-zoo's runs (#1437).
 
 Both repositories share the owner's concurrent Actions job slots. A job waits
 for a runner from `created_at` to `started_at`. This reads those times for
-borg-reborn-rs's `ci.yml` runs and borg-zoo's `compare.yml` runs and reports,
+Parametrized-Borg's `ci.yml` runs and borg-zoo's `compare.yml` runs and reports,
 for a window of time:
 
 - the wait (median, 90th percentile, longest) of the jobs *created in* the
@@ -38,7 +38,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-REBORN = ('diegoami/borg-reborn-rs', 'ci.yml')
+REBORN = ('diegoami/Parametrized-Borg', 'ci.yml')
 ZOO = ('diegoami/borg-zoo', 'compare.yml')
 LOOKBACK = datetime.timedelta(hours=24)   # runs created this long before the window can still hold runners in it
 CAP = 1000                                # GitHub's limit on the runs one query can return
@@ -241,8 +241,8 @@ def render(result, coverage=None):
     if coverage:
         lines += [f'runs collected (from {LOOKBACK} before the window, so carry-in jobs count): '
                   + ', '.join(f'{name} {c["runs"]} of {c["expected"]}' for name, c in coverage.items()), '']
-    for key, label in (('reborn_ci', 'borg-reborn-rs ci.yml jobs'), ('zoo', 'borg-zoo compare.yml jobs'),
-                       ('zoo_while_reborn_in_flight', '  zoo jobs created while a borg-reborn-rs CI job was in flight'),
+    for key, label in (('reborn_ci', 'Parametrized-Borg ci.yml jobs'), ('zoo', 'borg-zoo compare.yml jobs'),
+                       ('zoo_while_reborn_in_flight', '  zoo jobs created while a Parametrized-Borg CI job was in flight'),
                        ('zoo_otherwise', '  zoo jobs created otherwise')):
         d = result[key]
         lines.append(f'{label}: ' + ('none' if not d['jobs'] else
@@ -283,7 +283,7 @@ def main(argv=None):
     r_jobs, r_cov = collect(*REBORN, lo, hi)
     z_jobs, z_cov = collect(*ZOO, lo, hi)
     result = contention(r_jobs, z_jobs, lo, hi, args.slots)
-    coverage = {'borg-reborn-rs ci.yml': r_cov, 'borg-zoo compare.yml': z_cov}
+    coverage = {'Parametrized-Borg ci.yml': r_cov, 'borg-zoo compare.yml': z_cov}
     print(json.dumps({**result, 'coverage': coverage}, indent=2) if args.json else render(result, coverage))
     return 0
 

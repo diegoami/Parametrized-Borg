@@ -1,6 +1,6 @@
 ## Threat-weighted stair flights (#765)
 
-Stacked on [#757](https://github.com/diegoami/borg-reborn-rs/pull/757)
+Stacked on [#757](https://github.com/diegoami/Parametrized-Borg/pull/757)
 and its measured mode 3 revision, `6951bc98`.
 `caution_stairs_flight_threat_weight` is compiled and shipped at 0. A
 positive value prices each entered square, including the stair, by the
@@ -13,7 +13,7 @@ search looks for a clean detour to the same stair set. Mode 3 evaluates
 each possible destination's own definition of whether a monster is
 ahead. Each movement decision uses a route from the current observation.
 
-The local, directional 600-start comparison uses the [scratch manifest and runner](https://github.com/diegoami/borg-reborn-rs/tree/e4bcb70f/scratch-757),
+The local, directional 600-start comparison uses the [scratch manifest and runner](https://github.com/diegoami/Parametrized-Borg/tree/e4bcb70f/scratch-757),
 shipped settings on `ad1dff48` for the control, and the measured mode 3
 settings on `6951bc98`. The experimental arm adds weight 5 to those
 mode 3 settings. The Zoo pilot is pinned to the reviewed branch
@@ -29,7 +29,7 @@ limit. All three issue seeds reached the cap with weight 5. The comparison
 uses the published control totals and local replays of the reported seeds.
 The local cohort started before the current Zoo-only rule merged and
 finished after that merge.
-[PR #769](https://github.com/diegoami/borg-reborn-rs/pull/769)
+[PR #769](https://github.com/diegoami/Parametrized-Borg/pull/769)
 
 Cemetery retains the ten dossiers, original death streams, outcome
 receipts, and both timeout and retry receipts. Fresh replays matched the
@@ -49,4 +49,4 @@ comparisons passed on `342a55ea`. The 600-start figures belong to the
 earlier pinned experimental build.
 
 The review covers `4a2eade967712e25fb175652d69bbae9c08f291d`, including
-the merge from main. [PR #769 review](https://github.com/diegoami/borg-reborn-rs/pull/769#issuecomment-7049742772)
+the merge from main. [PR #769 review](https://github.com/diegoami/Parametrized-Borg/pull/769#issuecomment-7049742772)

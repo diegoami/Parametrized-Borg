@@ -88,7 +88,7 @@ def main() -> int:
     core_pin = (ROOT / "borg-core/PIN").read_text().split()[0]
     since = a.since or previous_tag(a.version)
     out = [
-        f"# borg-reborn-rs {a.version}",
+        f"# Parametrized-Borg {a.version}",
         "",
         "*Draft: edit before publishing.*",
         "",
@@ -98,7 +98,7 @@ def main() -> int:
         f"The Borg plays the borg-rs core vendored at `{core_pin[:8]}` (`borg-core/`) with the "
         "settings of `harness/pborg.yaml`.",
         "",
-        f"- commit: [`{commit[:12]}`](https://github.com/diegoami/borg-reborn-rs/commit/{commit})",
+        f"- commit: [`{commit[:12]}`](https://github.com/diegoami/Parametrized-Borg/commit/{commit})",
         "- platforms: " + ("Linux x86_64, Windows x86_64 and macOS arm64 (Apple silicon; it plays "
                            "other games than Linux and Windows from the same seed, docs/RELEASING.md)"
                            if a.macos else "Linux x86_64 and Windows x86_64 (no macOS package in this release)"),
@@ -118,7 +118,7 @@ def main() -> int:
     out.append("")
     notes = handover_notes(since)
     out += [f"## Handover notes since {since or 'the start'}", ""]
-    out += [f"- [{t}](https://github.com/diegoami/borg-reborn-rs/blob/{commit}/{n})" for n, t in notes] or ["(none)"]
+    out += [f"- [{t}](https://github.com/diegoami/Parametrized-Borg/blob/{commit}/{n})" for n, t in notes] or ["(none)"]
     out.append("")
     if a.build_id:
         out += ["## Build identity", ""]

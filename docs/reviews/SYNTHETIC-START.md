@@ -4,7 +4,7 @@ The owner review exposed incomplete cave-generation verification. The @1
 checkpoint and its results are superseded; use the synthetic P1 milestone
 packet and contract @2 for accepted generated-cave evidence.
 
-Owner-directed execution prerequisite for borg-reborn-rs #371 and
+Owner-directed execution prerequisite for Parametrized-Borg #371 and
 borg-cemetery #5. Initial task base: `92404c7e72de4c438ecf1028b17d38b57833d5a6`.
 Synchronized review base: `b7d45f171ba7e9b001e39afcaabad84eadc433dd`; its
 concurrent validation evidence is preserved without changing runtime inputs.

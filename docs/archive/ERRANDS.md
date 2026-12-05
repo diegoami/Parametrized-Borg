@@ -5,7 +5,7 @@ level, climb a ladder of trips. They run over **borg-rs's decision core**,
 vendored at its pin (`borg-core/PIN`) as `borg-core/` (docs/PROVENANCE.md, [architecture/borg-core.md](architecture/borg-core.md)). The
 errand code is `borg-core/src/shell.rs`, plus the hook calls marked
 `borg-reborn-rs (#207)` / `(#208)` in the vendored files. The original
-evaluation is preserved in [closed PR #206](https://github.com/diegoami/borg-reborn-rs/pull/206).*
+evaluation is preserved in [closed PR #206](https://github.com/diegoami/Parametrized-Borg/pull/206).*
 
 ## Selecting the core
 
