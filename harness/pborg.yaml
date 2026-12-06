@@ -3278,7 +3278,11 @@ borg_param_prepared_deep_min_clevel__priest: 0
 borg_param_prepared_deep_max_clevel__priest: 48
 borg_param_town_staple_csw__priest: 5
 borg_param_town_staple_ccw__priest: 3
-borg_param_town_staple_oil__priest: 8
+# #1770 (owner: "increase both staple and knee for the priests"; a hypothesis,
+# not measured): the Priest's oil staple 8 -> 12 full-value flasks, and the
+# thrown-oil curve's half-value point 10 -> 15 flasks (town_oil_flasks).
+borg_param_town_staple_oil__priest: 12
+borg_param_town_oil_flasks__priest: 15
 borg_param_explore_mix_max_clevel__priest: 9
 borg_param_town_quiver_trim_reserve__priest: 45
 borg_param_town_departure_free_weight__priest: 90
