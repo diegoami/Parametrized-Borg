@@ -5673,6 +5673,13 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         return true;
     }
 
+    // borg-reborn-rs (#1770): breeders taking over a room are fought from a
+    // corridor. After the escapes and the two exits above, which keep their
+    // say, and before the cornered boosts and the retreat.
+    if breeder_choke(st) {
+        return true;
+    }
+
     // borg-reborn-rs (#504): cornered (no escape, a fight on, danger at or
     // above the HP): every buff it carries or can cast, Monster Confusion
     // against a big monster, then a melee class fights without backing away.
@@ -6592,6 +6599,24 @@ pub(crate) fn breeder_stand_here(st: &BorgState) -> bool {
     )
 }
 
+/// borg-reborn-rs (#1770): the breeders are all there is within the danger
+/// horizon (`danger_monster_max_distance`): at least one known breeder and
+/// no other known monster in reach. `borg_flow_kill` then reads the danger
+/// of a hunted breeder on hit points alone (`kill_flow_breeder_damage_only`).
+pub(crate) fn only_breeders_in_reach(st: &BorgState) -> bool {
+    let mut known = Vec::new();
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = &st.kills.kills[i];
+        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+            continue;
+        }
+        let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
+        known.push((reach, reach, engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY)));
+    }
+    let horizon = p(Param::danger_monster_max_distance);
+    only_breeders_near(&known, horizon, horizon)
+}
+
 /// borg-reborn-rs (#544): with only breeders near, one adjacent, and the
 /// danger here at or above the HP or the Borg surrounded, walk with the
 /// desperate flow (danger ignored, monster grids routed around) to the
@@ -6652,6 +6677,200 @@ fn breeder_exit(st: &mut BorgState, pos_danger: i32) -> bool {
         borg_note(st, &format!("# Leaving the breeders' room ({} exit grids)", exits.len()));
     }
     ok
+}
+
+/// What the corridor stand (`breeder_choke`) does this think.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum ChokeStep {
+    /// Not the stand's: the hunt, the attack and the other decisions go on
+    /// (no breeders taking over, or the Borg is in the corridor with a
+    /// breeder adjacent, which `borg_attack` fights).
+    Nothing,
+    /// Taking over, and not in a corridor: walk to the nearest one.
+    Walk,
+    /// In a corridor, none adjacent, and still within the wait: stay still.
+    Hold,
+    /// In a corridor, none adjacent, and the wait is spent: give up for a while.
+    GiveUp,
+}
+
+/// `breeder_choke`'s decision from its counts (unit-tested).
+fn choke_step(taking_over: bool, in_corridor: bool, adjacent: i32, held: i32, wait: i32) -> ChokeStep {
+    if !taking_over {
+        ChokeStep::Nothing
+    } else if !in_corridor {
+        ChokeStep::Walk
+    } else if adjacent > 0 {
+        ChokeStep::Nothing
+    } else if held < wait {
+        ChokeStep::Hold
+    } else {
+        ChokeStep::GiveUp
+    }
+}
+
+/// The breeders have taken over the room: `adjacent_min` of them adjacent,
+/// or `view_min` awake ones within the radius.
+fn choke_taking_over(adjacent: i32, awake_in_view: i32, adjacent_min: i32, view_min: i32) -> bool {
+    adjacent >= adjacent_min || awake_in_view >= view_min
+}
+
+/// A grid to fight from: a chokepoint (`chokepoint`) with at most two
+/// passable neighbours, so a corridor grid, not a doorway (a door has three
+/// room grids beside it and a bend has neighbours that touch). One step into
+/// the corridor leaves one grid for the breeders to attack from.
+fn corridor_grid(passable: &dyn Fn(i32, i32) -> bool, at: loc) -> bool {
+    passable(at.x, at.y)
+        && chokepoint(passable, at)
+        && NEIGHBOURS.iter().filter(|&&(dx, dy)| passable(at.x + dx, at.y + dy)).count() <= 2
+}
+
+/// borg-reborn-rs (#1770): fight breeders that take over a room from a
+/// corridor, and keep going back to it. Only while the breeder hunt applies
+/// (`breeder_engaged`), with only breeders near, the HP not low and no
+/// impairment. Elf Priest 161940965 and Gnome Necromancer 1595974567 (DL1,
+/// 17x5 rooms) fought a colony in the open until they died; a corridor
+/// grid has one grid for them to come from. Everything else keeps its say:
+/// this runs after the escapes, the exits and the stair flights, returns
+/// false whenever it is not the stand's move, and gives up after a wait.
+fn breeder_choke(st: &mut BorgState) -> bool {
+    if p(Param::caution_breeder_choke) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
+        return false;
+    }
+    if !breeder_engaged(st) {
+        st.borg.breeder_choke_held = 0;
+        return false;
+    }
+    if st.borg.tr(BI_ISCONFUSED) != 0 || st.borg.tr(BI_ISBLIND) != 0 || st.borg.tr(BI_ISIMAGE) != 0 {
+        return false;
+    }
+    if i64::from(st.borg.tr(BI_CURHP)) * 100 < i64::from(st.borg.tr(BI_MAXHP)) * i64::from(p(Param::caution_breeder_choke_min_hp_percent)) {
+        return false;
+    }
+    if st.borg.breeder_choke_gave_up.is_some_and(|t| borg_timer(st, t) < p(Param::caution_breeder_choke_pause_turns)) {
+        return false;
+    }
+    let radius = p(Param::caution_breeder_choke_radius);
+    let mut known = Vec::new();
+    let mut breeders = Vec::new();
+    let (mut adjacent, mut awake_in_view) = (0, 0);
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = &st.kills.kills[i];
+        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+            continue;
+        }
+        let breeder = engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY);
+        let d = engine::distance(st.borg.c, kill.pos);
+        let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
+        known.push((d, reach, breeder));
+        if breeder {
+            breeders.push(kill.pos);
+            if d <= 1 {
+                adjacent += 1;
+            }
+            if kill.awake && d <= radius {
+                awake_in_view += 1;
+            }
+        }
+    }
+    if !only_breeders_near(&known, radius, p(Param::danger_monster_max_distance)) {
+        return false;
+    }
+    let taking_over = choke_taking_over(
+        adjacent,
+        awake_in_view,
+        p(Param::caution_breeder_choke_adjacent),
+        p(Param::caution_breeder_choke_view),
+    );
+    let steps = p(Param::caution_breeder_choke_steps);
+    let here = st.borg.c;
+    let (floor, c_min, c_max) = {
+        let (x0, x1) = ((here.x - steps - 1).max(0), (here.x + steps + 1).min(AUTO_MAX_X - 1));
+        let (y0, y1) = ((here.y - steps - 1).max(0), (here.y + steps + 1).min(AUTO_MAX_Y - 1));
+        let w = (x1 - x0 + 1) as usize;
+        let mut floor = vec![false; w * (y1 - y0 + 1) as usize];
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let ag = st.cave.grid(x, y);
+                floor[(y - y0) as usize * w + (x - x0) as usize] =
+                    engine::square_in_bounds_fully(x, y) && borg_cave_floor_grid(ag) && u32::from(ag.feat) != FEAT_NONE;
+            }
+        }
+        (floor, loc { x: x0, y: y0 }, loc { x: x1, y: y1 })
+    };
+    let w = (c_max.x - c_min.x + 1) as usize;
+    let passable = |x: i32, y: i32| {
+        (c_min.x..=c_max.x).contains(&x) && (c_min.y..=c_max.y).contains(&y)
+            && floor[(y - c_min.y) as usize * w + (x - c_min.x) as usize]
+    };
+    let in_corridor = corridor_grid(&passable, here);
+    let step = choke_step(taking_over, in_corridor, adjacent, st.borg.breeder_choke_held, p(Param::caution_breeder_choke_wait));
+    match step {
+        ChokeStep::Nothing => {
+            st.borg.breeder_choke_held = 0;
+            false
+        }
+        ChokeStep::GiveUp => {
+            st.borg.breeder_choke_held = 0;
+            st.borg.breeder_choke_gave_up = Some(st.borg.time.now);
+            borg_note(st, &format!(
+                "# Breeder stand: nothing came in {} turns, giving up for {} (#1770)",
+                p(Param::caution_breeder_choke_wait), p(Param::caution_breeder_choke_pause_turns)
+            ));
+            false
+        }
+        ChokeStep::Hold => {
+            st.borg.breeder_choke_held += 1;
+            borg_note(st, &format!(
+                "# Breeder stand: holding the corridor, {} awake in view, turn {} of {} (#1770)",
+                awake_in_view, st.borg.breeder_choke_held, p(Param::caution_breeder_choke_wait)
+            ));
+            borg_keypress(st, key(b','));
+            st.borg.in_shop = false;
+            true
+        }
+        ChokeStep::Walk => {
+            st.borg.breeder_choke_held = 0;
+            let mut exits = Vec::new();
+            for y in c_min.y..=c_max.y {
+                for x in c_min.x..=c_max.x {
+                    let at = loc { x, y };
+                    if st.cave.grid(x, y).kill == 0
+                        && corridor_grid(&passable, at)
+                        && breeders.iter().all(|&b| engine::distance(b, at) >= 2)
+                    {
+                        exits.push(at);
+                    }
+                }
+            }
+            if exits.is_empty() {
+                return false;
+            }
+            // As #544's exit: the desperate flow (danger ignored, monster
+            // grids routed around) for this flow only, restored.
+            st.borg.status.desperate = true;
+            let ok = breeder_choke_flow(st, &exits, steps);
+            st.borg.status.desperate = false;
+            if ok {
+                borg_note(st, &format!(
+                    "# Breeder stand: {adjacent} adjacent, {awake_in_view} awake in view: walking to a corridor ({} grids within {steps}) (#1770)",
+                    exits.len()
+                ));
+            }
+            ok
+        }
+    }
+}
+
+/// `breeder_exit_flow` for the corridor stand: the nearest of `exits` within
+/// `steps` steps of flow.
+fn breeder_choke_flow(st: &mut BorgState, exits: &[loc], steps: i32) -> bool {
+    crate::borg_flow::borg_flow_clear(st);
+    for e in exits {
+        crate::borg_flow::borg_flow_enqueue_grid(st, e.y, e.x);
+    }
+    crate::borg_flow::borg_flow_spread(st, steps, true, false, false, -1, false);
+    crate::borg_flow::borg_flow_commit(st, c"breeder-choke", GOAL_FLEE) && crate::borg_flow::borg_flow_old(st, GOAL_FLEE)
 }
 
 /// borg-reborn-rs (#690, generalising #544's breeder exit): surrounded,
@@ -7607,6 +7826,17 @@ pub(crate) fn breeder_engaged(st: &BorgState) -> bool {
             st.borg.goal.fleeing || st.borg.goal.fleeing_to_town || st.borg.goal.leaving,
             st.borg.mon.scary,
         )
+}
+
+/// borg-reborn-rs (#1770): the Borg hunts the breeders it sees before it
+/// picks up an item (`caution_breeder_hunt_before_take`). C's think tries
+/// "a really close object" (5 steps) before "a really close monster" (20),
+/// so a breeder asleep two grids away was left alone for the walk to an
+/// item until it woke (Elf Priest 161940965, DL1, turn 51,644). The hunt
+/// applies as for `breeder_engaged`: not ignoring, fleeing or leaving, no
+/// scary monster, and the colony still stoppable.
+pub(crate) fn breeder_hunt_before_take(st: &BorgState) -> bool {
+    p(Param::caution_breeder_hunt_before_take) != 0 && breeder_engaged(st)
 }
 
 /// `breeder_engaged`, except that a leave set by #644's rule
@@ -9785,6 +10015,53 @@ mod breeder_tests {
         assert!(!chokepoint(&map_passable(&TIP), loc { x: 1, y: 1 }), "a dead-end tip");
         const ALONE: [&str; 3] = ["###", "#.#", "###"];
         assert!(!chokepoint(&map_passable(&ALONE), loc { x: 1, y: 1 }), "an isolated grid");
+    }
+
+    /// #1770: the stand fights from a corridor grid (one step in from a
+    /// doorway), not from the doorway, the room or a bend.
+    #[test]
+    fn corridor_stand_grids_are_corridors_not_doorways() {
+        // The Priest's room: a door in the top wall, a corridor above it.
+        const ROOM: [&str; 6] = ["###.###", "###.###", "###.###", "#.....#", "#.....#", "#######"];
+        let passable = map_passable(&ROOM);
+        assert!(corridor_grid(&passable, loc { x: 3, y: 1 }), "one step into the corridor");
+        assert!(!corridor_grid(&passable, loc { x: 3, y: 0 }), "the known end is a tip: unknown counts as wall");
+        assert!(chokepoint(&passable, loc { x: 3, y: 2 }), "the doorway is a chokepoint");
+        assert!(!corridor_grid(&passable, loc { x: 3, y: 2 }), "but three room grids stand beside it");
+        for at in [loc { x: 1, y: 3 }, loc { x: 3, y: 3 }, loc { x: 3, y: 4 }] {
+            assert!(!corridor_grid(&passable, at), "room grid {},{}", at.x, at.y);
+        }
+        const BEND: [&str; 3] = ["#.##", "#..#", "####"];
+        assert!(!corridor_grid(&map_passable(&BEND), loc { x: 1, y: 1 }), "a bend");
+        assert!(!corridor_grid(&passable, loc { x: 0, y: 0 }), "a wall");
+    }
+
+    /// #1770: breeders take over a room with `adjacent` of them next to the
+    /// Borg or `view` awake in view; a sleeping one or a pair does not.
+    #[test]
+    fn breeders_take_over_a_room_by_count() {
+        assert!(!choke_taking_over(0, 1, 2, 3), "one worm in view");
+        assert!(!choke_taking_over(1, 2, 2, 3), "a pair, one adjacent");
+        assert!(choke_taking_over(2, 2, 2, 3), "two adjacent");
+        assert!(choke_taking_over(0, 3, 2, 3), "three awake in view");
+        assert!(choke_taking_over(1, 5, 2, 3), "a colony");
+    }
+
+    /// #1770: the stand's move from its counts: walk to a corridor while
+    /// the breeders take over and the Borg is not in one, fight in it with
+    /// one adjacent, hold up to the wait with none, then give up.
+    #[test]
+    fn corridor_stand_steps() {
+        use ChokeStep::*;
+        assert_eq!(choke_step(false, false, 0, 0, 6), Nothing, "not taking over: the hunt goes on");
+        assert_eq!(choke_step(false, true, 1, 0, 6), Nothing, "not taking over, in a corridor");
+        assert_eq!(choke_step(true, false, 0, 0, 6), Walk, "taking over, in the open");
+        assert_eq!(choke_step(true, false, 3, 0, 6), Walk, "surrounded in the open: still back to the corridor");
+        assert_eq!(choke_step(true, true, 1, 0, 6), Nothing, "in the corridor with one adjacent: borg_attack fights");
+        assert_eq!(choke_step(true, true, 0, 0, 6), Hold, "in the corridor, none adjacent: wait");
+        assert_eq!(choke_step(true, true, 0, 5, 6), Hold, "the last turn of the wait");
+        assert_eq!(choke_step(true, true, 0, 6, 6), GiveUp, "nothing came");
+        assert_eq!(choke_step(true, true, 0, 0, 0), GiveUp, "a wait of 0 never holds");
     }
 
     /// #503, #558: every class hunts while few breeders are known; the

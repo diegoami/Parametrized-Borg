@@ -213,6 +213,13 @@ pub struct Borg {
     /// the breeder marks (`suspend_breeder_marks_when_stuck`); cleared on a
     /// new level.
     pub breeder_stuck: Option<BorgTime>,
+    /// borg-reborn-rs (#1770): the Borg turns held in a corridor waiting for
+    /// breeders to come (`breeder_choke`); 0 when none is held.
+    pub breeder_choke_held: i32,
+    /// borg-reborn-rs (#1770): when (`time.now`) a corridor stand gave up
+    /// (nothing came); `breeder_choke` does nothing for
+    /// `caution_breeder_choke_pause_turns` after; cleared on a new level.
+    pub breeder_choke_gave_up: Option<BorgTime>,
     /// borg-reborn-rs (#556): the known breeders could not be stopped on this
     /// level (`note_breeders_stoppable`); cleared on a new level.
     pub breeders_lost: bool,

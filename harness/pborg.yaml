@@ -1301,6 +1301,23 @@ borg_param_attack_confused_by_direction: 1
 
 borg_param_kill_flow_mode: 0
 
+# #1770 (shipped on, RULES 28): the hunt skips a monster 2 grids away that
+# could hit first as the Borg steps closer (C, borg-flow-kill.c:1861). 1 = a
+# sleeping monster is not skipped (it gets no first blow); 0 = C: skipped,
+# asleep or not. Elf Priest 161940965 left a sleeping white worm mass two
+# grids away alone until it woke and bred. Not measured.
+borg_param_kill_flow_sleeping_close: 1
+
+# #1770 (shipped on, RULES 28): the hunt's danger reads for a monster: the
+# test below clevel 16 (danger at its grid over avoidance / 3 skips it) and
+# the flow itself (a grid over its fear limit is refused, the target's too).
+# 1 = for a breeder the Borg hunts, with no other monster within the danger
+# horizon, that danger counts hit points only (the fear prices are 0, as
+# #878's Phase rule): a white worm mass read 34 (a poison bite's 10 and the
+# breeder terms) and the CL4 Priest 161940965 never walked to the one at the
+# door; its damage is 2. 0 = the full danger. Not measured.
+borg_param_kill_flow_breeder_damage_only: 1
+
 # The C Borg's leash, its numbers as parameters (#732, owner 2026-11-20:
 # "remove our leash completely and expose the leash of C with configuration
 # parameters"). Leash = character level x per_level + base steps from the
@@ -2494,6 +2511,14 @@ borg_param_caution_breeder_boost_danger_tenths: 5
 # caution_breeder_exit_distance 12: 0.
 
 borg_param_caution_breeder_exit_distance: 6
+
+# #1770 (shipped on, RULES 28): 1 = a breeder hunt that applies (breeders
+# known, the colony stoppable, not fleeing, leaving or ignoring them, no
+# scary monster) comes before picking up an item, a pickup under way
+# included: the Borg walks to a breeder in view (within 20 steps) first.
+# 0 = C's order, an object within 5 steps before a monster within 20. Not
+# measured.
+borg_param_caution_breeder_hunt_before_take: 1
 
 # Slower crowd exit (#690, generalising the breeder exit): surrounded, the
 # danger here at or above the HP, and every awake monster within reach
