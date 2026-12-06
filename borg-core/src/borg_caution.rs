@@ -5709,14 +5709,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     let danger_test = pos_danger > retreat_danger_threshold(st);
     // borg-reborn-rs (#556): fighting through breeders to the stairs, no
     // retreat or back-away undoes the flight while the danger is below the HP.
-    let pushing = breeder_push(st, pos_danger);
-    let through = breeder_fighting_through(st, full_danger) || pushing;
-    if pushing && (danger_test || borg_surround) && pos_danger != 0 {
-        borg_note(
-            st,
-            &format!("# Among breeders only, danger {pos_danger} of HP {}, a stair near: no retreat (caution_breeder_push)", st.borg.tr(BI_CURHP)),
-        );
-    }
+    let through = breeder_fighting_through(st, full_danger);
     // borg-reborn-rs (#934, review of #968): poisoned without a cure, the
     // escapes first when one is at hand; when they decline, the retreat.
     if !all_out
@@ -7651,54 +7644,6 @@ pub(crate) fn breeder_fighting_through(st: &BorgState, pos_danger: i32) -> bool 
     }) && pos_danger < st.borg.tr(BI_CURHP)
 }
 
-/// borg-reborn-rs (owner, 2026-12-06; Half-Troll Paladin 1647850739 of the
-/// main 25725c28 release deaths, game turn 9,783, HP 53 of 61): with
-/// `caution_breeder_push`, neither the strategic retreat nor the back-away
-/// moves a departing Borg that is among breeders only, with the danger here
-/// a small part of its current HP and a staircase near, whichever branch
-/// asks for it: the C Borg's `borg_surrounded` (monsters counted against open
-/// grids, none weighed: seven giant white lice, 1 HP each, against two open
-/// grids stepped the Paladin back from the corridor to the up staircase) or
-/// the danger over `avoidance / caution_retreat_danger_divisor`. The held
-/// retreat grid (#932) then kept the stair flight off the corridor mouth.
-/// The danger sum (`pos_danger`) and the HP are what say whether pushing on
-/// is safe, so they decide, as `breeder_fighting_through` (#556) does for a
-/// flight through remembered breeders. The escapes, the heals and the
-/// cornered boosts keep their say.
-fn breeder_push(st: &BorgState, pos_danger: i32) -> bool {
-    if p(Param::caution_breeder_push) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
-        return false;
-    }
-    if !(st.borg.goal.leaving || st.borg.goal.fleeing) {
-        return false;
-    }
-    let hp = i64::from(st.borg.tr(BI_CURHP));
-    if i64::from(pos_danger) * 100 >= hp * i64::from(p(Param::caution_breeder_push_danger_percent)) {
-        return false;
-    }
-    let mut known = Vec::new();
-    for i in 1..st.kills.nxt.max(0) as usize {
-        let kill = &st.kills.kills[i];
-        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
-            continue;
-        }
-        let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
-        known.push((
-            engine::distance(st.borg.c, kill.pos),
-            reach,
-            engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY),
-        ));
-    }
-    if !only_breeders_near(&known, p(Param::escape_surround_distance), p(Param::danger_monster_max_distance)) {
-        return false;
-    }
-    let steps = [nearest_free_stair(st, true), nearest_free_stair(st, false)]
-        .into_iter()
-        .filter(|&d| d != -1)
-        .min();
-    steps.is_some_and(|d| d <= p(Param::caution_breeder_push_stair_steps))
-}
-
 /// Record a breeder seen at `at` at `when`, keeping the latest time per grid.
 fn remember_breeder(marks: &mut Vec<(loc, BorgTime)>, at: loc, when: BorgTime) {
     match marks.iter_mut().find(|(g, _)| g.x == at.x && g.y == at.y) {
@@ -9179,7 +9124,41 @@ pub(crate) fn flight_retreat_ticks() -> i32 {
 /// Re-open the abandoned grid if the current danger has fallen below the
 /// strategic-retreat threshold.
 pub(crate) fn retreat_danger_threshold(st: &BorgState) -> i32 {
-    i32::from(st.borg.avoidance) / p(Param::caution_retreat_danger_divisor)
+    i32::from(st.borg.avoidance) / retreat_divisor(st)
+}
+
+/// borg-reborn-rs (owner, 2026-12-06; Half-Troll Paladin 1647850739, game
+/// turns 9,713 and 9,783): the divisor of the strategic retreat's danger
+/// threshold, `caution_retreat_danger_divisor`, or while only breeders are
+/// near (a breeder within `caution_breeder_stand_radius` and no other monster
+/// within `danger_monster_max_distance`, as `breeder_stand_here` reads them)
+/// `caution_retreat_danger_divisor_breeders`, so the retreat from breeders can
+/// be calibrated apart from the retreat from anything else. Equal settings
+/// (the default) read the general divisor without scanning the monsters.
+fn retreat_divisor(st: &BorgState) -> i32 {
+    let general = p(Param::caution_retreat_danger_divisor);
+    let breeders = p(Param::caution_retreat_danger_divisor_breeders);
+    if breeders == general {
+        return general;
+    }
+    let mut known = Vec::new();
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = &st.kills.kills[i];
+        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+            continue;
+        }
+        let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
+        known.push((
+            engine::distance(st.borg.c, kill.pos),
+            reach,
+            engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY),
+        ));
+    }
+    if only_breeders_near(&known, p(Param::caution_breeder_stand_radius), p(Param::danger_monster_max_distance)) {
+        breeders
+    } else {
+        general
+    }
 }
 
 /// borg-reborn-rs (#1581): the danger at which a held retreat grid (#932)
@@ -9195,7 +9174,7 @@ pub(crate) fn retreat_hold_threshold(st: &BorgState) -> i32 {
     retreat_hold_threshold_with(
         i32::from(st.borg.avoidance),
         st.borg.tr(BI_CURHP),
-        p(Param::caution_retreat_danger_divisor),
+        retreat_divisor(st),
     )
 }
 
