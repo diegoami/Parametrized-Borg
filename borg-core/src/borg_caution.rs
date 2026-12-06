@@ -9124,41 +9124,48 @@ pub(crate) fn flight_retreat_ticks() -> i32 {
 /// Re-open the abandoned grid if the current danger has fallen below the
 /// strategic-retreat threshold.
 pub(crate) fn retreat_danger_threshold(st: &BorgState) -> i32 {
-    i32::from(st.borg.avoidance) / retreat_divisor(st)
+    retreat_cut(st, i32::from(st.borg.avoidance))
 }
 
 /// borg-reborn-rs (owner, 2026-12-06; Half-Troll Paladin 1647850739, game
-/// turns 9,713 and 9,783): the divisor of the strategic retreat's danger
-/// threshold, `caution_retreat_danger_divisor`, or while only breeders are
-/// near (a breeder within `caution_breeder_stand_radius` and no other monster
-/// within `danger_monster_max_distance`, as `breeder_stand_here` reads them)
-/// `caution_retreat_danger_divisor_breeders`, so the retreat from breeders can
-/// be calibrated apart from the retreat from anything else. Equal settings
-/// (the default) read the general divisor without scanning the monsters.
-fn retreat_divisor(st: &BorgState) -> i32 {
-    let general = p(Param::caution_retreat_danger_divisor);
-    let breeders = p(Param::caution_retreat_danger_divisor_breeders);
-    if breeders == general {
-        return general;
+/// turns 9,713 and 9,783): `base` (the avoidance, or the held grid's lower
+/// of avoidance and HP) as the strategic retreat's danger cut. With
+/// `caution_retreat_danger_percent` 0 (the default) it is
+/// `base / caution_retreat_danger_divisor`, as the C Borg's `avoidance / 3`.
+/// Otherwise `base * percent / 100`, the percent being
+/// `caution_retreat_danger_percent_breeders` while only breeders are near (a
+/// breeder within `caution_breeder_stand_radius` and no other monster within
+/// `danger_monster_max_distance`, as `breeder_stand_here` reads them) when
+/// that is not 0, so the retreat from breeders can be calibrated apart from
+/// the retreat from anything else.
+fn retreat_cut(st: &BorgState, base: i32) -> i32 {
+    let (percent, breeders) = (p(Param::caution_retreat_danger_percent), p(Param::caution_retreat_danger_percent_breeders));
+    if percent == 0 && breeders == 0 {
+        return base / p(Param::caution_retreat_danger_divisor);
     }
-    let mut known = Vec::new();
-    for i in 1..st.kills.nxt.max(0) as usize {
-        let kill = &st.kills.kills[i];
-        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
-            continue;
+    let mut use_percent = percent;
+    if breeders != 0 {
+        let mut known = Vec::new();
+        for i in 1..st.kills.nxt.max(0) as usize {
+            let kill = &st.kills.kills[i];
+            if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+                continue;
+            }
+            let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
+            known.push((
+                engine::distance(st.borg.c, kill.pos),
+                reach,
+                engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY),
+            ));
         }
-        let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
-        known.push((
-            engine::distance(st.borg.c, kill.pos),
-            reach,
-            engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY),
-        ));
+        if only_breeders_near(&known, p(Param::caution_breeder_stand_radius), p(Param::danger_monster_max_distance)) {
+            use_percent = breeders;
+        }
     }
-    if only_breeders_near(&known, p(Param::caution_breeder_stand_radius), p(Param::danger_monster_max_distance)) {
-        breeders
-    } else {
-        general
+    if use_percent == 0 {
+        return base / p(Param::caution_retreat_danger_divisor);
     }
+    (i64::from(base) * i64::from(use_percent) / 100) as i32
 }
 
 /// borg-reborn-rs (#1581): the danger at which a held retreat grid (#932)
@@ -9171,11 +9178,14 @@ fn retreat_divisor(st: &BorgState) -> i32 {
 /// from 36 to 146, above the doorway's 136, and the up-stair route stepped
 /// back through it after every rest.
 pub(crate) fn retreat_hold_threshold(st: &BorgState) -> i32 {
-    retreat_hold_threshold_with(
-        i32::from(st.borg.avoidance),
-        st.borg.tr(BI_CURHP),
-        retreat_divisor(st),
-    )
+    if p(Param::caution_retreat_danger_percent) == 0 && p(Param::caution_retreat_danger_percent_breeders) == 0 {
+        return retreat_hold_threshold_with(
+            i32::from(st.borg.avoidance),
+            st.borg.tr(BI_CURHP),
+            p(Param::caution_retreat_danger_divisor),
+        );
+    }
+    retreat_cut(st, i32::from(st.borg.avoidance).min(st.borg.tr(BI_CURHP).max(0)))
 }
 
 /// The arithmetic of `retreat_hold_threshold`.
