@@ -1,4 +1,6 @@
-# Upgrading the vendored Angband engine
+# Historical engine-upgrade proposal
+
+This proposal records the November 10 discussion at engine `e473720ed`. Subsequent carries imported [`42cd156ac` in v12R](adoption/c-v12r/README.md) and [`c14fa18b0` in v16R](adoption/c-v16r/README.md). Their adoption records specify the acceptance checks used for each upgrade.
 
 Prospective procedure only: **no upgrade has happened or is scheduled.** The
 vendored upstream engine stays pinned at `e473720ed88a0f0c7ca66815cef3000eb4a38bc3`

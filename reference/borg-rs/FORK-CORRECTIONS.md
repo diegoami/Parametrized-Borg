@@ -297,3 +297,39 @@ perform a trade, alter inventory/knowledge or advance RNG. Native fixture
 checks cover joins, capacity boundaries, sale quantities, owner caps and the
 no-selling option. The test-only Rust learning-key bridge is feature-gated and
 absent from ordinary builds.
+
+## Rubble map bounds in the v15 carry
+
+Donor carry 0142 scans the 3×3 neighborhood when the Borg receives a
+rubble-removal message in darkness. Both Borg-rs ports check each
+coordinate against the current level bounds before indexing the Borg map.
+The guard prevents out-of-range access if the neighborhood crosses a map
+edge. The native dark and lit cases cover the change in an interior
+neighborhood. The independent review verified the guard by inspection.
+[Adoption record](adoption/c-v15r/README.md)
+
+## Backup ring item lookup in the v16 carry
+
+Donor carry 0146 inspects the selected backup item to decide whether to
+queue a ring replacement key. Swap slots are stored one-based with zero
+meaning no selection. Subtracting one from a missing selection yields
+`swap == -1`. The vendored C adds `swap >= 0` before the new
+`borg_items[swap]` lookup. Rust uses a checked item lookup. Preserve both
+guards when reconciling this path with patched-borg-c.
+
+This correction covers the new item lookup. The historical key selection
+case and its v12 correction are documented in
+[C bugs §21](c-bugs.md#21-equipment-swaps-and-the-best-list-item-wear).
+[v16 adoption record](adoption/c-v16r/README.md)
+
+## Unknown-device tries stay bare in the v17R branch
+
+Carry 0152 (official `9e4fdff`) puts a repeat count of one before the zap,
+use, aim and activate commands. The attack's unknown-wand and unknown-rod
+tries (`borg_attack_aux_wand_bolt_unknown`, `borg_attack_aux_rod_bolt_unknown`)
+send a bare `a` or `z` in the C Borg, before and after the carry. The Rust
+Borg matches C there (`Command::AimUnknown`, `Command::ZapUnknown`), so those
+two paths still repeat a failed use as the carry leaves them. The first Rust
+port repeated-count every aim and the full parity run found 6 of 45 runs
+diverging at that keypress.
+[v17R record](adoption/c-v17r/README.md)
