@@ -6758,8 +6758,18 @@ fn choke_step(taking_over: bool, in_corridor: bool, adjacent: i32, held: i32, wa
 
 /// The breeders have taken over the room: `adjacent_min` of them adjacent,
 /// or `view_min` awake ones within the radius.
-fn choke_taking_over(adjacent: i32, awake_in_view: i32, adjacent_min: i32, view_min: i32) -> bool {
-    adjacent >= adjacent_min || awake_in_view >= view_min
+///
+/// `retreating`: the stand is already under way (a step was taken or the
+/// corridor reached), so it goes on to the corridor and its bounded wait even
+/// when the first step leaves fewer breeders adjacent or awake than the
+/// thresholds that began it (review of #1771).
+fn choke_taking_over(retreating: bool, adjacent: i32, awake_in_view: i32, adjacent_min: i32, view_min: i32) -> bool {
+    retreating || adjacent >= adjacent_min || awake_in_view >= view_min
+}
+
+/// The stand ends: nothing is left to continue.
+fn choke_off(st: &mut BorgState) {
+    st.borg.breeder_choke_on = false;
 }
 
 /// A grid to fight from: a chokepoint (`chokepoint`) with at most two
@@ -6786,15 +6796,19 @@ fn breeder_choke(st: &mut BorgState) -> bool {
     }
     if !breeder_engaged(st) {
         st.borg.breeder_choke_held = 0;
+        choke_off(st);
         return false;
     }
     if st.borg.tr(BI_ISCONFUSED) != 0 || st.borg.tr(BI_ISBLIND) != 0 || st.borg.tr(BI_ISIMAGE) != 0 {
+        choke_off(st);
         return false;
     }
     if i64::from(st.borg.tr(BI_CURHP)) * 100 < i64::from(st.borg.tr(BI_MAXHP)) * i64::from(p(Param::caution_breeder_choke_min_hp_percent)) {
+        choke_off(st);
         return false;
     }
     if st.borg.breeder_choke_gave_up.is_some_and(|t| borg_timer(st, t) < p(Param::caution_breeder_choke_pause_turns)) {
+        choke_off(st);
         return false;
     }
     let radius = p(Param::caution_breeder_choke_radius);
@@ -6821,9 +6835,11 @@ fn breeder_choke(st: &mut BorgState) -> bool {
         }
     }
     if !only_breeders_near(&known, radius, p(Param::danger_monster_max_distance)) {
+        choke_off(st);
         return false;
     }
     let taking_over = choke_taking_over(
+        st.borg.breeder_choke_on,
         adjacent,
         awake_in_view,
         p(Param::caution_breeder_choke_adjacent),
@@ -6859,6 +6875,7 @@ fn breeder_choke(st: &mut BorgState) -> bool {
         }
         ChokeStep::GiveUp => {
             st.borg.breeder_choke_held = 0;
+            choke_off(st);
             st.borg.breeder_choke_gave_up = Some(st.borg.time.now);
             borg_note(st, &format!(
                 "# Breeder stand: nothing came in {} turns, giving up for {} (#1770)",
@@ -6868,6 +6885,7 @@ fn breeder_choke(st: &mut BorgState) -> bool {
         }
         ChokeStep::Hold => {
             st.borg.breeder_choke_held += 1;
+            st.borg.breeder_choke_on = true;
             borg_note(st, &format!(
                 "# Breeder stand: holding the corridor, {} awake in view, turn {} of {} (#1770)",
                 awake_in_view, st.borg.breeder_choke_held, p(Param::caution_breeder_choke_wait)
@@ -6891,6 +6909,7 @@ fn breeder_choke(st: &mut BorgState) -> bool {
                 }
             }
             if exits.is_empty() {
+                choke_off(st);
                 return false;
             }
             // As #544's exit: the desperate flow (danger ignored, monster
@@ -6898,6 +6917,7 @@ fn breeder_choke(st: &mut BorgState) -> bool {
             st.borg.status.desperate = true;
             let ok = breeder_choke_flow(st, &exits, steps);
             st.borg.status.desperate = false;
+            st.borg.breeder_choke_on = ok;
             if ok {
                 borg_note(st, &format!(
                     "# Breeder stand: {adjacent} adjacent, {awake_in_view} awake in view: walking to a corridor ({} grids within {steps}) (#1770)",
@@ -10098,11 +10118,23 @@ mod breeder_tests {
     /// Borg or `view` awake in view; a sleeping one or a pair does not.
     #[test]
     fn breeders_take_over_a_room_by_count() {
-        assert!(!choke_taking_over(0, 1, 2, 3), "one worm in view");
-        assert!(!choke_taking_over(1, 2, 2, 3), "a pair, one adjacent");
-        assert!(choke_taking_over(2, 2, 2, 3), "two adjacent");
-        assert!(choke_taking_over(0, 3, 2, 3), "three awake in view");
-        assert!(choke_taking_over(1, 5, 2, 3), "a colony");
+        assert!(!choke_taking_over(false, 0, 1, 2, 3), "one worm in view");
+        assert!(!choke_taking_over(false, 1, 2, 2, 3), "a pair, one adjacent");
+        assert!(choke_taking_over(false, 2, 2, 2, 3), "two adjacent");
+        assert!(choke_taking_over(false, 0, 3, 2, 3), "three awake in view");
+        assert!(choke_taking_over(false, 1, 5, 2, 3), "a colony");
+    }
+
+    /// #1770 (review of #1771): a stand that began on two adjacent breeders
+    /// goes on after the first step leaves none adjacent and only two awake;
+    /// without it the hunt walks the Borg back into the room.
+    #[test]
+    fn a_retreat_under_way_goes_on_below_the_thresholds() {
+        assert!(!choke_taking_over(false, 0, 2, 2, 3), "two awake, none adjacent: not taken over");
+        assert!(choke_taking_over(true, 0, 2, 2, 3), "the same, with the retreat under way");
+        assert_eq!(choke_step(choke_taking_over(true, 0, 2, 2, 3), false, 0, 0, 6), ChokeStep::Walk, "keeps walking to the corridor");
+        assert_eq!(choke_step(choke_taking_over(true, 0, 2, 2, 3), true, 0, 0, 6), ChokeStep::Hold, "holds it once there");
+        assert_eq!(choke_step(choke_taking_over(true, 0, 0, 2, 3), true, 0, 6, 6), ChokeStep::GiveUp, "and still gives up after the wait");
     }
 
     /// #1770: the stand's move from its counts: walk to a corridor while

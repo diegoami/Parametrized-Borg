@@ -216,6 +216,9 @@ pub struct Borg {
     /// borg-reborn-rs (#1770): the Borg turns held in a corridor waiting for
     /// breeders to come (`breeder_choke`); 0 when none is held.
     pub breeder_choke_held: i32,
+    /// The corridor stand is under way (a walk step or a hold), so it goes on
+    /// when the first step leaves fewer breeders than began it (review of #1771).
+    pub breeder_choke_on: bool,
     /// borg-reborn-rs (#1770): when (`time.now`) a corridor stand gave up
     /// (nothing came); `breeder_choke` does nothing for
     /// `caution_breeder_choke_pause_turns` after; cleared on a new level.
