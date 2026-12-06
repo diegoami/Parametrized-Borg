@@ -88,6 +88,19 @@ rule 4. The owner left both alone ("unarmed flight enough").
 - Priest 161940965 replay on this build: alive at 100,000 turns, CL6, max
   depth 1; rule 4 fired on 11 levels. One start; not a comparison.
 
+### Priest flasks (owner, after the review)
+
+Owner: "increase both staple and knee for the priests". Chosen by me, not
+given: `town_staple_oil__priest` 8 -> 12 (full-value flasks before the 80%
+decay) and a new class value `town_oil_flasks__priest` 15 (the thrown-oil
+curve's half-value point, 10 for every other class). Both in `pborg.yaml`
+and in the compiled class defaults (`params.rs`); the nine-class test table
+is updated. A hypothesis, not measured (RULES 14). The Priest's shipped
+smoke run (seed 103) leaves the old reference at game turn 7,611 (a changed
+purchase); the defaults game is unchanged. `smoke-borg-rs` re-recorded.
+The town-loadout tests that play a Priest are skipped in this container
+(they need another build) and were left to CI.
+
 ### For the owner
 
 - Rule 4 on a monster that never moves (`RF_NEVER_MOVE`) leaves the level
