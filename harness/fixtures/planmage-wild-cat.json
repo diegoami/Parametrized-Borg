@@ -43,7 +43,7 @@
   "archive_sha256": "8b1ad20508492af4bc991c760a6aa55aee2992f791ebb7e1bbd21fe5fc337615",
   "archive_bytes": 53318,
   "repository": "diegoami/borg-cemetery",
-  "commit": "25560c5f5b954620c19813f2050d946f8b4d4907",
+  "commit": "4bcedc5fbf74743a8d5492e81e5c8fd285fea41b",
   "archive_path": "scenarios/planmage-wild-cat-fixtures/checkpoints-max-depth.zip",
   "derived_from": {
     "archive_path": "scenarios/planmage-wild-cat-fixtures/checkpoints.zip",
