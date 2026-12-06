@@ -219,6 +219,9 @@ pub struct Borg {
     /// The corridor stand is under way (a walk step or a hold), so it goes on
     /// when the first step leaves fewer breeders than began it (review of #1771).
     pub breeder_choke_on: bool,
+    /// The `commit_seq` of the flow the corridor walk committed as a flight;
+    /// `choke_off` drops that route while it is still the committed one.
+    pub breeder_choke_route: Option<u32>,
     /// borg-reborn-rs (#1770): when (`time.now`) a corridor stand gave up
     /// (nothing came); `breeder_choke` does nothing for
     /// `caution_breeder_choke_pause_turns` after; cleared on a new level.

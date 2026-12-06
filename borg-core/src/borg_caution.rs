@@ -6721,6 +6721,8 @@ fn unarmed_leave(st: &mut BorgState) {
             start_leaving(st, "# Leaving (danger high, no ranged attack) (#1770)");
             start_fleeing(st, "# Fleeing (danger high, no ranged attack) (#1770)");
             st.borg.unarmed_fled = true;
+            // The corridor stand, if one was under way, ends with its route.
+            choke_off(st);
             return;
         }
     }
@@ -6767,9 +6769,23 @@ fn choke_taking_over(retreating: bool, adjacent: i32, awake_in_view: i32, adjace
     retreating || adjacent >= adjacent_min || awake_in_view >= view_min
 }
 
-/// The stand ends: nothing is left to continue.
+/// The corridor route is still the committed flow, and it is a flight's:
+/// nothing has committed another since (review of #1771).
+fn choke_route_live(route: Option<u32>, commit_seq: u32, goal_type: i32) -> bool {
+    route == Some(commit_seq) && goal_type == GOAL_FLEE
+}
+
+/// The stand ends: nothing is left to continue. Its wait starts again with
+/// the next stand, and its corridor route, committed as a flight, is dropped
+/// when it is still the committed flow, so the flight that took over finds
+/// its own stairs and does not resume the corridor walk (review of #1771).
 fn choke_off(st: &mut BorgState) {
+    if choke_route_live(st.borg.breeder_choke_route, st.flow.commit_seq, i32::from(st.borg.goal.type_0)) {
+        st.borg.goal.type_0 = 0;
+    }
+    st.borg.breeder_choke_route = None;
     st.borg.breeder_choke_on = false;
+    st.borg.breeder_choke_held = 0;
 }
 
 /// A grid to fight from: a chokepoint (`chokepoint`) with at most two
@@ -6793,6 +6809,11 @@ fn corridor_grid(passable: &dyn Fn(i32, i32) -> bool, at: loc) -> bool {
 fn breeder_choke(st: &mut BorgState) -> bool {
     if p(Param::caution_breeder_choke) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
         return false;
+    }
+    // Another flow was committed since the corridor walk (a flight, a kill):
+    // the stand is over.
+    if st.borg.breeder_choke_route.is_some_and(|seq| seq != st.flow.commit_seq) {
+        choke_off(st);
     }
     if !breeder_engaged(st) {
         st.borg.breeder_choke_held = 0;
@@ -6918,6 +6939,7 @@ fn breeder_choke(st: &mut BorgState) -> bool {
             let ok = breeder_choke_flow(st, &exits, steps);
             st.borg.status.desperate = false;
             st.borg.breeder_choke_on = ok;
+            st.borg.breeder_choke_route = ok.then_some(st.flow.commit_seq);
             if ok {
                 borg_note(st, &format!(
                     "# Breeder stand: {adjacent} adjacent, {awake_in_view} awake in view: walking to a corridor ({} grids within {steps}) (#1770)",
@@ -10128,6 +10150,14 @@ mod breeder_tests {
     /// #1770 (review of #1771): a stand that began on two adjacent breeders
     /// goes on after the first step leaves none adjacent and only two awake;
     /// without it the hunt walks the Borg back into the room.
+    #[test]
+    fn the_corridor_route_is_dropped_only_while_it_is_the_committed_flight() {
+        assert!(choke_route_live(Some(7), 7, GOAL_FLEE), "still the committed flight");
+        assert!(!choke_route_live(Some(7), 8, GOAL_FLEE), "another flow was committed since");
+        assert!(!choke_route_live(Some(7), 7, 2), "the goal is no longer a flight");
+        assert!(!choke_route_live(None, 7, GOAL_FLEE), "no corridor walk was made");
+    }
+
     #[test]
     fn a_retreat_under_way_goes_on_below_the_thresholds() {
         assert!(!choke_taking_over(false, 0, 2, 2, 3), "two awake, none adjacent: not taken over");
