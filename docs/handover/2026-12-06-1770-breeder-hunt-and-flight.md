@@ -101,6 +101,23 @@ purchase); the defaults game is unchanged. `smoke-borg-rs` re-recorded.
 The town-loadout tests that play a Priest are skipped in this container
 (they need another build) and were left to CI.
 
+### Re-review of #1771 (Codex, head ca986a6c)
+
+- P2: the corridor walk commits its destination as a flight (`GOAL_FLEE`);
+  when the stand ended (or the unarmed flight took over) the route stayed
+  committed and the flight resumed it before looking for stairs. The stand
+  now remembers the flow's `commit_seq` (`borg.breeder_choke_route`);
+  `choke_off` drops the route (`goal.type_0 = 0`) only while it is still the
+  committed flow and a flight, and a stand whose route another flow has
+  replaced ends at its next think. `unarmed_leave` ends the stand when it
+  starts the flight.
+- P3: `choke_off` now also resets the held count, so each new stand gets its
+  full wait.
+- Unit test on the route decision (`choke_route_live`). The stand has still
+  never fired in a real game: no smoke run triggers it, and constructed
+  starts with white and green worm masses (several seeds and classes) gave
+  the unarmed flight or no stand. Smoke references unchanged by this fix.
+
 ### For the owner
 
 - Rule 4 on a monster that never moves (`RF_NEVER_MOVE`) leaves the level
