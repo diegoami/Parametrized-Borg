@@ -70,6 +70,8 @@ const GOAL_DIGGING: i32 = 10;
 const GOAL_VAULT: i32 = 8;
 /// `GOAL_FLEE` (borg-flow.h): flee the level (#551).
 const GOAL_FLEE: i32 = 7;
+/// `GOAL_TAKE` (borg-flow.h)
+const GOAL_TAKE: i32 = 2;
 
 /// Size of the step/door tracks (`borg_init_flow()`).
 const TRACK_SIZE: i16 = 100;
@@ -2202,6 +2204,11 @@ pub(crate) fn commit_loop_walk(st: &mut BorgState, kind: BraveStairs) {
 }
 
 pub fn borg_flow_old(st: &mut BorgState, why: i32) -> bool {
+    // borg-reborn-rs (#1770, review of #1771): a route to an object already
+    // under way is not continued while the unarmed flight is on.
+    if why == GOAL_TAKE && st.borg.unarmed_fled {
+        return false;
+    }
     // borg-reborn-rs (#1732, review of #1735): a mixed route committed before
     // stair scum began is not continued; ordinary exploration plans again.
     if why == GOAL_DARK && crate::borg_flow_dark::drops_mixed_route(st) {

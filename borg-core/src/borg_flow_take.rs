@@ -520,6 +520,11 @@ fn spread_to_temp(
 ///
 /// Note that objects under the player are always deleted
 pub fn borg_flow_take(st: &mut BorgState, viewable: bool, nearness: i32) -> bool {
+    // borg-reborn-rs (#1770, review of #1771): no object is fetched while the
+    // unarmed flight is on, whichever think branch asks.
+    if st.borg.unarmed_fled {
+        return false;
+    }
     let mut deferred: Vec<(i32, i32)> = Vec::new();
     if !take_select(st, viewable, nearness, &mut deferred) {
         return false;
@@ -813,6 +818,10 @@ fn take_flow(st: &mut BorgState, viewable: bool, nearness: i32) -> bool {
 /// Prepare to "flow" towards special objects to "take"
 /// (`borg_flow_take_scum`).
 pub fn borg_flow_take_scum(st: &mut BorgState, viewable: bool, nearness: i32) -> bool {
+    // borg-reborn-rs (#1770, review of #1771): see `borg_flow_take`.
+    if st.borg.unarmed_fled {
+        return false;
+    }
     if st.takes.cnt == 0 || st.items.items[(pack_slots(st) - 1) as usize].iqty != 0 {
         return false;
     }
