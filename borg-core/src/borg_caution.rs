@@ -7556,8 +7556,8 @@ pub(crate) fn breeder_fighting_through(st: &BorgState, pos_danger: i32) -> bool 
 /// borg-reborn-rs (owner, 2026-12-06; Half-Troll Paladin 1647850739 of the
 /// main 25725c28 release deaths, game turn 9,783, HP 53 of 61): with
 /// `caution_breeder_push`, neither the strategic retreat nor the back-away
-/// moves a departing Borg that is among breeders only, healthy, with the
-/// danger here a small part of its HP and a staircase near, whichever branch
+/// moves a departing Borg that is among breeders only, with the danger here
+/// a small part of its current HP and a staircase near, whichever branch
 /// asks for it: the C Borg's `borg_surrounded` (monsters counted against open
 /// grids, none weighed: seven giant white lice, 1 HP each, against two open
 /// grids stepped the Paladin back from the corridor to the up staircase) or
@@ -7574,10 +7574,7 @@ fn breeder_push(st: &BorgState, pos_danger: i32) -> bool {
     if !(st.borg.goal.leaving || st.borg.goal.fleeing) {
         return false;
     }
-    let (hp, max) = (i64::from(st.borg.tr(BI_CURHP)), i64::from(st.borg.tr(BI_MAXHP)));
-    if hp * 100 < max * i64::from(p(Param::caution_breeder_push_min_hp_percent)) {
-        return false;
-    }
+    let hp = i64::from(st.borg.tr(BI_CURHP));
     if i64::from(pos_danger) * 100 >= hp * i64::from(p(Param::caution_breeder_push_danger_percent)) {
         return false;
     }

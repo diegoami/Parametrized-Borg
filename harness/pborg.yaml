@@ -2528,9 +2528,8 @@ borg_param_caution_breeder_choke: 1
 
 # Breeder push (owner, 2026-12-06; Half-Troll Paladin 1647850739, game turn
 # 9,783): 1 = neither the strategic retreat nor the back-away steps a Borg
-# back that is leaving or fleeing, among breeders only, with the HP at least
-# caution_breeder_push_min_hp_percent (50) of the maximum, the danger here
-# under caution_breeder_push_danger_percent (50) of the HP and a free
+# back that is leaving or fleeing, among breeders only, with the danger here
+# under caution_breeder_push_danger_percent (50) of the current HP and a free
 # staircase within caution_breeder_push_stair_steps (8) grids, whether the C
 # Borg's surround count or the danger over avoidance / 3 asks for it. The
 # escapes, the heals and the cornered boosts keep their say. 0 = earlier
