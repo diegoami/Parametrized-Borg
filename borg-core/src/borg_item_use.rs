@@ -66,8 +66,14 @@ fn key(c: u8) -> keycode_t {
 /// count, and the Borg decides one action per game turn, so the key is
 /// preceded by the count `0`, `1`, Enter. The vanilla build keeps the stock
 /// keys, which have no count.
+/// Whether the repeat-count carry is in play: not in the vanilla build, and
+/// `item_use_no_repeat` (compiled and shipped 1) not set to 0.
+pub(crate) fn no_repeat() -> bool {
+    !cfg!(feature = "vanilla-angband") && crate::params::value(crate::params::Param::item_use_no_repeat) != 0
+}
+
 fn borg_no_repeat_action(st: &mut BorgState, command: keycode_t) {
-    if !cfg!(feature = "vanilla-angband") {
+    if no_repeat() {
         borg_keypress(st, key(b'0'));
         borg_keypress(st, key(b'1'));
         borg_keypress(st, KC_ENTER);

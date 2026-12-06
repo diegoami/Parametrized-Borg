@@ -768,7 +768,7 @@ fn generate_keypress(st: &mut BorgState, flush_first: bool) -> keypress {
 
     // A failure has occurred and the game is repeating a command: stop
     // repeating (patched carry 0152, official `9e4fdff`)
-    if !cfg!(feature = "vanilla-angband") && st.update.failure && engine::cmd_get_nrepeats() > 0 {
+    if crate::borg_item_use::no_repeat() && st.update.failure && engine::cmd_get_nrepeats() > 0 {
         st.update.failure = false;
         key.code = ESCAPE;
 

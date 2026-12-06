@@ -4955,15 +4955,15 @@ not asserted to be accurate engine models.
 
 | Name | Default | Unit | Bounds | Source |
 | --- | ---: | --- | --- | --- |
-| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1639` |
-| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1310` |
+| `item_use_idle` | 0 | flag | 0–1 | `borg_item_use.rs:1645` |
+| `item_use_drink_experience` | 0 | flag | 0–1 | `borg_item_use.rs:1316` |
 | `item_use_star_enlightenment` | 0 | flag | 0–1 | `borg_item_use.rs:1316` |
-| `item_use_cure_light_staff` | 0 | flag | 0–1 | `borg_item_use.rs:604` |
+| `item_use_cure_light_staff` | 0 | flag | 0–1 | `borg_item_use.rs:610` |
 | `item_use_cure_light_cut_max` | 40 | game turns of cut | 0–1000 | `borg_recover.rs:50` |
-| `item_use_second_sight` | 0 | flag | 0–1 | `borg_item_use.rs:737` |
+| `item_use_second_sight` | 0 | flag | 0–1 | `borg_item_use.rs:743` |
 | `item_use_emergency_mushroom` | 0 | flag | 0–1 | `borg_caution.rs:714` |
-| `item_use_restoration_rod` | 0 | flag | 0–1 | `borg_item_use.rs:612` |
-| `item_use_consumables_first` | 0 | flag | 0–1 | `borg_item_use.rs:634` |
+| `item_use_restoration_rod` | 0 | flag | 0–1 | `borg_item_use.rs:618` |
+| `item_use_consumables_first` | 0 | flag | 0–1 | `borg_item_use.rs:640` |
 
 `item_use_consumables_first` (#1558, shipped 1) orders the cure chains:
 where a potion or mushroom and a staff or rod meet the same need, the

@@ -2237,6 +2237,9 @@ fn danger_one_kill_with(
         st.borg.temp.fast,
         haste_counted_once() && trait_speed_has_haste(),
     );
+    // (Patched carry 0154: the haste the Borg only pretends while it weighs
+    // a Speed potion or spell is `fake.fast`, not `temp.fast`.)
+    fake_speed += temp_fast_bonus(st.borg.fake.fast, false);
 
     // borg-reborn-rs (#551): a fox's steps cost half the energy.
     fake_speed += crate::borg_escape::fox_moving_speed_bonus();

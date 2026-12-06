@@ -1477,6 +1477,12 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
         (used, st.io.queued_keys())
     };
     let letter = |slot: usize| engine::all_letters_nohjkl(slot as i32) as i8 as keycode_t;
+    // The count of one that precedes a device command (patched carry 0152).
+    let with_no_repeat = |keys: Vec<keycode_t>| -> Vec<keycode_t> {
+        let mut all: Vec<keycode_t> = vec![keycode_t::from(b'0'), keycode_t::from(b'1'), crate::borg_io::KC_ENTER];
+        all.extend(keys);
+        all
+    };
     let u = keycode_t::from(b'u');
     match case {
         "empty-staff" => {
@@ -1491,7 +1497,7 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
             let (used, keys) = checked_use(st);
             if case.ends_with("-lenient") {
                 assert_eq!(uses, (3, 0));
-                assert_eq!((used, keys), (true, vec![u, letter(charged)]));
+                assert_eq!((used, keys), (true, with_no_repeat(vec![u, letter(charged)])));
             } else {
                 assert_eq!(uses, (0, 0), "the staff use declines it, so it is no escape");
                 assert_eq!((used, keys), (false, vec![]));
@@ -1511,7 +1517,7 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
                 "split-staffs-lenient" => {
                     assert_eq!(picked, charged as i32);
                     assert_eq!(uses, (4, 0));
-                    assert_eq!((used, keys), (true, vec![u, letter(charged)]), "the charged stack's letter");
+                    assert_eq!((used, keys), (true, with_no_repeat(vec![u, letter(charged)])), "the charged stack's letter");
                 }
                 "split-staffs-strict" => {
                     assert_eq!(picked, charged as i32);
@@ -1601,7 +1607,7 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
                 let verb = if tval == crate::headers::list_tvals_h::TV_WAND as i32 { b'a' } else { b'z' };
                 let keys = st.io.queued_keys();
                 if on {
-                    assert_eq!((used, keys), (true, vec![keycode_t::from(verb), letter(charged)]), "the charged stack's letter");
+                    assert_eq!((used, keys), (true, with_no_repeat(vec![keycode_t::from(verb), letter(charged)])), "the charged stack's letter");
                 } else {
                     assert_eq!((used, keys), (false, vec![]), "the empty pile is refused");
                 }

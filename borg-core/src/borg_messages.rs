@@ -453,7 +453,7 @@ pub fn borg_get_messages(st: &mut BorgState, key: &mut keypress, cursor: loc) ->
     // And the game wants a command
     // (Patched carry 0152, official `9e4fdff`: also while the game repeats a
     // command, so a failure message reaches the parser during the repeat.)
-    if borg_prompt && (engine::inkey_flag() || (!cfg!(feature = "vanilla-angband") && engine::cmd_get_nrepeats() != 0)) {
+    if borg_prompt && (engine::inkey_flag() || (crate::borg_item_use::no_repeat() && engine::cmd_get_nrepeats() != 0)) {
         if st.cfg(BORG_VERBOSE) != 0 {
             borg_note(st, "# parse normal message");
         }
@@ -785,7 +785,7 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
     }
 
     // Ignore canceled repeat messages (0152, official `9e4fdff`)
-    if !cfg!(feature = "vanilla-angband") && prefix(msg, b"Cancelled") {
+    if crate::borg_item_use::no_repeat() && prefix(msg, b"Cancelled") {
         // canceling clears old failures
         st.update.failure = false;
         return;
@@ -806,7 +806,7 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
     // amnesia attacks, re-id wands, staves, equipment.
     // (0152, official `9e4fdff`: each of these now ends the parse; the
     // stock Borg fell through to the later tests.)
-    let ends = !cfg!(feature = "vanilla-angband");
+    let ends = crate::borg_item_use::no_repeat();
     if prefix(msg, b"You feel your memories fade.") {
         // Set the borg flag
         st.borg.trait_[BI_ISFORGET as usize] = 1;
