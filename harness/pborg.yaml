@@ -2526,6 +2526,17 @@ borg_param_caution_unarmed_leave: 1
 # the Borg is leaving or fleeing. 0 = earlier play. Not measured.
 borg_param_caution_breeder_choke: 1
 
+# Surround push (owner, 2026-12-06; Half-Troll Paladin 1647850739, game turn
+# 9,783): 1 = the C Borg's surround branch of the retreat and the back-away
+# (monsters against open grids) does not step a Borg back that is leaving or
+# fleeing, among breeders only, with the HP at least
+# caution_surround_push_min_hp_percent (50) of the maximum, the danger here
+# under caution_surround_push_danger_percent (50) of the HP and a free
+# staircase within caution_surround_push_stair_steps (8) grids. A retreat the
+# danger asks for, the escapes, the heals and the cornered boosts keep their
+# say. 0 = earlier play. Not measured.
+borg_param_caution_surround_push: 0
+
 # Slower crowd exit (#690, generalising the breeder exit): surrounded, the
 # danger here at or above the HP, and every awake monster within reach
 # slower than the Borg by the margin (energy per game turn) or never moving:

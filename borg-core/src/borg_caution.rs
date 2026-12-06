@@ -5710,11 +5710,21 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     // borg-reborn-rs (#556): fighting through breeders to the stairs, no
     // retreat or back-away undoes the flight while the danger is below the HP.
     let through = breeder_fighting_through(st, full_danger);
+    // The surround branch alone is held back (see `surround_push`); `retreat`
+    // and `back_away` still read the real `borg_surround` to pick a grid.
+    let pushing = surround_push(st, pos_danger);
+    let move_surround = borg_surround && !pushing;
+    if borg_surround && pushing && pos_danger != 0 {
+        borg_note(
+            st,
+            &format!("# Surrounded by breeders only, danger {pos_danger} of HP {}, a stair near: no retreat (caution_surround_push)", st.borg.tr(BI_CURHP)),
+        );
+    }
     // borg-reborn-rs (#934, review of #968): poisoned without a cure, the
     // escapes first when one is at hand; when they decline, the retreat.
     if !all_out
         && !through
-        && may_move_away(st, danger_test, nasty, borg_surround, pos_danger, true)
+        && may_move_away(st, danger_test, nasty, move_surround, pos_danger, true)
         && poisoned_escape_first(st, full_danger)
     {
         return true;
@@ -5722,7 +5732,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     let from = st.borg.c;
     if !all_out
         && !through
-        && may_move_away(st, danger_test, nasty, borg_surround, pos_danger, true)
+        && may_move_away(st, danger_test, nasty, move_surround, pos_danger, true)
         && !retreat_oscillation_veto(st)
         && !immobile_neighbour_veto(st)
         && retreat(st, pos_danger, borg_surround)
@@ -5763,7 +5773,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     let from = st.borg.c;
     if !all_out
         && !through
-        && may_move_away(st, danger_test, nasty, borg_surround, pos_danger, false)
+        && may_move_away(st, danger_test, nasty, move_surround, pos_danger, false)
         && !(backaway_counted && retreat_oscillation_veto(st))
         && back_away(st, pos_danger, borg_surround)
     {
@@ -7544,6 +7554,56 @@ pub(crate) fn breeder_fighting_through(st: &BorgState, pos_danger: i32) -> bool 
     st.borg.breeder_through.is_some_and(|t| {
         st.borg.time.now.wrapping_sub(t) <= p(Param::caution_breeder_through_turns)
     }) && pos_danger < st.borg.tr(BI_CURHP)
+}
+
+/// borg-reborn-rs (owner, 2026-12-06; Half-Troll Paladin 1647850739 of the
+/// main 25725c28 release deaths, game turn 9,783, HP 53 of 61): with
+/// `caution_surround_push`, the surround branch of the retreat and of the
+/// back-away does not move a departing Borg that is among breeders only,
+/// healthy, with the danger here a small part of its HP and a staircase near.
+/// The C Borg's `borg_surrounded` counts monsters against open grids and
+/// weighs none of them: seven giant white lice (1 HP each) against two open
+/// grids stepped the Paladin back from the corridor to the up staircase, and
+/// the held retreat grid (#932) then kept the stair flight off the corridor
+/// mouth. The danger sum (`pos_danger`) and the HP are what say whether
+/// pushing on is safe, so they decide. Only the surround branch: a retreat
+/// the danger asks for, the escapes, the heals and the cornered boosts keep
+/// their say.
+fn surround_push(st: &BorgState, pos_danger: i32) -> bool {
+    if p(Param::caution_surround_push) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
+        return false;
+    }
+    if !(st.borg.goal.leaving || st.borg.goal.fleeing) {
+        return false;
+    }
+    let (hp, max) = (i64::from(st.borg.tr(BI_CURHP)), i64::from(st.borg.tr(BI_MAXHP)));
+    if hp * 100 < max * i64::from(p(Param::caution_surround_push_min_hp_percent)) {
+        return false;
+    }
+    if i64::from(pos_danger) * 100 >= hp * i64::from(p(Param::caution_surround_push_danger_percent)) {
+        return false;
+    }
+    let mut known = Vec::new();
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = &st.kills.kills[i];
+        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+            continue;
+        }
+        let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
+        known.push((
+            engine::distance(st.borg.c, kill.pos),
+            reach,
+            engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY),
+        ));
+    }
+    if !only_breeders_near(&known, p(Param::escape_surround_distance), p(Param::danger_monster_max_distance)) {
+        return false;
+    }
+    let steps = [nearest_free_stair(st, true), nearest_free_stair(st, false)]
+        .into_iter()
+        .filter(|&d| d != -1)
+        .min();
+    steps.is_some_and(|d| d <= p(Param::caution_surround_push_stair_steps))
 }
 
 /// Record a breeder seen at `at` at `when`, keeping the latest time per grid.
