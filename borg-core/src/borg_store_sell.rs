@@ -1210,8 +1210,11 @@ fn sell_selected(st: &mut BorgState, quantity: Option<i32>) -> bool {
         s.sold_item_tval[nxt] = i32::from(item.tval);
         s.sold_item_sval[nxt] = i32::from(item.sval);
         s.sold_item_store[nxt] = shop;
+        if cfg!(feature = "vanilla-angband") {
+            s.sold_item_num = s.sold_item_nxt;
+        }
         s.sold_item_nxt += 1;
-        if s.sold_item_num < s.sold_item_nxt {
+        if !cfg!(feature = "vanilla-angband") && s.sold_item_num < s.sold_item_nxt {
             s.sold_item_num = s.sold_item_nxt;
         }
 

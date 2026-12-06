@@ -320,7 +320,8 @@ pub fn borg_think_dungeon_light(st: &mut BorgState, lightless: bool) -> bool {
     if st.borg.time.call_light == 0 || borg_timer(st, st.borg.time.call_light) > 7 {
         /* Scan the grids adjacent to me and my own grid (an open
          * door underfoot is handled below) */
-        for ii in 0..=8 {
+        let grids = if cfg!(feature = "vanilla-angband") { 8 } else { 9 };
+        for ii in 0..grids {
             let (dx, dy) = dd(ii);
             let (x, y) = (st.borg.c.x + dx, st.borg.c.y + dy);
 

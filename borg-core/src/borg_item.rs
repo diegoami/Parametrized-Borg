@@ -64,7 +64,7 @@ pub struct BorgItem {
     pub flags: [u8; 5],
     pub modifiers: [i16; 16],
     pub el_info: [crate::headers::object_h::element_info; 25],
-    pub brands: [bool; 254],
+    pub brands: [bool; crate::borg_headers::borg_item_h::BORG_BRAND_MAX],
     pub slays: [i32; 85],
 }
 
@@ -142,7 +142,7 @@ pub fn blank_item() -> borg_item {
         flags: [0; 5],
         modifiers: [0; 16],
         el_info: [element_info { res_level: 0, flags: 0 }; 25],
-        brands: [false; 254],
+        brands: [false; crate::borg_headers::borg_item_h::BORG_BRAND_MAX],
         slays: [0; 85],
     }
 }
@@ -281,6 +281,26 @@ pub fn borg_find_all_items(st: &mut BorgState) {
 
 /// Allocate the item arrays (`borg_init_item`).
 pub fn borg_init_item(st: &mut BorgState) {
+    // The Borg's brand indices must be the game's (patched carry 0153,
+    // official `d6649b9`): each brand of the game's table, by its resist
+    // flag and multiplier, must be the Borg's brand of that index.
+    // The stock Borg has no such check, so the vanilla build skips it.
+    if !cfg!(feature = "vanilla-angband") {
+        use crate::borg_headers::borg_item_h::BORG_BRAND_MAX;
+        let brand_max = usize::from(crate::engine::z_info().brand_max);
+        if BORG_BRAND_MAX != brand_max {
+            crate::borg_io::borg_note(st, &format!("borg init failure BORG_BRAND_MAX ({}) != z_info->brand_max ({})", BORG_BRAND_MAX, brand_max));
+            st.init.init_failure = true;
+        }
+        for i in 1..BORG_BRAND_MAX.min(brand_max) {
+            let (resist_flag, _, multiplier) = crate::engine::brand_resist_vuln_multiplier(i);
+            if crate::borg_item_analyze::brand_index(resist_flag, multiplier) != Some(i) {
+                crate::borg_io::borg_note(st, &format!("borg init failure brand {i} (resist flag {resist_flag}, multiplier {multiplier}) is not the Borg's brand {i}"));
+                st.init.init_failure = true;
+            }
+        }
+    }
+
     let n = quiver_end() as usize;
     st.items.items = vec![blank_item(); n];
     st.items.safe_items = vec![blank_item(); n];

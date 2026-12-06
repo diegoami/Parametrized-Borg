@@ -455,8 +455,25 @@ pub fn borg_item_analyze(
         borg_set_slays(item, &slays);
     }
 
+    /* Make the assumption that brand resistances are the same as the
+     * the brand type. (Patched carry 0153, official `d6649b9`: the Borg's
+     * own brand index names the element and the multiplier, and
+     * `borg_init_item` checks that it is the game's own index.) */
     if let Some(brands) = o.brands() {
-        item.brands[..brands.len()].copy_from_slice(&brands);
+        for (i, &has) in brands.iter().enumerate() {
+            if !has {
+                continue;
+            }
+            if cfg!(feature = "vanilla-angband") {
+                /* the stock Borg keeps the game's own index */
+                item.brands[i] = true;
+                continue;
+            }
+            let (resist_flag, _, multiplier) = crate::engine::brand_resist_vuln_multiplier(i);
+            if let Some(index) = brand_index(resist_flag, multiplier) {
+                item.brands[index] = true;
+            }
+        }
     }
 
     /* check if we know this is the one ring */
@@ -612,6 +629,68 @@ pub fn ego_kind_flags_have_random_power(kind_flags: &[u8]) -> bool {
 /// (`borg_ego_has_random_power(&e_info[ego_idx])`).
 pub fn borg_ego_has_random_power(ego_idx: usize) -> bool {
     ego_kind_flags_have_random_power(&engine::ego(ego_idx).kind_flags)
+}
+
+/// The Borg's brand index of a game brand, from its resist flag and
+/// multiplier (`borg_item_analyze`'s brand block): a weak (x2) brand of
+/// the element, or any other multiplier as the strong (x3) one, as C does.
+/// `None` for a brand whose resist flag is not one of the five elements.
+pub(crate) fn brand_index(resist_flag: i32, multiplier: i32) -> Option<usize> {
+    use crate::borg_headers::borg_item_h::*;
+    use crate::headers::list_mon_race_flags_h::{RF_IM_ACID, RF_IM_COLD, RF_IM_ELEC, RF_IM_FIRE, RF_IM_POIS};
+    let weak = multiplier == 2;
+    let flag = resist_flag as u32;
+    Some(if flag == RF_IM_ACID as u32 {
+        if weak { BORG_BRAND_ACID2 } else { BORG_BRAND_ACID3 }
+    } else if flag == RF_IM_FIRE as u32 {
+        if weak { BORG_BRAND_FIRE2 } else { BORG_BRAND_FIRE3 }
+    } else if flag == RF_IM_COLD as u32 {
+        if weak { BORG_BRAND_COLD2 } else { BORG_BRAND_COLD3 }
+    } else if flag == RF_IM_ELEC as u32 {
+        if weak { BORG_BRAND_ELEC2 } else { BORG_BRAND_ELEC3 }
+    } else if flag == RF_IM_POIS as u32 {
+        if weak { BORG_BRAND_POIS2 } else { BORG_BRAND_POIS3 }
+    } else {
+        return None;
+    })
+}
+
+/// The brands an item is noted to have, in the order acid, lightning,
+/// fire, cold, poison, first the weak (x2) then the strong (x3) brand of
+/// each. The patched Borg reads them by its own brand index (carry 0153,
+/// official `d6649b9`). The stock Borg (the vanilla build) read the game's
+/// brand array through the element enumeration, which names another brand,
+/// and had a trait for one brand of each element, the x2 traits here.
+pub(crate) fn item_brands(item: &borg_item) -> [bool; 10] {
+    use crate::borg_headers::borg_item_h::*;
+    use crate::headers::list_elements_h::{ELEM_ACID, ELEM_COLD, ELEM_ELEC, ELEM_FIRE, ELEM_POIS};
+    if cfg!(feature = "vanilla-angband") {
+        let by_element = |e: u32| item.brands[e as usize];
+        return [
+            by_element(ELEM_ACID),
+            by_element(ELEM_ELEC),
+            by_element(ELEM_FIRE),
+            by_element(ELEM_COLD),
+            by_element(ELEM_POIS),
+            false,
+            false,
+            false,
+            false,
+            false,
+        ];
+    }
+    [
+        item.brands[BORG_BRAND_ACID2],
+        item.brands[BORG_BRAND_ELEC2],
+        item.brands[BORG_BRAND_FIRE2],
+        item.brands[BORG_BRAND_COLD2],
+        item.brands[BORG_BRAND_POIS2],
+        item.brands[BORG_BRAND_ACID3],
+        item.brands[BORG_BRAND_ELEC3],
+        item.brands[BORG_BRAND_FIRE3],
+        item.brands[BORG_BRAND_COLD3],
+        item.brands[BORG_BRAND_POIS3],
+    ]
 }
 
 #[cfg(test)]

@@ -23,7 +23,7 @@ use crate::borg_headers::borg_magic_h::{
 };
 use crate::borg_headers::borg_trait_h::{
     BI_CDEPTH, BI_CLEVEL, BI_CURHP, BI_CURSP, BI_FOOD, BI_ISHUNGRY, BI_ISWEAK, BI_LIGHT,
-    BI_MAXSP, BI_WB_POIS, BI_WS_EVIL,
+    BI_MAXSP, BI_WB_POIS2, BI_WB_POIS3, BI_WS_EVIL,
 };
 use crate::headers::list_options_h::OPT_birth_force_descend;
 use crate::headers::z_type_h::loc;
@@ -1464,7 +1464,8 @@ pub fn borg_prep_leave_level_spells(st: &mut BorgState) -> bool {
 
     /* Cast Venom just before returning to dungeon */
     if !st.borg.temp.venom
-        && st.borg.tr(BI_WB_POIS) == 0
+        && st.borg.tr(BI_WB_POIS2) == 0
+        && st.borg.tr(BI_WB_POIS3) == 0
         && borg_magic::borg_spell_fail(st, VENOM, 15)
     {
         return prep_cast(st, "# Casting Venom before leaving level.", 18000);

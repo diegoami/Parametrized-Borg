@@ -5391,8 +5391,13 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         return true;
     }
 
-    // If I am waiting for recall,  & safe, then stay put.
+    // If I am waiting for recall, & safe, and not taking damage, stay put.
+    // (Patched carry 0151, official Angband `f514618`: poison and cuts cost
+    // hit points every turn, so the stock rest is not taken. Fixed change,
+    // not a parameter: it is a bug correction, not a threshold.)
+    let afflicted = st.borg.tr(BI_ISPOISONED) != 0 || st.borg.tr(BI_ISCUT) != 0;
     if st.borg.goal.recalling != 0
+        && !afflicted
         && crate::borg_flow_misc::borg_check_rest(st, st.borg.c.y, st.borg.c.x)
         && st.borg.tr(BI_CDEPTH) != 0
         && st.borg.tr(BI_ISHUNGRY) == 0
@@ -5412,6 +5417,12 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         // I'm not in a store
         st.borg.in_shop = false;
 
+        return true;
+    }
+
+    // Waiting for recall but not resting: the heal is skipped when fleeing
+    // (0151, official `f514618`)
+    if st.borg.goal.fleeing && st.borg.goal.recalling != 0 && borg_heal(st, pos_danger) {
         return true;
     }
 

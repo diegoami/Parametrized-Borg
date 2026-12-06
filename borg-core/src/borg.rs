@@ -14,7 +14,7 @@
 //!    and not for profit purposes provided that this copyright and statement
 //!    are included in all such copies.  Other copyrights may also apply.
 
-use crate::borg_io::{borg_flush, borg_inkey, borg_note, ESCAPE};
+use crate::borg_io::{borg_flush, borg_inkey, borg_keypress, borg_note, ESCAPE};
 use crate::borg_headers::borg_h::{
     BORG_DUMP_LEVEL, BORG_MONEY_SCUM_AMOUNT, BORG_RESPAWN_WINNERS, BORG_SELF_SCUM,
     BORG_STOP_CLEVEL, BORG_STOP_DLEVEL, BORG_STOP_KING,
@@ -56,6 +56,7 @@ pub struct Borg {
     pub in_shop: bool,
     pub ready_morgoth: i32,
     pub temp: BorgTemp,
+    pub fake: BorgFake,
     pub status: BorgStatus,
     pub time: BorgTimes,
     pub need_see_invis: BorgTime,
@@ -298,6 +299,12 @@ pub struct BorgTemp {
     pub res_pois: bool,
     pub prot_from_evil: bool,
     pub fast: bool,
+    /// Sprinting, terror, stone skin and slow: tracked so the speed trait
+    /// can be read from the Borg's own flags (patched carry 0154).
+    pub sprint: bool,
+    pub terror: bool,
+    pub stone_skin: bool,
+    pub slow: bool,
     pub bless: bool,
     pub hero: bool,
     pub berserk: bool,
@@ -306,6 +313,12 @@ pub struct BorgTemp {
     pub smite_evil: bool,
     pub venom: bool,
     pub shield: bool,
+}
+
+/// What the Borg only pretends while it weighs a danger (`borg.fake`).
+#[derive(Copy, Clone, Default)]
+pub struct BorgFake {
+    pub fast: bool,
 }
 
 #[derive(Copy, Clone, Default)]
@@ -752,6 +765,17 @@ fn generate_keypress(st: &mut BorgState, flush_first: bool) -> keypress {
 
     crate::borg_messages::borg_parse(st, None);
     st.borg.dont_react = false;
+
+    // A failure has occurred and the game is repeating a command: stop
+    // repeating (patched carry 0152, official `9e4fdff`)
+    if !cfg!(feature = "vanilla-angband") && st.update.failure && engine::cmd_get_nrepeats() > 0 {
+        st.update.failure = false;
+        key.code = ESCAPE;
+
+        // clear the canceled message
+        borg_keypress(st, u32::from(b' '));
+        return key;
+    }
 
     let borg_ch = borg_inkey(st, true);
     if borg_ch != 0 {

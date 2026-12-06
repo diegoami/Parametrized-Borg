@@ -813,7 +813,7 @@ pub fn borg_flow_spastic(st: &mut BorgState, bored: bool) -> bool {
 
     /* Reverse flow, not optimized: it starts at the borg's own grid (cost 0)
      * and an optimized spread stops before reaching any other grid. */
-    borg_flow_reverse(st, 250, false, false, false, -1, false);
+    borg_flow_reverse(st, 250, cfg!(feature = "vanilla-angband"), false, false, -1, false);
 
     let panel_hgt = borg_panel_hgt();
     let panel_wid = borg_panel_wid();
