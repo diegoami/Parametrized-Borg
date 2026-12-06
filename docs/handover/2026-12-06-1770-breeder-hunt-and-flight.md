@@ -66,6 +66,28 @@ rule 4. The owner left both alone ("unarmed flight enough").
   for the zoo comparison. At the shipped settings (`smoke-borg-rs`) the same
   Priest is alive at 20,096 turns.
 
+### Review of #1771 (Codex, head 799f6205)
+
+- P2, loot during the flight: the guard sat on two call sites; the think
+  has about ten take flows and several `borg_flow_old(GOAL_TAKE)`
+  continuations (the brave branch, the stair-failure fallbacks).
+  `borg_flow_take`, `borg_flow_take_scum` and `borg_flow_old(GOAL_TAKE)` now
+  refuse while `unarmed_fled` is set, whichever branch asks.
+- P2, corridor retreat: a stand begun on two adjacent breeders fell below
+  both thresholds after the first step and the hunt walked back in.
+  `borg.breeder_choke_on` keeps the stand going through the walk, the hold
+  and its bounded wait; it ends on a give-up, no breeders engaged, other
+  monsters near, low HP, a status effect, or no exit. Unit-tested on the
+  decision (`a_retreat_under_way_goes_on_below_the_thresholds`); the walk
+  itself is still not seen in a real game.
+- P1, the defaults Priest: with the loot guard central, the smoke Priest
+  (seed 103, defaults) is alive at 20,096 turns, CL3; the run now leaves the
+  old reference at game turn 7,432. The earlier death at 7,581 is not
+  explained, only no longer reached on this build. Both smoke references
+  re-recorded again.
+- Priest 161940965 replay on this build: alive at 100,000 turns, CL6, max
+  depth 1; rule 4 fired on 11 levels. One start; not a comparison.
+
 ### For the owner
 
 - Rule 4 on a monster that never moves (`RF_NEVER_MOVE`) leaves the level
