@@ -3258,6 +3258,13 @@ borg_param_town_staple_oil__druid: 9
 borg_param_explore_bfs_max_hp__druid: 33
 borg_param_explore_mix_max_clevel__druid: 7
 borg_param_town_departure_free_weight__druid: 80
+# Stair scum stays on for a Druid until max HP 30 (owner, 2026-12-06; the
+# mode already ends at character level 5, stair_scum_max_level 4). The Gnome
+# Druid 1917818854 (CL3, 28 HP) and the Half-Elf Druid 3901942 (CL2, 24 HP)
+# died on DL1 on 25725c28 with the mode off at the shipped 24; with 30 both
+# starts are alive at 100,000 turns on replay (one start each, a hypothesis
+# until borg-zoo measures it).
+borg_param_stair_scum_max_hp__druid: 30
 # priest
 borg_param_town_quiver_extra_slot_percent__priest: 46
 borg_param_attack_preference_priest_spell_permille: 1700
