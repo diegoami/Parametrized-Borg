@@ -47,7 +47,7 @@ pub mod world;
 pub const BORG_NAME: &str = "borg-reborn-rs";
 
 /// The upstream Angband commit every Borg in the family plays.
-pub const ENGINE_PIN: &str = "c14fa18b0c94c29904ce834f243a5d2af1152935";
+pub const ENGINE_PIN: &str = "57ec343debeb743092e1b58de48eaeb1255268b0";
 
 #[cfg(test)]
 mod tests {

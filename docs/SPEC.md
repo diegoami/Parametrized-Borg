@@ -14,7 +14,7 @@ of thresholds, weights, and class-specific settings in repeatable runs to
 find configurations that improve survivability and play across a full run.
 **borg-zoo measures it and compares it with other Borgs**. Parametrized-Borg
 delivers one Borg for Angband 4.2.6, upstream commit
-`c14fa18b0c94c29904ce834f243a5d2af1152935`, through the Zoo contract (§4).
+`57ec343debeb743092e1b58de48eaeb1255268b0`, through the Zoo contract (§4).
 
 It is **independent**: it owns every part it builds on, namely the
 integration with the game, the seam, the bindings, the headless frontend,
@@ -39,7 +39,8 @@ vendored at a pin as `borg-core/` and selected by `BORG_CORE=borg-rs`
 > core is the default since #606. The errands, `shell.rs`, `ladders.txt`
 > and the plans were retired on 2026-11-27; the configuration readers moved
 > to `config_file.rs`.)* The engine is
-> upstream `c14fa18b` (#1591, the commit borg-rs v16 plays; `574b618c` until
+> upstream `57ec343de` (the commit borg-rs's `track-p` carry of patched-borg-c v17 plays;
+> `c14fa18b`, borg-rs v16's, until 2026-12-06; `574b618c` until
 > 2026-11-30, #724; `42cd156ac`, the commit borg-rs v12 plays, until
 > 2026-11-20, #215); borg-rs's one
 > fork correction (`cmd-wizard.c`, debug mode) is not carried. §2.1's "no
@@ -68,7 +69,7 @@ vendored at a pin as `borg-core/` and selected by `BORG_CORE=borg-rs`
 
 ### 3.1 The game
 
-- Upstream Angband at `c14fa18b` (re-pinned from `574b618c` on 2026-11-30, #1591, owner: "move the engine first, and then take v16"; `574b618c` from 2026-11-20, #724, owner: "update engine"; `42cd156ac` was the pin from 2026-11-14, #215, the commit borg-rs v12 plays), vendored **byte for byte** as
+- Upstream Angband at `57ec343de` (re-pinned from `c14fa18b` on 2026-12-06, the commit borg-rs's `track-p` v17 carry plays; `c14fa18b` from 2026-11-30, from `574b618c`, #1591, owner: "move the engine first, and then take v16"; `574b618c` from 2026-11-20, #724, owner: "update engine"; `42cd156ac` was the pin from 2026-11-14, #215, the commit borg-rs v12 plays), vendored **byte for byte** as
   `engine/angband/`, next to the patch series and our build (TE.1). A test
   checks that the tree equals upstream's tree at that commit.
 - The game rules are never changed. The only differences from upstream are

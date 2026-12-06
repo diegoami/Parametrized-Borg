@@ -30,7 +30,7 @@ as many gameplay decisions configurable as possible. We test combinations
 of thresholds, weights, and class-specific settings in repeatable runs to
 find configurations that improve survivability and play across a full run.
 **[docs/SPEC.md](docs/SPEC.md) is the top-level contract.** The
-game is upstream Angband `c14fa18b` byte for byte; the integration (patch
+game is upstream Angband `57ec343de` byte for byte; the integration (patch
 series, frontend, bindings, build, harness, tools) is ours. borg-rs is a
 reference to copy from, except its decision core, vendored at a pin as
 `borg-core/` with our hooks around it (SPEC §2 amendment, the repivot of
@@ -44,7 +44,7 @@ checked against the engine itself (T2.5).
 
 The Borg's knowledge of the game has three inputs, in this order:
 
-1. **The engine** (`engine/angband/`, at `c14fa18b`). It is the only
+1. **The engine** (`engine/angband/`, at `57ec343de`). It is the only
    authority: a formula, a table, a prompt or a key sequence is checked in
    `src/` or `lib/gamedata/` and cited there (RULES 16).
 2. **The manuals** (S14): **our Angband Strategy Manual**, in
@@ -281,7 +281,7 @@ paths, and repeats the command at its end.
 | `scripts/refresh-sources.py` | Reports what moved since each pin: commits, new death cases, new tags (new control arms), changed C Borg functions we cite, updated issues. `--update` refreshes pins, `reference/` copies and the death index in their own PR (RULES 21) |
 | `reference/deaths/INDEX.md` | Generated index of every Borg death we know of: better-borg-c, borg-rs and ours |
 | `scripts/setup.sh` | Tools check and pinned checkouts in `vendor/` (ignored by git). A checkout found at another revision is reported, not moved; `--checkout` moves clean ones, `--strict` fails on any mismatch. To read a pin regardless of the checkout: `git -C vendor/NAME show COMMIT:path`. It also keeps the primary checkout's `vendor/borg-cemetery` at `death-tools-pin.txt`, the death tools' fallback when the sibling borg-cemetery has moved past the pin (#902); unlike the other pins it moves a clean one without `--checkout`, except under `--strict` |
-| `engine/` | The engine integration (docs/ENGINE.md): `angband/` (upstream `c14fa18b`, byte for byte, never edited, RULES 9), `patches/` (our harness hooks), `frontend/` (mode `borgh`), `bindings/` (bindgen), `CMakeLists.txt` and `sources.cmake` (our build), `tests/` |
+| `engine/` | The engine integration (docs/ENGINE.md): `angband/` (upstream `57ec343de`, byte for byte, never edited, RULES 9), `patches/` (our harness hooks), `frontend/` (mode `borgh`), `bindings/` (bindgen), `CMakeLists.txt` and `sources.cmake` (our build), `tests/` |
 | `harness/` | build (`build.sh`), run, suite, diff, identity, boundary and zoo checks, references; see [harness/README.md](harness/README.md) |
 | `ci/`, `rust-toolchain.toml` | The CI container and the one toolchain: `Dockerfile` (Ubuntu 24.04, the zoo's GCC 13.3.0, Rust 1.100.0, bindgen, all pinned; every Linux job of `ci.yml` runs in it), `rust-toolchain.toml` (the Rust every rustup build here uses), `check-toolchain.sh` (fails when a build's `cc` or `rustc` is not the pinned one) and `run.sh`, which runs any command in the same image locally; see [ci/README.md](ci/README.md) |
 | `tools/export-death.py` | Thin pointer to the cemetery-owned exporter; normal dossiers go to borg-cemetery (RULES 12) |
