@@ -379,17 +379,26 @@ pub(crate) fn borg_power_equipment(st: &BorgState) -> i32 {
     if tr(BI_WS_GIANT) != 0 {
         value = addi(value, part(param(Param::power_equipment_ws_giant_weight)));
     }
-    if tr(BI_WB_ACID) != 0 {
-        value = addi(value, part(param(Param::power_equipment_wb_acid_weight)));
-    }
-    if tr(BI_WB_ELEC) != 0 {
-        value = addi(value, part(param(Param::power_equipment_wb_elec_weight)));
-    }
-    if tr(BI_WB_FIRE) != 0 {
-        value = addi(value, part(param(Param::power_equipment_wb_fire_weight)));
-    }
-    if tr(BI_WB_COLD) != 0 {
-        value = addi(value, part(param(Param::power_equipment_wb_cold_weight)));
+    // Elemental brands (patched carry 0153): x2 for the vulnerable, then x3.
+    // Every weight is a parameter; the defaults are the patched Borg's 4, 5,
+    // 4, 4 and 6 (x2) and 5, 6, 5, 5 and 7 (x3). The earlier core valued
+    // fire and cold x2 at 3 and had no poison brand.
+    let brands: [(u32, Param); 10] = [
+        (BI_WB_ACID2 as u32, Param::power_equipment_wb_acid_weight),
+        (BI_WB_ELEC2 as u32, Param::power_equipment_wb_elec_weight),
+        (BI_WB_FIRE2 as u32, Param::power_equipment_wb_fire_weight),
+        (BI_WB_COLD2 as u32, Param::power_equipment_wb_cold_weight),
+        (BI_WB_POIS2 as u32, Param::power_equipment_wb_pois_weight),
+        (BI_WB_ACID3 as u32, Param::power_equipment_wb_acid3_weight),
+        (BI_WB_ELEC3 as u32, Param::power_equipment_wb_elec3_weight),
+        (BI_WB_FIRE3 as u32, Param::power_equipment_wb_fire3_weight),
+        (BI_WB_COLD3 as u32, Param::power_equipment_wb_cold3_weight),
+        (BI_WB_POIS3 as u32, Param::power_equipment_wb_pois3_weight),
+    ];
+    for (t, w) in brands {
+        if tr(t) != 0 {
+            value = addi(value, part(param(w)));
+        }
     }
     // SOrc and STroll get 1/2 of reward now
     if tr(BI_WS_ORC) != 0 {

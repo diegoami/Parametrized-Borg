@@ -460,8 +460,8 @@ pub fn observe_take_move(st: &mut BorgState, y: i32, x: i32, d: i32, a: u8, c: w
     false
 }
 
-/// The "up stairs" scan the three flows share: the index of the nearest up
-/// stair (`track_less`, the first of equally near ones) and its distance.
+/// The up-stair scan shared by the object and vein flows. Upstream picks the
+/// farthest stair and the patched Borg picks the nearest. Ties keep the first.
 /// `(-1, -1)` when there is none.
 fn nearest_up_stair(st: &mut BorgState) -> (i32, i32) {
     let mut b_stair = -1;
@@ -474,7 +474,8 @@ fn nearest_up_stair(st: &mut BorgState) -> (i32, i32) {
         let j = engine::distance(st.borg.c, crate::headers::z_type_h::loc { x, y });
 
         /* skip the farther ones */
-        if b_j == -1 || j < b_j {
+        let preferred = if cfg!(feature = "vanilla-angband") { j > b_j } else { j < b_j };
+        if b_j == -1 || preferred {
             /* track it */
             b_j = j;
             b_stair = i;
@@ -1007,7 +1008,7 @@ mod tests {
     }
 
     #[test]
-    fn nearest_up_stair_is_the_closest_and_first_on_a_tie() {
+    fn up_stair_selection_matches_reference() {
         let mut st = BorgState::default();
         st.borg.c.x = 0;
         st.borg.c.y = 0;
@@ -1018,7 +1019,8 @@ mod tests {
         st.stairs.less.y[0] = 0;
         st.stairs.less.x[1] = 2;
         st.stairs.less.y[1] = 0;
-        assert_eq!(nearest_up_stair(&mut st), (1, 2));
+        let expected = if cfg!(feature = "vanilla-angband") { (0, 10) } else { (1, 2) };
+        assert_eq!(nearest_up_stair(&mut st), expected);
 
         // Equal distance: the first one wins.
         st.stairs.less.x[0] = 2;

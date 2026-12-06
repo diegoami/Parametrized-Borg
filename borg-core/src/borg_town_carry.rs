@@ -55,11 +55,11 @@ pub(crate) fn weight_to_band(weight: i64, carry: i64, points: i32) -> i64 {
 /// `borg_trait` adds them (`trait_speed_timed`), a gorged stomach and the
 /// bat form.
 pub(crate) fn temporary_speed(st: &BorgState) -> i32 {
-    use crate::headers::list_player_timed_h::{TMD_FAST, TMD_SLOW, TMD_SPRINT, TMD_TERROR};
+    use crate::headers::list_player_timed_h::{TMD_FAST, TMD_SLOW, TMD_SPRINT, TMD_STONESKIN, TMD_TERROR};
     let timed = |t| crate::engine::player_timed(t) != 0;
     let hasted = timed(TMD_FAST) || timed(TMD_SPRINT);
     let timed_speed = if param(Param::trait_speed_timed) != 0 {
-        crate::borg_trait::timed_speed(hasted, timed(TMD_SLOW), timed(TMD_TERROR))
+        crate::borg_trait::timed_speed(hasted, timed(TMD_SLOW), timed(TMD_TERROR), timed(TMD_STONESKIN))
     } else if hasted { 10 } else if timed(TMD_TERROR) { 5 } else { 0 };
     let gorged = if st.borg.tr(BI_ISGORGED) != 0 { -10 } else { 0 };
     let bat = if st.borg.bat_form_attempt.is_some() && crate::borg_escape::is_bat() {

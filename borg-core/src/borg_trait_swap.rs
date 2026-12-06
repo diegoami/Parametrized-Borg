@@ -41,7 +41,7 @@ use crate::borg_headers::borg_trait_h::{
     BI_IACID, BI_ICOLD, BI_IELEC, BI_IFIRE, BI_LIGHT, BI_MAXCLEVEL, BI_MAXDEPTH, BI_RACID,
     BI_RBLIND, BI_RCOLD, BI_RCONF, BI_RDARK, BI_RDIS, BI_REG, BI_RELEC, BI_RFEAR, BI_RFIRE,
     BI_RKAOS, BI_RLITE, BI_RNTHR, BI_RNXUS, BI_RPOIS, BI_RSHRD, BI_RSND, BI_SDIG, BI_SINV,
-    BI_TODAM, BI_TOHIT, BI_WB_ACID, BI_WB_COLD, BI_WB_ELEC, BI_WB_FIRE, BI_WB_POIS,
+    BI_TODAM, BI_TOHIT, BI_WB_ACID2, BI_WB_ACID3, BI_WB_COLD2, BI_WB_COLD3, BI_WB_ELEC2, BI_WB_ELEC3, BI_WB_FIRE2, BI_WB_FIRE3, BI_WB_POIS2, BI_WB_POIS3,
     BI_WK_DRAGON, BI_WS_ANIMAL, BI_WS_DEMON, BI_WS_DRAGON, BI_WS_EVIL, BI_WS_GIANT, BI_WS_ORC,
     BI_WS_TROLL, BI_WS_UNDEAD,
 };
@@ -80,11 +80,16 @@ pub struct SwapFlags {
     pub slay_giant: u8,
     pub slay_dragon: u8,
     pub impact: bool,
-    pub brand_acid: bool,
-    pub brand_elec: bool,
-    pub brand_fire: bool,
-    pub brand_cold: bool,
-    pub brand_pois: bool,
+    pub brand_acid2: bool,
+    pub brand_elec2: bool,
+    pub brand_fire2: bool,
+    pub brand_cold2: bool,
+    pub brand_pois2: bool,
+    pub brand_acid3: bool,
+    pub brand_elec3: bool,
+    pub brand_fire3: bool,
+    pub brand_cold3: bool,
+    pub brand_pois3: bool,
     /// `+=` of the item's infravision modifier (truncated to `uint8_t`)
     pub see_infra: u8,
     pub slow_digest: bool,
@@ -147,20 +152,23 @@ impl SwapFlags {
         if of_has(item, OF_IMPACT) {
             self.impact = true;
         }
-        if item.brands[ELEM_ACID as usize] {
-            self.brand_acid = true;
-        }
-        if item.brands[ELEM_ELEC as usize] {
-            self.brand_elec = true;
-        }
-        if item.brands[ELEM_FIRE as usize] {
-            self.brand_fire = true;
-        }
-        if item.brands[ELEM_COLD as usize] {
-            self.brand_cold = true;
-        }
-        if item.brands[ELEM_POIS as usize] {
-            self.brand_pois = true;
+        /* Brands, by the Borg's own brand index (patched carry 0153) */
+        let [a2, e2, f2, c2, p2, a3, e3, f3, c3, p3] = crate::borg_item_analyze::item_brands(item);
+        for (has, field) in [
+            (a2, &mut self.brand_acid2),
+            (e2, &mut self.brand_elec2),
+            (f2, &mut self.brand_fire2),
+            (c2, &mut self.brand_cold2),
+            (p2, &mut self.brand_pois2),
+            (a3, &mut self.brand_acid3),
+            (e3, &mut self.brand_elec3),
+            (f3, &mut self.brand_fire3),
+            (c3, &mut self.brand_cold3),
+            (p3, &mut self.brand_pois3),
+        ] {
+            if has {
+                *field = true;
+            }
         }
 
         /* Affect infravision */
@@ -369,7 +377,7 @@ fn value_flags(st: &BorgState, f: &SwapFlags, damage: i32, mut v: i32, armour: b
     /* assume 2x base damage for x% of creatures */
     let mut dam = damage.wrapping_mul(2).wrapping_mul(blows);
     /* reward SAnimal if no electric brand */
-    if t(BI_WS_ANIMAL) == 0 && t(BI_WB_ELEC) == 0 && f.slay_animal != 0 {
+    if t(BI_WS_ANIMAL) == 0 && t(BI_WB_ELEC2) == 0 && f.slay_animal != 0 {
         add(&mut v, dam.wrapping_mul(i32::from(f.slay_animal)) / 2);
     }
     if t(BI_WS_EVIL) == 0 && f.slay_evil != 0 {
@@ -401,20 +409,35 @@ fn value_flags(st: &BorgState, f: &SwapFlags, damage: i32, mut v: i32, armour: b
     if t(BI_WS_DRAGON) == 0 && t(BI_WK_DRAGON) == 0 && f.slay_dragon != 0 {
         add(&mut v, dam.wrapping_mul(i32::from(f.slay_dragon)) / 2);
     }
-    if t(BI_WB_ACID) == 0 && f.brand_acid {
+    if t(BI_WB_ACID2) == 0 && f.brand_acid2 {
         add(&mut v, dam.wrapping_mul(4) / 2);
     }
-    if t(BI_WB_ELEC) == 0 && f.brand_elec {
+    if t(BI_WB_ELEC2) == 0 && f.brand_elec2 {
         add(&mut v, dam.wrapping_mul(5) / 2);
     }
-    if t(BI_WB_FIRE) == 0 && f.brand_fire {
+    if t(BI_WB_FIRE2) == 0 && f.brand_fire2 {
         add(&mut v, dam.wrapping_mul(3) / 2);
     }
-    if t(BI_WB_COLD) == 0 && f.brand_cold {
+    if t(BI_WB_COLD2) == 0 && f.brand_cold2 {
         add(&mut v, dam.wrapping_mul(3) / 2);
     }
-    if t(BI_WB_POIS) == 0 && f.brand_pois {
+    if t(BI_WB_POIS2) == 0 && f.brand_pois2 {
         add(&mut v, dam.wrapping_mul(3) / 2);
+    }
+    if t(BI_WB_ACID3) == 0 && f.brand_acid3 {
+        add(&mut v, dam.wrapping_mul(5) / 2);
+    }
+    if t(BI_WB_ELEC3) == 0 && f.brand_elec3 {
+        add(&mut v, dam.wrapping_mul(6) / 2);
+    }
+    if t(BI_WB_FIRE3) == 0 && f.brand_fire3 {
+        add(&mut v, dam.wrapping_mul(4) / 2);
+    }
+    if t(BI_WB_COLD3) == 0 && f.brand_cold3 {
+        add(&mut v, dam.wrapping_mul(4) / 2);
+    }
+    if t(BI_WB_POIS3) == 0 && f.brand_pois3 {
+        add(&mut v, dam.wrapping_mul(4) / 2);
     }
     if armour {
         /* SOrc and STroll get 1/2 reward now */

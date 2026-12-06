@@ -5391,8 +5391,13 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         return true;
     }
 
-    // If I am waiting for recall,  & safe, then stay put.
+    // If I am waiting for recall, & safe, and not taking damage, stay put.
+    // (Patched carry 0151, official Angband `f514618`: poison and cuts cost
+    // hit points every turn, so the stock rest is not taken. Fixed change,
+    // not a parameter: it is a bug correction, not a threshold.)
+    let afflicted = st.borg.tr(BI_ISPOISONED) != 0 || st.borg.tr(BI_ISCUT) != 0;
     if st.borg.goal.recalling != 0
+        && !afflicted
         && crate::borg_flow_misc::borg_check_rest(st, st.borg.c.y, st.borg.c.x)
         && st.borg.tr(BI_CDEPTH) != 0
         && st.borg.tr(BI_ISHUNGRY) == 0
@@ -5412,6 +5417,12 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         // I'm not in a store
         st.borg.in_shop = false;
 
+        return true;
+    }
+
+    // Waiting for recall but not resting: the heal is skipped when fleeing
+    // (0151, official `f514618`)
+    if st.borg.goal.fleeing && st.borg.goal.recalling != 0 && borg_heal(st, pos_danger) {
         return true;
     }
 
@@ -12119,7 +12130,7 @@ pub(crate) mod blind_fixture {
                     add_item(st, 0, TV_STAFF, v.sv_staff_healing, 5);
                     st.borg.damage_watch.step(now, 5, 100, 206, 30);
                     assert!(crate::borg_item_use::borg_use_staff_fail(st, v.sv_staff_healing), "the staff is used");
-                    assert_eq!(st.io.queued_keys()[0], u32::from(b'u'));
+                    assert_eq!(st.io.queued_keys()[3], u32::from(b'u'), "after the repeat count of one (0152)");
                     assert_eq!(st.borg.damage_watch.device_heal, 106, "the 106 HP missing");
                     borg_parse(st, Some(line));
                     borg_parse(st, None);
@@ -12149,7 +12160,9 @@ pub(crate) mod blind_fixture {
                     st.borg.damage_watch.losses = losses.clone();
                     assert!(super::borg_heal(st, 50), "{losses:?}: borg_heal acts");
                     let keys = st.io.queued_keys();
-                    assert_eq!(keys[0], u32::from(expected), "{losses:?}: keys {keys:?}");
+                    // a rod's keys follow the repeat count of one (0152)
+                    let at = if expected == b'z' { 3 } else { 0 };
+                    assert_eq!(keys[at], u32::from(expected), "{losses:?}: keys {keys:?}");
                 }
             }
             _ => panic!("unknown blind fixture: {case}"),
@@ -12858,7 +12871,7 @@ pub(crate) mod slow_fixture {
                 assert!(take_keys(st).is_empty());
                 assert!(crate::borg_fight_defend::borg_defend_with(st, 0, 3000), "the full danger: the escape");
                 let keys = take_keys(st);
-                assert_eq!(keys.first(), Some(&u32::from(b'u')), "the staff is used: keys {keys:?}");
+                assert_eq!(keys.get(3), Some(&u32::from(b'u')), "the staff is used, after the repeat count of one (0152): keys {keys:?}");
             }
             // Finding 5: in the pocket, no square to step back to: no hit
             // and run; the cornered path (cure, Phase Door, the last resort).
