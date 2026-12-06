@@ -49,6 +49,23 @@ Why the Priest runs out of flasks (read from the replay log): gold comes in
 scum (#1061) makes about 900 town visits per 18,000 turns, with or without
 rule 4. The owner left both alone ("unarmed flight enough").
 
+### CI findings on the first push (PR 1771)
+
+- The compiled-defaults reference (`smoke-borg-rs-defaults`, played with
+  `BORG_CORE_OVERRIDES=off`) is a second reference that a change of play
+  re-records; the first re-record missed it. Re-recorded at `0257a8fe`.
+- Three engine tests replay recorded games and pin later switches to their
+  earlier values (`test_up_stair_underfoot`, `test_stranded_no_upstair`,
+  `test_unknown_consumables`); the four switches of this task are now pinned
+  to 0 there.
+- In the defaults game the smoke Priest (seed 103) now dies at game turn
+  7,581 to a crow on DL1 at CL2 (HP 5/14, no Phase Door left, studying a
+  prayer with the crow adjacent); the old reference was alive there. Rule 4
+  fired in that game from turn 4951, where it leaves the old reference. A
+  single start proves nothing either way (RULES 14); it is one more reason
+  for the zoo comparison. At the shipped settings (`smoke-borg-rs`) the same
+  Priest is alive at 20,096 turns.
+
 ### For the owner
 
 - Rule 4 on a monster that never moves (`RF_NEVER_MOVE`) leaves the level
