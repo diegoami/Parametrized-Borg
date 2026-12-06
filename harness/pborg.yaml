@@ -2513,7 +2513,9 @@ borg_param_caution_breeder_hunt_before_take: 1
 # #1770 (owner: "danger high and no ranged attack, so back to the stairs,
 # period"; shipped on, RULES 28): 1 = a monster in view (breeder or not) whose
 # danger at its grid is over avoidance / 3 (the hunt's own refusal of it) and
-# no ranged attack that can hit it (missiles, throws, spells, devices) starts
+# no ranged attack at all (launcher ammunition, flasks beyond the lantern's
+# reserve, throwable ammunition, a reliable attack wand, staff or rod, a ready
+# attack spell or activation: borg_ranged::carries_missile) starts
 # goal.leaving and goal.fleeing at the sight of it, and no object is taken or
 # scummed for on the way, for the level. 0 = earlier play. Not measured.
 borg_param_caution_unarmed_leave: 1

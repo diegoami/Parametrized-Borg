@@ -6674,14 +6674,15 @@ fn unarmed_leave_wanted(on: bool, danger: i32, limit: i32, ranged: bool) -> bool
 /// borg-reborn-rs (#1770, owner: "high danger, no ranged attack: back to the
 /// stairs, period"; any monster, breeder or not): a monster in view whose
 /// danger the Borg is not confident to take (`borg_flow_kill`'s test, danger
-/// at its grid over avoidance / 3) and no ranged attack to meet it with
+/// at its grid over avoidance / 3) and no ranged attack at all
+/// (`borg_ranged::carries_missile`: nothing to shoot, throw, cast or aim)
 /// start the leave and the flight (`goal.leaving`, `goal.fleeing`) to the
 /// stairs at the sight of it, with no object taken or scummed for on the way
 /// (`unarmed_fled`), instead of walking about the level while it wakes.
 /// Elf Priest 161940965 (31 HP, melee only, no flask left) fetched a potion
 /// and sandals past a sleeping white worm mass until it bred and killed him.
-/// With a missile, a throw, a spell or a device that can hit it, or with the
-/// danger under the limit, nothing here applies. The flight lasts the level.
+/// With a missile, a throw, a ready spell or a device, or with the danger
+/// under the limit, nothing here applies. The flight lasts the level.
 fn unarmed_leave(st: &mut BorgState) {
     if p(Param::caution_unarmed_leave) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
         return;
@@ -6691,6 +6692,14 @@ fn unarmed_leave(st: &mut BorgState) {
     if st.borg.unarmed_fled {
         start_leaving(st, "# Leaving (danger high, no ranged attack) (#1770)");
         start_fleeing(st, "# Fleeing (danger high, no ranged attack) (#1770)");
+        return;
+    }
+    // The Borg's own means, not a target's: with a missile, a flask beyond the
+    // lantern's reserve, a ready attack spell, wand or activation it is not
+    // unarmed, whatever blocks the line to one monster (Priest 161940965 threw
+    // a flask the think after a per-target test said "no ranged attack").
+    let ranged = crate::borg_ranged::carries_missile(st);
+    if ranged {
         return;
     }
     let limit = i32::from(st.borg.avoidance) / 3;
@@ -6708,7 +6717,6 @@ fn unarmed_leave(st: &mut BorgState) {
         if danger <= limit {
             continue;
         }
-        let ranged = crate::borg_fight_attack::focused_ranged_attack(st, i).is_some();
         if unarmed_leave_wanted(true, danger, limit, ranged) {
             start_leaving(st, "# Leaving (danger high, no ranged attack) (#1770)");
             start_fleeing(st, "# Fleeing (danger high, no ranged attack) (#1770)");

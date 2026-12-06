@@ -18,7 +18,7 @@ measured (RULES 14): the zoo has not played them.
 4. `caution_unarmed_leave` (1; owner: "danger high and no ranged attack, so
    back to the stairs, period"): any monster in view (not only breeders)
    whose danger at its grid is over `avoidance / 3` (the hunt's own refusal)
-   with no ranged attack that can hit it (`focused_ranged_attack`) sets
+   with no ranged attack at all (`borg_ranged::carries_missile`) sets
    `goal.leaving` and `goal.fleeing`, latched for the level
    (`borg.unarmed_fled`), and no object is taken or scummed for
    (`borg_think_dungeon`, `borg_think_dungeon_util`).
@@ -29,12 +29,25 @@ tried and rolled back at the owner's word (too dangerous).
 ### Replays (single starts, not comparisons)
 
 Elf Priest 161940965, 100,000 turns, build with all four on: alive at the
-end (CL5, 40 HP), `max_depth` 2 (first at turn 84,017). Switches off
-reproduces the zoo death (key-identical, dead at 53,270). The rule 4 fired on
-28 levels, on 15 kinds of monster, many of them **stationary** (floating eye
-5, grey mold, white jelly, grey mushroom patch) and on ordinary early
-monsters (wild dog, centipedes, ants, mice). The Priest was alive, but also
-slow to descend; nothing here says which is the rule's doing.
+end (CL6, `max_depth` 1; the stair-scum mode keeps a low-HP Borg near the
+stairs, which is why). Switches off reproduces the zoo death (key-identical,
+dead at 53,270). Rule 4 fired on 11 levels, all with no flask in the pack.
+
+A first version judged "no ranged attack" per target
+(`focused_ranged_attack`) and fired 28 times, 10 of them with 5 to 20
+flasks in the pack: a target out of throwing range, or a monster behind
+another in the line, gave "none" and the Borg threw a flask the next think
+(Priest, game turn 16,356). The rule now asks `borg_ranged::carries_missile`
+(the Borg's own means: launcher ammunition, a flask beyond the lantern's
+reserve, throwable ammunition, a reliable attack wand/staff/rod, a ready
+attack spell or activation), as the owner put it: "no ranged attack
+whatsoever".
+
+Why the Priest runs out of flasks (read from the replay log): gold comes in
+13 piles (13 to 140) in 100,000 turns, and flasks are bought after a find;
+20 flasks last about 8,000 turns of throwing at everything on DL1. Stair
+scum (#1061) makes about 900 town visits per 18,000 turns, with or without
+rule 4. The owner left both alone ("unarmed flight enough").
 
 ### For the owner
 
