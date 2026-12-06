@@ -1308,16 +1308,6 @@ borg_param_kill_flow_mode: 0
 # grids away alone until it woke and bred. Not measured.
 borg_param_kill_flow_sleeping_close: 1
 
-# #1770 (shipped on, RULES 28): the hunt's danger reads for a monster: the
-# test below clevel 16 (danger at its grid over avoidance / 3 skips it) and
-# the flow itself (a grid over its fear limit is refused, the target's too).
-# 1 = for a breeder the Borg hunts, with no other monster within the danger
-# horizon, that danger counts hit points only (the fear prices are 0, as
-# #878's Phase rule): a white worm mass read 34 (a poison bite's 10 and the
-# breeder terms) and the CL4 Priest 161940965 never walked to the one at the
-# door; its damage is 2. 0 = the full danger. Not measured.
-borg_param_kill_flow_breeder_damage_only: 1
-
 # The C Borg's leash, its numbers as parameters (#732, owner 2026-11-20:
 # "remove our leash completely and expose the leash of C with configuration
 # parameters"). Leash = character level x per_level + base steps from the
@@ -2519,6 +2509,20 @@ borg_param_caution_breeder_exit_distance: 6
 # 0 = C's order, an object within 5 steps before a monster within 20. Not
 # measured.
 borg_param_caution_breeder_hunt_before_take: 1
+
+# #1770 (owner: "danger high and no ranged attack, so back to the stairs,
+# period"; shipped on, RULES 28): 1 = a monster in view (breeder or not) whose
+# danger at its grid is over avoidance / 3 (the hunt's own refusal of it) and
+# no ranged attack that can hit it (missiles, throws, spells, devices) starts
+# goal.leaving and goal.fleeing at the sight of it, and no object is taken or
+# scummed for on the way, for the level. 0 = earlier play. Not measured.
+borg_param_caution_unarmed_leave: 1
+
+# #1770: 1 = a breeder in view in a room, with the Borg standing in a corridor
+# grid that it can fall back to, is fought from the corridor (wait, strike,
+# fall back when breeders take over; gives up when nothing comes). Inert once
+# the Borg is leaving or fleeing. 0 = earlier play. Not measured.
+borg_param_caution_breeder_choke: 1
 
 # Slower crowd exit (#690, generalising the breeder exit): surrounded, the
 # danger here at or above the HP, and every awake monster within reach

@@ -5631,6 +5631,10 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (#1770, owner): a monster in view of high danger and no
+    // ranged attack to meet it with: back to the stairs.
+    unarmed_leave(st);
+
     // Prevent breeder explosions when low level
     // borg-reborn-rs (#503): not without an easy escape: stand and fight.
     // borg-reborn-rs (#1740): only with caution_breeder_c_flee.
@@ -6599,24 +6603,6 @@ pub(crate) fn breeder_stand_here(st: &BorgState) -> bool {
     )
 }
 
-/// borg-reborn-rs (#1770): the breeders are all there is within the danger
-/// horizon (`danger_monster_max_distance`): at least one known breeder and
-/// no other known monster in reach. `borg_flow_kill` then reads the danger
-/// of a hunted breeder on hit points alone (`kill_flow_breeder_damage_only`).
-pub(crate) fn only_breeders_in_reach(st: &BorgState) -> bool {
-    let mut known = Vec::new();
-    for i in 1..st.kills.nxt.max(0) as usize {
-        let kill = &st.kills.kills[i];
-        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
-            continue;
-        }
-        let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
-        known.push((reach, reach, engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY)));
-    }
-    let horizon = p(Param::danger_monster_max_distance);
-    only_breeders_near(&known, horizon, horizon)
-}
-
 /// borg-reborn-rs (#544): with only breeders near, one adjacent, and the
 /// danger here at or above the HP or the Borg surrounded, walk with the
 /// desperate flow (danger ignored, monster grids routed around) to the
@@ -6677,6 +6663,59 @@ fn breeder_exit(st: &mut BorgState, pos_danger: i32) -> bool {
         borg_note(st, &format!("# Leaving the breeders' room ({} exit grids)", exits.len()));
     }
     ok
+}
+
+/// `unarmed_leave`'s decision from its facts (unit-tested): on, a monster
+/// in view whose danger is over the hunt's limit, and no ranged attack.
+fn unarmed_leave_wanted(on: bool, danger: i32, limit: i32, ranged: bool) -> bool {
+    on && danger > limit && !ranged
+}
+
+/// borg-reborn-rs (#1770, owner: "high danger, no ranged attack: back to the
+/// stairs, period"; any monster, breeder or not): a monster in view whose
+/// danger the Borg is not confident to take (`borg_flow_kill`'s test, danger
+/// at its grid over avoidance / 3) and no ranged attack to meet it with
+/// start the leave and the flight (`goal.leaving`, `goal.fleeing`) to the
+/// stairs at the sight of it, with no object taken or scummed for on the way
+/// (`unarmed_fled`), instead of walking about the level while it wakes.
+/// Elf Priest 161940965 (31 HP, melee only, no flask left) fetched a potion
+/// and sandals past a sleeping white worm mass until it bred and killed him.
+/// With a missile, a throw, a spell or a device that can hit it, or with the
+/// danger under the limit, nothing here applies. The flight lasts the level.
+fn unarmed_leave(st: &mut BorgState) {
+    if p(Param::caution_unarmed_leave) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
+        return;
+    }
+    // Latched for the level: the flight is kept on every think (a reset of
+    // the goals by another routine does not end it).
+    if st.borg.unarmed_fled {
+        start_leaving(st, "# Leaving (danger high, no ranged attack) (#1770)");
+        start_fleeing(st, "# Fleeing (danger high, no ranged attack) (#1770)");
+        return;
+    }
+    let limit = i32::from(st.borg.avoidance) / 3;
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = st.kills.kills[i];
+        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+            continue;
+        }
+        // In view: the ranged attack is judged on a target it can reach.
+        let ag = st.cave.grid(kill.pos.x, kill.pos.y);
+        if ag.info & crate::borg_cave_view::BORG_VIEW == 0 || engine::distance(st.borg.c, kill.pos) > i32::from(engine::z_info().max_range) {
+            continue;
+        }
+        let danger = borg_danger(st, kill.pos.y, kill.pos.x, 1, true, false);
+        if danger <= limit {
+            continue;
+        }
+        let ranged = crate::borg_fight_attack::focused_ranged_attack(st, i).is_some();
+        if unarmed_leave_wanted(true, danger, limit, ranged) {
+            start_leaving(st, "# Leaving (danger high, no ranged attack) (#1770)");
+            start_fleeing(st, "# Fleeing (danger high, no ranged attack) (#1770)");
+            st.borg.unarmed_fled = true;
+            return;
+        }
+    }
 }
 
 /// What the corridor stand (`breeder_choke`) does this think.
@@ -10015,6 +10054,17 @@ mod breeder_tests {
         assert!(!chokepoint(&map_passable(&TIP), loc { x: 1, y: 1 }), "a dead-end tip");
         const ALONE: [&str; 3] = ["###", "#.#", "###"];
         assert!(!chokepoint(&map_passable(&ALONE), loc { x: 1, y: 1 }), "an isolated grid");
+    }
+
+    /// #1770: leave at the sight of a breeder only when the danger is over
+    /// the hunt's limit and no ranged attack meets it.
+    #[test]
+    fn an_unarmed_borg_leaves_a_dangerous_monster() {
+        assert!(unarmed_leave_wanted(true, 34, 10, false), "worm at 34, limit 10, no missile");
+        assert!(!unarmed_leave_wanted(true, 34, 10, true), "a ranged attack: hunt it");
+        assert!(!unarmed_leave_wanted(true, 10, 10, false), "danger at the limit: the hunt takes it");
+        assert!(!unarmed_leave_wanted(true, 2, 10, false), "a mouse: the hunt takes it");
+        assert!(!unarmed_leave_wanted(false, 34, 10, false), "switch off");
     }
 
     /// #1770: the stand fights from a corridor grid (one step in from a

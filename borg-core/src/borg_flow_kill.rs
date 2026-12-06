@@ -2141,12 +2141,6 @@ fn flow_kill_for(st: &mut BorgState, viewable: bool, nearness: i32, only_breeder
     // borg-reborn-rs (#1061): stair_scum's map (None: off).
     let scum = crate::borg_stair_scum::Map::of(st);
 
-    // borg-reborn-rs (#1770): see the danger test below.
-    let fearless_hunt = crate::params::value(crate::params::Param::kill_flow_breeder_damage_only) != 0
-        && crate::borg_caution::breeder_engaged(st)
-        && crate::borg_caution::only_breeders_in_reach(st);
-    let mut non_breeder_target = false;
-
     // Scan the monster list
     for i in 1..i32::from(st.kills.nxt) {
         let kill = st.kills.kills[i as usize];
@@ -2233,18 +2227,7 @@ fn flow_kill_for(st: &mut BorgState, viewable: bool, nearness: i32, only_breeder
         }
 
         // Calculate danger
-        // borg-reborn-rs (#1770): a breeder the Borg hunts, with no other
-        // monster in reach, is judged on its bite: the fear prices (a poison
-        // bite's 10, the breeder terms) put a white worm mass at 34 against
-        // the 10 (avoidance / 3) below and against the flow's own fear limit,
-        // and a CL4 Priest with 31 HP never walked to the one at the door
-        // until it woke, bred and killed him (kill_flow_breeder_damage_only).
-        let fearless = fearless_hunt;
-        let p = if fearless && rf_has(kill.r_idx, RF_MULTIPLY) {
-            crate::params::damage_only(|| borg_danger(st, y, x, 1, true, false))
-        } else {
-            borg_danger(st, y, x, 1, true, false)
-        };
+        let p = borg_danger(st, y, x, 1, true, false);
 
         // Skip "deadly" monsters unless uniques
         if st.borg.tr(BI_CLEVEL) > 25
@@ -2330,9 +2313,6 @@ fn flow_kill_for(st: &mut BorgState, viewable: bool, nearness: i32, only_breeder
         }
 
         // Careful -- Remember it
-        if !rf_has(kill.r_idx, RF_MULTIPLY) {
-            non_breeder_target = true;
-        }
         st.flow.temp_push(y, x);
     }
 
@@ -2342,7 +2322,7 @@ fn flow_kill_for(st: &mut BorgState, viewable: bool, nearness: i32, only_breeder
         return false;
     }
 
-    commit_kill_flow(st, nearness, !viewable, fearless_hunt && !non_breeder_target)
+    commit_kill_flow(st, nearness, !viewable)
 }
 
 /// #789: approach just the certified town target. Re-evaluate after each
@@ -2351,39 +2331,28 @@ pub(crate) fn flow_town_hunt(st: &mut BorgState, target: usize, nearness: i32) -
     let pos = st.kills.kills[target].pos;
     st.flow.temp_n = 0;
     st.flow.temp_push(pos.y, pos.x);
-    let moved = commit_kill_flow(st, nearness, true, false);
+    let moved = commit_kill_flow(st, nearness, true);
     if st.borg.goal.type_0 == GOAL_KILL {
         st.borg.goal.type_0 = 0;
     }
     moved
 }
 
-/// `fearless`: every target is a hunted breeder and no other monster is in
-/// reach (borg-reborn-rs #1770): the spread reads danger on hit points alone,
-/// or the worm's own grid (fear prices and all, 34) is refused as too
-/// dangerous and the flow cannot start.
-fn commit_kill_flow(st: &mut BorgState, nearness: i32, avoid_unknown: bool, fearless: bool) -> bool {
+fn commit_kill_flow(st: &mut BorgState, nearness: i32, avoid_unknown: bool) -> bool {
     let n = st.flow.temp_n;
     // Clear the flow codes
     borg_flow::borg_flow_clear(st);
 
-    let flow = |st: &mut BorgState| {
-        // Look for something to kill
-        for i in 0..usize::from(n as u16) {
-            // Enqueue the grid
-            let (y, x) = st.flow.temp_at(i);
-            borg_flow::borg_flow_enqueue_grid(st, y, x);
-        }
-
-        // Spread the flow: if we are not flowing toward monsters that we can
-        // see, make sure they are at least easily reachable.
-        borg_flow::borg_flow_spread_hunting(st, nearness, true, avoid_unknown, false, -1, false);
-    };
-    if fearless {
-        crate::params::damage_only(|| flow(st));
-    } else {
-        flow(st);
+    // Look for something to kill
+    for i in 0..usize::from(n as u16) {
+        // Enqueue the grid
+        let (y, x) = st.flow.temp_at(i);
+        borg_flow::borg_flow_enqueue_grid(st, y, x);
     }
+
+    // Spread the flow: if we are not flowing toward monsters that we can
+    // see, make sure they are at least easily reachable.
+    borg_flow::borg_flow_spread_hunting(st, nearness, true, avoid_unknown, false, -1, false);
 
     // Attempt to Commit the flow
     if !borg_flow::borg_flow_commit(st, c"kill", i32::from(GOAL_KILL)) {

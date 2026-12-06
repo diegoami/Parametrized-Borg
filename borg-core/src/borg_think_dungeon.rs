@@ -1253,12 +1253,15 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
     }
 
     /* Continue flowing towards objects */
-    if borg_flow_old(st, GOAL_TAKE) {
+    // borg-reborn-rs (#1770, owner: "no object scum"): not while
+    // `unarmed_leave` has the Borg fleeing a monster it cannot shoot.
+    let no_loot = st.borg.unarmed_fled;
+    if !no_loot && borg_flow_old(st, GOAL_TAKE) {
         return choice!("borg_flow_old");
     }
 
     /* Find a really close object */
-    if borg_flow_take(st, true, 5) {
+    if !no_loot && borg_flow_take(st, true, 5) {
         return choice!("borg_flow_take");
     }
 
