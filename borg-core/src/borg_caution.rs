@@ -2335,7 +2335,7 @@ fn may_move_away(
     // not move the Borg away (it ping-ponged between two grids while worms
     // bit it); being surrounded still does.
     ((danger_test && !nasty && st.borg.no_retreat == 0 && !breeder_stand_here(st))
-        || (borg_surround && pos_danger != 0))
+        || (borg_surround && pos_danger != 0 && surround_danger_asks(st, pos_danger)))
         && !st.borg.morgoth_position
         && borg_timer(st, st.borg.time.antisummon) >= p(Param::caution_move_antisummon_delay)
         && st.borg.tr(BI_ISCONFUSED) == 0
@@ -9143,29 +9143,51 @@ fn retreat_cut(st: &BorgState, base: i32) -> i32 {
     if percent == 0 && breeders == 0 {
         return base / p(Param::caution_retreat_danger_divisor);
     }
-    let mut use_percent = percent;
-    if breeders != 0 {
-        let mut known = Vec::new();
-        for i in 1..st.kills.nxt.max(0) as usize {
-            let kill = &st.kills.kills[i];
-            if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
-                continue;
-            }
-            let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
-            known.push((
-                engine::distance(st.borg.c, kill.pos),
-                reach,
-                engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY),
-            ));
-        }
-        if only_breeders_near(&known, p(Param::caution_breeder_stand_radius), p(Param::danger_monster_max_distance)) {
-            use_percent = breeders;
-        }
-    }
+    let use_percent = if breeders != 0 && only_breeders_known_near(st) { breeders } else { percent };
     if use_percent == 0 {
         return base / p(Param::caution_retreat_danger_divisor);
     }
     (i64::from(base) * i64::from(use_percent) / 100) as i32
+}
+
+/// A breeder within `caution_breeder_stand_radius` and no other known monster
+/// within `danger_monster_max_distance` (`breeder_stand_here`'s reading of the
+/// monsters, without its `breeder_stand` condition).
+fn only_breeders_known_near(st: &BorgState) -> bool {
+    let mut known = Vec::new();
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = &st.kills.kills[i];
+        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+            continue;
+        }
+        let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
+        known.push((
+            engine::distance(st.borg.c, kill.pos),
+            reach,
+            engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY),
+        ));
+    }
+    only_breeders_near(&known, p(Param::caution_breeder_stand_radius), p(Param::danger_monster_max_distance))
+}
+
+/// borg-reborn-rs (owner, 2026-12-06): the surround clause of the retreat and
+/// of the back-away asks for any danger (`pos_danger != 0`, the C Borg's);
+/// with `caution_retreat_danger_percent_breeders` set and only breeders near
+/// it asks for the danger over the same cut as the danger clause
+/// (`retreat_danger_threshold`): seven lice (1 HP each) against two open
+/// grids stepped the Paladin back at game turn 9,783 with danger 16 of HP 53.
+fn surround_danger_asks(st: &BorgState, pos_danger: i32) -> bool {
+    let cut = (p(Param::caution_retreat_danger_percent_breeders) != 0 && only_breeders_known_near(st))
+        .then(|| retreat_danger_threshold(st));
+    surround_asks(pos_danger, cut)
+}
+
+/// `surround_danger_asks` with the breeders' cut (`Some`) or none given.
+fn surround_asks(pos_danger: i32, breeders_cut: Option<i32>) -> bool {
+    match breeders_cut {
+        Some(cut) => pos_danger > cut,
+        None => pos_danger != 0,
+    }
 }
 
 /// borg-reborn-rs (#1581): the danger at which a held retreat grid (#932)
@@ -13027,5 +13049,25 @@ pub(crate) mod slow_fixture {
         }
         println!("#1762 slow walk-away fixture passed: {case}");
         std::process::exit(0);
+    }
+}
+
+#[cfg(test)]
+mod surround_asks_tests {
+    use super::surround_asks;
+
+    /// Half-Troll Paladin 1647850739, game turn 9,783: danger 16 of HP 53
+    /// with the cut at 66% of an avoidance of 53 (34).
+    #[test]
+    fn the_breeders_cut_holds_a_small_danger_and_keeps_a_large_one() {
+        assert!(!surround_asks(16, Some(34)), "seven lice against two open grids, danger 16");
+        assert!(!surround_asks(34, Some(34)), "at the cut");
+        assert!(surround_asks(35, Some(34)), "over the cut");
+    }
+
+    #[test]
+    fn without_the_breeders_cut_any_danger_asks() {
+        assert!(surround_asks(1, None));
+        assert!(!surround_asks(0, None), "no danger, no retreat");
     }
 }
