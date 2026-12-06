@@ -334,6 +334,11 @@ fn borg_cmd_step(st: &mut BorgState) {
         st.core.step = 1;
     }
 
+    // find all items currently in use (patched-borg-c 0154)
+    if !cfg!(feature = "vanilla-angband") {
+        crate::borg_item::borg_find_all_items(st);
+    }
+
     crate::borg_trait::borg_notice(st, true);
 
     // Message

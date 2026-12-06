@@ -214,7 +214,7 @@ not undo other-track work already authorized before the gate.
 ## Play and evidence
 
 9. **The game is not changed.** The engine tree, `engine/angband/`, is
-   upstream `c14fa18b` byte for byte (a test checks it). Our only changes are
+   upstream `57ec343de` byte for byte (a test checks it). Our only changes are
    the declared patch series of `engine/patches/` (docs/ENGINE.md): harness
    hooks under `#ifdef BORG_HARNESS` or `USE_BORGH`, applied to a copy at
    build time, each shown not to change the game with the guards off. Birth
@@ -271,7 +271,7 @@ not undo other-track work already authorized before the gate.
     scum, stair-scumming, or cheat death inside the Borg.
 16. **Knowledge is lifted, decision code is not.** Formulas, tables, key
     sequences and prompt answers taken from the C Borg cite
-    `file:function:lines` at the engine pin (`c14fa18b`; citations made at `574b618c` stand where the line did not move). The **Angband Strategy Manual**
+    `file:function:lines` at the engine pin (`57ec343de`; citations made at `c14fa18b` or `574b618c` stand where the line did not move). The **Angband Strategy Manual**
     (S14) and the **official user manual** under `docs/strategy/` are
     the first reference for how the game behaves: read the relevant chapter
     before designing a rule, then check every number it gives in

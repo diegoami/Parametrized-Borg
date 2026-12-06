@@ -70,11 +70,14 @@ merge, release or wholesale donor-tree replacement is part of this contract.
 
 Tool sources08a5cd019 and f3ced6219768 in IMPORTED.json remain tooling provenance.
 They are not by themselves accepted gameplay targets. The engine base moves
-through a deliberate, qualified adoption: it is currently the official
-import `42cd156ac` (v12R, owner-accepted 2026-11-13) plus the documented
-local fork corrections and harness hooks. The base is not itself a
-constraint - the constraint is the path: verified milestone, review,
-owner acceptance and tag.
+through deliberate adoption. The [v15 carry](adoption/c-v15r/README.md)
+advanced the owner-accepted pin to `574b618c3` on 2026-11-20.
+The [v16 candidate](adoption/c-v16r/README.md) advances the vendored tree
+to `c14fa18b0` with the local fork corrections and harness hooks.
+The [v17 carry](adoption/c-v17r/README.md) advances it to the official
+`57ec343de` and carries patches 0151 to 0154. The vanilla pin
+(`harness/vanilla/upstream-commit`) stays at `c14fa18b0`; see that record.
+Verified milestones proceed through review, owner acceptance, and tagging.
 
 ## Reconcile and implement a bounded batch
 

@@ -20,7 +20,7 @@ use crate::params::{value as param, Param};
 use crate::borg::BorgTime;
 use crate::borg_inventory::{borg_slot, borg_slot_charged, borg_slot_in_pack};
 use crate::borg_item_val::ItemValState;
-use crate::borg_io::{borg_keypress, borg_note_bytes, ESCAPE};
+use crate::borg_io::{borg_keypress, borg_note_bytes, ESCAPE, KC_ENTER};
 use crate::borg_item::inven_wield;
 use crate::borg_item_analyze::borg_obj_has_effect;
 use crate::borg_magic::{borg_spell, borg_spell_fail, borg_spell_okay_fail};
@@ -58,6 +58,29 @@ fn letter(i: i32) -> keycode_t {
 /// A key for a character literal.
 fn key(c: u8) -> keycode_t {
     keycode_t::from(c)
+}
+
+/// Do an action without repeats, just one time (patched carry 0152, official
+/// Angband `9e4fdff`, Adam Goodman's `borg_no_repeat_action`): the game
+/// repeats a failed device use up to 99 times unless it is given a repeat
+/// count, and the Borg decides one action per game turn, so the key is
+/// preceded by the count `0`, `1`, Enter. The vanilla build keeps the stock
+/// keys, which have no count.
+/// Whether the repeat-count carry is in play: not in the vanilla build, and
+/// `item_use_no_repeat` (compiled and shipped 1) not set to 0.
+pub(crate) fn no_repeat() -> bool {
+    !cfg!(feature = "vanilla-angband") && crate::params::value(crate::params::Param::item_use_no_repeat) != 0
+}
+
+fn borg_no_repeat_action(st: &mut BorgState, command: keycode_t) {
+    if no_repeat() {
+        borg_keypress(st, key(b'0'));
+        borg_keypress(st, key(b'1'));
+        borg_keypress(st, KC_ENTER);
+    }
+
+    /* Perform the action */
+    borg_keypress(st, command);
 }
 
 /// The item description up to its NUL (`%s` of `item->desc`).
@@ -547,7 +570,7 @@ pub fn borg_zap_rod(st: &mut BorgState, sval: i32) -> bool {
     crate::borg_blind::expect_heal(st, TV_ROD, sval); // borg-reborn-rs (#1714)
 
     /* Perform the action */
-    borg_keypress(st, key(b'z'));
+    borg_no_repeat_action(st, key(b'z'));
     borg_keypress(st, letter(i));
 
     /* Success */
@@ -749,7 +772,7 @@ pub fn borg_use_staff(st: &mut BorgState, sval: i32) -> bool {
     crate::borg_blind::expect_heal(st, TV_STAFF, sval); // borg-reborn-rs (#1714)
 
     /* Perform the action */
-    borg_keypress(st, key(b'u'));
+    borg_no_repeat_action(st, key(b'u'));
     borg_keypress(st, letter(i));
 
     /* borg-reborn-rs (#1062): the cause of the next jump */
@@ -812,7 +835,7 @@ pub fn borg_use_staff_fail(st: &mut BorgState, sval: i32) -> bool {
     crate::borg_blind::expect_heal(st, TV_STAFF, sval); // borg-reborn-rs (#1714)
 
     /* Perform the action */
-    borg_keypress(st, key(b'u'));
+    borg_no_repeat_action(st, key(b'u'));
     borg_keypress(st, letter(i));
 
     /* borg-reborn-rs (#1062): the cause of the next jump */
@@ -895,7 +918,7 @@ pub fn borg_aim_wand(st: &mut BorgState, sval: i32) -> bool {
     crate::borg_object_log::log_use(st, "aim", &st.items.items[i as usize]);
 
     /* Perform the action */
-    borg_keypress(st, key(b'a'));
+    borg_no_repeat_action(st, key(b'a'));
     borg_keypress(st, letter(i));
 
     /* Success */
@@ -1009,7 +1032,7 @@ pub fn borg_activate_ring(st: &mut BorgState, ring_sval: i32) -> bool {
         crate::borg_object_log::log_use(st, "activate", &st.items.items[i as usize]);
 
         /* Perform the action */
-        borg_keypress(st, key(b'A'));
+        borg_no_repeat_action(st, key(b'A'));
         borg_keypress(st, letter(i - inven_wield()));
 
         /* Success */
@@ -1107,7 +1130,7 @@ pub fn borg_activate_dragon(st: &mut BorgState, drag_sval: i32) -> bool {
     crate::borg_object_log::log_use(st, "activate", &st.items.items[body as usize]);
 
     /* Perform the action */
-    borg_keypress(st, key(b'A'));
+    borg_no_repeat_action(st, key(b'A'));
     borg_keypress(st, letter(body - inven_wield()));
 
     /* Success */
@@ -1151,7 +1174,7 @@ pub fn borg_activate_item(st: &mut BorgState, activation: i32) -> bool {
         crate::borg_object_log::log_use(st, "activate", &st.items.items[i as usize]);
 
         /* Perform the action */
-        borg_keypress(st, key(b'A'));
+        borg_no_repeat_action(st, key(b'A'));
         borg_keypress(st, letter(i - inven_wield()));
 
         /* borg-reborn-rs (#1062): the cause of the next jump */

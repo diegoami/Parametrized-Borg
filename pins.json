@@ -4,17 +4,17 @@
   "pins": {
     "angband": {
       "repository": "angband/angband",
-      "commit": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+      "commit": "57ec343debeb743092e1b58de48eaeb1255268b0",
       "role": "The game and the original C Borg (src/borg/). The engine every Borg in the family plays; engine/angband/ is its tree byte for byte (docs/SPEC.md §3). Its src/borg/ was the source of the c-pristine control built here until milestone E (T1.3); the zoo builds the controls now (SPEC §6).",
-      "read_on": "2026-11-30",
+      "read_on": "2026-12-06",
       "borg_dir": "src/borg",
       "borg_ledger": "engine/upstream-borg.txt"
     },
     "borg-rs": {
       "repository": "diegoami/borg-rs",
-      "commit": "8c5d000a58e9ddca1f1954ab9552e505856b313f",
+      "commit": "4e23de14eeb62c427927bf889094acac8e974a8f",
       "role": "A reference only (docs/SPEC.md §2): the faithful Rust port of the C Borg. Its harness hooks and headless frontend were copied once and are ours (docs/PROVENANCE.md); nothing of it is a build input, an oracle or a control. Its docs/ are copied in reference/borg-rs/.",
-      "read_on": "2026-11-19",
+      "read_on": "2026-12-06",
       "issues": true,
       "watch_tags": "m*"
     },

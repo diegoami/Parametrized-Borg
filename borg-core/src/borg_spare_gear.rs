@@ -1528,7 +1528,12 @@ fn melee_cap_fixture(st: &mut BorgState) {
         tval: TV_SWORD as u8, dd: 6, ds: 12, to_h: 30, to_d: 60, ..empty };
     let spare = |to_d: i16, brand: usize, artifact: bool| {
         let mut item = borg_item { to_d, art_idx: u8::from(artifact) * 7, dd: 2, ds: 6, to_h: 10, ..weapon };
-        item.brands[brand] = true;
+        // `brand` names an element (1 lightning, 2 fire, 3 cold; 4 is the brand
+        // that carries no value: the Borg now values poison too, so the
+        // artifact would no longer be the low-power spare); the Borg reads
+        // brands by its own brand index (patched carry 0153).
+        use crate::borg_headers::borg_item_h::*;
+        item.brands[[BORG_BRAND_ACID2, BORG_BRAND_ELEC2, BORG_BRAND_FIRE2, BORG_BRAND_COLD2, BORG_BRAND_NONE][brand]] = true;
         item
     };
     let kept = |st: &mut BorgState| -> Vec<(GearLocation, u8)> {

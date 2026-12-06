@@ -1,12 +1,12 @@
 {
   "schema": "borg-rs/c-consumer-adoption@1",
-  "phase": "impact_v13r_owner_accepted",
+  "phase": "impact_v16r_reviews_approved",
   "review_issue": "https://github.com/diegoami/borg-rs/issues/2",
   "m5_candidate": "28468aa9fdc74cbb65d351349b973835d8c42af9",
   "m5_accepted_source": "020322749026418a666da3209c169f48ec9d608c",
   "m5_tag": "m5",
   "historical_m4": "3923a21e75dfb94053d4cc787d81c5baf638d62e",
-  "post_m5_delivery_source": "https://github.com/diegoami/better-borg-c",
+  "post_m5_delivery_source": "https://github.com/diegoami/patched-borg-c",
   "source_tracker_role": "historical/source provenance; no independent post-M5 Rust adoption queue",
   "accepted_c_target": {
     "milestone": 2,
@@ -20,6 +20,19 @@
     "review_package_commit": "9929eb4eb16412ef2415a5711a3eecab92fa1288"
   },
   "adopted_batches": [
+    {
+      "id": "c-v15r",
+      "target_commit": "646ebfc2a3a80a0caf87f1ab72fe4bcee0d94343",
+      "target_tag": "4.2.6-impact-v15",
+      "previous_commit": "9ccb2aaeebc56ad6aeb35b668f112f0f58b142f8",
+      "engine_commit": "574b618c3bfec595f3503a58f8e488b1c4ae3a46",
+      "state": "reviewed_approve_owner_accepted",
+      "owner_accepted_on": "2026-11-20",
+      "review": "https://github.com/diegoami/borg-rs/pull/109#pullrequestreview-5984695685",
+      "receipt": "docs/validation/2026-11-19-c-v15r/README.md",
+      "tracking_record": "docs/adoption/c-v15r/README.md",
+      "source_review": "https://github.com/diegoami/better-borg-c/issues/547"
+    },
     {
       "id": "c-v13r",
       "target_commit": "9ccb2aaeebc56ad6aeb35b668f112f0f58b142f8",
@@ -543,7 +556,27 @@
   ],
   "unchanged_engine_base": "42cd156ac9f95ddf4311e88dd7ad462292d6d1d6",
   "policy": "docs/C-CONSUMER-ADOPTION.md",
-  "next_action": "v13R is carried on branch claude/v13r-carry (owner-directed, 2026-11-14): nineteen units from better-borg-c 4.2.6-impact-v13 (9ccb2aaee), gates green (123 tests, clippy clean, no-C-Borg OK) and a full two-pass oracle re-record with the Rust role matching 111/111. It awaits borg-rs's independent review on the PR, then owner acceptance and the tag decision. The consumer's own milestone-13 review (better-borg-c#521) was open at carry time. The post-M10 family lane is separate and unaffected.",
+  "next_action": "Release tracking is in borg-rs milestone 7.",
+  "candidate_batch": {
+    "id": "c-v16r",
+    "state": "approved_by_borg_rs_and_upstream_reviewers",
+    "record": "docs/adoption/c-v16r/README.md",
+    "receipt": "docs/validation/2026-11-29-c-v16r/README.md",
+    "branch": "carry/patched-borg-c-v16",
+    "pr": "https://github.com/diegoami/borg-rs/pull/112",
+    "milestone": "https://github.com/diegoami/borg-rs/milestone/7",
+    "review": "https://github.com/diegoami/borg-rs/pull/112#issuecomment-7263430102",
+    "reviewed_source": "4b032bc8487a62ab588f1bc7828a4da6e41feece",
+    "rereview": "https://github.com/diegoami/borg-rs/pull/112#issuecomment-7264258240",
+    "rereviewed_source": "694ef9ede43b58a32a5723a1991ea73b71a72ace",
+    "rereview_verdict": "approve",
+    "starting_rust_main": "d75e17a5ae743114c9b745934d36721800216f45",
+    "previous_commit": "646ebfc2a3a80a0caf87f1ab72fe4bcee0d94343",
+    "target_commit": "83e3827614c5812889e7fd79e1154f64352c7452",
+    "engine_commit": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "source_review": "https://github.com/diegoami/patched-borg-c/issues/563#issuecomment-7265884508",
+    "source_review_verdict": "approve"
+  },
   "independent_review": {
     "verdict": "pass",
     "acceptance_blockers": false,
@@ -566,7 +599,7 @@
     "recorded_at": "https://github.com/diegoami/borg-rs/issues/2#issuecomment-6712169628",
     "tagging_delegated": true
   },
-  "active_batch": {
+  "v13r_batch_record": {
     "id": "c-v13r",
     "starting_rust_main": "a4739fa8c81e6183f17723733e899c0ed8e19dfb",
     "state": "reviewed_pass_owner_accepted",
@@ -615,5 +648,42 @@
       "tag_target_commit": "383215189a20a3c47158c8e641d1b99723f84891"
     }
   },
-  "engine_base_note": "The official import in the consumer milestone 12 moves the vendored engine base from e473720ed88a0f0c7ca66815cef3000eb4a38bc3 to the imported 42cd156ac9f95ddf4311e88dd7ad462292d6d1d6; borg-rs's own fork corrections (docs/FORK-CORRECTIONS.md) and harness hooks are unchanged."
+  "engine_base_note": "The official import in the consumer milestone 12 moves the vendored engine base from e473720ed88a0f0c7ca66815cef3000eb4a38bc3 to the imported 42cd156ac9f95ddf4311e88dd7ad462292d6d1d6; borg-rs's own fork corrections (docs/FORK-CORRECTIONS.md) and harness hooks are unchanged.",
+  "v17r_port_record": {
+    "id": "c-v17r",
+    "state": "port_complete_engine_imported_c_target_accepted_by_owner_not_reviewed_not_merged_not_tagged",
+    "record": "docs/adoption/c-v17r/README.md",
+    "receipt": "docs/validation/2026-12-05-c-v17r/README.md",
+    "branch": "claude/fervent-faraday-2yw0q9",
+    "starting_rust_main": "b2c42db",
+    "reference_tag": "4.2.6-impact-v17",
+    "reference_commit": "e08c901ee5fe2eeab41be66efe1809450437fc1c",
+    "units": [
+      "0146",
+      "0147",
+      "0148",
+      "0149",
+      "0150",
+      "0151",
+      "0152",
+      "0153",
+      "0154"
+    ],
+    "owner_decision": {
+      "instruction": "Accept the new C target, keep the carries",
+      "date": "2026-12-05",
+      "scope": "the vendored C oracle with donor patches 0151-0154 is the carry target; no tag or merge was directed"
+    },
+    "engine_commit": "57ec343debeb743092e1b58de48eaeb1255268b0",
+    "vanilla_pin_unchanged": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "pr": "https://github.com/diegoami/borg-rs/pull/467",
+    "parity": {
+      "smoke": "3/3",
+      "full": "45/45",
+      "options": "24/24",
+      "rust_source_sha256_prefix": "9db759de719a9e31",
+      "c_source_sha256_prefix": "73ba660f9042ccd7"
+    },
+    "track_o_gate": "passes locally at dce9ae16; the workflow does not trigger on PRs into main"
+  }
 }

@@ -407,7 +407,7 @@ fn borg_defend_aux_speed(st: &mut BorgState, p1: i32) -> i32 {
     let mut speed_rod = false;
 
     /* already fast */
-    if st.borg.temp.fast {
+    if st.borg.temp.fast || (!cfg!(feature = "vanilla-angband") && st.borg.temp.sprint) {
         return 0;
     }
 
@@ -459,9 +459,17 @@ fn borg_defend_aux_speed(st: &mut BorgState, p1: i32) -> i32 {
     }
 
     /* pretend we are protected and look again */
-    st.borg.temp.fast = true;
+    if cfg!(feature = "vanilla-angband") {
+        st.borg.temp.fast = true;
+    } else {
+        st.borg.fake.fast = true;
+    }
     let mut p2 = danger_here(st, true);
-    st.borg.temp.fast = false;
+    if cfg!(feature = "vanilla-angband") {
+        st.borg.temp.fast = false;
+    } else {
+        st.borg.fake.fast = false;
+    }
 
     /* if scaryguy around cast it. */
     if st.borg.mon.scary {
