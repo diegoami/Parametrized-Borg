@@ -113,6 +113,11 @@ The town-loadout tests that play a Priest are skipped in this container
   starts the flight.
 - P3: `choke_off` now also resets the held count, so each new stand gets its
   full wait.
+- Second re-review (head ab2e4706): a failed corridor replan discarded the
+  route token and left the old committed flight in place. The walk now drops
+  the route on a failed replan when it is the stand's (the old route, or the
+  flow that attempt committed before its step failed), and leaves another
+  flight alone (`choke_failed_route`, unit-tested).
 - Unit test on the route decision (`choke_route_live`). The stand has still
   never fired in a real game: no smoke run triggers it, and constructed
   starts with white and green worm masses (several seeds and classes) gave

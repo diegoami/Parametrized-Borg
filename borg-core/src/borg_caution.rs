@@ -6775,6 +6775,13 @@ fn choke_route_live(route: Option<u32>, commit_seq: u32, goal_type: i32) -> bool
     route == Some(commit_seq) && goal_type == GOAL_FLEE
 }
 
+/// The route to drop when a corridor replan fails: the stand's old route
+/// (`had_route`) or the flow this attempt committed (the sequence moved); none
+/// when neither is the stand's, so another flight is never dropped.
+fn choke_failed_route(had_route: bool, before: u32, after: u32) -> Option<u32> {
+    (had_route || after != before).then_some(after)
+}
+
 /// The stand ends: nothing is left to continue. Its wait starts again with
 /// the next stand, and its corridor route, committed as a flight, is dropped
 /// when it is still the committed flow, so the flight that took over finds
@@ -6936,10 +6943,21 @@ fn breeder_choke(st: &mut BorgState) -> bool {
             // As #544's exit: the desperate flow (danger ignored, monster
             // grids routed around) for this flow only, restored.
             st.borg.status.desperate = true;
+            let had_route = st.borg.breeder_choke_route == Some(st.flow.commit_seq);
+            let seq_before = st.flow.commit_seq;
             let ok = breeder_choke_flow(st, &exits, steps);
             st.borg.status.desperate = false;
-            st.borg.breeder_choke_on = ok;
-            st.borg.breeder_choke_route = ok.then_some(st.flow.commit_seq);
+            if ok {
+                st.borg.breeder_choke_on = true;
+                st.borg.breeder_choke_route = Some(st.flow.commit_seq);
+            } else {
+                // A failed replan leaves the old route, or one this attempt
+                // committed before its first step failed, as the committed
+                // flight: drop it with the stand while it is still ours
+                // (review of #1771).
+                st.borg.breeder_choke_route = choke_failed_route(had_route, seq_before, st.flow.commit_seq);
+                choke_off(st);
+            }
             if ok {
                 borg_note(st, &format!(
                     "# Breeder stand: {adjacent} adjacent, {awake_in_view} awake in view: walking to a corridor ({} grids within {steps}) (#1770)",
@@ -10156,6 +10174,17 @@ mod breeder_tests {
         assert!(!choke_route_live(Some(7), 8, GOAL_FLEE), "another flow was committed since");
         assert!(!choke_route_live(Some(7), 7, 2), "the goal is no longer a flight");
         assert!(!choke_route_live(None, 7, GOAL_FLEE), "no corridor walk was made");
+    }
+
+    #[test]
+    fn a_failed_replan_drops_only_the_stands_own_route() {
+        assert_eq!(choke_failed_route(true, 7, 7), Some(7), "the old route, no new commit");
+        assert_eq!(choke_failed_route(true, 7, 8), Some(8), "the old route, and a commit that failed after");
+        assert_eq!(choke_failed_route(false, 7, 8), Some(8), "no old route, but this attempt committed one");
+        assert_eq!(choke_failed_route(false, 7, 7), None, "no route of the stand's: another flight is left alone");
+        // The route that follows is dropped only while it is the committed flight.
+        assert!(choke_route_live(choke_failed_route(true, 7, 7), 7, GOAL_FLEE));
+        assert!(!choke_route_live(choke_failed_route(false, 7, 7), 7, GOAL_FLEE));
     }
 
     #[test]
