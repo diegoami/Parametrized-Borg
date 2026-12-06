@@ -54,6 +54,12 @@ class UpStairUnderfootTest(unittest.TestCase):
                 "borg_param_town_prepared_poison=2",
                 "borg_param_town_invisible_curve_percent=100",
                 "borg_param_town_prepared_invisible=3",
+                # #1770: the breeder hunt, the corridor stand, the sleeper
+                # at distance 2 and the unarmed flight postdate the recording.
+                "borg_param_kill_flow_sleeping_close=0",
+                "borg_param_caution_breeder_hunt_before_take=0",
+                "borg_param_caution_breeder_choke=0",
+                "borg_param_caution_unarmed_leave=0",
             ])
             env.update(PBORG_SET=f"{pinned};{overrides}" if overrides else pinned)
             result = subprocess.run(

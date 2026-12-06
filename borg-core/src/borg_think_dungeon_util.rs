@@ -567,12 +567,14 @@ pub fn borg_think_stair_scum(st: &mut BorgState) -> bool {
     /* XXX Should we allow him great flexibility in retrieving loot? (not
      * always safe?)*/
     /* Continue flowing towards objects */
-    if borg_flow_old(st, GOAL_TAKE) {
+    // borg-reborn-rs (#1770, owner: "no object scum"): not while fleeing a
+    // breeder it cannot shoot (`unarmed_leave`).
+    if !st.borg.unarmed_fled && borg_flow_old(st, GOAL_TAKE) {
         return true;
     }
 
     /* Find a (viewable) object */
-    if borg_flow_take_scum(st, true, 6) {
+    if !st.borg.unarmed_fled && borg_flow_take_scum(st, true, 6) {
         return true;
     }
 

@@ -381,6 +381,17 @@ fn monster_slow_level(timer: i16) -> u8 {
     (timer.max(0) as u16).div_ceil(10).min(5) as u8
 }
 
+/// #1770: the 2-grid skip is spared a sleeping monster only with
+/// `kill_flow_sleeping_close` on.
+#[cfg(test)]
+#[test]
+fn a_sleeping_monster_two_grids_away_is_not_skipped() {
+    assert!(skip_spared_asleep(1, false), "on, asleep");
+    assert!(!skip_spared_asleep(1, true), "on, awake: skipped as in C");
+    assert!(!skip_spared_asleep(0, false), "off, asleep: skipped as in C");
+    assert!(!skip_spared_asleep(0, true), "off, awake");
+}
+
 #[cfg(test)]
 #[test]
 fn observed_slow_uses_the_engine_tiers() {
@@ -1988,7 +1999,25 @@ fn kill_flow_mode_hunt(mode: i32, viewable: bool, breeder_hunt: bool, town_dange
     }
 }
 
+/// borg-reborn-rs (#1770): `kill_flow_sleeping_close` is on and the monster
+/// is asleep, so the 2-grid skip (a monster that could hit first as the
+/// Borg steps closer) does not apply to it.
+fn skip_spared_asleep(sleeping_close: i32, awake: bool) -> bool {
+    sleeping_close != 0 && !awake
+}
+
 pub fn borg_flow_kill(st: &mut BorgState, viewable: bool, nearness: i32) -> bool {
+    flow_kill_for(st, viewable, nearness, false)
+}
+
+/// borg-reborn-rs (#1770): `borg_flow_kill`, for the breeders only: the
+/// breeder hunt that comes before an item pickup
+/// (`caution_breeder_hunt_before_take`) walks to no other monster.
+pub(crate) fn borg_flow_kill_breeders(st: &mut BorgState, viewable: bool, nearness: i32) -> bool {
+    flow_kill_for(st, viewable, nearness, true)
+}
+
+fn flow_kill_for(st: &mut BorgState, viewable: bool, nearness: i32, only_breeders: bool) -> bool {
     let mut b_j: i32 = -1;
     let mut b_stair: i32 = -1;
 
@@ -2024,7 +2053,7 @@ pub fn borg_flow_kill(st: &mut BorgState, viewable: bool, nearness: i32) -> bool
     // borg-reborn-rs (#558): except breeders the Borg may hunt, while it has
     // the mana to fight them with spells (borg_attack casts before any walk
     // brings it next to them).
-    let mut breeders_only = false;
+    let mut breeders_only = only_breeders;
     // borg-reborn-rs (#637): with attack_town_dangerous_caster_walk, in
     // town a hunt for the dangerous town monsters stands in for the
     // breeders, at every level below the caster rule's (CL25 in town; the
@@ -2263,7 +2292,13 @@ pub fn borg_flow_kill(st: &mut BorgState, viewable: bool, nearness: i32) -> bool
 
         // Skip this one if it is just 2 grids from me and it can attack me
         // as soon as I move 1 grid closer to it.
-        if d == 2 && kill.ranged_attack == 0 && !rf_has(kill.r_idx, RF_NEVER_MOVE) {
+        // borg-reborn-rs (#1770): not a sleeping one, which gets no first
+        // blow (kill_flow_sleeping_close).
+        if d == 2
+            && kill.ranged_attack == 0
+            && !rf_has(kill.r_idx, RF_NEVER_MOVE)
+            && !skip_spared_asleep(crate::params::value(crate::params::Param::kill_flow_sleeping_close), kill.awake)
+        {
             skip_monster = true;
         }
 

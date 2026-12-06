@@ -2267,6 +2267,11 @@ pub(crate) fn new_level(st: &mut BorgState) {
     b.breeder_block.clear();
     b.breeder_through = None;
     b.breeder_stuck = None;
+    b.breeder_choke_held = 0; // borg-reborn-rs (#1770)
+    b.breeder_choke_on = false;
+    b.breeder_choke_route = None;
+    b.breeder_choke_gave_up = None;
+    b.unarmed_fled = false;
     b.breeders_lost = false;
     b.breeders_lost_turn = 0;
     b.breeders_behind = 0;
