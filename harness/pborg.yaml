@@ -2536,6 +2536,15 @@ borg_param_caution_breeder_choke: 1
 # play. Not measured.
 borg_param_caution_breeder_push: 0
 
+# Breeder trail (owner, 2026-12-06; Half-Troll Paladin 1647850739, game turn
+# 8,418): 1 = after a breeder is killed and none is in view, the Borg goes to
+# where it died and searches on from there, toward the unexplored grids
+# within caution_breeder_trail_radius (8) of that grid, for the colony it
+# came from, until caution_breeder_trail_turns (60) Borg turns pass without
+# another breeder kill. Not while ignoring, fleeing or leaving; the hunt
+# takes the breeders once they are in view. 0 = earlier play. Not measured.
+borg_param_caution_breeder_trail: 0
+
 # Slower crowd exit (#690, generalising the breeder exit): surrounded, the
 # danger here at or above the HP, and every awake monster within reach
 # slower than the Borg by the margin (energy per game turn) or never moving:

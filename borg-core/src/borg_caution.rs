@@ -6987,6 +6987,104 @@ fn breeder_choke_flow(st: &mut BorgState, exits: &[loc], steps: i32) -> bool {
     crate::borg_flow::borg_flow_commit(st, c"breeder-choke", GOAL_FLEE) && crate::borg_flow::borg_flow_old(st, GOAL_FLEE)
 }
 
+/// borg-reborn-rs (owner, 2026-12-06; `caution_breeder_trail`): a breeder
+/// died at kill `k` (called before the record is deleted): remember the grid
+/// and the time.
+pub(crate) fn note_breeder_kill(st: &mut BorgState, k: i32) {
+    if p(Param::caution_breeder_trail) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
+        return;
+    }
+    let kill = st.kills.kills[k as usize];
+    if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+        return;
+    }
+    if engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY) {
+        st.borg.breeder_trail = Some((kill.pos, st.borg.time.now));
+    }
+}
+
+/// borg-reborn-rs (owner, 2026-12-06; Half-Troll Paladin 1647850739 of the
+/// main 25725c28 release deaths, game turn 8,418): the first giant white
+/// louse died to a flask of oil, no breeder was known any more, and the Borg
+/// went back to exploring (west, then north, away from the corridor the louse
+/// came along) while the colony grew: 13 lice killed one by one in 426 game
+/// turns. With `caution_breeder_trail` the Borg goes toward the lice it just
+/// killed instead: for `caution_breeder_trail_turns` Borg turns after the
+/// last breeder kill, with no breeder in view, it flows to the nearest known
+/// floor grid with an unexplored neighbour within `caution_breeder_trail_radius`
+/// of where that breeder died, or to that grid itself when none is left;
+/// the breeders it meets are the hunt's. Each further breeder kill moves
+/// the trail. Not while ignoring, fleeing or leaving, nor with a scary
+/// monster, nor impaired.
+pub(crate) fn breeder_trail(st: &mut BorgState) -> bool {
+    if p(Param::caution_breeder_trail) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
+        return false;
+    }
+    let Some((at, when)) = st.borg.breeder_trail else {
+        return false;
+    };
+    if st.borg.time.now.wrapping_sub(when) > p(Param::caution_breeder_trail_turns) {
+        st.borg.breeder_trail = None;
+        return false;
+    }
+    // A breeder in view is the hunt's (breeder_hunt_before_take, the kill flows).
+    if st.borg.mon.breeders > 0 {
+        return false;
+    }
+    if !engaged_with(
+        st.borg.goal.ignoring,
+        st.borg.goal.fleeing || st.borg.goal.fleeing_to_town || st.borg.goal.leaving,
+        st.borg.mon.scary,
+    ) {
+        return false;
+    }
+    if st.borg.tr(BI_ISCONFUSED) != 0 || st.borg.tr(BI_ISBLIND) != 0 || st.borg.tr(BI_ISIMAGE) != 0 {
+        return false;
+    }
+    let radius = p(Param::caution_breeder_trail_radius);
+    let here = st.borg.c;
+    let mut goals = Vec::new();
+    for y in (at.y - radius).max(1)..=(at.y + radius).min(AUTO_MAX_Y - 2) {
+        for x in (at.x - radius).max(1)..=(at.x + radius).min(AUTO_MAX_X - 2) {
+            if engine::distance(at, loc { x, y }) > radius || (x == here.x && y == here.y) {
+                continue;
+            }
+            let ag = st.cave.grid(x, y);
+            if !borg_cave_floor_grid(ag) || u32::from(ag.feat) == FEAT_NONE || ag.kill != 0 {
+                continue;
+            }
+            let unexplored = NEIGHBOURS.iter().any(|&(dx, dy)| u32::from(st.cave.grid(x + dx, y + dy).feat) == FEAT_NONE);
+            if unexplored {
+                goals.push(loc { x, y });
+            }
+        }
+    }
+    if goals.is_empty() {
+        // Nothing unexplored near the kill: the kill grid itself, once.
+        if engine::distance(here, at) <= 1 {
+            st.borg.breeder_trail = None;
+            borg_note(st, "# Breeder trail: nothing unexplored left near the last kill");
+            return false;
+        }
+        goals.push(at);
+    }
+    crate::borg_flow::borg_flow_clear(st);
+    for g in &goals {
+        crate::borg_flow::borg_flow_enqueue_grid(st, g.y, g.x);
+    }
+    crate::borg_flow::borg_flow_spread(st, p(Param::caution_breeder_trail_steps), true, false, false, -1, false);
+    if crate::borg_flow::borg_flow_commit(st, c"breeder-trail", crate::borg_flow::GOAL_DARK)
+        && crate::borg_flow::borg_flow_old(st, crate::borg_flow::GOAL_DARK)
+    {
+        borg_note(
+            st,
+            &format!("# Breeder trail: searching on from the last breeder kill at {},{} ({} grids to search)", at.y, at.x, goals.len()),
+        );
+        return true;
+    }
+    false
+}
+
 /// borg-reborn-rs (#690, generalising #544's breeder exit): surrounded,
 /// the danger here at or above the HP, and every awake monster within
 /// `borg_danger`'s reach slower than the Borg (`slower`) or never moving:

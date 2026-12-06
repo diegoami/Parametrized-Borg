@@ -1325,6 +1325,8 @@ fn kill_found(st: &mut BorgState, k: i32, i: i32, used: i16, count: bool) {
         // borg-reborn-rs (#590): a scary monster's death, for the unlatch.
         let r_idx = st.kills.kills[k as usize].r_idx;
         crate::borg_caution::note_kill(&mut st.borg.mon, r_idx);
+        // borg-reborn-rs (caution_breeder_trail): where a breeder died.
+        crate::borg_caution::note_breeder_kill(st, k);
         // borg-reborn-rs (#981): a caster's or shooter's death may end an
         // episode of unseen hits.
         crate::borg_recover::unseen_monster_died(st, k);
@@ -2271,6 +2273,7 @@ pub(crate) fn new_level(st: &mut BorgState) {
     b.breeder_choke_on = false;
     b.breeder_choke_route = None;
     b.breeder_choke_gave_up = None;
+    b.breeder_trail = None; // borg-reborn-rs (caution_breeder_trail)
     b.unarmed_fled = false;
     b.breeders_lost = false;
     b.breeders_lost_turn = 0;
@@ -2745,6 +2748,7 @@ fn handle_late_messages(st: &mut BorgState, hit_dist: i32) {
                     // pass counts for the unlatch too.
                     let r_idx = st.kills.kills[k as usize].r_idx;
                     crate::borg_caution::note_kill(&mut st.borg.mon, r_idx);
+                    crate::borg_caution::note_breeder_kill(st, k); // caution_breeder_trail
                     crate::borg_recover::unseen_monster_died(st, k); // #981
                     borg_count_death(st, k);
                     borg_delete_kill(st, k);
