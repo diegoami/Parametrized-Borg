@@ -176,6 +176,17 @@ pub struct Borg {
     /// when it was not). The twitchy think then still tries its longer-range
     /// teleports, which the gate does not judge.
     pub phase_gate_refused: Option<BorgTime>,
+    /// borg-reborn-rs (`escape_phase_stuck_twitches`): the length of the run
+    /// of consecutive twitchy thinks that ended at `twitchy_last` (a think
+    /// with another action in between, more than `TWITCHY_GAP` Borg turns
+    /// before, starts a new run).
+    pub twitchy_run: i32,
+    /// The `time.now` of the last twitchy think.
+    pub twitchy_last: BorgTime,
+    /// Set by `borg_twitchy` around its Phase Door try when the run is long
+    /// enough: the Phase rule's "no enemy on an adjacent square" does not
+    /// veto this one (`phase_door`).
+    pub phase_stuck_bypass: bool,
     /// borg-reborn-rs (#1130): a stair walk started under boosted bravery
     /// (`boost_bravery`, "Goal_less, brave"), committed so that the next
     /// thinks continue it with the same avoidance instead of undoing its step

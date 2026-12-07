@@ -1163,6 +1163,24 @@ fn is_wall(g: &BorgGrid) -> bool {
 }
 
 /// Act twitchy
+/// A think more than this many Borg turns after the last twitchy one starts a
+/// new run (a think of rest or a step in between does not end it).
+const TWITCHY_GAP: i32 = 3;
+
+/// The run of consecutive twitchy thinks, counting this one.
+fn twitchy_run_step(st: &mut BorgState) -> i32 {
+    let now = st.borg.time.now;
+    st.borg.twitchy_run = if now.wrapping_sub(st.borg.twitchy_last) <= TWITCHY_GAP { st.borg.twitchy_run.saturating_add(1) } else { 1 };
+    st.borg.twitchy_last = now;
+    st.borg.twitchy_run
+}
+
+/// `escape_phase_stuck_twitches` (0 = off): the run is at least that long, and
+/// then every that many thinks.
+fn stuck_phase_due(run: i32, every: i32) -> bool {
+    every > 0 && run >= every && run % every == 0
+}
+
 pub fn borg_twitchy(st: &mut BorgState) -> bool {
     let mut dir;
 
@@ -1170,8 +1188,16 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
     borg_note(st, "# Twitchy!");
 
     /* try to phase out of it */
+    // borg-reborn-rs (`escape_phase_stuck_twitches`): a long run of twitchy
+    // thinks is a Borg that cannot walk out; every Nth of them the Phase
+    // rule's adjacent-enemy veto does not apply.
+    let run = twitchy_run_step(st);
+    st.borg.phase_stuck_bypass = stuck_phase_due(run, crate::params::value(crate::params::Param::escape_phase_stuck_twitches));
+    if st.borg.phase_stuck_bypass {
+        borg_note(st, &format!("# Twitchy: {run} thinks in a row without leaving the spot: a Phase Door is allowed with no enemy near"));
+    }
     // borg-reborn-rs (#584): through the one Phase Door decision.
-    if borg_allow_teleport(st)
+    let phased = borg_allow_teleport(st)
         && phase_door(st, PhaseSite::TwitchyMove, PhaseCheck::Landing { tolerance: 15, horizon: 2 }, None, |st| {
             borg_spell_fail(st, PHASE_DOOR, 40)
                 || borg_spell_fail(st, PORTAL, 40)
@@ -1179,8 +1205,9 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
                 || borg_activate_item(st, st.act.tele_phase)
                 || borg_activate_item(st, st.act.tele_long)
                 || borg_read_scroll(st, st.item_val.sv_scroll_phase_door)
-        })
-    {
+        });
+    st.borg.phase_stuck_bypass = false;
+    if phased {
         /* We did something */
         return true;
     }
@@ -1797,5 +1824,33 @@ mod tests {
         }
         assert_eq!(f.vault_dig_commands(a, 8), 1, "a spent count is kept however many grids follow");
         assert_eq!(f.vault_digs.len(), 201);
+    }
+}
+
+#[cfg(test)]
+mod stuck_phase_tests {
+    use super::{stuck_phase_due, twitchy_run_step, TWITCHY_GAP};
+    use crate::state::BorgState;
+
+    #[test]
+    fn the_phase_is_due_at_the_run_and_every_run_after() {
+        assert!(!stuck_phase_due(29, 30));
+        assert!(stuck_phase_due(30, 30));
+        assert!(!stuck_phase_due(31, 30));
+        assert!(stuck_phase_due(60, 30));
+        assert!(!stuck_phase_due(1000, 0), "0 = off");
+    }
+
+    #[test]
+    fn a_run_goes_on_through_a_short_gap_and_restarts_after_a_long_one() {
+        let mut st = BorgState::default();
+        st.borg.time.now = 100;
+        assert_eq!(twitchy_run_step(&mut st), 1);
+        st.borg.time.now = 101;
+        assert_eq!(twitchy_run_step(&mut st), 2);
+        st.borg.time.now = 101 + TWITCHY_GAP;
+        assert_eq!(twitchy_run_step(&mut st), 3, "a think of rest in between does not end the run");
+        st.borg.time.now = 101 + TWITCHY_GAP + TWITCHY_GAP + 1;
+        assert_eq!(twitchy_run_step(&mut st), 1, "a longer gap starts a new run");
     }
 }

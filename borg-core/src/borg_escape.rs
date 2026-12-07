@@ -949,8 +949,14 @@ pub(crate) fn phase_door(
     // #1727 (owner, 2026-12-03): nor the dead-end site, whose Borg is out of
     // the blocking monster's reach on purpose ("no enemy on an adjacent
     // square" and "danger 0" do not veto it).
+    // borg-reborn-rs (`escape_phase_stuck_twitches`): nor the twitchy move of
+    // a Borg that has twitched for a long run (`phase_stuck_bypass`): with no
+    // enemy near, the rule would refuse for ever (Rogue 917392404, sealed into
+    // a pocket of the town by its own Phase Door, twitched 19,252 times with 31
+    // Phase Door scrolls in the pack and starved).
     let rule = site != PhaseSite::UnseenBump
         && site != PhaseSite::WalkAwayDeadEnd
+        && !(site == PhaseSite::TwitchyMove && st.borg.phase_stuck_bypass)
         && param(Param::escape_phase_adjacent_rule) != 0
         && has_phase(st, site);
     let site_first = matches!(check, PhaseCheck::ShootScoot { .. });
