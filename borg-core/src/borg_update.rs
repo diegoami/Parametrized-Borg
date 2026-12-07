@@ -518,6 +518,13 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
         st.borg.c.y = y;
     }
 
+    // Upstream samples this after applying map knowledge.
+    let old_wall = if cfg!(feature = "vanilla-angband") {
+        !borg_cave_floor_grid(ag)
+    } else {
+        old_wall
+    };
+
     // Analyze know information about grid
     if engine::feat_is_shop(g.f_idx as i32) {
         // Shop Doors
@@ -529,7 +536,9 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
         // Save new information
         st.flow_misc.track_shop_x[idx(i)] = x;
         st.flow_misc.track_shop_y[idx(i)] = y;
-    } else if engine::square_isdisarmabletrap(x, y) || g.glyph {
+    } else if engine::square_isdisarmabletrap(x, y)
+        || (!cfg!(feature = "vanilla-angband") && g.glyph)
+    {
         // This checks that the trap is visible so it isn't really a cheat
         // of any information the borg couldn't get another way. A glyph
         // (rune of protection) is not a player trap, so it is taken from
@@ -559,7 +568,7 @@ fn update_map_grid(st: &mut BorgState, x: i32, y: i32) {
             ag.info |= BORG_DARK;
         }
     }
-    else if g.f_idx == FEAT_FLOOR {
+    else if !cfg!(feature = "vanilla-angband") && g.f_idx == FEAT_FLOOR {
         // Floors (blind: nothing special)
 
         // Handle "dark" floors

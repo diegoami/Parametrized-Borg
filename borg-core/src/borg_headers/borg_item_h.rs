@@ -2,6 +2,21 @@
 /// `borg_item` (borg-item.c, converted).
 pub use crate::borg_item::BorgItem as borg_item;
 pub type C2RustUnnamedH_44 = ::core::ffi::c_uint;
+/// The Borg's own brand indices (borg-item.h): weak (x2) and strong (x3)
+/// brands of each element, in the order of the game's brand table
+/// (`borg_init_item` checks it). Patched carry 0153.
+pub const BORG_BRAND_NONE: usize = 0;
+pub const BORG_BRAND_POIS2: usize = 1;
+pub const BORG_BRAND_COLD2: usize = 2;
+pub const BORG_BRAND_FIRE2: usize = 3;
+pub const BORG_BRAND_ELEC2: usize = 4;
+pub const BORG_BRAND_ACID2: usize = 5;
+pub const BORG_BRAND_POIS3: usize = 6;
+pub const BORG_BRAND_COLD3: usize = 7;
+pub const BORG_BRAND_FIRE3: usize = 8;
+pub const BORG_BRAND_ELEC3: usize = 9;
+pub const BORG_BRAND_ACID3: usize = 10;
+pub const BORG_BRAND_MAX: usize = 11;
 pub const BORG_CURSE_MAX: C2RustUnnamedH_44 = 28;
 pub const BORG_CURSE_AIR_SWING: C2RustUnnamedH_44 = 27;
 pub const BORG_CURSE_STEELSKIN: C2RustUnnamedH_44 = 26;

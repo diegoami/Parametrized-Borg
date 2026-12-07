@@ -977,10 +977,32 @@ fn display_status_window(st: &mut BorgState) {
     attr = lit(tr(st, BI_WK_DRAGON), COLOUR_GREEN);
     put_at(22, 12, attr, b"Dragon");
 
-    put_at(1, 13, lit(tr(st, BI_WB_ACID), COLOUR_BLUE), b"Acid");
-    put_at(8, 13, lit(tr(st, BI_WB_COLD), COLOUR_BLUE), b"Cold");
-    put_at(15, 13, lit(tr(st, BI_WB_ELEC), COLOUR_BLUE), b"Elec");
-    put_at(22, 13, lit(tr(st, BI_WB_FIRE), COLOUR_BLUE), b"Fire");
+    // The weapon brands (patched carry 0153): "x2" when only the weak
+    // brand, else "x3" (blue when that brand is held)
+    if cfg!(feature = "vanilla-angband") {
+        // The stock display: one trait of each element
+        put_at(1, 13, lit(tr(st, BI_WB_ACID2), COLOUR_BLUE), b"Acid");
+        put_at(8, 13, lit(tr(st, BI_WB_COLD2), COLOUR_BLUE), b"Cold");
+        put_at(15, 13, lit(tr(st, BI_WB_ELEC2), COLOUR_BLUE), b"Elec");
+        put_at(22, 13, lit(tr(st, BI_WB_FIRE2), COLOUR_BLUE), b"Fire");
+    }
+    let brand = |weak: bool, strong: bool, name2: &'static [u8], name3: &'static [u8]| {
+        if weak && !strong {
+            (COLOUR_BLUE, name2)
+        } else {
+            (lit(strong, COLOUR_BLUE), name3)
+        }
+    };
+    for (x, y, weak, strong, name2, name3) in if cfg!(feature = "vanilla-angband") { vec![] } else { vec![
+        (1, 13, BI_WB_ACID2, BI_WB_ACID3, &b"Acid2"[..], &b"Acid3"[..]),
+        (8, 13, BI_WB_COLD2, BI_WB_COLD3, &b"Cold2"[..], &b"Cold3"[..]),
+        (15, 13, BI_WB_ELEC2, BI_WB_ELEC3, &b"Elec2"[..], &b"Elec3"[..]),
+        (22, 13, BI_WB_FIRE2, BI_WB_FIRE3, &b"Fire2"[..], &b"Fire3"[..]),
+        (1, 14, BI_WB_POIS2, BI_WB_POIS3, &b"Pois2"[..], &b"Pois3"[..]),
+    ] } {
+        let (attr, name) = brand(tr(st, weak), tr(st, strong), name2, name3);
+        put_at(x, y, attr, name);
+    }
 
     // Display the Concerns
     put_at(36, 10, COLOUR_WHITE, b"Concerns:");

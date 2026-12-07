@@ -14,6 +14,11 @@ crate-type = ["rlib"]
 [features]
 # Receiving harness only: authorize the two declared synthetic birth options.
 borgh = []
+# borg-rs's stock-behaviour arm (its `track-p` line, v17): the `cfg!` sites
+# of its carries select the stock C Borg's behaviour. Declared so those sites
+# merge as borg-rs has them; never enabled here (off by default, no feature
+# of this workspace turns it on), so the sites are compiled out.
+vanilla-angband = []
 # Test only (harness/regress/nested): every 500th think step shows two long
 # messages, so the engine waits for a key and runs a nested Borg turn.
 # Changes the key stream; never part of a real build.

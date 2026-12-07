@@ -607,6 +607,9 @@ fn get_value_index<E: FormulaEnv>(
                     return i as i32;
                 }
             }
+            if let Some(i) = crate::borg_trait::legacy_trait_alias(name) {
+                return i as i32;
+            }
             formula_error(
                 env,
                 name,
@@ -1951,5 +1954,47 @@ pub(crate) mod tests {
             false,
             &[],
         );
+    }
+
+    /// Review of #1774: a profile written for borg-rs v16 names the brands
+    /// without the strength suffix; it must still load, with the old names
+    /// read as the x2 brands, and the new names must read as themselves.
+    #[test]
+    fn v16_brand_names_still_load() {
+        let v16 = "Power\n\
+             [\n\
+             \tcondition(value(trait, wep brand acid)): reward(4);\n\
+             \tcondition(value(trait, wep brand elec)): reward(5);\n\
+             \tcondition(value(trait, wep brand fire)): reward(3);\n\
+             \tcondition(value(trait, wep brand cold)): reward(3);\n\
+             \tcondition(value(trait, wep brand poison)): reward(6);\n\
+             \tcondition(value(trait, wep brand fire3)): reward(5);\n\
+             ]\n\
+             Depth Requirement\n\
+             [\n\
+             depth(5): condition(1);\n\
+             ]\n\
+             [END FORMULA SECTION]\n";
+        let mut env = TestEnv::new(true);
+        let off = env.load(v16);
+        assert!(!off, "{:?}", env.take_notes());
+        assert!(env.take_notes().is_empty());
+        assert_eq!(env.st.cfg(BORG_USES_DYNAMIC_CALCS), 1);
+        assert_eq!(env.st.formulas.power.len(), 6);
+        assert_eq!(env.st.formulas.depth.len(), 1);
+        use crate::borg_headers::borg_trait_h::{
+            BI_WB_ACID2, BI_WB_COLD2, BI_WB_ELEC2, BI_WB_FIRE2, BI_WB_POIS2,
+        };
+        for (old, new) in [
+            (&b"wep brand acid"[..], BI_WB_ACID2),
+            (b"WEP BRAND elec", BI_WB_ELEC2),
+            (b"wep brand fire", BI_WB_FIRE2),
+            (b"wep brand cold", BI_WB_COLD2),
+            (b"wep brand poison", BI_WB_POIS2),
+        ] {
+            assert_eq!(crate::borg_trait::legacy_trait_alias(old), Some(new as usize));
+        }
+        assert_eq!(crate::borg_trait::legacy_trait_alias(b"wep brand fire3"), None);
+        assert_eq!(crate::borg_trait::legacy_trait_alias(b"wep brand fire2"), None);
     }
 }
