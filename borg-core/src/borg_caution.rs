@@ -7005,7 +7005,7 @@ pub(crate) fn note_breeder_kill(st: &mut BorgState, k: i32) {
 /// killed instead: for `caution_breeder_trail_turns` Borg turns after the
 /// last breeder kill, with no breeder in view, it flows to the nearest known
 /// floor grid with an unexplored neighbour within `caution_breeder_trail_radius`
-/// of where that breeder died, or to that grid itself when none is left;
+/// of where that breeder died, or to that grid itself when none can be reached (or none is left);
 /// the breeders it meets are the hunt's. Each further breeder kill moves
 /// the trail. Not while ignoring, fleeing or leaving, nor with a scary
 /// monster, nor impaired.
@@ -7013,15 +7013,20 @@ pub(crate) fn breeder_trail(st: &mut BorgState) -> bool {
     if p(Param::caution_breeder_trail) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
         return false;
     }
+    // PR 1776 review (finding 1): whenever the trail does not take this
+    // think, the route it committed does not go on as ordinary exploration.
     let Some((at, when)) = st.borg.breeder_trail else {
+        drop_trail_route(st);
         return false;
     };
     if st.borg.time.now.wrapping_sub(when) > p(Param::caution_breeder_trail_turns) {
         st.borg.breeder_trail = None;
+        drop_trail_route(st);
         return false;
     }
     // A breeder in view is the hunt's (breeder_hunt_before_take, the kill flows).
     if st.borg.mon.breeders > 0 {
+        drop_trail_route(st);
         return false;
     }
     if !engaged_with(
@@ -7029,9 +7034,11 @@ pub(crate) fn breeder_trail(st: &mut BorgState) -> bool {
         st.borg.goal.fleeing || st.borg.goal.fleeing_to_town || st.borg.goal.leaving,
         st.borg.mon.scary,
     ) {
+        drop_trail_route(st);
         return false;
     }
     if st.borg.tr(BI_ISCONFUSED) != 0 || st.borg.tr(BI_ISBLIND) != 0 || st.borg.tr(BI_ISIMAGE) != 0 {
+        drop_trail_route(st);
         return false;
     }
     let radius = p(Param::caution_breeder_trail_radius);
@@ -7052,30 +7059,63 @@ pub(crate) fn breeder_trail(st: &mut BorgState) -> bool {
             }
         }
     }
-    if goals.is_empty() {
-        // Nothing unexplored near the kill: the kill grid itself, once.
-        if engine::distance(here, at) <= 1 {
-            st.borg.breeder_trail = None;
-            borg_note(st, "# Breeder trail: nothing unexplored left near the last kill");
-            return false;
-        }
-        goals.push(at);
+    let at_kill = engine::distance(here, at) <= 1;
+    if goals.is_empty() && at_kill {
+        // Nothing unexplored near the kill, and the Borg is at it.
+        end_trail(st, "nothing unexplored left near the last kill");
+        return false;
     }
-    crate::borg_flow::borg_flow_clear(st);
-    for g in &goals {
-        crate::borg_flow::borg_flow_enqueue_grid(st, g.y, g.x);
-    }
-    crate::borg_flow::borg_flow_spread(st, p(Param::caution_breeder_trail_steps), true, false, false, -1, false);
-    if crate::borg_flow::borg_flow_commit(st, c"breeder-trail", crate::borg_flow::GOAL_DARK)
-        && crate::borg_flow::borg_flow_old(st, crate::borg_flow::GOAL_DARK)
-    {
+    // PR 1776 review (finding 2): the unexplored grids first; when none can
+    // be routed to (cut off by known walls, beyond the step limit, rejected
+    // at seeding), the kill grid itself, by a separate bounded route.
+    if !goals.is_empty() && trail_route(st, &goals) {
         borg_note(
             st,
             &format!("# Breeder trail: searching on from the last breeder kill at {},{} ({} grids to search)", at.y, at.x, goals.len()),
         );
         return true;
     }
+    if !at_kill && trail_route(st, &[at]) {
+        borg_note(st, &format!("# Breeder trail: back to the last breeder kill at {},{}", at.y, at.x));
+        return true;
+    }
+    // No route to anything: the trail is over, not a stall.
+    end_trail(st, "no route to the last kill or to anything unexplored near it");
     false
+}
+
+/// One bounded flow to `goals`, committed as the trail's own route.
+fn trail_route(st: &mut BorgState, goals: &[loc]) -> bool {
+    crate::borg_flow::borg_flow_clear(st);
+    for g in goals {
+        crate::borg_flow::borg_flow_enqueue_grid(st, g.y, g.x);
+    }
+    crate::borg_flow::borg_flow_spread(st, p(Param::caution_breeder_trail_steps), true, false, false, -1, false);
+    if crate::borg_flow::borg_flow_commit(st, c"breeder-trail", crate::borg_flow::GOAL_DARK)
+        && crate::borg_flow::borg_flow_old(st, crate::borg_flow::GOAL_DARK)
+    {
+        st.borg.breeder_trail_route = Some(st.flow.commits);
+        return true;
+    }
+    false
+}
+
+/// The trail ends: the kill is forgotten and its route cancelled.
+fn end_trail(st: &mut BorgState, why: &str) {
+    st.borg.breeder_trail = None;
+    drop_trail_route(st);
+    borg_note(st, &format!("# Breeder trail: {why}"));
+}
+
+/// Cancel the trail's own route if it is still the route in force (no other
+/// flow was committed since), so the dungeon loop does not walk it on as
+/// ordinary exploration.
+fn drop_trail_route(st: &mut BorgState) {
+    if let Some(commits) = st.borg.breeder_trail_route.take() {
+        if st.flow.commits == commits && i32::from(st.borg.goal.type_0) == crate::borg_flow::GOAL_DARK {
+            st.borg.goal.type_0 = 0;
+        }
+    }
 }
 
 /// borg-reborn-rs (#690, generalising #544's breeder exit): surrounded,
@@ -13069,5 +13109,32 @@ mod surround_asks_tests {
     fn without_the_breeders_cut_any_danger_asks() {
         assert!(surround_asks(1, None));
         assert!(!surround_asks(0, None), "no danger, no retreat");
+    }
+}
+
+#[cfg(test)]
+mod trail_route_tests {
+    use super::drop_trail_route;
+    use crate::state::BorgState;
+    use crate::borg_flow::GOAL_DARK;
+
+    /// PR 1776 review (finding 1): the trail cancels its own route, and only
+    /// while no other route was committed since.
+    #[test]
+    fn the_trails_own_route_is_cancelled_and_another_is_left() {
+        let mut st = BorgState::default();
+        st.flow.commits = 7;
+        st.borg.goal.type_0 = GOAL_DARK as i16;
+        st.borg.breeder_trail_route = Some(7);
+        drop_trail_route(&mut st);
+        assert_eq!(st.borg.goal.type_0, 0, "the trail's route is dropped");
+        assert_eq!(st.borg.breeder_trail_route, None);
+
+        st.flow.commits = 8; // someone else committed a route since
+        st.borg.goal.type_0 = GOAL_DARK as i16;
+        st.borg.breeder_trail_route = Some(7);
+        drop_trail_route(&mut st);
+        assert_eq!(st.borg.goal.type_0, GOAL_DARK as i16, "another route is not the trail's to cancel");
+        assert_eq!(st.borg.breeder_trail_route, None);
     }
 }

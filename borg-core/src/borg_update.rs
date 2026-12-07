@@ -2274,6 +2274,7 @@ pub(crate) fn new_level(st: &mut BorgState) {
     b.breeder_choke_route = None;
     b.breeder_choke_gave_up = None;
     b.breeder_trail = None; // borg-reborn-rs (caution_breeder_trail)
+    b.breeder_trail_route = None;
     b.unarmed_fled = false;
     b.breeders_lost = false;
     b.breeders_lost_turn = 0;
