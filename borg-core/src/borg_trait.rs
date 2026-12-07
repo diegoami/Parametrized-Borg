@@ -539,6 +539,28 @@ pub fn trait_name(i: usize) -> &'static [u8] {
     PREFIX_PREF[i]
 }
 
+/// Profile compatibility (Parametrized-Borg, review of #1774): the weapon
+/// brand traits were `wep brand acid|elec|fire|cold|poison` up to borg-rs
+/// v16 and are `wep brand <element>2` and `<element>3` since patched-borg-c
+/// v17 (carry 0153). An exact-name lookup alone would reject a profile
+/// written for v16, and one unknown trait turns every dynamic calculation
+/// of the profile off. The old names are read as the x2 brand, the
+/// multiplier v16's weights were set for (fire and cold 3, poison unvalued);
+/// the x3 brands exist only under the new names.
+pub fn legacy_trait_alias(name: &[u8]) -> Option<usize> {
+    let i = [
+        (&b"wep brand acid"[..], BI_WB_ACID2),
+        (&b"wep brand elec"[..], BI_WB_ELEC2),
+        (&b"wep brand fire"[..], BI_WB_FIRE2),
+        (&b"wep brand cold"[..], BI_WB_COLD2),
+        (&b"wep brand poison"[..], BI_WB_POIS2),
+    ]
+    .iter()
+    .find(|(old, _)| old.eq_ignore_ascii_case(name))?
+    .1;
+    Some(i as usize)
+}
+
 /// `borg.trait` indexed by the `BI_*` constants.
 struct Traits<'a>(&'a mut [i32]);
 

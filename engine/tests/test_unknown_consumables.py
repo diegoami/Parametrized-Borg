@@ -62,6 +62,10 @@ class UnknownConsumablesTest(unittest.TestCase):
                 BORG_PARAM_CAUTION_BREEDER_HUNT_BEFORE_TAKE="0",
                 BORG_PARAM_CAUTION_BREEDER_CHOKE="0",
                 BORG_PARAM_CAUTION_UNARMED_LEAVE="0",
+                # PR 1776: the retreat percent and the breeder trail postdate this replay.
+                BORG_PARAM_CAUTION_RETREAT_DANGER_PERCENT="0",
+                BORG_PARAM_CAUTION_RETREAT_DANGER_PERCENT_BREEDERS="0",
+                BORG_PARAM_CAUTION_BREEDER_TRAIL="0",
             )
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(output), "101", "0", "0", "30000", "menu"],

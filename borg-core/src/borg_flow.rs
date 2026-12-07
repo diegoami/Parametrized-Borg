@@ -138,6 +138,10 @@ pub struct FlowState {
     pub mixed_seq: Option<u32>,
     /// The current flow was spread with stair-scum loot step constraints.
     pub stair_scum_loot: bool,
+    /// PR 1776 review: how many routes have been committed; a caller that
+    /// remembers the count after its own commit can tell whether its route
+    /// is still the one in force.
+    pub commits: u32,
     /// borg-reborn-rs (#556): the spread running is a kill flow's
     /// (`borg_flow_spread_hunting`), which crosses remembered breeders.
     pub hunting: bool,
@@ -203,6 +207,7 @@ impl Default for FlowState {
             commit_seq: 0,
             mixed_seq: None,
             stair_scum_loot: false,
+            commits: 0,
             hunting: false,
             flight_no_danger: false,
             through_traps: false,
@@ -1324,6 +1329,7 @@ pub fn flow_commit(st: &mut BorgState, who: Option<&[u8]>, why: i32) -> bool {
     copy_data(&mut f.data_flow, &f.data_cost);
     f.weighted_flight = WeightedFlight::None;
     f.stair_scum_loot = false;
+    f.commits = f.commits.wrapping_add(1);
     f.up_stair_flight = why == GOAL_FLEE && who == Some(b"up-stairs");
 
     /* Save the goal type */
