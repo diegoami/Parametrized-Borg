@@ -16,10 +16,10 @@ from the arrival. Their stair scum had ended earlier at the 24 HP cutoff (25
 and 26 max HP) although `stair_scum_max_level` 4 would have kept it.
 
 **What was done** (owner's words, 2026-12-07):
-- `scary_monsters.txt`: `small kobold | 2-4`. Ranger and Rogue are scared to
-  level 3, so these two characters (CL3 then) would still flee: the setting
-  alone does not change their case. The "tough class" check of the C-list
-  test skips the small kobold.
+- `scary_monsters.txt`: the `small kobold` line is removed (owner: "I am
+  tempted to remove it completely"; it went `5-8` to `2-4` to nothing, as
+  `2-4` would still have scared these two CL3 characters). The "tough class"
+  check of the C-list test skips the small kobold.
 - `stair_scum_max_hp` 1000 (compiled and shipped, per-class Druid value
   gone) and `stair_scum_max_level` 4 with a Warrior class value 3: stair scum
   for every class until level 5, a Warrior until level 4.
@@ -43,7 +43,5 @@ Borg stranded on arrival had no safe area (`Map::of` is off while stranded),
 so the bounce also ended the mode. #1711's rule stays on at its shipped value
 for a Borg that knows no staircase at all.
 
-**For the owner to decide.** Whether to
-raise the small kobold's range so that CL3 characters stop fleeing it (it is
-`2-4`, per the owner's number); whether worm masses' `15-18` (breeders only,
-at least as many known breeders as the character's level) is too high.
+**For the owner to decide.** Whether worm masses' `15-18` (breeders only, at
+least as many known breeders as the character's level) is too high.

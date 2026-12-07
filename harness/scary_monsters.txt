@@ -45,15 +45,15 @@ fragility: warrior 0, paladin 0, blackguard 0, ranger 33, rogue 33, priest 67, d
 # squint-eyed rogue scares Mages and Priests up to 6) is inside the range.
 
 # C: up to clevel 5 (squint-eyed rogue: Mages and Priests up to 6)
-# small kobold: 2-4 (owner, 2026-12-07; the C list said 5-8). 8 HP, a 1d5 bite: Ranger 1517990203 and
-# Rogue 842608791 (both CL3 at the time) left DL1 by a down staircase on seeing one. Class limits: Warrior,
-# Paladin, Blackguard 2; Ranger, Rogue, Priest, Druid 3; Mage, Necromancer 4.
+# small kobold: no entry (owner, 2026-12-07; the C list had it to clevel 5-8).
+# 8 HP, a 1d5 bite: Ranger 1517990203 and Rogue 842608791 (both CL3 at the
+# time) left DL1 by a down staircase on seeing one. It is fought like any
+# monster the danger estimate does not refuse.
 # #789: the named scares for the four town targets and Farmer Maggot apply
 # with town_hunt = 0. The town hunt bypasses them at depth 0.
 squint-eyed rogue | 5-8
 Grip, Farmer Maggot's Dog | 5-8
 Fang, Farmer Maggot's Dog | 5-8
-small kobold | 2-4
 
 # C: up to clevel 8
 soldier | 8-11
