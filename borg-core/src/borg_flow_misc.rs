@@ -25,7 +25,7 @@ use crate::borg_cave_light::AUTO_LIGHT_MAX;
 use crate::borg_cave_util::{borg_cave_floor_bold, borg_cave_floor_grid, borg_panel_hgt, borg_panel_wid};
 use crate::borg_cave_view::BORG_VIEW;
 use crate::borg_danger::{borg_danger, borg_danger_one_kill};
-use crate::borg_escape::{borg_allow_teleport, borg_shadow_shift, phase_door, PhaseCheck, PhaseSite};
+use crate::borg_escape::{borg_allow_teleport, borg_shadow_shift, phase_door, PhaseCheck, PhaseSite, STUCK_PHASE_FAIL};
 use crate::borg_flow::{
     borg_can_dig, borg_flow_clear, borg_flow_commit, borg_flow_enqueue_grid, borg_flow_old,
     borg_flow_spread, flow_commit,
@@ -1163,6 +1163,31 @@ fn is_wall(g: &BorgGrid) -> bool {
 }
 
 /// Act twitchy
+/// A think more than this many Borg turns after the last twitchy one starts a
+/// new run (a think of rest or a step in between does not end it).
+const TWITCHY_GAP: i32 = 3;
+
+/// The run of consecutive twitchy thinks, counting this one.
+fn twitchy_run_step(st: &mut BorgState) -> i32 {
+    let (now, depth) = (st.borg.time.now, st.borg.tr(BI_CDEPTH));
+    st.borg.twitchy_run = twitchy_run_next(st.borg.twitchy_run, now.wrapping_sub(st.borg.twitchy_last), depth == st.borg.twitchy_depth);
+    st.borg.twitchy_last = now;
+    st.borg.twitchy_depth = depth;
+    st.borg.twitchy_run
+}
+
+/// The run after one more twitchy think: it goes on through a short gap on the
+/// same depth and starts over after a longer gap or on another depth.
+fn twitchy_run_next(run: i32, gap: i32, same_depth: bool) -> i32 {
+    if same_depth && gap <= TWITCHY_GAP { run.saturating_add(1) } else { 1 }
+}
+
+/// `escape_phase_stuck_twitches` (0 = off): the run is at least that long, and
+/// then every that many thinks.
+fn stuck_phase_due(run: i32, every: i32) -> bool {
+    every > 0 && run >= every && run % every == 0
+}
+
 pub fn borg_twitchy(st: &mut BorgState) -> bool {
     let mut dir;
 
@@ -1170,17 +1195,37 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
     borg_note(st, "# Twitchy!");
 
     /* try to phase out of it */
+    // borg-reborn-rs (`escape_phase_stuck_twitches`): a long run of twitchy
+    // thinks is a Borg that cannot walk out; every Nth of them the Phase
+    // rule's adjacent-enemy veto does not apply.
+    let run = twitchy_run_step(st);
+    st.borg.phase_stuck_bypass = stuck_phase_due(run, crate::params::value(crate::params::Param::escape_phase_stuck_twitches));
+    if st.borg.phase_stuck_bypass {
+        borg_note(st, &format!("# Twitchy: {run} thinks in a row without leaving the spot: a Phase Door is allowed with no enemy near"));
+    }
     // borg-reborn-rs (#584): through the one Phase Door decision.
-    if borg_allow_teleport(st)
+    let phased = borg_allow_teleport(st)
         && phase_door(st, PhaseSite::TwitchyMove, PhaseCheck::Landing { tolerance: 15, horizon: 2 }, None, |st| {
+            if st.borg.phase_bypass_used {
+                // Review of #1777: the landing check sampled a radius-10 Phase
+                // Door; only Phase Door itself is tried, not the longer escapes.
+                return borg_spell_fail(st, PHASE_DOOR, STUCK_PHASE_FAIL)
+                    || borg_activate_item(st, st.act.tele_phase)
+                    || borg_read_scroll(st, st.item_val.sv_scroll_phase_door);
+            }
             borg_spell_fail(st, PHASE_DOOR, 40)
                 || borg_spell_fail(st, PORTAL, 40)
                 || borg_shadow_shift(st, 40)
                 || borg_activate_item(st, st.act.tele_phase)
                 || borg_activate_item(st, st.act.tele_long)
                 || borg_read_scroll(st, st.item_val.sv_scroll_phase_door)
-        })
-    {
+        });
+    st.borg.phase_stuck_bypass = false;
+    st.borg.phase_bypass_used = false;
+    st.borg.phase_stuck_spell_only = false;
+    if phased {
+        // The run starts over after any escape that got the Borg out.
+        st.borg.twitchy_run = 0;
         /* We did something */
         return true;
     }
@@ -1797,5 +1842,35 @@ mod tests {
         }
         assert_eq!(f.vault_dig_commands(a, 8), 1, "a spent count is kept however many grids follow");
         assert_eq!(f.vault_digs.len(), 201);
+    }
+}
+
+#[cfg(test)]
+mod stuck_phase_tests {
+    use super::stuck_phase_due;
+
+    #[test]
+    fn the_phase_is_due_at_the_run_and_every_run_after() {
+        assert!(!stuck_phase_due(29, 30));
+        assert!(stuck_phase_due(30, 30));
+        assert!(!stuck_phase_due(31, 30));
+        assert!(stuck_phase_due(60, 30));
+        assert!(!stuck_phase_due(1000, 0), "0 = off");
+    }
+}
+
+#[cfg(test)]
+mod twitchy_run_tests {
+    use super::{twitchy_run_next, TWITCHY_GAP};
+
+    /// Review of #1777: the run follows the depth, not the level update's
+    /// map-refresh flag, so a Borg that twitches in town for thousands of
+    /// thinks keeps counting.
+    #[test]
+    fn the_run_goes_on_in_one_place_and_starts_over_elsewhere() {
+        assert_eq!(twitchy_run_next(10, 1, true), 11);
+        assert_eq!(twitchy_run_next(10, TWITCHY_GAP, true), 11);
+        assert_eq!(twitchy_run_next(10, TWITCHY_GAP + 1, true), 1, "a long gap");
+        assert_eq!(twitchy_run_next(29, 1, false), 1, "another depth: stairs, teleport level, Recall");
     }
 }

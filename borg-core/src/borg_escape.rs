@@ -949,13 +949,39 @@ pub(crate) fn phase_door(
     // #1727 (owner, 2026-12-03): nor the dead-end site, whose Borg is out of
     // the blocking monster's reach on purpose ("no enemy on an adjacent
     // square" and "danger 0" do not veto it).
+    // borg-reborn-rs (`escape_phase_stuck_twitches`): nor the twitchy move of
+    // a Borg that has twitched for a long run (`phase_stuck_bypass`): with no
+    // enemy near, the rule would refuse for ever (Rogue 917392404, sealed into
+    // a pocket of the town by its own Phase Door, twitched 19,252 times with 31
+    // Phase Door scrolls in the pack and starved).
+    // Review of #1777: the veto is lifted only when the rule would have kept
+    // it; `phase_bypass_used` tells the site, which then casts only Phase Door
+    // actions. When the rule already allows the escape, or is off, the site's
+    // ordinary decision stands.
+    st.borg.phase_bypass_used = false;
+    st.borg.phase_stuck_spell_only = false;
+    let stuck_site = site == PhaseSite::TwitchyMove && st.borg.phase_stuck_bypass;
+    // Review of #1777 (second round): the relaxed availability (the spell up
+    // to 40% failure) is only for a stuck retry that has no ordinary Phase
+    // Door; such a retry casts only short Phase Door actions, whatever the
+    // rule says. Everything else keeps the ordinary availability.
+    if stuck_spell_only(stuck_site, has_phase(st, site), || borg_spell_legal_fail(st, PHASE_DOOR, STUCK_PHASE_FAIL)) {
+        st.borg.phase_stuck_spell_only = true;
+        st.borg.phase_bypass_used = true;
+    }
     let rule = site != PhaseSite::UnseenBump
         && site != PhaseSite::WalkAwayDeadEnd
         && param(Param::escape_phase_adjacent_rule) != 0
         && has_phase(st, site);
     let site_first = matches!(check, PhaseCheck::ShootScoot { .. });
-    if rule && !site_first && phase_rule_verdict(st, site, danger) != PhaseVerdict::Phase {
-        return false;
+    if rule && !site_first {
+        let verdict = phase_rule_verdict(st, site, danger);
+        if verdict != PhaseVerdict::Phase {
+            if !stuck_site {
+                return false;
+            }
+            st.borg.phase_bypass_used = true;
+        }
     }
     let checked = match check {
         PhaseCheck::Landing { tolerance, horizon } => caution_phase(st, site, tolerance, horizon),
@@ -994,7 +1020,7 @@ pub(crate) fn phase_door(
         st.borg.phase_gate_refused = Some(st.borg.time.now);
         return false;
     }
-    if rule && site_first && phase_rule_verdict(st, site, danger) != PhaseVerdict::Phase {
+    if rule && site_first && phase_rule_verdict(st, site, danger) != PhaseVerdict::Phase && !stuck_site {
         return false;
     }
     let done = cast(st);
@@ -1486,15 +1512,31 @@ fn nearest_awake(st: &BorgState) -> Option<i32> {
 /// for #1147's cornered walk-away (re-review of #1148), the spell up to
 /// `caution_walk_away_phase_fail`, the ceiling that site casts with.
 pub(crate) fn has_phase(st: &BorgState, site: PhaseSite) -> bool {
-    phase_available(st.borg.tr(BI_APHASE), site, || {
-        borg_spell_legal_fail(st, PHASE_DOOR, param(Param::caution_walk_away_phase_fail))
+    phase_available(st.borg.tr(BI_APHASE), site, || match site {
+        // Review of #1777: set by `phase_door` for a stuck twitchy move whose
+        // only Phase Door is the spell at a failure rate above the trait's 3,
+        // up to the 40 it casts with.
+        PhaseSite::TwitchyMove => st.borg.phase_stuck_spell_only,
+        _ => borg_spell_legal_fail(st, PHASE_DOOR, param(Param::caution_walk_away_phase_fail)),
     })
 }
+
+/// A stuck twitchy retry whose only Phase Door is the spell above the trait's
+/// failure ceiling: the ordinary availability is false and the spell is
+/// castable up to the stuck path's own ceiling.
+fn stuck_spell_only(stuck_site: bool, ordinary: bool, spell_castable: impl FnOnce() -> bool) -> bool {
+    stuck_site && !ordinary && spell_castable()
+}
+
+/// The failure rate, in percent, up to which the stuck twitchy move casts the
+/// Phase Door spell (`borg_flow_misc::borg_twitchy`).
+pub(crate) const STUCK_PHASE_FAIL: i32 = 40;
 
 /// `has_phase` with the spell test given: every site but the cornered
 /// walk-away and the dead end (#1727) asks `BI_APHASE` alone, as before.
 fn phase_available(aphase: i32, site: PhaseSite, walk_away_spell: impl FnOnce() -> bool) -> bool {
-    aphase > 0 || (matches!(site, PhaseSite::WalkAwayCornered | PhaseSite::WalkAwayDeadEnd) && walk_away_spell())
+    aphase > 0
+        || (matches!(site, PhaseSite::WalkAwayCornered | PhaseSite::WalkAwayDeadEnd | PhaseSite::TwitchyMove) && walk_away_spell())
 }
 
 /// Help determine if PHASE_DOOR seems like a good idea
@@ -3129,6 +3171,14 @@ mod walk_away_phase_tests {
         assert!(phase_available(0, PhaseSite::WalkAwayCornered, || true));
         assert!(!phase_available(0, PhaseSite::WalkAwayCornered, || false), "above the ceiling");
         assert!(!phase_available(0, PhaseSite::Danger, || true), "other sites keep BI_APHASE");
+        assert!(phase_available(0, PhaseSite::TwitchyMove, || true), "the stuck twitchy move casts the spell (review of #1777)");
+        assert!(!phase_available(0, PhaseSite::TwitchyMove, || false), "and not otherwise");
+        // Second review of #1777: the relaxed availability is for a stuck
+        // retry with no ordinary Phase Door, never for another think.
+        assert!(super::stuck_spell_only(true, false, || true));
+        assert!(!super::stuck_spell_only(false, false, || true), "not a stuck retry: BI_APHASE decides");
+        assert!(!super::stuck_spell_only(true, true, || true), "an ordinary Phase Door exists: the ordinary decision");
+        assert!(!super::stuck_spell_only(true, false, || false), "the spell is not castable");
         assert!(phase_available(1000, PhaseSite::Danger, || false));
     }
 }

@@ -110,7 +110,7 @@ unchanged except `escape_phase_adjacent_only = 1`.
 | **escape 7.1 shoot n scoot** | the Phase Door spell is castable and Shoot N Scoot is safe: phase away from a monster that came close, then shoot it | Shoot N Scoot | `escape_scoot_tolerance` 20, `_horizon` 2 |
 | **escape 8 twitch** | the Borg twitched (got stuck) more than 50 times | landing, 20, anti-summon | `escape_twitch_limit` 50, `_phase_tolerance` 20 |
 | **recall wait** (`borg_caution`) | Word of Recall is counting down and the Borg buys time | landing, 50 | `caution_recall_phase_tolerance` 50, `_horizon` 1, `_phase_fail`, `_portal_fail` |
-| **twitchy move** (`borg_flow_misc::borg_twitchy`) | stuck, before moving at random | landing, 15 (fixed) | none |
+| **twitchy move** (`borg_flow_misc::borg_twitchy`) | stuck, before moving at random; the owner's rule below does not veto it on the 30th twitchy think in a row, and every 30th after (`escape_phase_stuck_twitches`, 0 = the rule always vetoes) | landing, 15 (fixed) | `escape_phase_stuck_twitches` 30 |
 | **twitchy think** (`borg_think_dungeon`) | stuck, up to 3 times a level, before boosting bravery | **none** (as in C) | none |
 | **fast-fragile** (`borg_fast_fragile.rs`, #842) | `fast_fragile_policy = 1`: a marked monster, the expected damage of the marked monsters within two grids reaches `fast_fragile_escape_percent` of the HP and the kill needs more than one more turn of the best attack, no staircase underfoot; the owner's rule above also applies (an awake enemy adjacent, the fight lost) | landing at most 75 of 100 only with `fast_fragile_phase_landing = 1` (shipped 0: none; it refuses every Phase Door at HP 3–6 against a crow), anti-summon | `fast_fragile_phase_landing`, `escape_emergency_phase_tolerance` 75, `_horizon` 2, `escape_phase_antisummon_delay`, `escape_last_ditch_phase_fail` (the spell), `fast_fragile_escape_percent` |
 | **kill-on-sight floor** (`borg_fight_attack.rs` `floor_escape`, #1064) | `attack_kill_on_sight_floor_cure = 1`: #969's floor declined the attack on a `kill-on-sight` entry, and its cure potion does not outlive the next turn (damage-only danger at or above HP plus the heal); no staircase underfoot; the owner's rule above also applies | **none** (as the fast-fragile site ships), anti-summon | `escape_phase_antisummon_delay`, `escape_last_ditch_phase_fail` (the spell) |
@@ -224,7 +224,7 @@ owner's spec: it must not rely on #539).
 
 Outside `borg_escape` (the Recall wait, the twitchy paths) the rule only
 refuses the Phase Door; the Borg's ordinary flow fights later in the think.
-With no enemy adjacent the Borg no longer phases to get unstuck.
+With no enemy adjacent the Borg no longer phases to get unstuck, except that a long run of twitchy thinks (`escape_phase_stuck_twitches`, 30) lifts the veto for the twitchy move's Phase Door (Hobbit Rogue 917392404 was sealed into a pocket of the town by its own town Phase Door and starved after 19,252 twitchy thinks with 31 Phase Door scrolls unread).
 
 Whether the rule saves or costs games is the zoo pilot's question
 (borg-zoo#334, RULES 14): the 100 % threshold is a hypothesis.

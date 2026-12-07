@@ -60,6 +60,10 @@ class UpStairUnderfootTest(unittest.TestCase):
                 "borg_param_caution_breeder_hunt_before_take=0",
                 "borg_param_caution_breeder_choke=0",
                 "borg_param_caution_unarmed_leave=0",
+                # PR 1776: the retreat percent and the breeder trail postdate the recording.
+                "borg_param_caution_retreat_danger_percent=0",
+                "borg_param_caution_retreat_danger_percent_breeders=0",
+                "borg_param_caution_breeder_trail=0",
             ])
             env.update(PBORG_SET=f"{pinned};{overrides}" if overrides else pinned)
             result = subprocess.run(

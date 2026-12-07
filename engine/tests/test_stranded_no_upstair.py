@@ -68,6 +68,9 @@ PINNED = ("borg_param_junk_keep_unlaunched_ammo=0;borg_param_attack_throw_unlaun
           "borg_param_town_neutralize_curve_percent=0;borg_param_town_prepared_poison=2;borg_param_town_invisible_curve_percent=100;borg_param_town_prepared_invisible=3;"
           "borg_param_kill_flow_sleeping_close=0;borg_param_caution_breeder_hunt_before_take=0;"
           "borg_param_caution_breeder_choke=0;borg_param_caution_unarmed_leave=0;"
+          # PR 1776: the retreat percent and the breeder trail postdate them too.
+          "borg_param_caution_retreat_danger_percent=0;borg_param_caution_retreat_danger_percent_breeders=0;"
+          "borg_param_caution_breeder_trail=0;"
           "borg_param_item_use_no_repeat=0")
 
 
