@@ -99,7 +99,7 @@ HOOKED = {
     'src/borg_headers/borg_fight_attack_h.rs',  # #1507: attack ids 170-175 (Dragon's Breath wand, Dispel Undead scroll)
     'src/borg_log.rs',  # #1303: return cleanly when a map export cannot open a file
     'src/borg_think_dungeon.rs', 'src/borg_think_dungeon_util.rs', 'src/engine.rs', 'src/lib.rs',
-    'src/borg_formulas.rs',  # #1577: a durable try-on leaves out the encumbrance
+    'src/borg_formulas.rs',  # #1577: a durable try-on leaves out the encumbrance; #1774: v16 brand names read as the x2 trait (with borg_trait.rs)
 }
 
 
