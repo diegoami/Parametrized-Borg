@@ -1222,6 +1222,7 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
         });
     st.borg.phase_stuck_bypass = false;
     st.borg.phase_bypass_used = false;
+    st.borg.phase_stuck_spell_only = false;
     if phased {
         // The run starts over after any escape that got the Borg out.
         st.borg.twitchy_run = 0;

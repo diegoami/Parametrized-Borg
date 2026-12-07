@@ -192,6 +192,9 @@ pub struct Borg {
     /// would otherwise have kept, so the twitchy move casts only Phase Door
     /// actions; unset when the rule already allowed the escape.
     pub phase_bypass_used: bool,
+    /// Set by `phase_door` for a stuck twitchy retry whose only Phase Door is
+    /// the spell above the trait's 3% failure ceiling (`has_phase`).
+    pub phase_stuck_spell_only: bool,
     /// Set by `borg_twitchy` around its Phase Door try when the run is long
     /// enough: the Phase rule's "no enemy on an adjacent square" does not
     /// veto this one (`phase_door`).
