@@ -1,12 +1,8 @@
 # Local Rust recording, replay and death analysis
 
-Run these commands from the repository root. This adapts the C toolkit at
-`a4084032485a7c7f29153d0b37ce63dede3e4d5a`, with its guide/handoff at the
-separate documentation commit `a9fb21bc006f71b639ae38b3032583271411581e`.
-It keeps borg-rs's gameplay, issue ownership and historical evidence. See the
-[implementation checkpoint](TOOLKIT-IMPLEMENTATION.md) for executed checks,
-failed attempts, exact pins and remaining qualifications. Imported source and
-licensing are recorded in [IMPORTED.json](../tools/IMPORTED.json).
+Run these commands from the repository root. For a first game, see the
+[installation and play instructions](../README.md). For recorder internals
+and compatibility guarantees, see the [adapter notes](../tools/README.md).
 
 ## Play or advance a named character
 
@@ -47,6 +43,58 @@ named original and print retained evidence. Every session has a unique printed
 recording path; paths are authoritative. No cleanup job removes old builds,
 movies, saves, failures or helpers.
 
+## Publish or restore a recording
+
+To commit and push each completed session export:
+
+```sh
+./start-recording.sh MyHumanGame --auto-push
+```
+
+`--auto-push` (also `--auto-commit-and-push`) uses the cemetery checkout’s `origin` and
+current branch. It creates a compressed `.zip` and matching `.json` entry under
+`recordings/`, adds the associated death dossier if any, commits only those
+exports and the local-state ignore rules, and pushes normally. Live saves,
+settings and frozen executables are not committed. Existing staged/unrelated
+tracked edits or unpushed commits are refused. Push failure retains both the
+recording and the local commit, and prints a retry command; it never forces a
+push. Without the option, sessions are saved locally without a commit or push.
+
+Archives retain the original streams, frames, origin/checkpoint/final saves,
+configuration and build identity, but omit binaries. Restore with the original
+matching local executable (found automatically while the original bundle or
+build remains available), or supply it explicitly:
+
+```sh
+python3 tools/cemetery_publish.py restore /path/to/SESSION.zip \
+  --output /tmp/restored-session --binary /path/to/matching/angband
+./replay-borg.py /tmp/restored-session --verify-only
+```
+
+This is archival of the current recording format, not the later portable slim
+branch-tree format. Archives above 95 MiB are retained locally and refused for
+Git; they need the cemetery's separate release-asset workflow.
+
+## Random headless recordings
+
+Each game has a fresh birth with the engine's random race/class selection and
+its own save/recording. The batch runs in the foreground and stops at its
+requested count; turn, key and wall-time limits apply to every game.
+
+```sh
+./record-random-runs.py --runs 5 --turns 20000
+./record-random-runs.py --runs 5 --turns 20000 --auto-push
+./record-random-runs.py --runs 3 --seed 4242 --wall-seconds 300
+```
+
+`--seed` sets the first birth seed; later seeds increment modulo 2^32. Omitting
+it chooses a random first seed. All runs, including deaths/timeouts, retain
+their observed status and local evidence. Only completed recordings can be
+published; an execution/publication failure stops the batch and retains the
+existing data. Named headless continuation is still available through
+`run-borg-headless.py NAME --turns N`, also with optional `--auto-push`; `--new`
+starts a new birth with backups.
+
 ## Collect bounded games and read reports
 
 ```sh
@@ -73,7 +121,6 @@ movies, saves, failures or helpers.
 | `--no-build` | Require compatible existing native build; never silently compile |
 | `--check-build` | Check compatibility; no games/builds or waiting lock; 0 available, 1 unavailable |
 | `--build CACHE` | Explicit complete toolkit cache with prepared.json; ordinary C builds refused |
-| `--munchkin` | Explicit opt-in only; new ordinary collections default off |
 | `--output DIR` | New output below harness/out or BORG_DEATH_WORKFLOW_DIR |
 | `--commands COLLECTION` | Reprint retained commands; no new games or builds |
 | `--reports COLLECTION` | Backfill reports from existing evidence; optional frozen-engine formatting, no new lives |
@@ -249,10 +296,7 @@ whole trajectory, actual player-known stock/spells/routes, early choices, fatal
 sequence, competing explanations and prioritized next evidence. Inspect attempted
 walking retreat after consumables expire; no scrolls does not mean no legal
 escape attempt. Distinguish observation, source hypothesis, causal native proof
-and proposed policy, with costs/confidence. Follow borg-rs's
-[C-consumer adoption contract](C-CONSUMER-ADOPTION.md) for issue ownership; no
-automatic source issue, tactic, C carry, rescue claim or policy experiment follows
-from collection or diagnosis. Survival **and progress** need a separately frozen
+and proposed policy, with costs/confidence. Survival **and progress** need a separately frozen
 prospective comparison, not one rescue or this smoke qualification.
 
 ## Storage, locks and dependencies
@@ -263,7 +307,7 @@ prospective comparison, not one rescue or this smoke qualification.
 | `harness/out/death-workflow/` or BORG_DEATH_WORKFLOW_DIR | Collections, local review receipts, observer caches and historical helper builds |
 | `build/death-workflow/` | Immutable committed-source/native-build/tool snapshots; preserve dependencies |
 | Branch `runtime/`, `capture/`, `profile/recordings/` | Exact helper, qualified native snapshot and separately recorded manual sessions |
-| `docs/deaths/` or BORG_DEATH_RECORDS_DIR | Curated dossiers; use a private override for tests |
+| `player-cemetery/deaths/` | New dossiers under the play data directory. Override with `BORG_DEATH_RECORDS_DIR`. The [in-tree registry](deaths/README.md) preserves earlier cases. |
 | New replay `--output` or retained temporary path | Positive/negative certificates and actual rerun outputs |
 
 | Lock | Scope |
@@ -287,17 +331,6 @@ and1048576cells; replay input queues are1–65536 with call/queue validation.
 The headless frontend remains its native80x24; GUI logical movies support real
 wide windows. These tests do not establish cross-platform bit equality.
 
-For this session Rust/Cargo were absent and installed only under `/tmp`:
-
-```sh
-export PATH=/tmp/borg-cargo/bin:$PATH
-export RUSTUP_HOME=/tmp/borg-rustup
-export CARGO_HOME=/tmp/borg-cargo
-```
-
-Use your normal compatible toolchain in a persistent installation. Replays keep
-their frozen executable/data; no maintenance command replaces an old engine.
-
 | Problem | Action |
 | --- | --- |
 | Missing display/font | Fix DISPLAY/explicit font, then resume the prepared branch |
@@ -312,25 +345,3 @@ their frozen executable/data; no maintenance command replaces an old engine.
 Rust self-replay means the same frozen Rust execution reproduces its recorded
 channels. C/Rust parity is a different pinned comparison. Neither establishes
 whole-private-state equality, an unassisted win or population survival benefit.
-
-## Format evolution and verification scope
-
-The target retains `borg-rs-headless-recording@1` and
-`borg-rs-gui-recording@1`; these are distinct from the C donor's
-`borg-recording@1`, which is rejected as a Rust recording. The compatible
-`toolkit: borg-rs-toolkit-overlay@1` headless extension declares the native movie
-channel, terminal/clock/file/action/combat streams, native footer and frozen
-observer sources. Unknown toolkit versions are rejected. All new extension files
-are required, hash checked, and compared during full replay; compressed and raw
-movies must agree losslessly. Frozen build identity, runtime input binding and
-original save identity are checked separately. GUI channel availability is
-recorded and existing original channels remain strict.
-
-Earlier Rust verifiers do not qualify the new optional channels. Their receipts
-remain historical; current cache acceptance requires the current verifier hash
-and unchanged recording-manifest hash, forcing fresh qualification for this
-workflow. No original movie is rewritten or automatically upgraded. A legacy
-movie can still be watched with its declared missing fields; a separate helper
-may add only named observations after every old field/channel/save matches.
-Legacy arbitrary takeover without an original selected-save anchor is refused.
-Missing frozen legacy source or raw evidence remains a reproducibility blocker.

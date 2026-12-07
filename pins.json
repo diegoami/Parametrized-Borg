@@ -12,9 +12,9 @@
     },
     "borg-rs": {
       "repository": "diegoami/borg-rs",
-      "commit": "8c5d000a58e9ddca1f1954ab9552e505856b313f",
+      "commit": "4e23de14eeb62c427927bf889094acac8e974a8f",
       "role": "A reference only (docs/SPEC.md §2): the faithful Rust port of the C Borg. Its harness hooks and headless frontend were copied once and are ours (docs/PROVENANCE.md); nothing of it is a build input, an oracle or a control. Its docs/ are copied in reference/borg-rs/.",
-      "read_on": "2026-11-19",
+      "read_on": "2026-12-06",
       "issues": true,
       "watch_tags": "m*"
     },
