@@ -2526,6 +2526,27 @@ borg_param_caution_unarmed_leave: 1
 # the Borg is leaving or fleeing. 0 = earlier play. Not measured.
 borg_param_caution_breeder_choke: 1
 
+# Breeder trail (owner, 2026-12-06; Half-Troll Paladin 1647850739, game turn
+# 8,418): 1 = after a breeder is killed and none is in view, the Borg goes to
+# where it died and searches on from there, toward the unexplored grids
+# within caution_breeder_trail_radius (8) of that grid, for the colony it
+# came from, until caution_breeder_trail_turns (60) Borg turns pass without
+# another breeder kill. Not while ignoring, fleeing or leaving; the hunt
+# takes the breeders once they are in view. 0 = earlier play. Shipped on for
+# the Paladin's lice level (replayed on that start only); not measured.
+borg_param_caution_breeder_trail: 1
+
+# Retreat danger cut as a percent (owner, 2026-12-06; Half-Troll Paladin
+# 1647850739, game turns 9,703-9,783): the strategic retreat's danger cut is
+# avoidance * percent / 100 instead of avoidance / caution_retreat_danger_divisor
+# (3). 33 is the divisor's 1/3 up to rounding (63 HP: 20 against 21). While only
+# breeders are near, the _breeders percent replaces it, and also the surround
+# clause ("Possibility of being surrounded") asks for a retreat only when the
+# danger is above that cut instead of at any danger. 0 = the divisor, earlier
+# play. Replayed on six starts, one seed each, not measured.
+borg_param_caution_retreat_danger_percent: 33
+borg_param_caution_retreat_danger_percent_breeders: 66
+
 # Slower crowd exit (#690, generalising the breeder exit): surrounded, the
 # danger here at or above the HP, and every awake monster within reach
 # slower than the Borg by the margin (energy per game turn) or never moving:
@@ -3258,6 +3279,13 @@ borg_param_town_staple_oil__druid: 9
 borg_param_explore_bfs_max_hp__druid: 33
 borg_param_explore_mix_max_clevel__druid: 7
 borg_param_town_departure_free_weight__druid: 80
+# Stair scum stays on for a Druid until max HP 30 (owner, 2026-12-06; the
+# mode already ends at character level 5, stair_scum_max_level 4). The Gnome
+# Druid 1917818854 (CL3, 28 HP) and the Half-Elf Druid 3901942 (CL2, 24 HP)
+# died on DL1 on 25725c28 with the mode off at the shipped 24; with 30 both
+# starts are alive at 100,000 turns on replay (one start each, a hypothesis
+# until borg-zoo measures it).
+borg_param_stair_scum_max_hp__druid: 30
 # priest
 borg_param_town_quiver_extra_slot_percent__priest: 46
 borg_param_attack_preference_priest_spell_permille: 1700

@@ -1252,6 +1252,13 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
         }
     }
 
+    // borg-reborn-rs (owner, 2026-12-06; caution_breeder_trail): a breeder
+    // was just killed and none is in view: go to where it died and search
+    // on from there for the colony, before an item pickup or the exploration.
+    if crate::borg_caution::breeder_trail(st) {
+        return choice!("breeder_trail");
+    }
+
     /* Continue flowing towards objects */
     // borg-reborn-rs (#1770, owner: "no object scum"): not while
     // `unarmed_leave` has the Borg fleeing a monster it cannot shoot.

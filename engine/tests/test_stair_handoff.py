@@ -48,6 +48,8 @@ PINNED_TOWN_SETTINGS = [
     ("light_scroll_idle_spend", 0),
     # #1253: keep the recorded inventory actions and the turns they took.
     ("attack_throw_junk_potions", 0), ("junk_discard_harmful_in_town", 0),
+    # PR 1776: the retreat percent and the breeder trail postdate these routes.
+    ("caution_retreat_danger_percent", 0), ("caution_retreat_danger_percent_breeders", 0), ("caution_breeder_trail", 0),
     # #1728: ammunition kept with no launcher, and thrown, postdates these
     # recorded routes.
     ("junk_keep_unlaunched_ammo", 0), ("attack_throw_unlaunched_ammo", 0),
