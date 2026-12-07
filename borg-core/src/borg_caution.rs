@@ -7059,7 +7059,7 @@ pub(crate) fn breeder_trail(st: &mut BorgState) -> bool {
             }
         }
     }
-    let at_kill = engine::distance(here, at) <= 1;
+    let at_kill = on_kill_grid(here, at);
     if goals.is_empty() && at_kill {
         // Nothing unexplored near the kill, and the Borg is at it.
         end_trail(st, "nothing unexplored left near the last kill");
@@ -7082,6 +7082,13 @@ pub(crate) fn breeder_trail(st: &mut BorgState) -> bool {
     // No route to anything: the trail is over, not a stall.
     end_trail(st, "no route to the last kill or to anything unexplored near it");
     false
+}
+
+/// Review of #1776 (P3): arrival is standing on the kill grid itself; one step
+/// away the Borg still takes the step (it may show more of the corridor the
+/// breeder came along).
+fn on_kill_grid(here: loc, at: loc) -> bool {
+    here.x == at.x && here.y == at.y
 }
 
 /// One bounded flow to `goals`, committed as the trail's own route.
@@ -13138,3 +13145,18 @@ mod trail_route_tests {
         assert_eq!(st.borg.breeder_trail_route, None);
     }
 }
+
+#[cfg(test)]
+mod on_kill_grid_tests {
+    use super::on_kill_grid;
+    use crate::headers::z_type_h::loc;
+
+    #[test]
+    fn one_step_away_is_not_arrival() {
+        let at = loc { x: 10, y: 20 };
+        assert!(on_kill_grid(at, at));
+        assert!(!on_kill_grid(loc { x: 11, y: 20 }, at), "adjacent: the step onto the kill grid is still taken");
+        assert!(!on_kill_grid(loc { x: 11, y: 21 }, at), "diagonal too");
+    }
+}
+
