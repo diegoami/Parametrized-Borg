@@ -7827,13 +7827,14 @@ fn stair_scum_threat(scary: bool, danger: i32, hp: i32, max_hp: i32, danger_limi
 /// a down staircase again, and the walk home restarts: priest-1055640847
 /// bounced DL2-DL3 eight times in 30,000 turns without reaching town.
 ///
-/// borg-reborn-rs (`caution_mixed_hold_flee_descent`, owner 2026-12-07): the
-/// same hold, with the same exceptions, while mixed exploration applies and a
-/// free up staircase is known (`mixed_up_priority`): the up staircase has
-/// priority over a down one that lies on or beside the way to it.
+/// borg-reborn-rs (`caution_flee_up_first`, owner 2026-12-07): the same hold,
+/// with the same exceptions, in any flight at any stage while a free up
+/// staircase is known and reachable (`flee_up_first`): the up staircase has
+/// priority over a down one that lies on or beside the way to it, and the
+/// Borg gives that up only when the up staircase is deemed unreachable.
 pub(crate) fn rising_holds_flee_descent(st: &mut BorgState) -> bool {
     let rising = p(Param::caution_rising_hold_flee_descent) != 0 && st.rising_to_town();
-    if st.borg.tr(BI_CDEPTH) == 0 || !(rising || mixed_up_priority(st)) {
+    if st.borg.tr(BI_CDEPTH) == 0 || !(rising || flee_up_first(st)) {
         return false;
     }
     // borg-reborn-rs (#753): not for a fleeing Borg at low HP (214960633:
@@ -7846,24 +7847,23 @@ pub(crate) fn rising_holds_flee_descent(st: &mut BorgState) -> bool {
     rising_hold(here, st.borg.tr(BI_CURHP))
 }
 
-/// `caution_mixed_hold_flee_descent`: does the up staircase have priority in
-/// a flight? The switch is on, mixed exploration applies, the Borg is not
-/// stranded (so its up staircases are reachable, none lost) and a known up
-/// staircase has no monster on it.
-fn mixed_up_priority(st: &BorgState) -> bool {
-    p(Param::caution_mixed_hold_flee_descent) != 0
-        && mixed_priority_holds(
-            crate::borg_flow_dark::mixed_active(st),
-            crate::borg_leash::stranded(st),
-            nearest_free_stair(st, true),
-        )
+/// `caution_flee_up_first`: does the up staircase have priority in this
+/// flight? The switch is on, the Borg flees or a scary monster is in view,
+/// a known up staircase has no monster on it (`nearest_free_stair`), no
+/// walking route to the up staircases is known to be lost (`up_lost`, which
+/// needs `explore_stair_exit_stranded` on to be computed) and the descent
+/// is not forced.
+fn flee_up_first(st: &BorgState) -> bool {
+    p(Param::caution_flee_up_first) != 0
+        && (st.borg.goal.fleeing || st.borg.mon.scary)
+        && up_first_holds(nearest_free_stair(st, true), st.leash.up_lost, engine::player_opt(OPT_birth_force_descend))
 }
 
-/// The facts of `mixed_up_priority` (pure): mixed exploration applies, the
-/// Borg is not stranded and the nearest free up staircase is known
-/// (`up_distance` of -1: none).
-fn mixed_priority_holds(mixed: bool, stranded: bool, up_distance: i32) -> bool {
-    mixed && !stranded && up_distance >= 0
+/// The facts of `flee_up_first` (pure): a free up staircase is known
+/// (`up_distance` of -1: none), it is not lost (no walking route) and the
+/// descent is not forced.
+fn up_first_holds(up_distance: i32, up_lost: bool, force_descend: bool) -> bool {
+    up_distance >= 0 && !up_lost && !force_descend
 }
 
 /// #753: fleeing with less than `min_percent` of the max HP (0 = off).
@@ -9771,15 +9771,15 @@ mod scary_stand_tests {
     }
 
     #[test]
-    fn the_up_staircase_has_priority_only_in_mixed_exploration_with_one_known() {
-        // `caution_mixed_hold_flee_descent`: Ranger 1517990203 and Rogue
-        // 842608791 fled a small kobold in mixed exploration with the arrival
-        // up staircase 6 and 12 grids away.
-        assert!(mixed_priority_holds(true, false, 6));
-        assert!(mixed_priority_holds(true, false, 0), "standing on it");
-        assert!(!mixed_priority_holds(false, false, 6), "not mixed exploration");
-        assert!(!mixed_priority_holds(true, true, 6), "stranded: no anchor to hold to");
-        assert!(!mixed_priority_holds(true, false, -1), "no free up staircase known");
+    fn the_up_staircase_has_priority_in_any_flight_while_reachable() {
+        // `caution_flee_up_first`: Ranger 1517990203 and Rogue 842608791
+        // fled a small kobold with the arrival up staircase 6 and 12 grids
+        // away; the rule holds at any stage, not only in mixed exploration.
+        assert!(up_first_holds(6, false, false));
+        assert!(up_first_holds(0, false, false), "standing on it");
+        assert!(!up_first_holds(-1, false, false), "no free up staircase known");
+        assert!(!up_first_holds(6, true, false), "no walking route: unreachable, give up");
+        assert!(!up_first_holds(6, false, true), "forced descent has no up staircase use");
         // The hold keeps #557's danger exception: at or above the HP the
         // down staircase is allowed.
         assert!(rising_hold(10, 26) && !rising_hold(26, 26));

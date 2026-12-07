@@ -3473,7 +3473,7 @@ death with the list, 4 without), 1.
 | `caution_stair_scum_threat` | 0 | flag | 0–1 | `borg_caution.rs:7799` (#549: 1 = after fleeing town, no DL1 stair scum while threatened: scary level, danger here, or hurt; the HP condition is the broad one: any injury stops the scum, and the danger limit only adds grids that are dangerous at full HP. A threat also cancels the scum's own `GOAL_TAKE` flow) |
 | `caution_stair_scum_danger` | 0 | danger | 0–10000 | `borg_caution.rs:7803` (#549: the danger here above which the stair scum stops) |
 | `caution_rising_hold_flee_descent` | 0 | flag | 0–1 | `borg_caution.rs:7835` (#557: 1 = while rising in the dungeon, no flight down a staircase unless danger here >= HP: `choose_stairs`, `borg_flow_stair_both`, `borg_flow_stair_more(GOAL_FLEE)`; the held staircase is no easy escape in #530's stand) |
-| `caution_mixed_hold_flee_descent` | 0 | flag | 0–1 | `borg_caution.rs:7854` (owner, 2026-12-07: 1 = the same hold as `caution_rising_hold_flee_descent`, with its exceptions, while mixed exploration applies, the Borg is not stranded and a free up staircase is known: the up staircase has priority in a flight, and a down one on or beside the way is not taken. Gnome Ranger 1517990203 and Elf Rogue 842608791 fled a small kobold by a down staircase with the arrival up staircase 6 and 12 grids away; hypothesis until the zoo measures it) |
+| `caution_flee_up_first` | 1 | flag | 0–1 | `borg_caution.rs:7857` (owner, 2026-12-07: 1 = the same hold as `caution_rising_hold_flee_descent`, with its exceptions, while mixed exploration applies, the Borg is not stranded and a free up staircase is known: the up staircase has priority in a flight, and a down one on or beside the way is not taken. Gnome Ranger 1517990203 and Elf Rogue 842608791 fled a small kobold by a down staircase with the arrival up staircase 6 and 12 grids away; hypothesis until the zoo measures it) |
 | `caution_flee_recall` | 1 (shipped 1; borg-zoo#255) | flag | 0–1 | `borg_caution.rs:6068` (#557: 0 = a flight reads Word of Recall only on a breeder-swamped level or when chased; Recall then is no easy escape in the stand tests) |
 | `caution_flee_recall_breeders` | 0 | monsters | 0–100 | `borg_caution.rs:6093` |
 | `caution_flee_recall_chasers` | 3 | monsters | 0–100 | `borg_caution.rs:6094` |
@@ -8468,7 +8468,7 @@ It does not read Recall: that is `flow_leash_teleported_recall`.
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
 | `explore_stair_exit_stranded` | 0 | flag | 0–1 | `borg_leash.rs:206` |
-| `explore_stranded_down_anchor` | 0 | flag | 0–1 | `borg_leash.rs:230` (owner, 2026-12-07: see below) |
+| `explore_stranded_down_anchor` | 1 | flag | 0–1 | `borg_leash.rs:230` (owner, 2026-12-07: see below) |
 
 ### No up staircase known (#1711)
 
@@ -8499,38 +8499,47 @@ Owner, 2026-12-07, after Gnome Ranger 1517990203 and Elf Rogue 842608791
 (main `76da49c5`, T1 of borg-zoo#1010): both arrived on a level by an up
 staircase, so on a down staircase with no up one known, were stranded at
 once, and explored with C's methods until a monster killed them far from the
-arrival (far from the arrival: a reading of the logged positions). With `explore_stranded_down_anchor = 1` (compiled 0,
-shipped 0) a known down staircase anchors the no-up clause: a Borg that
+arrival (far from the arrival: a reading of the logged positions). With `explore_stranded_down_anchor = 1` (compiled and
+shipped 1) a known down staircase anchors the no-up clause: a Borg that
 knows a down staircase and no up one is not stranded for that reason, and
 the stair-anchored exploration and the leashes stay on. The rings of the
 mixed and breadth-first exploration already spread from the staircases of
 both kinds; the leashes follow `flow_leash_any_stair` (shipped 1). A
 teleport on the level and known up staircases with no route to them strand
 it as before. The flight is then the Borg's own: with no up staircase known
-it may take the down staircase (`caution_mixed_hold_flee_descent` holds
+it may take the down staircase (`caution_flee_up_first` holds
 only with a free up staircase known). Not measured.
 
-## The up staircase first in a flight (`caution_mixed_hold_flee_descent`)
+## The up staircase first in a flight (`caution_flee_up_first`)
 
-Owner, 2026-12-07: "when in mixed search, give max priority to up ladder,
-if available". `choose_stairs` sets `stair_more` for any fleeing Borg and
-for any scary level ("Its ok to go one level deep if evading scary guy"),
-and the standing-on-stairs take presses `>` on a down staircase underfoot
-whatever the flee flow was walking toward. In both deaths above the flight
-was walking to the arrival up staircase (cost 6 and 12) and took a down
-staircase on or beside the way, bounced DL2 and was stranded on the new
-level. With `caution_mixed_hold_flee_descent = 1` (compiled 0, shipped 0)
-`rising_holds_flee_descent` (#557) also holds while mixed exploration
-applies (`borg_flow_dark::mixed_active`), the Borg is not stranded and a
-known up staircase has no monster on it (`nearest_free_stair`): `choose_stairs`
-sets no `stair_more`, the flee flows (`borg_flow_stairs`, the both-stairs and
-down-stairs flows, `flee_known_down_flow`) skip the down staircases, and
-`stairs_allowed` (#1153) does not take one underfoot. The exceptions are
-#557's: a flight at or above the HP in danger here, and, with
-`caution_rising_hold_min_hp_percent`, a hurt one. Not measured. Mixed
-exploration is off while stair scum is on (`explore_mixed_not_in_stair_scum`),
-so the hold acts for characters past stair scum: level 5 and above, a Warrior
-at 4.
+Owner, 2026-12-07: first "when in mixed search, give max priority to up
+ladder, if available", then "in general always try to see if the up stairs
+can be reached, when fleeing, independently of stage. Only when the up stairs
+is deemed unreachable, give up". `choose_stairs` sets `stair_more` for any
+fleeing Borg and for any scary level ("Its ok to go one level deep if evading
+scary guy"), and the standing-on-stairs take presses `>` on a down staircase
+underfoot whatever the flee flow was walking toward. In both deaths above the
+flight was walking to the arrival up staircase (cost 6 and 12) and took a down
+staircase on or beside the way, bounced DL2 and was stranded on the new level.
+With `caution_flee_up_first = 1` (compiled and shipped 1)
+`rising_holds_flee_descent` (#557) also holds in any flight (`goal.fleeing`)
+or with a scary monster in view, at any stage, while a known up staircase has
+no monster on it (`nearest_free_stair`), is not lost (`LeashState::up_lost`:
+up staircases known and no walking route over known grids; computed only with
+`explore_stair_exit_stranded` on, shipped 1) and the descent is not forced
+(`birth_force_descend`): `choose_stairs` sets no `stair_more`, the flee flows
+(`borg_flow_stairs`, the both-stairs and down-stairs flows,
+`flee_known_down_flow`) skip the down staircases, and `stairs_allowed` (#1153)
+does not take one underfoot. The exceptions are #557's: a flight at or above
+the HP in danger here, and, with `caution_rising_hold_min_hp_percent`, a hurt
+one. "Unreachable" is exactly: no free up staircase known, no route to them,
+or a forced descent; a monster standing in the way does not count, the Borg
+meets it as in any flight. The gate does not depend on the exploration mode, so
+stair scum, mixed exploration, a walk home and any other stage are covered. Not
+measured. It is
+independent of `explore_stranded_down_anchor`: a Borg with a free up staircase
+known holds to it whether or not it is stranded, and one with none known (a
+Borg that arrived going up) may still take a down staircase in a flight.
 
 ## Stair scum for every class until level 5 (owner, 2026-12-07)
 

@@ -1058,12 +1058,15 @@ borg_trip_return_gold: 0
 # Impact: set to 1, 1 of 6 test games play differently.
 
 borg_param_caution_rising_hold_flee_descent: 0
-# The same hold while mixed exploration applies (explore_mixed) and a free up
-# staircase is known: the up staircase has priority in a flight, a down one on
-# or beside the way is not taken unless the danger here is at or above the HP.
-# 0 = off (a flight may take a down staircase). Owner, 2026-12-07; shipped 0
-# until the zoo measures it.
-borg_param_caution_mixed_hold_flee_descent: 0
+# The same hold in any flight (or with a scary monster in view), at any stage,
+# while a free up staircase is known and not lost (no walking route to it) and
+# the descent is not forced: the up staircase has priority, a down one on or
+# beside the way is not taken unless the danger here is at or above the HP.
+# 0 = off (a flight may take a down staircase). Owner, 2026-12-07: "in general
+# always try to see if the up stairs can be reached, when fleeing,
+# independently of stage. Only when the up stairs is deemed unreachable, give
+# up". A hypothesis until the zoo measures it.
+borg_param_caution_flee_up_first: 1
 # #753: with the hold on, a fleeing Borg below this percent of its max HP is
 # not held off a descent (0 = held at any HP).
 borg_param_caution_rising_hold_min_hp_percent: 0
@@ -1362,9 +1365,9 @@ borg_param_explore_c_leave_when_done: 1
 borg_param_explore_stair_exit_stranded: 1
 # 1 = a known down staircase anchors the no-up-staircase clause (#1711): a
 # Borg that stands on the down staircase it arrived by, and knows no up one,
-# keeps the mixed exploration and the leashes. 0 = #1711 as before. Owner,
-# 2026-12-07; shipped 0 until the zoo measures it.
-borg_param_explore_stranded_down_anchor: 0
+# keeps the mixed exploration, the stair scum safe area and the leashes. 0 =
+# #1711 as before. Owner, 2026-12-07; a hypothesis until the zoo measures it.
+borg_param_explore_stranded_down_anchor: 1
 # #1189, #1227: stair-anchored and legacy exploration aim only at unknown
 # grids, rubble and closed doors. GOAL_DARK refuses to dig walls and seams,
 # and repeatedly routing to them can trap the Borg in a loop. Shipped 1.

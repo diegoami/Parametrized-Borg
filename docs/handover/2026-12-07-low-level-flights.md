@@ -23,25 +23,27 @@ and 26 max HP) although `stair_scum_max_level` 4 would have kept it.
 - `stair_scum_max_hp` 1000 (compiled and shipped, per-class Druid value
   gone) and `stair_scum_max_level` 4 with a Warrior class value 3: stair scum
   for every class until level 5, a Warrior until level 4.
-- `caution_mixed_hold_flee_descent` (compiled and shipped 0): the #557 hold
-  (`rising_holds_flee_descent`, same exceptions) also applies while mixed
-  exploration applies, the Borg is not stranded and a free up staircase is
-  known: the up staircase has priority in a flight.
-- `explore_stranded_down_anchor` (compiled and shipped 0): a known down
+- `caution_flee_up_first` (compiled and shipped 1): the #557 hold
+  (`rising_holds_flee_descent`, same exceptions) applies in any flight or with
+  a scary monster in view, at any stage, while a free up staircase is known,
+  not lost (`up_lost`, needs `explore_stair_exit_stranded` on) and the descent
+  is not forced: the up staircase has priority; unreachable = give up.
+- `explore_stranded_down_anchor` (compiled and shipped 1): a known down
   staircase anchors #1711's no-up clause, so a level reached going up keeps
   the mixed exploration and the leashes.
 - docs/CALIBRATION.md has the sections; `harness/reference/smoke-borg-rs` is
   re-recorded in its own commit (the shipped stair-scum and scary-list values
   change how the default core plays).
 
-**What was not done.** Both new flags ship at 0: no measurement yet, and with
-stair scum on until level 5 the mixed exploration (`explore_mixed_not_in_stair_scum`)
-is off for those characters, so the hold acts from level 5 (a Warrior from 4).
-A zoo pilot with arms for the four changes (and the old values as control) is
-the next step. #1711's rule stays on at its shipped value; the owner's
-2026-12-02 request is the origin of the no-up clause.
+**What was not done.** No zoo measurement: both flags ship at 1 on the
+owner's word ("they would have made it to the up stairs as well") and are
+hypotheses; a pilot with the four changes as arms (and the old values as the
+control) is the next step. The down anchor matters most for stair scum: a
+Borg stranded on arrival had no safe area (`Map::of` is off while stranded),
+so the bounce also ended the mode. #1711's rule stays on at its shipped value
+for a Borg that knows no staircase at all.
 
-**For the owner to decide.** Whether to ship the two flags at 1; whether to
+**For the owner to decide.** Whether to
 raise the small kobold's range so that CL3 characters stop fleeing it (it is
 `2-4`, per the owner's number); whether worm masses' `15-18` (breeders only,
 at least as many known breeders as the character's level) is too high.
