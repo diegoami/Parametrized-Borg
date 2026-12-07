@@ -98,6 +98,7 @@ HOOKED = {
     'src/borg_messages_react.rs',  # #1213: remove the unknown-item Recall prompt exception
     'src/borg_headers/borg_fight_attack_h.rs',  # #1507: attack ids 170-175 (Dragon's Breath wand, Dispel Undead scroll)
     'src/borg_log.rs',  # #1303: return cleanly when a map export cannot open a file
+    'src/headers/object_h.rs',  # #1773: struct chest_trap without `code` (Angband 57ec343de); borg-rs carries the same at v17
     'src/borg_think_dungeon.rs', 'src/borg_think_dungeon_util.rs', 'src/engine.rs', 'src/lib.rs',
     'src/borg_formulas.rs',  # #1577: a durable try-on leaves out the encumbrance
 }
