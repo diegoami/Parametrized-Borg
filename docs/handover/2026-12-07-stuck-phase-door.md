@@ -20,6 +20,15 @@ the Phase rule's veto does not apply to the twitchy move's Phase Door
 (15 scary grids of 100), the teleport-block, the never-seen gate and the
 other gates still apply. docs/PHASE-DOOR.md has the row.
 
+**Review of #1777 (Codex), fixed.** The stuck path counts a Phase Door spell
+as available up to the 40% failure rate it casts with (`has_phase`, the trait
+credits only 3%); on this path only Phase Door itself is tried (spell,
+activation, scroll), not Portal, Shadow Shift or a long teleport, which the
+radius-10 landing check says nothing about; the run of twitchy thinks is
+cleared on a new level and after the Phase Door it paid for. Short steps
+within the same pocket still count (a gap of more than 3 Borg turns ends the
+run), so the Rogue replay is unchanged.
+
 **Checked.** fmt, clippy, `cargo test --release -p borg-core` (new
 `stuck_phase_tests`). Replay of the Rogue from birth: the 30th twitchy think,
 at game turn 231,547, casts Phase Door ("Twitchy: 30 thinks in a row ...",

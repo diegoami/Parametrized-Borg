@@ -25,7 +25,7 @@ use crate::borg_cave_light::AUTO_LIGHT_MAX;
 use crate::borg_cave_util::{borg_cave_floor_bold, borg_cave_floor_grid, borg_panel_hgt, borg_panel_wid};
 use crate::borg_cave_view::BORG_VIEW;
 use crate::borg_danger::{borg_danger, borg_danger_one_kill};
-use crate::borg_escape::{borg_allow_teleport, borg_shadow_shift, phase_door, PhaseCheck, PhaseSite};
+use crate::borg_escape::{borg_allow_teleport, borg_shadow_shift, phase_door, PhaseCheck, PhaseSite, STUCK_PHASE_FAIL};
 use crate::borg_flow::{
     borg_can_dig, borg_flow_clear, borg_flow_commit, borg_flow_enqueue_grid, borg_flow_old,
     borg_flow_spread, flow_commit,
@@ -1197,8 +1197,16 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
         borg_note(st, &format!("# Twitchy: {run} thinks in a row without leaving the spot: a Phase Door is allowed with no enemy near"));
     }
     // borg-reborn-rs (#584): through the one Phase Door decision.
+    let stuck = st.borg.phase_stuck_bypass;
     let phased = borg_allow_teleport(st)
         && phase_door(st, PhaseSite::TwitchyMove, PhaseCheck::Landing { tolerance: 15, horizon: 2 }, None, |st| {
+            if stuck {
+                // Review of #1777: the landing check sampled a radius-10 Phase
+                // Door; only Phase Door itself is tried, not the longer escapes.
+                return borg_spell_fail(st, PHASE_DOOR, STUCK_PHASE_FAIL)
+                    || borg_activate_item(st, st.act.tele_phase)
+                    || borg_read_scroll(st, st.item_val.sv_scroll_phase_door);
+            }
             borg_spell_fail(st, PHASE_DOOR, 40)
                 || borg_spell_fail(st, PORTAL, 40)
                 || borg_shadow_shift(st, 40)
@@ -1208,6 +1216,10 @@ pub fn borg_twitchy(st: &mut BorgState) -> bool {
         });
     st.borg.phase_stuck_bypass = false;
     if phased {
+        // The run starts over after an escape it paid for.
+        if stuck {
+            st.borg.twitchy_run = 0;
+        }
         /* We did something */
         return true;
     }

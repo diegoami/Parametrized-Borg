@@ -338,8 +338,8 @@ grids only: a Borg beside an unexplored room counts the room as safe.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `escape_phase_unknown_scary` | 0 | flag | 0–1 | `borg_escape.rs:1557` |
-| `escape_phase_unknown_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1561` |
+| `escape_phase_unknown_scary` | 0 | flag | 0–1 | `borg_escape.rs:1565` |
+| `escape_phase_unknown_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1569` |
 | `escape_phase_newcomer_wait` | 0 | flag | 0–1 | `borg_escape.rs:1360` |
 | `escape_phase_newcomer_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1364` |
 | `escape_phase_unknown_tolerance` | 75 | count | 0–1000 | `borg_escape.rs:930` |
@@ -4352,21 +4352,21 @@ the vendored mechanics model:
 | `escape_landing_trials` | 100 | count | 1–1000 | `borg_escape.rs:393` |
 | `escape_unknown_landing_max_hp` | 30 | hp | 0–10000 | `borg_escape.rs:419` |
 | `escape_unknown_teleport_level_turns` | 2000 | turns | 0–100000 | `borg_escape.rs:1656` |
-| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1903` |
-| `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1912` |
+| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1911` |
+| `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1920` |
 | `escape_dimension_door_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1949` |
-| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:2003` |
-| `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:2030` |
-| `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:2027` |
-| `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:2028` |
-| `escape_stunned_fail` | 35 | percent | 0–100 | `borg_escape.rs:2033` |
+| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:2011` |
+| `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:2038` |
+| `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:2041` |
+| `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:2042` |
+| `escape_stunned_fail` | 35 | percent | 0–100 | `borg_escape.rs:2047` |
 | `escape_morgoth_hold_hp_tenths` | 5 | tenths | 0–100 | `borg_escape.rs:2054` |
 | `escape_morgoth_hold_glyph_count` | 3 | count | 0–1000 | `borg_escape.rs:2078` |
 | `escape_risky_danger_extra_tenths` | 3 | tenths | 0–100 | `borg_escape.rs:2071` |
-| `escape_emergency_danger_tenths` | 45 | tenths | 0–100 | `borg_escape.rs:2026` |
-| `escape_morgoth_danger_tenths` | 40 | tenths | 0–100 | `borg_escape.rs:2027` |
-| `escape_morgoth_max_hp` | 600 | hp | 0–10000 | `borg_escape.rs:2030` |
-| `escape_sauron_danger_tenths` | 30 | tenths | 0–100 | `borg_escape.rs:2031` |
+| `escape_emergency_danger_tenths` | 45 | tenths | 0–100 | `borg_escape.rs:2112` |
+| `escape_morgoth_danger_tenths` | 40 | tenths | 0–100 | `borg_escape.rs:2113` |
+| `escape_morgoth_max_hp` | 600 | hp | 0–10000 | `borg_escape.rs:2116` |
+| `escape_sauron_danger_tenths` | 30 | tenths | 0–100 | `borg_escape.rs:2117` |
 | `escape_sauron_max_hp` | 600 | hp | 0–10000 | `borg_escape.rs:2034` |
 | `escape_deep_unique_danger_tenths` | 25 | tenths | 0–100 | `borg_escape.rs:2035` |
 | `escape_deep_unique_depth` | 95 | depth | 0–127 | `borg_escape.rs:2037` |
@@ -4418,7 +4418,7 @@ the vendored mechanics model:
 | `escape_compromised_general_max_level` | 35 | level | 1–51 | `borg_escape.rs:2369` |
 | `escape_compromised_phase_tolerance` | 20 | count | 0–1000 | `borg_escape.rs:2373` |
 | `escape_compromised_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:2373` |
-| `escape_failed_compromised_flee_max_level` | 25 | level | 1–51 | `borg_escape.rs:2032` |
+| `escape_failed_compromised_flee_max_level` | 25 | level | 1–51 | `borg_escape.rs:2445` |
 | `escape_weak_caster_max_level` | 35 | level | 1–51 | `borg_escape.rs:2052` |
 | `escape_weak_caster_phase_tolerance` | 65 | count | 0–1000 | `borg_escape.rs:2053` |
 | `escape_weak_caster_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:2053` |
@@ -6624,7 +6624,7 @@ A zoo comparison sets `borg_param_escape_teleport_block = 0` for its control
 
 | Parameter | Default | Range | Unit | Source | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `escape_teleport_block` | 0 | 0–1 | flag | `borg_escape.rs:1786` | #829: 1 = a teleport curse stops every teleport of the player. The Borg learns it from "Your X prevents you teleporting." and "Teleportation forbidden!" (the engine's own words, whatever the item's identification state) and keeps it while the watched equipment is unchanged or until "The anti-teleportation curse is removed!"; Phase Door (every site, inside phase_door), Teleportation and Teleport Level scrolls, the staff of Teleportation, the teleport activations and the teleporting spells are then refused, so the site goes on with its next escape. A no-teleport grid is not asked for Phase Door (the engine does not stop it). 0 = as before (BI_CRSNOTEL only, at the sites that ask borg_allow_teleport). |
+| `escape_teleport_block` | 0 | 0–1 | flag | `borg_escape.rs:1794` | #829: 1 = a teleport curse stops every teleport of the player. The Borg learns it from "Your X prevents you teleporting." and "Teleportation forbidden!" (the engine's own words, whatever the item's identification state) and keeps it while the watched equipment is unchanged or until "The anti-teleportation curse is removed!"; Phase Door (every site, inside phase_door), Teleportation and Teleport Level scrolls, the staff of Teleportation, the teleport activations and the teleporting spells are then refused, so the site goes on with its next escape. A no-teleport grid is not asked for Phase Door (the engine does not stop it). 0 = as before (BI_CRSNOTEL only, at the sites that ask borg_allow_teleport). |
 
 ## Fast-fragile monsters (#842)
 

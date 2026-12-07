@@ -1492,15 +1492,23 @@ fn nearest_awake(st: &BorgState) -> Option<i32> {
 /// for #1147's cornered walk-away (re-review of #1148), the spell up to
 /// `caution_walk_away_phase_fail`, the ceiling that site casts with.
 pub(crate) fn has_phase(st: &BorgState, site: PhaseSite) -> bool {
-    phase_available(st.borg.tr(BI_APHASE), site, || {
-        borg_spell_legal_fail(st, PHASE_DOOR, param(Param::caution_walk_away_phase_fail))
+    phase_available(st.borg.tr(BI_APHASE), site, || match site {
+        // Review of #1777: the stuck twitchy move casts the spell up to the
+        // failure rate it casts with (40), not the trait's 3.
+        PhaseSite::TwitchyMove => st.borg.phase_stuck_bypass && borg_spell_legal_fail(st, PHASE_DOOR, STUCK_PHASE_FAIL),
+        _ => borg_spell_legal_fail(st, PHASE_DOOR, param(Param::caution_walk_away_phase_fail)),
     })
 }
+
+/// The failure rate, in percent, up to which the stuck twitchy move casts the
+/// Phase Door spell (`borg_flow_misc::borg_twitchy`).
+pub(crate) const STUCK_PHASE_FAIL: i32 = 40;
 
 /// `has_phase` with the spell test given: every site but the cornered
 /// walk-away and the dead end (#1727) asks `BI_APHASE` alone, as before.
 fn phase_available(aphase: i32, site: PhaseSite, walk_away_spell: impl FnOnce() -> bool) -> bool {
-    aphase > 0 || (matches!(site, PhaseSite::WalkAwayCornered | PhaseSite::WalkAwayDeadEnd) && walk_away_spell())
+    aphase > 0
+        || (matches!(site, PhaseSite::WalkAwayCornered | PhaseSite::WalkAwayDeadEnd | PhaseSite::TwitchyMove) && walk_away_spell())
 }
 
 /// Help determine if PHASE_DOOR seems like a good idea
@@ -3135,6 +3143,8 @@ mod walk_away_phase_tests {
         assert!(phase_available(0, PhaseSite::WalkAwayCornered, || true));
         assert!(!phase_available(0, PhaseSite::WalkAwayCornered, || false), "above the ceiling");
         assert!(!phase_available(0, PhaseSite::Danger, || true), "other sites keep BI_APHASE");
+        assert!(phase_available(0, PhaseSite::TwitchyMove, || true), "the stuck twitchy move casts the spell (review of #1777)");
+        assert!(!phase_available(0, PhaseSite::TwitchyMove, || false), "and not otherwise");
         assert!(phase_available(1000, PhaseSite::Danger, || false));
     }
 }
