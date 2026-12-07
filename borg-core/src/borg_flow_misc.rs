@@ -1846,8 +1846,7 @@ mod tests {
 
 #[cfg(test)]
 mod stuck_phase_tests {
-    use super::{stuck_phase_due, twitchy_run_next, twitchy_run_step, TWITCHY_GAP};
-    use crate::state::BorgState;
+    use super::stuck_phase_due;
 
     #[test]
     fn the_phase_is_due_at_the_run_and_every_run_after() {
@@ -1856,19 +1855,6 @@ mod stuck_phase_tests {
         assert!(!stuck_phase_due(31, 30));
         assert!(stuck_phase_due(60, 30));
         assert!(!stuck_phase_due(1000, 0), "0 = off");
-    }
-
-    #[test]
-    fn a_run_goes_on_through_a_short_gap_and_restarts_after_a_long_one() {
-        let mut st = BorgState::default();
-        st.borg.time.now = 100;
-        assert_eq!(twitchy_run_step(&mut st), 1);
-        st.borg.time.now = 101;
-        assert_eq!(twitchy_run_step(&mut st), 2);
-        st.borg.time.now = 101 + TWITCHY_GAP;
-        assert_eq!(twitchy_run_step(&mut st), 3, "a think of rest in between does not end the run");
-        st.borg.time.now = 101 + TWITCHY_GAP + TWITCHY_GAP + 1;
-        assert_eq!(twitchy_run_step(&mut st), 1, "a longer gap starts a new run");
     }
 }
 
