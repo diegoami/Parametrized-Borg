@@ -29,6 +29,15 @@ cleared on a new level and after the Phase Door it paid for. Short steps
 within the same pocket still count (a gap of more than 3 Borg turns ends the
 run), so the Rogue replay is unchanged.
 
+**Second review of #1777 (Codex), fixed.** The run follows the depth
+(`twitchy_depth`), not the level update's `old_depth`, which is also a
+map-refresh flag set in town after 800 Borg turns (so a large threshold
+could never fire in a town pocket); the Phase Door-only cast list is used only
+when the bypass lifted a veto the rule would have kept (`phase_bypass_used`:
+with the rule off, or an adjacent fight judged lost, the ordinary list
+stands); the run starts over after any twitchy Phase Door, not only the stuck
+one.
+
 **Checked.** fmt, clippy, `cargo test --release -p borg-core` (new
 `stuck_phase_tests`). Replay of the Rogue from birth: the 30th twitchy think,
 at game turn 231,547, casts Phase Door ("Twitchy: 30 thinks in a row ...",

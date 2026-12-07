@@ -1506,8 +1506,6 @@ pub fn borg_update(st: &mut BorgState) {
         st.borg.status.old_depth = st.borg.tr(BI_CDEPTH) as i16;
 
         st.borg.times_twitch = 0;
-        // Review of #1777: a run of twitchy thinks belongs to one level.
-        st.borg.twitchy_run = 0;
         st.borg.escapes = 0;
     } else {
         // Handle old level

@@ -183,6 +183,15 @@ pub struct Borg {
     pub twitchy_run: i32,
     /// The `time.now` of the last twitchy think.
     pub twitchy_last: BorgTime,
+    /// The depth the run is on: a run belongs to one level, and a change of
+    /// depth (stairs, teleport level, Recall) always starts a new one. (The
+    /// level update's `old_depth` is also a map-refresh flag, set in town
+    /// after 800 Borg turns, so it cannot say that.)
+    pub twitchy_depth: i32,
+    /// Set by `phase_door` when the stuck bypass lifted a veto that the rule
+    /// would otherwise have kept, so the twitchy move casts only Phase Door
+    /// actions; unset when the rule already allowed the escape.
+    pub phase_bypass_used: bool,
     /// Set by `borg_twitchy` around its Phase Door try when the run is long
     /// enough: the Phase rule's "no enemy on an adjacent square" does not
     /// veto this one (`phase_door`).

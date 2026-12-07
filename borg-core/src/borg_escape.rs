@@ -954,14 +954,25 @@ pub(crate) fn phase_door(
     // enemy near, the rule would refuse for ever (Rogue 917392404, sealed into
     // a pocket of the town by its own Phase Door, twitched 19,252 times with 31
     // Phase Door scrolls in the pack and starved).
+    // Review of #1777: the veto is lifted only when the rule would have kept
+    // it; `phase_bypass_used` tells the site, which then casts only Phase Door
+    // actions. When the rule already allows the escape, or is off, the site's
+    // ordinary decision stands.
+    st.borg.phase_bypass_used = false;
+    let stuck_site = site == PhaseSite::TwitchyMove && st.borg.phase_stuck_bypass;
     let rule = site != PhaseSite::UnseenBump
         && site != PhaseSite::WalkAwayDeadEnd
-        && !(site == PhaseSite::TwitchyMove && st.borg.phase_stuck_bypass)
         && param(Param::escape_phase_adjacent_rule) != 0
         && has_phase(st, site);
     let site_first = matches!(check, PhaseCheck::ShootScoot { .. });
-    if rule && !site_first && phase_rule_verdict(st, site, danger) != PhaseVerdict::Phase {
-        return false;
+    if rule && !site_first {
+        let verdict = phase_rule_verdict(st, site, danger);
+        if verdict != PhaseVerdict::Phase {
+            if !stuck_site {
+                return false;
+            }
+            st.borg.phase_bypass_used = true;
+        }
     }
     let checked = match check {
         PhaseCheck::Landing { tolerance, horizon } => caution_phase(st, site, tolerance, horizon),
@@ -1000,7 +1011,7 @@ pub(crate) fn phase_door(
         st.borg.phase_gate_refused = Some(st.borg.time.now);
         return false;
     }
-    if rule && site_first && phase_rule_verdict(st, site, danger) != PhaseVerdict::Phase {
+    if rule && site_first && phase_rule_verdict(st, site, danger) != PhaseVerdict::Phase && !stuck_site {
         return false;
     }
     let done = cast(st);
