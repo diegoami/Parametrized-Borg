@@ -654,10 +654,11 @@ mod tests {
         assert_eq!(ranged_reason(&base, 9, || b"floating eye", who(1, 0)), Some("r"));
     }
 
-    /// Owner, 2026-12-07: the small kobold (8 HP, one 1d5 blow) is not on the
-    /// shipped list at all (C's list has it scary to clevel 5-8).
+    /// Owner, 2026-12-07: the small kobold (8 HP, one 1d5 blow) is scary only
+    /// to level 2 (Warrior, Paladin, Blackguard), 3 (Ranger, Rogue, Priest,
+    /// Druid) or 4 (Mage, Necromancer), not to 5-8 as in C's list.
     #[test]
-    fn the_shipped_list_does_not_scare_the_small_kobold() {
+    fn the_shipped_small_kobold_is_scary_to_level_two_to_four_by_class() {
         let races = game_races();
         let index = |i: usize| i + 1;
         let resolve = |name: &str| races.iter().position(|(n, _)| n == name).map(index);
@@ -665,11 +666,11 @@ mod tests {
         let shipped = parse(&std::fs::read_to_string(root.join("harness/scary_monsters.txt")).unwrap(), &resolve).unwrap();
         let i = races.iter().position(|(n, _)| n == "small kobold").expect("small kobold in monster.txt");
         let base = &races[i].1;
-        for class in 0..9 {
-            for clevel in 0..=60 {
-                let who = Situation { clevel, class, breeder_count: 0, breeder_stand: false, levels_less: 0 };
-                assert!(!is_scary(&shipped, index(i), base.as_bytes(), who), "class {class} at level {clevel}");
-            }
+        // Warrior, Mage, Druid, Priest, Necromancer, Paladin, Rogue, Ranger, Blackguard.
+        for (class, limit) in [2, 4, 3, 3, 4, 2, 3, 3, 2].into_iter().enumerate() {
+            let at = |clevel| is_scary(&shipped, index(i), base.as_bytes(), Situation { clevel, class: class as i32, breeder_count: 0, breeder_stand: false, levels_less: 0 });
+            assert!(at(limit), "class {class} at level {limit}");
+            assert!(!at(limit + 1), "class {class} at level {}", limit + 1);
         }
     }
 
@@ -703,7 +704,7 @@ mod tests {
                         let who = Situation { clevel, class, breeder_count, breeder_stand, levels_less: 0 };
                         let c = crate::borg_flow_kill::c_named_scary(&st.borg.id, r as u32, base.as_bytes(), clevel, class, breeder_count, breeder_stand);
                         assert_eq!(is_scary(&c_file, r, base.as_bytes(), who), c, "C file: race {} {who:?}", races[i].0);
-                        // The shipped list drops the small kobold (owner, 2026-12-07);
+                        // The shipped list lowers the small kobold to 2-4 (owner, 2026-12-07);
                         // C's list has it at 5 for every class.
                         if tough.contains(&class) && races[i].0 != "small kobold" {
                             assert_eq!(is_scary(&shipped, r, base.as_bytes(), who), c, "shipped, tough class: race {} {who:?}", races[i].0);

@@ -8552,18 +8552,20 @@ notes in turns 16,440 and 14,314, long before the deaths. Not measured: the
 zoo arm with `borg_param_stair_scum_max_hp` 24 (Druid 30) and no warrior
 override is the control.
 
-## Small kobold not scary (owner, 2026-12-07)
+## Small kobold scary to level 4 at most (owner, 2026-12-07)
 
-`scary_monsters.txt` has no `small kobold` entry any more (C's list had
-`5-8`; it was `2-4` for a short while on the branch). The Borg treats it like
-any monster the danger estimate does not refuse: 8 HP, speed 110, one
-HIT:HURT 1d5 blow. The Rogue 842608791 at CL4 had fought one at 26/26 HP
-(hit 1 of 2, the kobold fled in terror); the two characters of the
-borg-zoo#1010 deaths were CL3 when they fled one, and a range of `2-4` would
-not have stopped that. With the up staircase first in a flight
-(`caution_flee_up_first`) a flight from some other monster no longer bounces
-through DL2 either. Not measured; a zoo arm can restore it with a line
-`small kobold | 5-8`.
+`scary_monsters.txt`: `small kobold | 2-4` (it was `5-8`, the C list). The
+class limits are the range's tough end 2 for Warrior, Paladin and Blackguard,
+3 for Ranger, Rogue, Priest and Druid, 4 for Mage and Necromancer: a CL4
+Rogue no longer flees an 8 HP monster whose one blow is 1d5. (Both
+characters of the borg-zoo#1010 deaths were CL3 when they fled one, so at 2-4
+they would still flee: Ranger and Rogue are scared to level 3.)
+
+Owner, 2026-12-07 (after trying the removal): "make it run away from it while
+stair scumming, 2-4". The range is the stair scum's levels (the scum runs to
+level 5, a Warrior to 4), so the scare applies in the scum and ends with it;
+with `caution_flee_up_first` the flight goes to the up staircase, not down.
+There is no separate "while scumming" condition in the list.
 
 ## More food and light while breadth-first exploration applies (#1110)
 
