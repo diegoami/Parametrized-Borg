@@ -2335,7 +2335,7 @@ fn may_move_away(
     // not move the Borg away (it ping-ponged between two grids while worms
     // bit it); being surrounded still does.
     ((danger_test && !nasty && st.borg.no_retreat == 0 && !breeder_stand_here(st))
-        || (borg_surround && pos_danger != 0))
+        || (borg_surround && pos_danger != 0 && surround_danger_asks(st, pos_danger)))
         && !st.borg.morgoth_position
         && borg_timer(st, st.borg.time.antisummon) >= p(Param::caution_move_antisummon_delay)
         && st.borg.tr(BI_ISCONFUSED) == 0
@@ -6980,6 +6980,151 @@ fn breeder_choke_flow(st: &mut BorgState, exits: &[loc], steps: i32) -> bool {
     crate::borg_flow::borg_flow_commit(st, c"breeder-choke", GOAL_FLEE) && crate::borg_flow::borg_flow_old(st, GOAL_FLEE)
 }
 
+/// borg-reborn-rs (owner, 2026-12-06; `caution_breeder_trail`): a breeder
+/// died at kill `k` (called before the record is deleted): remember the grid
+/// and the time.
+pub(crate) fn note_breeder_kill(st: &mut BorgState, k: i32) {
+    if p(Param::caution_breeder_trail) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
+        return;
+    }
+    let kill = st.kills.kills[k as usize];
+    if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+        return;
+    }
+    if engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY) {
+        st.borg.breeder_trail = Some((kill.pos, st.borg.time.now));
+    }
+}
+
+/// borg-reborn-rs (owner, 2026-12-06; Half-Troll Paladin 1647850739 of the
+/// main 25725c28 release deaths, game turn 8,418): the first giant white
+/// louse died to a flask of oil, no breeder was known any more, and the Borg
+/// went back to exploring (west, then north, away from the corridor the louse
+/// came along) while the colony grew: 13 lice killed one by one in 426 game
+/// turns. With `caution_breeder_trail` the Borg goes toward the lice it just
+/// killed instead: for `caution_breeder_trail_turns` Borg turns after the
+/// last breeder kill, with no breeder in view, it flows to the nearest known
+/// floor grid with an unexplored neighbour within `caution_breeder_trail_radius`
+/// of where that breeder died, or to that grid itself when none can be reached (or none is left);
+/// the breeders it meets are the hunt's. Each further breeder kill moves
+/// the trail. Not while ignoring, fleeing or leaving, nor with a scary
+/// monster, nor impaired.
+pub(crate) fn breeder_trail(st: &mut BorgState) -> bool {
+    if p(Param::caution_breeder_trail) == 0 || st.borg.tr(BI_CDEPTH) == 0 {
+        return false;
+    }
+    // PR 1776 review (finding 1): whenever the trail does not take this
+    // think, the route it committed does not go on as ordinary exploration.
+    let Some((at, when)) = st.borg.breeder_trail else {
+        drop_trail_route(st);
+        return false;
+    };
+    if st.borg.time.now.wrapping_sub(when) > p(Param::caution_breeder_trail_turns) {
+        st.borg.breeder_trail = None;
+        drop_trail_route(st);
+        return false;
+    }
+    // A breeder in view is the hunt's (breeder_hunt_before_take, the kill flows).
+    if st.borg.mon.breeders > 0 {
+        drop_trail_route(st);
+        return false;
+    }
+    if !engaged_with(
+        st.borg.goal.ignoring,
+        st.borg.goal.fleeing || st.borg.goal.fleeing_to_town || st.borg.goal.leaving,
+        st.borg.mon.scary,
+    ) {
+        drop_trail_route(st);
+        return false;
+    }
+    if st.borg.tr(BI_ISCONFUSED) != 0 || st.borg.tr(BI_ISBLIND) != 0 || st.borg.tr(BI_ISIMAGE) != 0 {
+        drop_trail_route(st);
+        return false;
+    }
+    let radius = p(Param::caution_breeder_trail_radius);
+    let here = st.borg.c;
+    let mut goals = Vec::new();
+    for y in (at.y - radius).max(1)..=(at.y + radius).min(AUTO_MAX_Y - 2) {
+        for x in (at.x - radius).max(1)..=(at.x + radius).min(AUTO_MAX_X - 2) {
+            if engine::distance(at, loc { x, y }) > radius || (x == here.x && y == here.y) {
+                continue;
+            }
+            let ag = st.cave.grid(x, y);
+            if !borg_cave_floor_grid(ag) || u32::from(ag.feat) == FEAT_NONE || ag.kill != 0 {
+                continue;
+            }
+            let unexplored = NEIGHBOURS.iter().any(|&(dx, dy)| u32::from(st.cave.grid(x + dx, y + dy).feat) == FEAT_NONE);
+            if unexplored {
+                goals.push(loc { x, y });
+            }
+        }
+    }
+    let at_kill = on_kill_grid(here, at);
+    if goals.is_empty() && at_kill {
+        // Nothing unexplored near the kill, and the Borg is at it.
+        end_trail(st, "nothing unexplored left near the last kill");
+        return false;
+    }
+    // PR 1776 review (finding 2): the unexplored grids first; when none can
+    // be routed to (cut off by known walls, beyond the step limit, rejected
+    // at seeding), the kill grid itself, by a separate bounded route.
+    if !goals.is_empty() && trail_route(st, &goals) {
+        borg_note(
+            st,
+            &format!("# Breeder trail: searching on from the last breeder kill at {},{} ({} grids to search)", at.y, at.x, goals.len()),
+        );
+        return true;
+    }
+    if !at_kill && trail_route(st, &[at]) {
+        borg_note(st, &format!("# Breeder trail: back to the last breeder kill at {},{}", at.y, at.x));
+        return true;
+    }
+    // No route to anything: the trail is over, not a stall.
+    end_trail(st, "no route to the last kill or to anything unexplored near it");
+    false
+}
+
+/// Review of #1776 (P3): arrival is standing on the kill grid itself; one step
+/// away the Borg still takes the step (it may show more of the corridor the
+/// breeder came along).
+fn on_kill_grid(here: loc, at: loc) -> bool {
+    here.x == at.x && here.y == at.y
+}
+
+/// One bounded flow to `goals`, committed as the trail's own route.
+fn trail_route(st: &mut BorgState, goals: &[loc]) -> bool {
+    crate::borg_flow::borg_flow_clear(st);
+    for g in goals {
+        crate::borg_flow::borg_flow_enqueue_grid(st, g.y, g.x);
+    }
+    crate::borg_flow::borg_flow_spread(st, p(Param::caution_breeder_trail_steps), true, false, false, -1, false);
+    if crate::borg_flow::borg_flow_commit(st, c"breeder-trail", crate::borg_flow::GOAL_DARK)
+        && crate::borg_flow::borg_flow_old(st, crate::borg_flow::GOAL_DARK)
+    {
+        st.borg.breeder_trail_route = Some(st.flow.commits);
+        return true;
+    }
+    false
+}
+
+/// The trail ends: the kill is forgotten and its route cancelled.
+fn end_trail(st: &mut BorgState, why: &str) {
+    st.borg.breeder_trail = None;
+    drop_trail_route(st);
+    borg_note(st, &format!("# Breeder trail: {why}"));
+}
+
+/// Cancel the trail's own route if it is still the route in force (no other
+/// flow was committed since), so the dungeon loop does not walk it on as
+/// ordinary exploration.
+fn drop_trail_route(st: &mut BorgState) {
+    if let Some(commits) = st.borg.breeder_trail_route.take() {
+        if st.flow.commits == commits && i32::from(st.borg.goal.type_0) == crate::borg_flow::GOAL_DARK {
+            st.borg.goal.type_0 = 0;
+        }
+    }
+}
+
 /// borg-reborn-rs (#690, generalising #544's breeder exit): surrounded,
 /// the danger here at or above the HP, and every awake monster within
 /// `borg_danger`'s reach slower than the Borg (`slower`) or never moving:
@@ -9026,7 +9171,70 @@ pub(crate) fn flight_retreat_ticks() -> i32 {
 /// Re-open the abandoned grid if the current danger has fallen below the
 /// strategic-retreat threshold.
 pub(crate) fn retreat_danger_threshold(st: &BorgState) -> i32 {
-    i32::from(st.borg.avoidance) / p(Param::caution_retreat_danger_divisor)
+    retreat_cut(st, i32::from(st.borg.avoidance))
+}
+
+/// borg-reborn-rs (owner, 2026-12-06; Half-Troll Paladin 1647850739, game
+/// turns 9,713 and 9,783): `base` (the avoidance, or the held grid's lower
+/// of avoidance and HP) as the strategic retreat's danger cut. With
+/// `caution_retreat_danger_percent` 0 (the default) it is
+/// `base / caution_retreat_danger_divisor`, as the C Borg's `avoidance / 3`.
+/// Otherwise `base * percent / 100`, the percent being
+/// `caution_retreat_danger_percent_breeders` while only breeders are near (a
+/// breeder within `caution_breeder_stand_radius` and no other monster within
+/// `danger_monster_max_distance`, as `breeder_stand_here` reads them) when
+/// that is not 0, so the retreat from breeders can be calibrated apart from
+/// the retreat from anything else.
+fn retreat_cut(st: &BorgState, base: i32) -> i32 {
+    let (percent, breeders) = (p(Param::caution_retreat_danger_percent), p(Param::caution_retreat_danger_percent_breeders));
+    if percent == 0 && breeders == 0 {
+        return base / p(Param::caution_retreat_danger_divisor);
+    }
+    let use_percent = if breeders != 0 && only_breeders_known_near(st) { breeders } else { percent };
+    if use_percent == 0 {
+        return base / p(Param::caution_retreat_danger_divisor);
+    }
+    (i64::from(base) * i64::from(use_percent) / 100) as i32
+}
+
+/// A breeder within `caution_breeder_stand_radius` and no other known monster
+/// within `danger_monster_max_distance` (`breeder_stand_here`'s reading of the
+/// monsters, without its `breeder_stand` condition).
+fn only_breeders_known_near(st: &BorgState) -> bool {
+    let mut known = Vec::new();
+    for i in 1..st.kills.nxt.max(0) as usize {
+        let kill = &st.kills.kills[i];
+        if kill.r_idx == 0 || engine::r_max() == 0 || kill.r_idx as i32 >= engine::r_max() as i32 - 1 {
+            continue;
+        }
+        let reach = (kill.pos.x - st.borg.c.x).abs().max((kill.pos.y - st.borg.c.y).abs());
+        known.push((
+            engine::distance(st.borg.c, kill.pos),
+            reach,
+            engine::race_flag_has(usize::from(kill.r_idx), RF_MULTIPLY),
+        ));
+    }
+    only_breeders_near(&known, p(Param::caution_breeder_stand_radius), p(Param::danger_monster_max_distance))
+}
+
+/// borg-reborn-rs (owner, 2026-12-06): the surround clause of the retreat and
+/// of the back-away asks for any danger (`pos_danger != 0`, the C Borg's);
+/// with `caution_retreat_danger_percent_breeders` set and only breeders near
+/// it asks for the danger over the same cut as the danger clause
+/// (`retreat_danger_threshold`): seven lice (1 HP each) against two open
+/// grids stepped the Paladin back at game turn 9,783 with danger 16 of HP 53.
+fn surround_danger_asks(st: &BorgState, pos_danger: i32) -> bool {
+    let cut = (p(Param::caution_retreat_danger_percent_breeders) != 0 && only_breeders_known_near(st))
+        .then(|| retreat_danger_threshold(st));
+    surround_asks(pos_danger, cut)
+}
+
+/// `surround_danger_asks` with the breeders' cut (`Some`) or none given.
+fn surround_asks(pos_danger: i32, breeders_cut: Option<i32>) -> bool {
+    match breeders_cut {
+        Some(cut) => pos_danger > cut,
+        None => pos_danger != 0,
+    }
 }
 
 /// borg-reborn-rs (#1581): the danger at which a held retreat grid (#932)
@@ -9039,11 +9247,14 @@ pub(crate) fn retreat_danger_threshold(st: &BorgState) -> i32 {
 /// from 36 to 146, above the doorway's 136, and the up-stair route stepped
 /// back through it after every rest.
 pub(crate) fn retreat_hold_threshold(st: &BorgState) -> i32 {
-    retreat_hold_threshold_with(
-        i32::from(st.borg.avoidance),
-        st.borg.tr(BI_CURHP),
-        p(Param::caution_retreat_danger_divisor),
-    )
+    if p(Param::caution_retreat_danger_percent) == 0 && p(Param::caution_retreat_danger_percent_breeders) == 0 {
+        return retreat_hold_threshold_with(
+            i32::from(st.borg.avoidance),
+            st.borg.tr(BI_CURHP),
+            p(Param::caution_retreat_danger_divisor),
+        );
+    }
+    retreat_cut(st, i32::from(st.borg.avoidance).min(st.borg.tr(BI_CURHP).max(0)))
 }
 
 /// The arithmetic of `retreat_hold_threshold`.
@@ -12887,3 +13098,65 @@ pub(crate) mod slow_fixture {
         std::process::exit(0);
     }
 }
+
+#[cfg(test)]
+mod surround_asks_tests {
+    use super::surround_asks;
+
+    /// Half-Troll Paladin 1647850739, game turn 9,783: danger 16 of HP 53
+    /// with the cut at 66% of an avoidance of 53 (34).
+    #[test]
+    fn the_breeders_cut_holds_a_small_danger_and_keeps_a_large_one() {
+        assert!(!surround_asks(16, Some(34)), "seven lice against two open grids, danger 16");
+        assert!(!surround_asks(34, Some(34)), "at the cut");
+        assert!(surround_asks(35, Some(34)), "over the cut");
+    }
+
+    #[test]
+    fn without_the_breeders_cut_any_danger_asks() {
+        assert!(surround_asks(1, None));
+        assert!(!surround_asks(0, None), "no danger, no retreat");
+    }
+}
+
+#[cfg(test)]
+mod trail_route_tests {
+    use super::drop_trail_route;
+    use crate::state::BorgState;
+    use crate::borg_flow::GOAL_DARK;
+
+    /// PR 1776 review (finding 1): the trail cancels its own route, and only
+    /// while no other route was committed since.
+    #[test]
+    fn the_trails_own_route_is_cancelled_and_another_is_left() {
+        let mut st = BorgState::default();
+        st.flow.commits = 7;
+        st.borg.goal.type_0 = GOAL_DARK as i16;
+        st.borg.breeder_trail_route = Some(7);
+        drop_trail_route(&mut st);
+        assert_eq!(st.borg.goal.type_0, 0, "the trail's route is dropped");
+        assert_eq!(st.borg.breeder_trail_route, None);
+
+        st.flow.commits = 8; // someone else committed a route since
+        st.borg.goal.type_0 = GOAL_DARK as i16;
+        st.borg.breeder_trail_route = Some(7);
+        drop_trail_route(&mut st);
+        assert_eq!(st.borg.goal.type_0, GOAL_DARK as i16, "another route is not the trail's to cancel");
+        assert_eq!(st.borg.breeder_trail_route, None);
+    }
+}
+
+#[cfg(test)]
+mod on_kill_grid_tests {
+    use super::on_kill_grid;
+    use crate::headers::z_type_h::loc;
+
+    #[test]
+    fn one_step_away_is_not_arrival() {
+        let at = loc { x: 10, y: 20 };
+        assert!(on_kill_grid(at, at));
+        assert!(!on_kill_grid(loc { x: 11, y: 20 }, at), "adjacent: the step onto the kill grid is still taken");
+        assert!(!on_kill_grid(loc { x: 11, y: 21 }, at), "diagonal too");
+    }
+}
+

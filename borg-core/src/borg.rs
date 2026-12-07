@@ -246,6 +246,15 @@ pub struct Borg {
     /// (nothing came); `breeder_choke` does nothing for
     /// `caution_breeder_choke_pause_turns` after; cleared on a new level.
     pub breeder_choke_gave_up: Option<BorgTime>,
+    /// borg-reborn-rs (owner, 2026-12-06; `caution_breeder_trail`): where
+    /// (the grid) and when (`time.now`) the last breeder was killed on this
+    /// level; the Borg searches on from there until the trail goes cold.
+    /// Cleared on a new level.
+    pub breeder_trail: Option<(crate::headers::z_type_h::loc, BorgTime)>,
+    /// PR 1776 review: the route count (`flow.commits`) right after the trail
+    /// committed its own route; while the count is unchanged the route in
+    /// force is the trail's, and is cancelled when the trail ends.
+    pub breeder_trail_route: Option<u32>,
     /// borg-reborn-rs (#1770): `unarmed_leave` set `goal.fleeing`
     /// for a dangerous monster it has no ranged attack against. While set,
     /// no object is taken or scummed for; cleared on a new level.
