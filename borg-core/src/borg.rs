@@ -176,6 +176,29 @@ pub struct Borg {
     /// when it was not). The twitchy think then still tries its longer-range
     /// teleports, which the gate does not judge.
     pub phase_gate_refused: Option<BorgTime>,
+    /// borg-reborn-rs (`escape_phase_stuck_twitches`): the length of the run
+    /// of consecutive twitchy thinks that ended at `twitchy_last` (a think
+    /// with another action in between, more than `TWITCHY_GAP` Borg turns
+    /// before, starts a new run).
+    pub twitchy_run: i32,
+    /// The `time.now` of the last twitchy think.
+    pub twitchy_last: BorgTime,
+    /// The depth the run is on: a run belongs to one level, and a change of
+    /// depth (stairs, teleport level, Recall) always starts a new one. (The
+    /// level update's `old_depth` is also a map-refresh flag, set in town
+    /// after 800 Borg turns, so it cannot say that.)
+    pub twitchy_depth: i32,
+    /// Set by `phase_door` when the stuck bypass lifted a veto that the rule
+    /// would otherwise have kept, so the twitchy move casts only Phase Door
+    /// actions; unset when the rule already allowed the escape.
+    pub phase_bypass_used: bool,
+    /// Set by `phase_door` for a stuck twitchy retry whose only Phase Door is
+    /// the spell above the trait's 3% failure ceiling (`has_phase`).
+    pub phase_stuck_spell_only: bool,
+    /// Set by `borg_twitchy` around its Phase Door try when the run is long
+    /// enough: the Phase rule's "no enemy on an adjacent square" does not
+    /// veto this one (`phase_door`).
+    pub phase_stuck_bypass: bool,
     /// borg-reborn-rs (#1130): a stair walk started under boosted bravery
     /// (`boost_bravery`, "Goal_less, brave"), committed so that the next
     /// thinks continue it with the same avoidance instead of undoing its step
@@ -226,6 +249,15 @@ pub struct Borg {
     /// (nothing came); `breeder_choke` does nothing for
     /// `caution_breeder_choke_pause_turns` after; cleared on a new level.
     pub breeder_choke_gave_up: Option<BorgTime>,
+    /// borg-reborn-rs (owner, 2026-12-06; `caution_breeder_trail`): where
+    /// (the grid) and when (`time.now`) the last breeder was killed on this
+    /// level; the Borg searches on from there until the trail goes cold.
+    /// Cleared on a new level.
+    pub breeder_trail: Option<(crate::headers::z_type_h::loc, BorgTime)>,
+    /// PR 1776 review: the route count (`flow.commits`) right after the trail
+    /// committed its own route; while the count is unchanged the route in
+    /// force is the trail's, and is cancelled when the trail ends.
+    pub breeder_trail_route: Option<u32>,
     /// borg-reborn-rs (#1770): `unarmed_leave` set `goal.fleeing`
     /// for a dangerous monster it has no ranged attack against. While set,
     /// no object is taken or scummed for; cleared on a new level.
