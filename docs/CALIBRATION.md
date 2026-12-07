@@ -8567,6 +8567,18 @@ level 5, a Warrior to 4), so the scare applies in the scum and ends with it;
 with `caution_flee_up_first` the flight goes to the up staircase, not down.
 There is no separate "while scumming" condition in the list.
 
+## A smaller breeder trail (owner, 2026-12-07)
+
+`caution_breeder_trail_turns`, `_radius` and `_steps` ship 20, 4 and 15
+(compiled and `harness/pborg.yaml`), down from 60, 8 and 40: "reduce that
+too". The trail-size pilot of borg-zoo#1010 (run 47895478632, classes-18, the
+normal world and breeders-x8) played 20/4/15 and 8/3/6 against 60/8/40: no
+death in the normal world in any arm, one death in breeders-x8 in each arm, one
+rescued and one newly killed pair against the world's control for each smaller
+setting, CL5 by 100,000 turns 17 (60/8/40), 15 (20/4/15) and 16 (8/3/6) in the
+normal world. Descriptive at 18 starts; not measured as better or worse. The
+`20/4/15` middle setting was picked, not `8/3/6`.
+
 ## More food and light while breadth-first exploration applies (#1110)
 
 The owner (2026-11-23), after #1085 shipped breadth-first exploration on: "I

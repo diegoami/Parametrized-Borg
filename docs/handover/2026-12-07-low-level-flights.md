@@ -47,3 +47,9 @@ for a Borg that knows no staircase at all.
 raise the small kobold's range so that CL3 characters stop fleeing it (it is
 `2-4`, per the owner's number); whether worm masses' `15-18` (breeders only,
 at least as many known breeders as the character's level) is too high.
+
+**Also in this change (owner, 2026-12-07: "reduce that too").** The breeder
+trail ships smaller: `caution_breeder_trail_turns` 20, `_radius` 4, `_steps`
+15 (were 60, 8, 40), the middle of the two settings of the trail-size pilot
+(borg-zoo#1010, run 47895478632). No measured difference at 18 starts; the
+choice of 20/4/15 over 8/3/6 is the session's, to be confirmed.

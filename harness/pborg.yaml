@@ -2556,6 +2556,16 @@ borg_param_caution_breeder_choke: 1
 # takes the breeders once they are in view. 0 = earlier play. Shipped on for
 # the Paladin's lice level (replayed on that start only); not measured.
 borg_param_caution_breeder_trail: 1
+# The trail's size (owner, 2026-12-07: "reduce that too"): the trail goes cold
+# after 20 Borg turns (was 60) without a breeder kill, searches within 4 grids
+# (was 8) of where the last one died and takes the nearest unexplored grid only
+# within 15 steps of flow (was 40). The pilot of borg-zoo#1010 (run
+# 47895478632, 18 starts, normal and breeders-x8 worlds) played 20/4/15 and
+# 8/3/6 against 60/8/40: no death in the normal world in any arm, one death in
+# breeders-x8 in each arm; descriptive only, not measured as better.
+borg_param_caution_breeder_trail_turns: 20
+borg_param_caution_breeder_trail_radius: 4
+borg_param_caution_breeder_trail_steps: 15
 
 # Retreat danger cut as a percent (owner, 2026-12-06; Half-Troll Paladin
 # 1647850739, game turns 9,703-9,783): the strategic retreat's danger cut is
