@@ -5,15 +5,40 @@ frontend (TE.2), bindings (TE.3) and build (TE.4) follow.*
 
 ## The tree: `engine/angband/`
 
-Upstream Angband at `c14fa18b0c94c29904ce834f243a5d2af1152935`,
+Upstream Angband at `57ec343debeb743092e1b58de48eaeb1255268b0`,
 **byte for byte** (`engine/UPSTREAM`). It was extracted from the upstream
 repository (`git archive` of that commit), not from borg-rs. Its tree id,
-`096169a136fd6f9ecfc078cbbb91696337444418`, equals the commit's tree.
+`f55721ef5ca33c01a78626a8dc7ef9de43bdf845`, equals the commit's tree.
 `engine/tests/test_engine.py` checks that at `HEAD` and refuses local
 changes. The tree is never edited: changes are patches applied to a copy at
 build time (`engine/apply-patches.sh DEST`).
 
-Re-pinned from `574b618c` on 2026-11-30 (#1591, owner: "move the engine
+Re-pinned from `c14fa18b` on 2026-12-06 (owner: carry patched-borg-c v17 into
+`borg-core/`, engine first, as for v16): `57ec343de` is upstream `master` 20
+commits later, the engine borg-rs's `track-p` line (its v16 structure carrying
+patched-borg-c v17) plays. The changes that touch the game, read from the diff
+(whitespace and comments aside): monster regeneration is restructured with
+overflow guards and the same arithmetic (`mon-move.c`, `regen_monster`), and
+now also teaches the lore `RF_REGENERATE` by observation, and `RF_FRIGHTENED`
+when a monster staggers (`mon-move.c`); the recall text says a monster that
+always flees will "always attempt to flee" (`mon-lore.c`); an artifact's own
+activation message is printed when its activation has none (`cmd-obj.c`);
+`obj-randart.c` builds `tv_freq` as a running sum; `chest_trap.txt` loses its
+`code:` lines and `struct chest_trap` its `code` field (`object.h`,
+`obj-chest.c`). The rest is doxygen comments (`player*.h`, `project.h`,
+`parser.h`, ...), Windows and SDL2. Seven commits are the C Borg's (`src/borg`:
+`380ab30`, `9e4fdff`, `53a2faa`, `f514618`, `d6649b9`, `559d1c5`, `2512255`;
+listed in `engine/upstream-borg.txt`). No file is added or removed, so the
+core source list is unchanged. The patch series applies and no hunk fails;
+the offsets are those of `c14fa18b` (02: 5 lines, 08: 18, 09: 2; 10's fuzz 2
+on `borg-commands.c`) plus one new: 10's hunks 3 to 5, also in
+`borg-commands.c`, now 3 lines down. The bindings regenerate unchanged apart
+from their header comment (`angband_constants`, `game_event` and `EVENT_END`
+do not move; `chest_trap` is not among the bound items). borg-rs's own engine
+header mirror (`borg-core/src/headers/`) loses `chest_trap.code`; that comes
+with the borg-core refresh, and no Rust code reads the field.
+
+The previous re-pin: re-pinned from `574b618c` on 2026-11-30 (#1591, owner: "move the engine
 first, and then take v16"): `c14fa18b` is upstream `master` 17 commits later,
 and the engine borg-rs `4.2.6-impact-v16` plays (#1585 refreshes borg-core to
 it). The changes that touch the game: the monster lore functions refactored

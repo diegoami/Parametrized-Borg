@@ -9,3 +9,10 @@ b5747369 carried borg-core/src/borg_caution.rs: borg-rs patch 0092, the healing-
 fd411b29 carried borg-core/src/borg_item_wear.rs borg_backup_swap: the ring swap picks a slot only when both are occupied (borg-rs v16, #1585)
 894e9741 carried borg-core/src/borg_reincarnate.rs: rebirth names the character with the game's random-name command, not its own name tables (borg-rs v16, #1585)
 186b37d5 n/a borg-core/src/borg_escape.rs try_escape already tries borg_escape_stair first and returns Escaped on it (one || chain); the rest is C's borg_caution_phase -> borg_safe_to_phase rename, where borg-core has its own phase_door (#1585)
+380ab303 not-carried borg-core/src/borg_flow_kill.rs: each monster judged on its own in borg_flow_kill; arrives with the v17 refresh (#1585 follow-up)
+9e4fdff2 not-carried borg-core/src/borg_item_use.rs, borg_messages.rs: a repeat count of one before zap/use/aim/activate; arrives with the v17 refresh
+53a2faa3 carried borg-core/src/borg_flow_kill.rs set_health: the health-bar estimate (ten segments), with the floor of #546 (borg-rs v16, #1585)
+f5146180 not-carried borg-core/src/borg_caution.rs: no Recall rest while poisoned or cut; arrives with the v17 refresh
+d6649b9f not-carried borg-core/src/borg_item*.rs, borg_trait.rs: weapon brands through the game's brand table; arrives with the v17 refresh
+559d1c5d not-carried borg-core light map (borg_cave_light.rs): light one grid less than the light's strength; arrives with the v17 refresh (our light map is ours, cave_light_engine_radius)
+25122558 not-carried borg-core/src/borg_trait.rs, borg_update.rs, borg_messages.rs: haste, sprint, terror, stone skin and slow tracked; speed read from them; arrives with the v17 refresh
