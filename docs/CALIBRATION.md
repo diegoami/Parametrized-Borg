@@ -186,7 +186,7 @@ alone and 1+2 die (the step is undone by the next flow, which the closure of
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `escape_paralyser_fight_lost` | 0 | flag | 0–1 | `borg_escape.rs:1254` |
+| `escape_paralyser_fight_lost` | 0 | flag | 0–1 | `borg_escape.rs:1296` |
 | `caution_paralyser_step_away` | 0 | flag | 0–1 | `borg_caution.rs:2809` |
 | `caution_paralyser_no_reach` | 0 | flag | 0–1 | `borg_caution.rs:2757` |
 | `caution_remember_never_move` | 0 | flag | 0–1 | `borg_caution.rs:2768` |
@@ -338,12 +338,12 @@ grids only: a Borg beside an unexplored room counts the room as safe.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `escape_phase_unknown_scary` | 0 | flag | 0–1 | `borg_escape.rs:1551` |
-| `escape_phase_unknown_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1555` |
-| `escape_phase_newcomer_wait` | 0 | flag | 0–1 | `borg_escape.rs:1354` |
-| `escape_phase_newcomer_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1358` |
+| `escape_phase_unknown_scary` | 0 | flag | 0–1 | `borg_escape.rs:1593` |
+| `escape_phase_unknown_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1597` |
+| `escape_phase_newcomer_wait` | 0 | flag | 0–1 | `borg_escape.rs:1380` |
+| `escape_phase_newcomer_hp_percent` | 50 | percent of max HP | 0–1000 | `borg_escape.rs:1384` |
 | `escape_phase_unknown_tolerance` | 75 | count | 0–1000 | `borg_escape.rs:930` |
-| `escape_phase_newcomer_turn_percent` | 100 | percent of current HP | 0–1000 | `borg_escape.rs:1370` |
+| `escape_phase_newcomer_turn_percent` | 100 | percent of current HP | 0–1000 | `borg_escape.rs:1412` |
 
 - `escape_phase_unknown_scary` = 1: in the Phase Door landing check (every
   site that asks `caution_phase`), a sampled grid never seen (`FEAT_NONE`)
@@ -702,7 +702,7 @@ over-mana cast is blocked before either guard can affect it.
 | `lone_slow_radius` | 3 | grids | 1–20 | `borg_lone_target.rs:71` |
 | `lone_slow_casts` | 2 | uses | 1–10 | `borg_lone_target.rs:130` |
 | `lone_slow_damage_percent` | 25 | percent of HP | 0–1000 | `borg_lone_target.rs:130` |
-| `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1247` |
+| `escape_phase_lost_damage_only` | 0 | flag | 0–1 | `borg_escape.rs:1264` |
 | `attack_reserve_spell_damage_only` | 0 | flag | 0–1 | `borg_fight_attack.rs:4091` |
 | `attack_reserve_faint_percent` | 0 | percent of HP | 0–1000 | `borg_fight_attack.rs:3998` |
 | `caution_unseen_bump_phase_turns` | 0 | game turns | 0–100000 | `borg_caution.rs:11105` |
@@ -2101,7 +2101,7 @@ the mana, and that its spells are likely enough to work.
 
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
-| `escape_phase_lost_mana` | 1 | flag | 0–1 | `borg_escape.rs:1059` |
+| `escape_phase_lost_mana` | 1 | flag | 0–1 | `borg_escape.rs:1085` |
 
 
 ## Throws on melee's footing (#568)
@@ -2871,8 +2871,8 @@ boost (Speed included). docs/PHASE-DOOR.md maps the 16 Phase Door sites.
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `escape_phase_adjacent_rule` | 0 | flag | 0–1 | `borg_escape.rs:927` |
-| `escape_phase_lost_test` | 1 | choice | 0–2 | `borg_escape.rs:1053` |
-| `escape_phase_lost_danger_percent` | 100 | percent of HP | 0–1000 | `borg_escape.rs:1054` |
+| `escape_phase_lost_test` | 1 | choice | 0–2 | `borg_escape.rs:1079` |
+| `escape_phase_lost_danger_percent` | 100 | percent of HP | 0–1000 | `borg_escape.rs:1080` |
 
 ## Town less scary (#622)
 
@@ -4351,30 +4351,30 @@ the vendored mechanics model:
 | `escape_landing_samples` | 100 | count | 1–1000 | `borg_escape.rs:379` |
 | `escape_landing_trials` | 100 | count | 1–1000 | `borg_escape.rs:393` |
 | `escape_unknown_landing_max_hp` | 30 | hp | 0–10000 | `borg_escape.rs:419` |
-| `escape_unknown_teleport_level_turns` | 2000 | turns | 0–100000 | `borg_escape.rs:1656` |
-| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1897` |
-| `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1906` |
+| `escape_unknown_teleport_level_turns` | 2000 | turns | 0–100000 | `borg_escape.rs:1681` |
+| `escape_shadow_shift_min_hp` | 12 | hp | 0–10000 | `borg_escape.rs:1939` |
+| `escape_dimension_door_range` | 50 | grids | 1–100 | `borg_escape.rs:1948` |
 | `escape_dimension_door_horizon` | 2 | turns | 1–10 | `borg_escape.rs:1949` |
-| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:1997` |
-| `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:2024` |
-| `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:2027` |
-| `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:2028` |
-| `escape_stunned_fail` | 35 | percent | 0–100 | `borg_escape.rs:2033` |
-| `escape_morgoth_hold_hp_tenths` | 5 | tenths | 0–100 | `borg_escape.rs:2054` |
-| `escape_morgoth_hold_glyph_count` | 3 | count | 0–1000 | `borg_escape.rs:2021` |
+| `escape_near_unique_max_count` | 8 | count | 1–9 | `borg_escape.rs:2039` |
+| `escape_normal_fail` | 25 | percent | 0–100 | `borg_escape.rs:2066` |
+| `escape_healthy_hp_percent` | 70 | percent | 0–100 | `borg_escape.rs:2069` |
+| `escape_healthy_fail` | 10 | percent | 0–100 | `borg_escape.rs:2070` |
+| `escape_stunned_fail` | 35 | percent | 0–100 | `borg_escape.rs:2075` |
+| `escape_morgoth_hold_hp_tenths` | 5 | tenths | 0–100 | `borg_escape.rs:2096` |
+| `escape_morgoth_hold_glyph_count` | 3 | count | 0–1000 | `borg_escape.rs:2078` |
 | `escape_risky_danger_extra_tenths` | 3 | tenths | 0–100 | `borg_escape.rs:2071` |
-| `escape_emergency_danger_tenths` | 45 | tenths | 0–100 | `borg_escape.rs:2026` |
-| `escape_morgoth_danger_tenths` | 40 | tenths | 0–100 | `borg_escape.rs:2027` |
-| `escape_morgoth_max_hp` | 600 | hp | 0–10000 | `borg_escape.rs:2030` |
-| `escape_sauron_danger_tenths` | 30 | tenths | 0–100 | `borg_escape.rs:2031` |
-| `escape_sauron_max_hp` | 600 | hp | 0–10000 | `borg_escape.rs:2034` |
-| `escape_deep_unique_danger_tenths` | 25 | tenths | 0–100 | `borg_escape.rs:2035` |
-| `escape_deep_unique_depth` | 95 | depth | 0–127 | `borg_escape.rs:2037` |
-| `escape_deep_unique_max_hp` | 550 | hp | 0–10000 | `borg_escape.rs:2038` |
-| `escape_unique_danger_tenths` | 17 | tenths | 0–100 | `borg_escape.rs:2051` |
-| `escape_ordinary_danger_tenths` | 15 | tenths | 0–100 | `borg_escape.rs:2052` |
-| `escape_emergency_fail` | 15 | percent | 0–100 | `borg_escape.rs:2054` |
-| `escape_initial_fail_discount` | 10 | percent | 0–100 | `borg_escape.rs:2058` |
+| `escape_emergency_danger_tenths` | 45 | tenths | 0–100 | `borg_escape.rs:2112` |
+| `escape_morgoth_danger_tenths` | 40 | tenths | 0–100 | `borg_escape.rs:2113` |
+| `escape_morgoth_max_hp` | 600 | hp | 0–10000 | `borg_escape.rs:2116` |
+| `escape_sauron_danger_tenths` | 30 | tenths | 0–100 | `borg_escape.rs:2117` |
+| `escape_sauron_max_hp` | 600 | hp | 0–10000 | `borg_escape.rs:2131` |
+| `escape_deep_unique_danger_tenths` | 25 | tenths | 0–100 | `borg_escape.rs:2132` |
+| `escape_deep_unique_depth` | 95 | depth | 0–127 | `borg_escape.rs:2134` |
+| `escape_deep_unique_max_hp` | 550 | hp | 0–10000 | `borg_escape.rs:2135` |
+| `escape_unique_danger_tenths` | 17 | tenths | 0–100 | `borg_escape.rs:2153` |
+| `escape_ordinary_danger_tenths` | 15 | tenths | 0–100 | `borg_escape.rs:2154` |
+| `escape_emergency_fail` | 15 | percent | 0–100 | `borg_escape.rs:2156` |
+| `escape_initial_fail_discount` | 10 | percent | 0–100 | `borg_escape.rs:2160` |
 | `escape_emergency_fail_extra` | 9 | percent | 0–100 | `borg_escape.rs:2076` |
 | `escape_emergency_phase_tolerance` | 75 | count | 0–1000 | `borg_escape.rs:2102` |
 | `escape_emergency_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:2102` |
@@ -4382,17 +4382,17 @@ the vendored mechanics model:
 | `escape_last_ditch_hp_divisor` | 10 | divisor | 1–1000 | `borg_escape.rs:2138` |
 | `escape_last_ditch_dimension_fail` | 90 | percent | 0–100 | `borg_escape.rs:2140` |
 | `escape_critical_phase_hp_divisor` | 10 | divisor | 1–1000 | `borg_escape.rs:2170` |
-| `escape_last_ditch_phase_max_level` | 10 | level | 1–51 | `borg_escape.rs:2022` |
-| `escape_last_ditch_phase_hp_divisor` | 10 | divisor | 1–1000 | `borg_escape.rs:2023` |
-| `escape_last_ditch_phase_fail` | 15 | percent | 0–100 | `borg_escape.rs:2025` |
-| `escape_endgame_stay_danger_tenths` | 25 | tenths | 0–100 | `borg_escape.rs:2040` |
-| `escape_endgame_stay_unique_count` | 3 | count | 1–9 | `borg_escape.rs:2042` |
-| `escape_endgame_stay_min_depth` | 97 | depth | 0–127 | `borg_escape.rs:2043` |
-| `escape_mage_danger_tenths` | 3 | tenths | 0–100 | `borg_escape.rs:2052` |
-| `escape_mage_max_sp` | 20 | sp | 0–10000 | `borg_escape.rs:2054` |
-| `escape_mage_min_level` | 45 | level | 1–51 | `borg_escape.rs:2055` |
-| `escape_teleport_unique_danger_tenths` | 13 | tenths | 0–100 | `borg_escape.rs:2056` |
-| `escape_teleport_ordinary_danger_tenths` | 11 | tenths | 0–100 | `borg_escape.rs:2057` |
+| `escape_last_ditch_phase_max_level` | 10 | level | 1–51 | `borg_escape.rs:2179` |
+| `escape_last_ditch_phase_hp_divisor` | 10 | divisor | 1–1000 | `borg_escape.rs:2180` |
+| `escape_last_ditch_phase_fail` | 15 | percent | 0–100 | `borg_escape.rs:2208` |
+| `escape_endgame_stay_danger_tenths` | 25 | tenths | 0–100 | `borg_escape.rs:2242` |
+| `escape_endgame_stay_unique_count` | 3 | count | 1–9 | `borg_escape.rs:2244` |
+| `escape_endgame_stay_min_depth` | 97 | depth | 0–127 | `borg_escape.rs:2245` |
+| `escape_mage_danger_tenths` | 3 | tenths | 0–100 | `borg_escape.rs:2271` |
+| `escape_mage_max_sp` | 20 | sp | 0–10000 | `borg_escape.rs:2273` |
+| `escape_mage_min_level` | 45 | level | 1–51 | `borg_escape.rs:2274` |
+| `escape_teleport_unique_danger_tenths` | 13 | tenths | 0–100 | `borg_escape.rs:2275` |
+| `escape_teleport_ordinary_danger_tenths` | 11 | tenths | 0–100 | `borg_escape.rs:2276` |
 | `escape_teleport_phase_tolerance` | 50 | count | 0–1000 | `borg_escape.rs:2083` |
 | `escape_teleport_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:2083` |
 | `escape_phase_antisummon_delay` | 50 | turns | 0–100000 | `borg_escape.rs:2084` |
@@ -4418,10 +4418,10 @@ the vendored mechanics model:
 | `escape_compromised_general_max_level` | 35 | level | 1–51 | `borg_escape.rs:2369` |
 | `escape_compromised_phase_tolerance` | 20 | count | 0–1000 | `borg_escape.rs:2373` |
 | `escape_compromised_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:2373` |
-| `escape_failed_compromised_flee_max_level` | 25 | level | 1–51 | `borg_escape.rs:2032` |
-| `escape_weak_caster_max_level` | 35 | level | 1–51 | `borg_escape.rs:2052` |
-| `escape_weak_caster_phase_tolerance` | 65 | count | 0–1000 | `borg_escape.rs:2053` |
-| `escape_weak_caster_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:2053` |
+| `escape_failed_compromised_flee_max_level` | 25 | level | 1–51 | `borg_escape.rs:2445` |
+| `escape_weak_caster_max_level` | 35 | level | 1–51 | `borg_escape.rs:2493` |
+| `escape_weak_caster_phase_tolerance` | 65 | count | 0–1000 | `borg_escape.rs:2494` |
+| `escape_weak_caster_phase_horizon` | 2 | turns | 1–10 | `borg_escape.rs:2494` |
 | `escape_low_level_max_level` | 10 | level | 1–51 | `borg_escape.rs:2085` |
 | `escape_low_level_danger_tenths` | 5 | tenths | 0–100 | `borg_escape.rs:2086` |
 | `escape_low_level_unique_danger_tenths` | 7 | tenths | 0–100 | `borg_escape.rs:2086` |
@@ -6624,7 +6624,7 @@ A zoo comparison sets `borg_param_escape_teleport_block = 0` for its control
 
 | Parameter | Default | Range | Unit | Source | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `escape_teleport_block` | 0 | 0–1 | flag | `borg_escape.rs:1780` | #829: 1 = a teleport curse stops every teleport of the player. The Borg learns it from "Your X prevents you teleporting." and "Teleportation forbidden!" (the engine's own words, whatever the item's identification state) and keeps it while the watched equipment is unchanged or until "The anti-teleportation curse is removed!"; Phase Door (every site, inside phase_door), Teleportation and Teleport Level scrolls, the staff of Teleportation, the teleport activations and the teleporting spells are then refused, so the site goes on with its next escape. A no-teleport grid is not asked for Phase Door (the engine does not stop it). 0 = as before (BI_CRSNOTEL only, at the sites that ask borg_allow_teleport). |
+| `escape_teleport_block` | 0 | 0–1 | flag | `borg_escape.rs:1822` | #829: 1 = a teleport curse stops every teleport of the player. The Borg learns it from "Your X prevents you teleporting." and "Teleportation forbidden!" (the engine's own words, whatever the item's identification state) and keeps it while the watched equipment is unchanged or until "The anti-teleportation curse is removed!"; Phase Door (every site, inside phase_door), Teleportation and Teleport Level scrolls, the staff of Teleportation, the teleport activations and the teleporting spells are then refused, so the site goes on with its next escape. A no-teleport grid is not asked for Phase Door (the engine does not stop it). 0 = as before (BI_CRSNOTEL only, at the sites that ask borg_allow_teleport). |
 
 ## Fast-fragile monsters (#842)
 

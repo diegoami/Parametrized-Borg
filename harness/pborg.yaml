@@ -1953,6 +1953,13 @@ borg_param_escape_phase_adjacent_only: 1
 # 0.00045), CL and DL non-inferior; only Blackguards worse (7 to 11).
 
 borg_param_escape_phase_adjacent_rule: 1
+
+# Phase Door when stuck (owner, 2026-12-07; Hobbit Rogue 917392404): after
+# this many twitchy thinks in a row, and then every this many, the twitchy
+# move's Phase Door is not vetoed by the rule above (no enemy near); its
+# landing check still applies. 0 = the rule always vetoes (earlier play).
+# Not measured.
+borg_param_escape_phase_stuck_twitches: 30
 borg_param_escape_phase_lost_test: 0
 borg_param_escape_phase_lost_danger_percent: 100
 
