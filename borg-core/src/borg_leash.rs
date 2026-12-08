@@ -423,6 +423,15 @@ fn steps_from(st: &mut BorgState, y: i32, x: i32, sources: &[(i32, i32)]) -> Opt
     steps_at(&st.leash.maps[i].2, walk_here(st), y, x)
 }
 
+/// Can the Borg walk over known terrain to any of `sources` (y, x)? The
+/// same walk as `up_lost` (`steps_from`, one step map a think), whether or
+/// not `explore_stair_exit_stranded` is on: asked by `caution_flee_up_first`
+/// for the up staircases that are free of monsters (review of #1781, P2).
+pub fn reaches_any(st: &mut BorgState, sources: &[(i32, i32)]) -> bool {
+    let (y, x) = (st.borg.c.y, st.borg.c.x);
+    steps_from(st, y, x, sources).is_some()
+}
+
 /// Is the grid (y, x) beyond the leash `limit`, measured from the up
 /// staircase `b_stair`? With both switches off this is C's
 /// `borg_flow_cost_stair(y, x, b_stair) > limit`. Town is always C's. With
@@ -834,6 +843,26 @@ mod tests_1062 {
         assert_eq!(steps_at(&map, &walk, 1, 4), None);
         // A wall beside the staircase is one more than it.
         assert_eq!(steps_at(&map, &walk, 2, 3), Some(1));
+    }
+
+    /// Review of #1781 (P2): of two up staircases, the connected one holds a
+    /// monster and the empty one is cut off by an unknown gap: the free ones
+    /// alone are the sources, and none is reached.
+    #[test]
+    fn a_free_up_staircase_that_is_cut_off_is_not_reached() {
+        let rows = [
+            "##########",
+            "#.<.#  #<#",
+            "#####  ####",
+        ];
+        let walk = plan(&rows);
+        // The Borg at (1, 1); the connected staircase (1, 2) is occupied, so
+        // only the far one at (1, 8) is a source.
+        let map = terrain_steps(&walk, &[(1, 8)]);
+        assert_eq!(steps_at(&map, &walk, 1, 1), None, "the free one is cut off");
+        // With the connected one free it is reached.
+        let map = terrain_steps(&walk, &[(1, 2), (1, 8)]);
+        assert_eq!(steps_at(&map, &walk, 1, 1), Some(1));
     }
 
     /// The dark flow aims at unknown grids beside known floor: they get one

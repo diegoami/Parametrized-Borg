@@ -7849,21 +7849,25 @@ pub(crate) fn rising_holds_flee_descent(st: &mut BorgState) -> bool {
 
 /// `caution_flee_up_first`: does the up staircase have priority in this
 /// flight? The switch is on, the Borg flees or a scary monster is in view,
-/// a known up staircase has no monster on it (`nearest_free_stair`), no
-/// walking route to the up staircases is known to be lost (`up_lost`, which
-/// needs `explore_stair_exit_stranded` on to be computed) and the descent
-/// is not forced.
-fn flee_up_first(st: &BorgState) -> bool {
-    p(Param::caution_flee_up_first) != 0
-        && (st.borg.goal.fleeing || st.borg.mon.scary)
-        && up_first_holds(nearest_free_stair(st, true), st.leash.up_lost, engine::player_opt(OPT_birth_force_descend))
+/// at least one known up staircase has no monster on it and the Borg can
+/// walk to one over known grids (`borg_leash::reaches_any`, whether or not
+/// `explore_stair_exit_stranded` is on: both answers come from the same free
+/// staircases, review of #1781) and the descent is not forced.
+fn flee_up_first(st: &mut BorgState) -> bool {
+    if p(Param::caution_flee_up_first) == 0 || !(st.borg.goal.fleeing || st.borg.mon.scary) {
+        return false;
+    }
+    let free: Vec<(i32, i32)> = (0..usize::try_from(st.stairs.less.num).unwrap_or(0))
+        .map(|i| st.stairs.less.at(i))
+        .filter(|&(y, x)| st.cave.grid(x, y).kill == 0 && !unseen_bump_blocked(st, x, y))
+        .collect();
+    up_first_holds(!free.is_empty() && crate::borg_leash::reaches_any(st, &free), engine::player_opt(OPT_birth_force_descend))
 }
 
-/// The facts of `flee_up_first` (pure): a free up staircase is known
-/// (`up_distance` of -1: none), it is not lost (no walking route) and the
-/// descent is not forced.
-fn up_first_holds(up_distance: i32, up_lost: bool, force_descend: bool) -> bool {
-    up_distance >= 0 && !up_lost && !force_descend
+/// The facts of `flee_up_first` (pure): a free up staircase is reachable on
+/// foot and the descent is not forced.
+fn up_first_holds(free_reachable: bool, force_descend: bool) -> bool {
+    free_reachable && !force_descend
 }
 
 /// #753: fleeing with less than `min_percent` of the max HP (0 = off).
@@ -9019,6 +9023,21 @@ fn nearest_mover_seen_in(
         .map(|(i, _)| i)
 }
 
+/// Review of #1781 (P2), on carry 0151's guard (poison and cuts cost hit
+/// points every turn, so the Recall rest is not taken): the other multi-turn
+/// Recall waits (the light emergency's and the late dungeon one) stay still
+/// one turn (`,`) while poisoned or cut, so the Borg reassesses after each
+/// turn and `borg_caution`'s cures and heals get their turn.
+pub(crate) fn recall_wait_one_turn_afflicted(st: &mut BorgState) -> bool {
+    if st.borg.tr(BI_ISPOISONED) == 0 && st.borg.tr(BI_ISCUT) == 0 {
+        return false;
+    }
+    borg_note(st, "# Waiting for Recall, poisoned or bleeding: one turn.");
+    borg_keypress(st, key(b','));
+    st.borg.in_shop = false;
+    true
+}
+
 /// borg-reborn-rs (#567): instead of a long rest for Recall, stay still one
 /// turn (`,`, the engine's "stay still"; a rest count of 1 would repeat the
 /// last count) while an awake monster was near within the last
@@ -9775,11 +9794,9 @@ mod scary_stand_tests {
         // `caution_flee_up_first`: Ranger 1517990203 and Rogue 842608791
         // fled a small kobold with the arrival up staircase 6 and 12 grids
         // away; the rule holds at any stage, not only in mixed exploration.
-        assert!(up_first_holds(6, false, false));
-        assert!(up_first_holds(0, false, false), "standing on it");
-        assert!(!up_first_holds(-1, false, false), "no free up staircase known");
-        assert!(!up_first_holds(6, true, false), "no walking route: unreachable, give up");
-        assert!(!up_first_holds(6, false, true), "forced descent has no up staircase use");
+        assert!(up_first_holds(true, false));
+        assert!(!up_first_holds(false, false), "no free staircase can be walked to: give up");
+        assert!(!up_first_holds(true, true), "forced descent has no up staircase use");
         // The hold keeps #557's danger exception: at or above the HP the
         // down staircase is allowed.
         assert!(rising_hold(10, 26) && !rising_hold(26, 26));
