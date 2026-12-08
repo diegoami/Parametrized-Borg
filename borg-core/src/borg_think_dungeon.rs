@@ -1897,6 +1897,11 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
             return choice!("wait_for_recall");
         }
 
+        // Review of #1781 (P2): not a long rest while poisoned or cut.
+        if crate::borg_caution::recall_wait_one_turn_afflicted(st) {
+            return choice!("wait_for_recall");
+        }
+
         /* Take note */
         borg_note(st, "# Waiting for Recall...");
 

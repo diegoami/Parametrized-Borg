@@ -212,6 +212,10 @@ pub fn borg_think_dungeon_light(st: &mut BorgState, lightless: bool) -> bool {
         if crate::borg_caution::recall_rest_held(st) {
             return true;
         }
+        // Review of #1781 (P2): not a long rest while poisoned or cut.
+        if crate::borg_caution::recall_wait_one_turn_afflicted(st) {
+            return true;
+        }
         /* just wait */
         borg_keypress(st, key(b'R'));
         borg_keypress(st, key(b'9'));

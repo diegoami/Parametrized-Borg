@@ -53,3 +53,12 @@ trail ships smaller: `caution_breeder_trail_turns` 20, `_radius` 4, `_steps`
 15 (were 60, 8, 40), the middle of the two settings of the trail-size pilot
 (borg-zoo#1010, run 47895478632). No measured difference at 18 starts; the
 choice of 20/4/15 over 8/3/6 is the session's, to be confirmed.
+
+**Review of #1781 (Codex, GPT-6; two P2).** (1) `flee_up_first` took "free"
+from `nearest_free_stair` and "reachable" from `up_lost`, so an occupied
+connected staircase plus an empty cut-off one blocked a usable descent; now one
+step map from the free up staircases (`borg_leash::reaches_any`), independent of
+`explore_stair_exit_stranded`. (2) Carry 0151's guard (no long Recall rest
+while poisoned or cut) now also covers the light-emergency wait and the late
+dungeon wait: one turn (`,`) at a time, so the Borg reassesses
+(`recall_wait_one_turn_afflicted`). Not parameters, as the carry's guard.
