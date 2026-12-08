@@ -6525,7 +6525,12 @@ pub(crate) fn recall_wait_no_explore(st: &mut BorgState) -> bool {
     let (y, x) = (st.borg.c.y, st.borg.c.x);
     // Review of #762: the rest keeps `borg_check_rest`'s refusals (hungry,
     // weak, unlit, fear, a multiplier just killed, lava).
-    let safe = borg_danger(st, y, x, 1, true, false) <= 0 && crate::borg_flow_misc::borg_check_rest(st, y, x);
+    // Review of #1781 (P3): not a long rest while poisoned or cut (the stay-still
+    // branch below is one turn).
+    let safe = recall_wait_rests(
+        borg_danger(st, y, x, 1, true, false) <= 0 && crate::borg_flow_misc::borg_check_rest(st, y, x),
+        recall_afflicted(st),
+    );
     // #567's hold (a monster was near a moment ago) presses its own `,`.
     if safe && recall_rest_held(st) {
         return true;
@@ -9023,13 +9028,26 @@ fn nearest_mover_seen_in(
         .map(|(i, _)| i)
 }
 
+/// Poisoned or cut: the hit points go every turn, so no long Recall rest
+/// (carry 0151's guard; review of #1781).
+pub(crate) fn recall_afflicted(st: &BorgState) -> bool {
+    st.borg.tr(BI_ISPOISONED) != 0 || st.borg.tr(BI_ISCUT) != 0
+}
+
+/// The configurable no-explore wait rests only when it is safe and the Borg
+/// is neither poisoned nor cut (review of #1781, P3); otherwise it stays
+/// still one turn.
+fn recall_wait_rests(safe: bool, afflicted: bool) -> bool {
+    safe && !afflicted
+}
+
 /// Review of #1781 (P2), on carry 0151's guard (poison and cuts cost hit
 /// points every turn, so the Recall rest is not taken): the other multi-turn
 /// Recall waits (the light emergency's and the late dungeon one) stay still
 /// one turn (`,`) while poisoned or cut, so the Borg reassesses after each
 /// turn and `borg_caution`'s cures and heals get their turn.
 pub(crate) fn recall_wait_one_turn_afflicted(st: &mut BorgState) -> bool {
-    if st.borg.tr(BI_ISPOISONED) == 0 && st.borg.tr(BI_ISCUT) == 0 {
+    if !recall_afflicted(st) {
         return false;
     }
     borg_note(st, "# Waiting for Recall, poisoned or bleeding: one turn.");
@@ -9800,6 +9818,15 @@ mod scary_stand_tests {
         // The hold keeps #557's danger exception: at or above the HP the
         // down staircase is allowed.
         assert!(rising_hold(10, 26) && !rising_hold(26, 26));
+    }
+
+    #[test]
+    fn the_no_explore_recall_wait_does_not_rest_while_afflicted() {
+        // Review of #1781 (P3): `caution_recall_wait_no_explore`'s rest keeps
+        // `borg_check_rest`'s refusals and adds poison and cuts.
+        assert!(recall_wait_rests(true, false));
+        assert!(!recall_wait_rests(true, true), "poisoned or cut: one turn, not a rest");
+        assert!(!recall_wait_rests(false, false));
     }
 
     #[test]

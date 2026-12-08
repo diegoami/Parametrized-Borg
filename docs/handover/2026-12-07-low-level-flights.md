@@ -62,3 +62,12 @@ step map from the free up staircases (`borg_leash::reaches_any`), independent of
 while poisoned or cut) now also covers the light-emergency wait and the late
 dungeon wait: one turn (`,`) at a time, so the Borg reassesses
 (`recall_wait_one_turn_afflicted`). Not parameters, as the carry's guard.
+
+**Re-review of #1781 at c36769c7e (Codex, GPT-6).** The reachability finding is
+closed. The Recall-wait finding was partly fixed: the light-emergency wait runs
+before `borg_caution` on every think, so a one-turn `,` there kept the Borg from
+curing; it now hands the turn over (returns false) while poisoned or cut, and
+the late wait stays still one turn. New P3: `caution_recall_wait_no_explore`
+(off by default) still queued its rest while afflicted; it now stays still one
+turn (`recall_wait_rests`). The new reachability test passes explicit source
+lists, so it does not cover the occupancy filter itself (noted by the reviewer).

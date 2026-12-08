@@ -212,9 +212,12 @@ pub fn borg_think_dungeon_light(st: &mut BorgState, lightless: bool) -> bool {
         if crate::borg_caution::recall_rest_held(st) {
             return true;
         }
-        // Review of #1781 (P2): not a long rest while poisoned or cut.
-        if crate::borg_caution::recall_wait_one_turn_afflicted(st) {
-            return true;
+        // Review of #1781 (P2): not a long rest while poisoned or cut. This wait
+        // runs before `borg_caution` on every think, so it hands the turn over
+        // (false) and lets caution cure or heal; the late wait then stays
+        // still one turn.
+        if crate::borg_caution::recall_afflicted(st) {
+            return false;
         }
         /* just wait */
         borg_keypress(st, key(b'R'));
