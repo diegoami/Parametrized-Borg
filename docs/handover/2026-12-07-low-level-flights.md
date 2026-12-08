@@ -1,0 +1,55 @@
+# 2026-12-07: low-level flights and stair scum (small kobold, up staircase first, down anchor)
+
+Owner request after the deaths on main `76da49c5` in borg-zoo#1010 (T1 run
+47803109295: Gnome Ranger 1517990203, Elf Rogue 842608791).
+
+**What was found.** Both Borgs fled a small kobold on DL1 at CL3, 25/25 HP.
+`small kobold | 5-8` (C's list) made the level scary; `choose_stairs` sets
+`stair_more` for any fleeing or scary Borg and the stair-taking step presses
+`>` on a down staircase underfoot, so each took a down staircase that lay under
+or beside the first steps of the flight to the up staircase (screens in the
+published viewer, "The small kobold: Ranger and Rogue fled down a staircase").
+On DL2 the Borg climbed back ("Needing to get back on correct depth"), arrived
+on a down staircase with no up staircase known, and #1711's no-up clause
+stranded it: no leash, C's exploration. Both died on a later DL1 level, far
+from the arrival. Their stair scum had ended earlier at the 24 HP cutoff (25
+and 26 max HP) although `stair_scum_max_level` 4 would have kept it.
+
+**What was done** (owner's words, 2026-12-07):
+- `scary_monsters.txt`: `small kobold | 2-4`. Ranger and Rogue are scared to
+  level 3, so these two characters (CL3 then) would still flee: the setting
+  alone does not change their case. The "tough class" check of the C-list
+  test skips the small kobold.
+- `stair_scum_max_hp` 1000 (compiled and shipped, per-class Druid value
+  gone) and `stair_scum_max_level` 4 with a Warrior class value 3: stair scum
+  for every class until level 5, a Warrior until level 4.
+- `caution_flee_up_first` (compiled and shipped 1): the #557 hold
+  (`rising_holds_flee_descent`, same exceptions) applies in any flight or with
+  a scary monster in view, at any stage, while a free up staircase is known,
+  not lost (`up_lost`, needs `explore_stair_exit_stranded` on) and the descent
+  is not forced: the up staircase has priority; unreachable = give up.
+- `explore_stranded_down_anchor` (compiled and shipped 1): a known down
+  staircase anchors #1711's no-up clause, so a level reached going up keeps
+  the mixed exploration and the leashes.
+- docs/CALIBRATION.md has the sections; `harness/reference/smoke-borg-rs` is
+  re-recorded in its own commit (the shipped stair-scum and scary-list values
+  change how the default core plays).
+
+**What was not done.** No zoo measurement: both flags ship at 1 on the
+owner's word ("they would have made it to the up stairs as well") and are
+hypotheses; a pilot with the four changes as arms (and the old values as the
+control) is the next step. The down anchor matters most for stair scum: a
+Borg stranded on arrival had no safe area (`Map::of` is off while stranded),
+so the bounce also ended the mode. #1711's rule stays on at its shipped value
+for a Borg that knows no staircase at all.
+
+**For the owner to decide.** Whether to
+raise the small kobold's range so that CL3 characters stop fleeing it (it is
+`2-4`, per the owner's number); whether worm masses' `15-18` (breeders only,
+at least as many known breeders as the character's level) is too high.
+
+**Also in this change (owner, 2026-12-07: "reduce that too").** The breeder
+trail ships smaller: `caution_breeder_trail_turns` 20, `_radius` 4, `_steps`
+15 (were 60, 8, 40), the middle of the two settings of the trail-size pilot
+(borg-zoo#1010, run 47895478632). No measured difference at 18 starts; the
+choice of 20/4/15 over 8/3/6 is the session's, to be confirmed.

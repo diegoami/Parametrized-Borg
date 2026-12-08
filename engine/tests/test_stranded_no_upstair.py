@@ -71,7 +71,14 @@ PINNED = ("borg_param_junk_keep_unlaunched_ammo=0;borg_param_attack_throw_unlaun
           # PR 1776: the retreat percent and the breeder trail postdate them too.
           "borg_param_caution_retreat_danger_percent=0;borg_param_caution_retreat_danger_percent_breeders=0;"
           "borg_param_caution_breeder_trail=0;"
-          "borg_param_item_use_no_repeat=0")
+          "borg_param_item_use_no_repeat=0;"
+          # The low-level flight changes (the up staircase first in a flight, a down
+          # staircase as the Stranded anchor, stair scum to level 5) postdate them.
+          "borg_param_caution_flee_up_first=0;borg_param_explore_stranded_down_anchor=0;"
+          "borg_param_stair_scum_max_hp=24;borg_param_stair_scum_max_hp__druid=30;"
+          "borg_param_stair_scum_max_level__warrior=4;"
+          "borg_param_caution_breeder_trail_turns=60;borg_param_caution_breeder_trail_radius=8;"
+          "borg_param_caution_breeder_trail_steps=40")
 
 
 @unittest.skipUnless(GAME.is_file(), "native build required")
@@ -85,6 +92,12 @@ class StrandedNoUpstairTest(unittest.TestCase):
                    if key == "BORG_CEMETERY_DIR"
                    or not key.startswith(("BORG_", "BORGH_", "ANGBAND_BIN", "PBORG_"))}
             env.update(BORG_CORE="borg-rs")
+            # The small kobold was scary to level 5-8 (C's list) when these games
+            # were recorded; the shipped list has it at 2-4.
+            scary = Path(directory) / "scary_monsters.txt"
+            scary.write_text((ROOT / "harness/scary_monsters.txt").read_text()
+                             .replace("small kobold | 2-4", "small kobold | 5-8"))
+            env.update(BORG_SCARY_LIST=str(scary))
             env.update(BORG_TXT_SET=";".join(part for part in (PINNED, overrides) if part))
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(out), str(seed), str(race), str(cls), str(turns), flags],
