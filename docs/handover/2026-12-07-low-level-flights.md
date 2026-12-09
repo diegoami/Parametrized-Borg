@@ -61,4 +61,24 @@ step map from the free up staircases (`borg_leash::reaches_any`), independent of
 `explore_stair_exit_stranded`. (2) Carry 0151's guard (no long Recall rest
 while poisoned or cut) now also covers the light-emergency wait and the late
 dungeon wait: one turn (`,`) at a time, so the Borg reassesses
-(`recall_wait_one_turn_afflicted`). Not parameters, as the carry's guard.
+(`recall_wait_afflicted`). Not parameters, as the carry's guard.
+
+**Re-reviews of #1781 (Codex, GPT-6).** At `c36769c7e`: the reachability
+finding is closed; the Recall-wait finding was partly fixed, and
+`caution_recall_wait_no_explore` (off by default) still queued its rest while
+afflicted (now `recall_wait_rests`: one turn instead). At `0dffb17f0` (#1783):
+returning false from the light-emergency wait was worse than the old wait,
+because `borg_lightless` navigates (climbs, moves, opens a door) on a false
+return and the thinker can continue to other flows before the late wait. So
+while poisoned or cut the light wait and the late wait now make one
+survival-only decision with no ordinary movement or stair navigation
+(`recall_wait_afflicted`: a carried poison cure, a heal, #567's hold, else
+one turn `,`). The one movement it may make is `borg_heal`'s blind emergency
+teleport (`blind_heal_rounds`, a Staff of Teleportation or an activation), kept
+as a survival action. The #567 watch is refreshed before the cure, so a monster
+seen on a cure turn is recorded (re-review at `5acf1f2b5`). No caller-level
+engine regression exists for the lightless or ordinary modes (no scenario with
+a poisoned Borg, no light and Recall pending); the decision itself cannot be a unit test (it reads the engine's grids
+through `borg_danger`, which the unit-test build does not link), and the smoke
+suites do not reach it. The reachability
+test's limit (explicit source lists, not the occupancy filter) stands.
