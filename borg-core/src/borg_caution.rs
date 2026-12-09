@@ -5391,8 +5391,13 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         return true;
     }
 
-    // If I am waiting for recall,  & safe, then stay put.
+    // If I am waiting for recall, & safe, and not taking damage, stay put.
+    // (Patched carry 0151, official Angband `f514618`: poison and cuts cost
+    // hit points every turn, so the stock rest is not taken. Fixed change,
+    // not a parameter: it is a bug correction, not a threshold.)
+    let afflicted = st.borg.tr(BI_ISPOISONED) != 0 || st.borg.tr(BI_ISCUT) != 0;
     if st.borg.goal.recalling != 0
+        && !afflicted
         && crate::borg_flow_misc::borg_check_rest(st, st.borg.c.y, st.borg.c.x)
         && st.borg.tr(BI_CDEPTH) != 0
         && st.borg.tr(BI_ISHUNGRY) == 0
@@ -5412,6 +5417,12 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         // I'm not in a store
         st.borg.in_shop = false;
 
+        return true;
+    }
+
+    // Waiting for recall but not resting: the heal is skipped when fleeing
+    // (0151, official `f514618`)
+    if st.borg.goal.fleeing && st.borg.goal.recalling != 0 && borg_heal(st, pos_danger) {
         return true;
     }
 
@@ -7815,8 +7826,15 @@ fn stair_scum_threat(scary: bool, danger: i32, hp: i32, max_hp: i32, danger_limi
 /// lands the Borg on DL+1's up staircase, it climbs back to a fresh level on
 /// a down staircase again, and the walk home restarts: priest-1055640847
 /// bounced DL2-DL3 eight times in 30,000 turns without reaching town.
+///
+/// borg-reborn-rs (`caution_flee_up_first`, owner 2026-12-07): the same hold,
+/// with the same exceptions, in any flight at any stage while a free up
+/// staircase is known and reachable (`flee_up_first`): the up staircase has
+/// priority over a down one that lies on or beside the way to it, and the
+/// Borg gives that up only when the up staircase is deemed unreachable.
 pub(crate) fn rising_holds_flee_descent(st: &mut BorgState) -> bool {
-    if p(Param::caution_rising_hold_flee_descent) == 0 || !st.rising_to_town() || st.borg.tr(BI_CDEPTH) == 0 {
+    let rising = p(Param::caution_rising_hold_flee_descent) != 0 && st.rising_to_town();
+    if st.borg.tr(BI_CDEPTH) == 0 || !(rising || flee_up_first(st)) {
         return false;
     }
     // borg-reborn-rs (#753): not for a fleeing Borg at low HP (214960633:
@@ -7827,6 +7845,29 @@ pub(crate) fn rising_holds_flee_descent(st: &mut BorgState) -> bool {
     }
     let here = borg_danger(st, st.borg.c.y, st.borg.c.x, 1, true, false);
     rising_hold(here, st.borg.tr(BI_CURHP))
+}
+
+/// `caution_flee_up_first`: does the up staircase have priority in this
+/// flight? The switch is on, the Borg flees or a scary monster is in view,
+/// at least one known up staircase has no monster on it and the Borg can
+/// walk to one over known grids (`borg_leash::reaches_any`, whether or not
+/// `explore_stair_exit_stranded` is on: both answers come from the same free
+/// staircases, review of #1781) and the descent is not forced.
+fn flee_up_first(st: &mut BorgState) -> bool {
+    if p(Param::caution_flee_up_first) == 0 || !(st.borg.goal.fleeing || st.borg.mon.scary) {
+        return false;
+    }
+    let free: Vec<(i32, i32)> = (0..usize::try_from(st.stairs.less.num).unwrap_or(0))
+        .map(|i| st.stairs.less.at(i))
+        .filter(|&(y, x)| st.cave.grid(x, y).kill == 0 && !unseen_bump_blocked(st, x, y))
+        .collect();
+    up_first_holds(!free.is_empty() && crate::borg_leash::reaches_any(st, &free), engine::player_opt(OPT_birth_force_descend))
+}
+
+/// The facts of `flee_up_first` (pure): a free up staircase is reachable on
+/// foot and the descent is not forced.
+fn up_first_holds(free_reachable: bool, force_descend: bool) -> bool {
+    free_reachable && !force_descend
 }
 
 /// #753: fleeing with less than `min_percent` of the max HP (0 = off).
@@ -8982,6 +9023,21 @@ fn nearest_mover_seen_in(
         .map(|(i, _)| i)
 }
 
+/// Review of #1781 (P2), on carry 0151's guard (poison and cuts cost hit
+/// points every turn, so the Recall rest is not taken): the other multi-turn
+/// Recall waits (the light emergency's and the late dungeon one) stay still
+/// one turn (`,`) while poisoned or cut, so the Borg reassesses after each
+/// turn and `borg_caution`'s cures and heals get their turn.
+pub(crate) fn recall_wait_one_turn_afflicted(st: &mut BorgState) -> bool {
+    if st.borg.tr(BI_ISPOISONED) == 0 && st.borg.tr(BI_ISCUT) == 0 {
+        return false;
+    }
+    borg_note(st, "# Waiting for Recall, poisoned or bleeding: one turn.");
+    borg_keypress(st, key(b','));
+    st.borg.in_shop = false;
+    true
+}
+
 /// borg-reborn-rs (#567): instead of a long rest for Recall, stay still one
 /// turn (`,`, the engine's "stay still"; a rest count of 1 would repeat the
 /// last count) while an awake monster was near within the last
@@ -9731,6 +9787,19 @@ mod scary_stand_tests {
             unlatch_when(UnlatchRules { latch: true, kill: true, calmed: false }, mon.scary_killed, false),
             "the last one killed: the flag clears"
         );
+    }
+
+    #[test]
+    fn the_up_staircase_has_priority_in_any_flight_while_reachable() {
+        // `caution_flee_up_first`: Ranger 1517990203 and Rogue 842608791
+        // fled a small kobold with the arrival up staircase 6 and 12 grids
+        // away; the rule holds at any stage, not only in mixed exploration.
+        assert!(up_first_holds(true, false));
+        assert!(!up_first_holds(false, false), "no free staircase can be walked to: give up");
+        assert!(!up_first_holds(true, true), "forced descent has no up staircase use");
+        // The hold keeps #557's danger exception: at or above the HP the
+        // down staircase is allowed.
+        assert!(rising_hold(10, 26) && !rising_hold(26, 26));
     }
 
     #[test]
@@ -12330,7 +12399,7 @@ pub(crate) mod blind_fixture {
                     add_item(st, 0, TV_STAFF, v.sv_staff_healing, 5);
                     st.borg.damage_watch.step(now, 5, 100, 206, 30);
                     assert!(crate::borg_item_use::borg_use_staff_fail(st, v.sv_staff_healing), "the staff is used");
-                    assert_eq!(st.io.queued_keys()[0], u32::from(b'u'));
+                    assert_eq!(st.io.queued_keys()[3], u32::from(b'u'), "after the repeat count of one (0152)");
                     assert_eq!(st.borg.damage_watch.device_heal, 106, "the 106 HP missing");
                     borg_parse(st, Some(line));
                     borg_parse(st, None);
@@ -12360,7 +12429,9 @@ pub(crate) mod blind_fixture {
                     st.borg.damage_watch.losses = losses.clone();
                     assert!(super::borg_heal(st, 50), "{losses:?}: borg_heal acts");
                     let keys = st.io.queued_keys();
-                    assert_eq!(keys[0], u32::from(expected), "{losses:?}: keys {keys:?}");
+                    // a rod's keys follow the repeat count of one (0152)
+                    let at = if expected == b'z' { 3 } else { 0 };
+                    assert_eq!(keys[at], u32::from(expected), "{losses:?}: keys {keys:?}");
                 }
             }
             _ => panic!("unknown blind fixture: {case}"),
@@ -13069,7 +13140,7 @@ pub(crate) mod slow_fixture {
                 assert!(take_keys(st).is_empty());
                 assert!(crate::borg_fight_defend::borg_defend_with(st, 0, 3000), "the full danger: the escape");
                 let keys = take_keys(st);
-                assert_eq!(keys.first(), Some(&u32::from(b'u')), "the staff is used: keys {keys:?}");
+                assert_eq!(keys.get(3), Some(&u32::from(b'u')), "the staff is used, after the repeat count of one (0152): keys {keys:?}");
             }
             // Finding 5: in the pocket, no square to step back to: no hit
             // and run; the cornered path (cure, Phase Door, the last resort).

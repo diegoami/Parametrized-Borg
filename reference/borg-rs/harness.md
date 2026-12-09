@@ -38,8 +38,8 @@ logs or summaries. See `harness/saves/README.md` for recipes and limits.
 missing saves, wrong races and mismatched fixture hashes.
 
 The harness runs the vendored Angband engine — upstream Angband at
-`42cd156ac9f95ddf4311e88dd7ad462292d6d1d6` (the official import that
-moved the pin from `e473720ed88a0f0c7ca66815cef3000eb4a38bc3`; v12R),
+`574b618c3bfec595f3503a58f8e488b1c4ae3a46` (see the
+[v15 reconciliation](adoption/c-v15r/README.md)),
 with the gated `#ifdef BORG_HARNESS` hooks and the documented fork
 corrections on top — and a Borg behind the `inkey_hack` seam. It records every key the Borg returns, every
 message added to the game's message log (Borg notes included) and, per
@@ -336,22 +336,24 @@ fails on that output unless given `--allow-unverified`. So the wrong-binary
 command of the review,
 `BORG_IMPL=rust ANGBAND_BIN=build/c/game/angband harness/suite.sh smoke`,
 now stops before running, and an output dir made with an override cannot
-pass the diff by default. To check a Rust build:
+pass the diff by default. To compare freshly built C and Rust roles:
 
+    BORG_IMPL=c harness/suite.sh full
     BORG_IMPL=rust harness/suite.sh full
-    harness/diff --suite full --expect-impl rust harness/out/rust/full harness/reference/full
+    harness/diff --suite full --expect-impl rust harness/out/c/full harness/out/rust/full
 
 Limits: make and cargo decide what to rebuild from timestamps and
 fingerprints, so `BUILD_ID` trusts the build system that the binary was
 rebuilt from the inputs it hashes; the toolchain is recorded but not
 part of the source hash; the checks protect against mistakes, not against
-someone forging a manifest or a `BUILD_ID`. The references are made from
-the C build; `smoke`, `full` and `deep` carry no manifest (they predate
-it); `classes` keeps the manifest of the C run that made it (no build
-identity), and `config` the full manifest of its C run (checked like a C
-suite output).
+someone forging a manifest or a `BUILD_ID`. The [reference catalogue](../harness/reference/README.md) identifies the C build and manifest for each stored suite.
 
 ## Suites and reference logs
+
+The table below describes the historical suites and outcomes at the time
+of measurement. For available suites and exact run inputs, see the
+[checked-in definitions](../harness/suites/). For example, the current
+options suite has 24 cases and the old config suite has been removed.
 
 | suite | runs | what it covers |
 |---|---|---|
@@ -365,25 +367,10 @@ suite output).
 | `family-identify` | 4 x 20k, Rust-only | `borg_buy_identify = 1` across both strategies; C ignores the switch and never learns, so a C run would fail the validator |
 
 `harness/reference/<suite>/<run>/{keys.log.xz,messages.log.xz,state.log.xz,summary.json,config.txt}`
-are the C Borg's logs for each suite, made from the C build. They are the
-oracle a build is checked against:
-
-    BORG_IMPL=rust harness/suite.sh full
-    harness/diff --suite full --expect-impl rust harness/out/rust/full harness/reference/full
-
-The suite oracles were refreshed for the v12R carry, on the imported
-`42cd156ac` engine with the consumer's milestone 12 Borg: the C build ran
-each suite **twice**, the two passes were identical on `keys.log`,
-`messages.log`, `state.log` and `summary.json` (apart from `wall_seconds`),
-and one pass was stored as the `.xz` logs above, with the suite's
-`manifest`, `timing.txt` and `DONE` marker. That covers `smoke`, `full`,
-`classes`, `config` and `config-six`; the `options` oracle is still the
-M1-era recording (on the imported engine that suite costs about four hours
-per C pass here, and it was not affordable in the refresh session). The
-digests of every stored file are in
-`docs/validation/2026-11-13-c-v12r/oracle-digests.json`; the map of
-which corpus is the current oracle and which is frozen investigation
-evidence is in [harness/reference/README.md](../harness/reference/README.md).
+hold the retained C logs. All seven stored suite corpora were refreshed for
+v13R. Use the [v13R receipt](validation/2026-11-14-c-v13r/README.md) for
+their digests and the [v16R receipt](validation/2026-11-29-c-v16r/README.md)
+for later C/Rust comparisons on the imported engine.
 
 The oracle (keys, messages, state digest) does not see screen output,
 the Borg's internal state (only through keys and notes), engine state

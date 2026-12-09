@@ -212,15 +212,29 @@ fn exit_stranded() -> bool {
 /// teleport has happened on this level (`LeashState::teleported`), up
 /// staircases are known and none is reachable (`LeashState::up_lost`), or no
 /// up staircase is known on the level (#1711; a known down staircase is no
-/// anchor, the town's on DL1 counts).
+/// anchor, the town's on DL1 counts, unless `explore_stranded_down_anchor`
+/// makes it one).
 pub fn stranded(st: &BorgState) -> bool {
     stranded_verdict(
         exit_stranded(),
         st.borg.tr(BI_CDEPTH),
         st.leash.teleported,
         st.leash.up_lost,
-        st.stairs.less.num == 0,
+        no_up_anchor(st.stairs.less.num, st.stairs.more.num, down_anchor()),
     )
+}
+
+/// `explore_stranded_down_anchor`: does a known down staircase count as an
+/// anchor, so that knowing no up staircase does not strand the Borg?
+fn down_anchor() -> bool {
+    crate::params::value(crate::params::Param::explore_stranded_down_anchor) != 0
+}
+
+/// The no-up-staircase clause of `stranded` (#1711): no up staircase is
+/// known (`up` of them) and, with `explore_stranded_down_anchor`, no down
+/// staircase is either (`down`).
+fn no_up_anchor(up: i16, down: i16, down_anchor: bool) -> bool {
+    up == 0 && !(down_anchor && down > 0)
 }
 
 /// A change of `stranded` seen by `stranding_change`.
@@ -407,6 +421,15 @@ fn steps_map(st: &mut BorgState, sources: &[(i32, i32)]) -> Option<usize> {
 fn steps_from(st: &mut BorgState, y: i32, x: i32, sources: &[(i32, i32)]) -> Option<i32> {
     let i = steps_map(st, sources)?;
     steps_at(&st.leash.maps[i].2, walk_here(st), y, x)
+}
+
+/// Can the Borg walk over known terrain to any of `sources` (y, x)? The
+/// same walk as `up_lost` (`steps_from`, one step map a think), whether or
+/// not `explore_stair_exit_stranded` is on: asked by `caution_flee_up_first`
+/// for the up staircases that are free of monsters (review of #1781, P2).
+pub fn reaches_any(st: &mut BorgState, sources: &[(i32, i32)]) -> bool {
+    let (y, x) = (st.borg.c.y, st.borg.c.x);
+    steps_from(st, y, x, sources).is_some()
 }
 
 /// Is the grid (y, x) beyond the leash `limit`, measured from the up
@@ -822,6 +845,26 @@ mod tests_1062 {
         assert_eq!(steps_at(&map, &walk, 2, 3), Some(1));
     }
 
+    /// Review of #1781 (P2): of two up staircases, the connected one holds a
+    /// monster and the empty one is cut off by an unknown gap: the free ones
+    /// alone are the sources, and none is reached.
+    #[test]
+    fn a_free_up_staircase_that_is_cut_off_is_not_reached() {
+        let rows = [
+            "##########",
+            "#.<.#  #<#",
+            "#####  ####",
+        ];
+        let walk = plan(&rows);
+        // The Borg at (1, 1); the connected staircase (1, 2) is occupied, so
+        // only the far one at (1, 8) is a source.
+        let map = terrain_steps(&walk, &[(1, 8)]);
+        assert_eq!(steps_at(&map, &walk, 1, 1), None, "the free one is cut off");
+        // With the connected one free it is reached.
+        let map = terrain_steps(&walk, &[(1, 2), (1, 8)]);
+        assert_eq!(steps_at(&map, &walk, 1, 1), Some(1));
+    }
+
     /// The dark flow aims at unknown grids beside known floor: they get one
     /// more step than the floor beside them (the frontier).
     #[test]
@@ -975,6 +1018,11 @@ mod tests_1062 {
         // #1711: no up staircase known.
         assert!(stranded_verdict(true, 1, false, false, true), "DL1, none known");
         assert!(!stranded_verdict(true, 1, false, false, false), "one known and reachable");
+        // `explore_stranded_down_anchor`: a known down staircase is an anchor.
+        assert!(no_up_anchor(0, 1, false), "#1711: a down staircase is no anchor");
+        assert!(!no_up_anchor(0, 1, true), "a down staircase anchors with the switch");
+        assert!(no_up_anchor(0, 0, true), "no staircase at all strands either way");
+        assert!(!no_up_anchor(1, 0, false) && !no_up_anchor(2, 3, true), "an up staircase is known");
         assert!(!LeashState::default().up_lost);
     }
 

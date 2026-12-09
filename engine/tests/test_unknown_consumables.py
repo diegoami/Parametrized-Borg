@@ -66,6 +66,15 @@ class UnknownConsumablesTest(unittest.TestCase):
                 BORG_PARAM_CAUTION_RETREAT_DANGER_PERCENT="0",
                 BORG_PARAM_CAUTION_RETREAT_DANGER_PERCENT_BREEDERS="0",
                 BORG_PARAM_CAUTION_BREEDER_TRAIL="0",
+                # The low-level flight changes and the smaller trail postdate this replay.
+                BORG_PARAM_CAUTION_FLEE_UP_FIRST="0",
+                BORG_PARAM_EXPLORE_STRANDED_DOWN_ANCHOR="0",
+                BORG_PARAM_STAIR_SCUM_MAX_HP="24",
+                BORG_PARAM_STAIR_SCUM_MAX_HP__DRUID="30",
+                BORG_PARAM_STAIR_SCUM_MAX_LEVEL__WARRIOR="4",
+                BORG_PARAM_CAUTION_BREEDER_TRAIL_TURNS="60",
+                BORG_PARAM_CAUTION_BREEDER_TRAIL_RADIUS="8",
+                BORG_PARAM_CAUTION_BREEDER_TRAIL_STEPS="40",
             )
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(output), "101", "0", "0", "30000", "menu"],

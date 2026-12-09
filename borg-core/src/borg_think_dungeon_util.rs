@@ -212,6 +212,10 @@ pub fn borg_think_dungeon_light(st: &mut BorgState, lightless: bool) -> bool {
         if crate::borg_caution::recall_rest_held(st) {
             return true;
         }
+        // Review of #1781 (P2): not a long rest while poisoned or cut.
+        if crate::borg_caution::recall_wait_one_turn_afflicted(st) {
+            return true;
+        }
         /* just wait */
         borg_keypress(st, key(b'R'));
         borg_keypress(st, key(b'9'));
@@ -320,7 +324,8 @@ pub fn borg_think_dungeon_light(st: &mut BorgState, lightless: bool) -> bool {
     if st.borg.time.call_light == 0 || borg_timer(st, st.borg.time.call_light) > 7 {
         /* Scan the grids adjacent to me and my own grid (an open
          * door underfoot is handled below) */
-        for ii in 0..=8 {
+        let grids = if cfg!(feature = "vanilla-angband") { 8 } else { 9 };
+        for ii in 0..grids {
             let (dx, dy) = dd(ii);
             let (x, y) = (st.borg.c.x + dx, st.borg.c.y + dy);
 
@@ -1476,6 +1481,12 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
         (used, st.io.queued_keys())
     };
     let letter = |slot: usize| engine::all_letters_nohjkl(slot as i32) as i8 as keycode_t;
+    // The count of one that precedes a device command (patched carry 0152).
+    let with_no_repeat = |keys: Vec<keycode_t>| -> Vec<keycode_t> {
+        let mut all: Vec<keycode_t> = vec![keycode_t::from(b'0'), keycode_t::from(b'1'), crate::borg_io::KC_ENTER];
+        all.extend(keys);
+        all
+    };
     let u = keycode_t::from(b'u');
     match case {
         "empty-staff" => {
@@ -1490,7 +1501,7 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
             let (used, keys) = checked_use(st);
             if case.ends_with("-lenient") {
                 assert_eq!(uses, (3, 0));
-                assert_eq!((used, keys), (true, vec![u, letter(charged)]));
+                assert_eq!((used, keys), (true, with_no_repeat(vec![u, letter(charged)])));
             } else {
                 assert_eq!(uses, (0, 0), "the staff use declines it, so it is no escape");
                 assert_eq!((used, keys), (false, vec![]));
@@ -1510,7 +1521,7 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
                 "split-staffs-lenient" => {
                     assert_eq!(picked, charged as i32);
                     assert_eq!(uses, (4, 0));
-                    assert_eq!((used, keys), (true, vec![u, letter(charged)]), "the charged stack's letter");
+                    assert_eq!((used, keys), (true, with_no_repeat(vec![u, letter(charged)])), "the charged stack's letter");
                 }
                 "split-staffs-strict" => {
                     assert_eq!(picked, charged as i32);
@@ -1600,7 +1611,7 @@ pub(crate) fn check_usable_escapes(st: &mut BorgState, case: &str) -> ! {
                 let verb = if tval == crate::headers::list_tvals_h::TV_WAND as i32 { b'a' } else { b'z' };
                 let keys = st.io.queued_keys();
                 if on {
-                    assert_eq!((used, keys), (true, vec![keycode_t::from(verb), letter(charged)]), "the charged stack's letter");
+                    assert_eq!((used, keys), (true, with_no_repeat(vec![keycode_t::from(verb), letter(charged)])), "the charged stack's letter");
                 } else {
                     assert_eq!((used, keys), (false, vec![]), "the empty pile is refused");
                 }

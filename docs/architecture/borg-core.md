@@ -25,14 +25,14 @@ errand, fear or plan setting (#1339), then forwards the command key to
 
 | item | what |
 |---|---|
-| [`borg-core/PIN`](../../borg-core/PIN) | the borg-rs commit vendored: `62899a63b7e2…`, tag `4.2.6-impact-v16` (#1585, three-way from `8c5d000a`). The `borg-rs` pin in [`pins.json`](../../pins.json), which the `reference/` copies follow, is still `8c5d000a`: it moves in its own PR (RULES 21). The earlier refresh (#368, from `1443c2d`, the M13 tag) is recorded in [PROVENANCE.md](../PROVENANCE.md) |
+| [`borg-core/PIN`](../../borg-core/PIN) | the borg-rs commit vendored: `597f39e81e73…`, borg-rs `track-p` with patched-borg-c v17 (units 0151-0154, carry commit `35141a8f`; three-way from `62899a63`, tag `4.2.6-impact-v16`, #1585). The `borg-rs` pin in [`pins.json`](../../pins.json), which the `reference/` copies follow, is borg-rs `main` `4e23de14` (2026-12-06; it moved in its own PR, RULES 21), not `PIN`: `PIN` is the `track-p` line this repository vendors. The earlier refresh (#368, from `1443c2d`, the M13 tag) is recorded in [PROVENANCE.md](../PROVENANCE.md) |
 | [`scripts/borg-core-vendor.py`](../../scripts/borg-core-vendor.py) | keeps the copy honest: `delta` (our changes as a patch), `check` (borg-core/ is borg-rs at the pin plus declared files, exit 1 otherwise), `refresh REV` (three-way merge of each file: base the pin, theirs REV, ours borg-core/; writes `PIN`; conflicts left marked) |
 | `MAP` (`borg-core-vendor.py:32`) | borg-rs's `borg-rs/` maps to `borg-core/`; its `harness/borg.txt` becomes `borg-core/pborg.yaml`; the C Borg's `angband/src/borg/borg-init.c` and `borg.txt` to `borg-core/c-reference/` |
 | `OURS` (`borg-core-vendor.py:39`) | files that are ours only and must not exist in borg-rs |
 | `HOOKED` (`borg-core-vendor.py:42`) | borg-rs files that carry our changes, each marked in the source `borg-reborn-rs (#N)`, with the issue noted beside the entry |
 
 `check` needs a borg-rs checkout at `vendor/borg-rs` (`scripts/setup.sh`).
-At the current tree it reports `borg-core/ against borg-rs 62899a63b7e2: ok`.
+At the current tree it reports `borg-core/ against borg-rs 597f39e81e73: ok`.
 It is run by hand: CI does not call it (`.github/workflows/ci.yml`). A
 refresh goes in its own PR, with a parity check against a fresh build of
 borg-rs at the new revision (the script's docstring).

@@ -1058,6 +1058,15 @@ borg_trip_return_gold: 0
 # Impact: set to 1, 1 of 6 test games play differently.
 
 borg_param_caution_rising_hold_flee_descent: 0
+# The same hold in any flight (or with a scary monster in view), at any stage,
+# while a free up staircase is known and not lost (no walking route to it) and
+# the descent is not forced: the up staircase has priority, a down one on or
+# beside the way is not taken unless the danger here is at or above the HP.
+# 0 = off (a flight may take a down staircase). Owner, 2026-12-07: "in general
+# always try to see if the up stairs can be reached, when fleeing,
+# independently of stage. Only when the up stairs is deemed unreachable, give
+# up". A hypothesis until the zoo measures it.
+borg_param_caution_flee_up_first: 1
 # #753: with the hold on, a fleeing Borg below this percent of its max HP is
 # not held off a descent (0 = held at any HP).
 borg_param_caution_rising_hold_min_hp_percent: 0
@@ -1354,6 +1363,11 @@ borg_param_explore_c_leave_when_done: 1
 # exploration runs then and no leash applies, C's included. Shipped 1
 # (RULES 28); 0 = stay in it.
 borg_param_explore_stair_exit_stranded: 1
+# 1 = a known down staircase anchors the no-up-staircase clause (#1711): a
+# Borg that stands on the down staircase it arrived by, and knows no up one,
+# keeps the mixed exploration, the stair scum safe area and the leashes. 0 =
+# #1711 as before. Owner, 2026-12-07; a hypothesis until the zoo measures it.
+borg_param_explore_stranded_down_anchor: 1
 # #1189, #1227: stair-anchored and legacy exploration aim only at unknown
 # grids, rubble and closed doors. GOAL_DARK refuses to dig walls and seams,
 # and repeatedly routing to them can trap the Borg in a loop. Shipped 1.
@@ -2542,6 +2556,16 @@ borg_param_caution_breeder_choke: 1
 # takes the breeders once they are in view. 0 = earlier play. Shipped on for
 # the Paladin's lice level (replayed on that start only); not measured.
 borg_param_caution_breeder_trail: 1
+# The trail's size (owner, 2026-12-07: "reduce that too"): the trail goes cold
+# after 20 Borg turns (was 60) without a breeder kill, searches within 4 grids
+# (was 8) of where the last one died and takes the nearest unexplored grid only
+# within 15 steps of flow (was 40). The pilot of borg-zoo#1010 (run
+# 47895478632, 18 starts, normal and breeders-x8 worlds) played 20/4/15 and
+# 8/3/6 against 60/8/40: no death in the normal world in any arm, one death in
+# breeders-x8 in each arm; descriptive only, not measured as better.
+borg_param_caution_breeder_trail_turns: 20
+borg_param_caution_breeder_trail_radius: 4
+borg_param_caution_breeder_trail_steps: 15
 
 # Retreat danger cut as a percent (owner, 2026-12-06; Half-Troll Paladin
 # 1647850739, game turns 9,703-9,783): the strategic retreat's danger cut is
@@ -2969,10 +2993,17 @@ borg_param_kit_money_first: 0
 # without food or a Borg running out of light yields
 # to the ordinary return to town. The thresholds are calibration choices.
 # Warriors get 4 base slack steps. Other classes retain their class values.
+# Owner, 2026-12-07: stair scum for every class until character level 5, with
+# no max-HP cutoff (1000, the parameter's ceiling, so the level cap alone ends
+# the mode); a Warrior until level 4. Gnome Ranger 1517990203 (CL3, 25 HP) and
+# Elf Rogue 842608791 (CL4, 26 HP) died on DL1 on main 76da49c5 with the mode
+# already off at the 24 HP cutoff (borg-zoo#1010, T1). A hypothesis until the
+# zoo measures it: the arm with these two lines set back is the control.
 borg_param_stair_scum: 1
-borg_param_stair_scum_max_hp: 24
+borg_param_stair_scum_max_hp: 1000
 borg_param_stair_scum_max_hp_race_delta: 0
 borg_param_stair_scum_max_level: 4
+borg_param_stair_scum_max_level__warrior: 3
 borg_param_stair_scum_restock_light_turns: 250
 borg_param_stair_scum_speed_ratio: 2
 borg_param_stair_scum_contact_damage: 4
@@ -3286,13 +3317,6 @@ borg_param_town_staple_oil__druid: 9
 borg_param_explore_bfs_max_hp__druid: 33
 borg_param_explore_mix_max_clevel__druid: 7
 borg_param_town_departure_free_weight__druid: 80
-# Stair scum stays on for a Druid until max HP 30 (owner, 2026-12-06; the
-# mode already ends at character level 5, stair_scum_max_level 4). The Gnome
-# Druid 1917818854 (CL3, 28 HP) and the Half-Elf Druid 3901942 (CL2, 24 HP)
-# died on DL1 on 25725c28 with the mode off at the shipped 24; with 30 both
-# starts are alive at 100,000 turns on replay (one start each, a hypothesis
-# until borg-zoo measures it).
-borg_param_stair_scum_max_hp__druid: 30
 # priest
 borg_param_town_quiver_extra_slot_percent__priest: 46
 borg_param_attack_preference_priest_spell_permille: 1700

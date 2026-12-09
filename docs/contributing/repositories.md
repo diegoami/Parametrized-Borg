@@ -14,7 +14,7 @@ Other repositories are **read only**, at the commits pinned here (RULES 7).
 
 | Repository | What it is | How we use it | Pin |
 | --- | --- | --- | --- |
-| [angband/angband](https://github.com/angband/angband) | the game, and the original C Borg in `src/borg/` | `engine/angband/` is its tree, byte for byte, never edited (RULES 9); our hooks are patches applied at build time ([docs/ENGINE.md](../ENGINE.md)). Its C Borg is CBorg. | `c14fa18b` |
+| [angband/angband](https://github.com/angband/angband) | the game, and the original C Borg in `src/borg/` | `engine/angband/` is its tree, byte for byte, never edited (RULES 9); our hooks are patches applied at build time ([docs/ENGINE.md](../ENGINE.md)). Its C Borg is CBorg. | `57ec343de` |
 | [borg-rs](https://github.com/diegoami/borg-rs) | the faithful Rust port of the C Borg | its decision core is vendored as `borg-core/`, with our hooks ([docs/architecture/borg-core.md](../architecture/borg-core.md)); `scripts/borg-core-vendor.py check` compares it | [vendored core revision](../../borg-core/PIN); the reference checkout follows [pins.json](../../pins.json) |
 | [better-borg-c](https://github.com/diegoami/patched-borg-c) | the C Borg with verified bug fixes | the C ancestor the architecture documents cite; its verified fixes are in [docs/c-borg/fixes/](../c-borg/fixes/README.md) | `46037038` |
 | [borg-zoo](https://github.com/diegoami/borg-zoo) ([site](https://diegoami.github.io/borg-zoo/)) | measures Borgs on frozen seed suites | every comparison ([measuring.md](measuring.md)); its pages are copied in `reference/` | `7b373a70`; adapter in `harness/zoo-adapter-pin.txt` |

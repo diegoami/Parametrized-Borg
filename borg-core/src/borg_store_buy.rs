@@ -1415,8 +1415,11 @@ fn remember_purchase(st: &mut BorgState, item: &borg_item, shop: i32) {
     b.bought_item_tval[i] = i32::from(item.tval);
     b.bought_item_sval[i] = i32::from(item.sval);
     b.bought_item_store[i] = shop;
+    if cfg!(feature = "vanilla-angband") {
+        b.bought_item_num = b.bought_item_nxt;
+    }
     b.bought_item_nxt += 1;
-    if b.bought_item_num < b.bought_item_nxt {
+    if !cfg!(feature = "vanilla-angband") && b.bought_item_num < b.bought_item_nxt {
         b.bought_item_num = b.bought_item_nxt;
     }
 }
@@ -1473,7 +1476,9 @@ fn buy_selected(st: &mut BorgState, keep_purchase: bool) -> bool {
 
         /* Buy the desired item */
         borg_keypress(st, purchase_target);
-        if !crate::engine::player_opt(crate::headers::list_options_h::OPT_store_buy_direct) {
+        if cfg!(feature = "vanilla-angband")
+            || !crate::engine::player_opt(crate::headers::list_options_h::OPT_store_buy_direct)
+        {
             borg_keypress(st, keycode_t::from(b'p'));
 
             // A planned purchase of several copies types its quantity over

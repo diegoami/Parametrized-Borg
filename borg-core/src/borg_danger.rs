@@ -697,7 +697,7 @@ fn borg_danger_physical(
             // always have a 5% chance of hitting.
             let chance = if chance < param(Param::danger_melee_hit_floor_percent) { param(Param::danger_melee_hit_floor_percent) } else { chance };
             // never estimate more than the full damage of the blow.
-            let chance = if chance > 100 { 100 } else { chance };
+            let chance = if cfg!(feature = "vanilla-angband") { chance } else { chance.min(100) };
 
             // Modify the damage by the chance of getting hit
             z = (z * chance) / 100;
@@ -2237,6 +2237,9 @@ fn danger_one_kill_with(
         st.borg.temp.fast,
         haste_counted_once() && trait_speed_has_haste(),
     );
+    // (Patched carry 0154: the haste the Borg only pretends while it weighs
+    // a Speed potion or spell is `fake.fast`, not `temp.fast`.)
+    fake_speed += temp_fast_bonus(st.borg.fake.fast, false);
 
     // borg-reborn-rs (#551): a fox's steps cost half the energy.
     fake_speed += crate::borg_escape::fox_moving_speed_bonus();
@@ -2544,7 +2547,7 @@ fn danger_one_kill_with(
             }
 
             // Cannot occupy a wall/seam grid (unless pass_wall or kill_wall)
-            if wall_like(feat) {
+            if wall_like(feat) || (cfg!(feature = "vanilla-angband") && feat >= FEAT_GRANITE) {
                 // legally on a wall of some sort, check for LOS
                 if rf(kill, RF_PASS_WALL) && borg_projectable(st, y_temp, x_temp, y, x) {
                     b_v2 = v2 * b_q / 10;
@@ -2610,7 +2613,11 @@ fn danger_one_kill_with(
 
     // Clear the ranged danger when Crush would kill the monster.
     if flags.crush_spell && crushable(st, kill) {
-        v2 = 0;
+        if cfg!(feature = "vanilla-angband") {
+            v1 = 0;
+        } else {
+            v2 = 0;
+        }
     }
 
     // Reduce danger from sleeping monsters with the sleep 1,3 spell

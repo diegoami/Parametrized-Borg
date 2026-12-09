@@ -775,10 +775,15 @@ fn spread_blocked(
     }
 
     /* Avoid shop entry points if I am not heading to that shop */
+    let avoid_shop = if cfg!(feature = "vanilla-angband") {
+        y != b.c.y && x != b.c.x
+    } else {
+        y != b.c.y || x != b.c.x
+    };
     if b.goal.shop >= 0
         && engine::feat_is_shop(i32::from(ag.feat))
         && i32::from(ag.store) != i32::from(b.goal.shop)
-        && (y != b.c.y || x != b.c.x)
+        && avoid_shop
     {
         return true;
     }
@@ -1178,23 +1183,28 @@ fn spread(
 
             /* Analyze every grid once (unless this mode skips the danger
              * check) */
-            if st.flow.data_know[y as usize][x as usize] == 0 && !borg_flow_ignores_danger(st) {
+            let ignores_danger = borg_flow_ignores_danger(st);
+            if st.flow.data_know[y as usize][x as usize] == 0
+                && (cfg!(feature = "vanilla-angband") || !ignores_danger)
+            {
                 /* Mark as known */
                 st.flow.data_know[y as usize][x as usize] = 1;
 
-                /* Get the danger */
-                let p = borg_danger(st, y, x, 1, true, false);
+                if !ignores_danger {
+                    /* Get the danger */
+                    let p = borg_danger(st, y, x, 1, true, false);
 
-                /* Increase bravery */
-                let fear = flow_fear(st).max(fear_floor);
+                    /* Increase bravery */
+                    let fear = flow_fear(st).max(fear_floor);
 
-                /* Dangerous grid */
-                if p > fear {
-                    /* Mark as icky */
-                    st.flow.data_icky[y as usize][x as usize] = 1;
+                    /* Dangerous grid */
+                    if p > fear {
+                        /* Mark as icky */
+                        st.flow.data_icky[y as usize][x as usize] = 1;
 
-                    /* Ignore this grid */
-                    continue;
+                        /* Ignore this grid */
+                        continue;
+                    }
                 }
             }
 
@@ -1253,7 +1263,10 @@ pub fn borg_flow_enqueue_grid(st: &mut BorgState, y: i32, x: i32) {
     }
 
     /* Unknown */
-    if st.flow.data_know[y as usize][x as usize] == 0 && !borg_flow_ignores_danger(st) {
+    let ignores_danger = borg_flow_ignores_danger(st);
+    if st.flow.data_know[y as usize][x as usize] == 0
+        && (cfg!(feature = "vanilla-angband") || !ignores_danger)
+    {
         /* Mark as known */
         st.flow.data_know[y as usize][x as usize] = 1;
 
@@ -1267,7 +1280,7 @@ pub fn borg_flow_enqueue_grid(st: &mut BorgState, y: i32, x: i32) {
         let fear = flow_fear(st).max(crate::borg_caution::town_flee_fear_floor(st));
 
         /* Dangerous grid */
-        if p > fear {
+        if p > fear && !ignores_danger {
             /* Icky */
             st.flow.data_icky[y as usize][x as usize] = 1;
 

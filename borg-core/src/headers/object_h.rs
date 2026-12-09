@@ -239,7 +239,6 @@ pub struct poss_item {
 pub struct chest_trap {
     pub next: *mut chest_trap,
     pub name: *mut ::core::ffi::c_char,
-    pub code: *mut ::core::ffi::c_char,
     pub level: ::core::ffi::c_int,
     pub effect: *mut effect,
     pub pval: ::core::ffi::c_int,
@@ -312,3 +311,22 @@ pub type C2RustUnnamedH_46 = ::core::ffi::c_uint;
 pub const EL_INFO_RANDOM: C2RustUnnamedH_46 = 4;
 pub const EL_INFO_IGNORE: C2RustUnnamedH_46 = 2;
 pub const EL_INFO_HATES: C2RustUnnamedH_46 = 1;
+
+/// Angband 57ec343de dropped `code` from `struct chest_trap` (object.h);
+/// the offsets are those of the C struct on a 64-bit target, which
+/// `chest_trap_kinds` reads through this mirror.
+#[cfg(all(test, target_pointer_width = "64"))]
+mod chest_trap_layout {
+    use super::chest_trap;
+    use core::mem::offset_of;
+
+    #[test]
+    fn matches_the_engine_struct() {
+        assert_eq!(offset_of!(chest_trap, name), 8);
+        assert_eq!(offset_of!(chest_trap, level), 16);
+        assert_eq!(offset_of!(chest_trap, effect), 24);
+        assert_eq!(offset_of!(chest_trap, pval), 32);
+        assert_eq!(offset_of!(chest_trap, destroy), 36);
+        assert_eq!(offset_of!(chest_trap, magic), 37);
+    }
+}

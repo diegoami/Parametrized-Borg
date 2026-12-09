@@ -10,15 +10,22 @@ pub fn record_index(native: usize) -> usize {
     match native {
         85 => 265,
         193..=196 => 266 + native - 193,
-        _ => native - usize::from(native > 85) - 4 * usize::from(native > 196),
+        // The five strong (x3) weapon brands (patched carry 0153) sit at
+        // 215..=219 in the engine enum; their IDs append after M13's.
+        215..=219 => 270 + native - 215,
+        _ => native - usize::from(native > 85) - 4 * usize::from(native > 196) - 5 * usize::from(native > 219),
     }
 }
 
 pub fn engine_index(record: usize) -> Option<usize> {
     match record {
-        0..=264 => Some(record + usize::from(record >= 85) + 4 * usize::from(record >= 192)),
+        // The traits that follow the five new brands sit five higher in the
+        // engine enum than in M12's numbering (records 210 and up); the x2
+        // brands keep the IDs of the old brand traits (205..=209).
+        0..=264 => Some(record + usize::from(record >= 85) + 4 * usize::from(record >= 192) + 5 * usize::from(record >= 210)),
         265 => Some(85),
         266..=269 => Some(193 + record - 266),
+        270..=274 => Some(215 + record - 270),
         _ => None,
     }
 }
@@ -28,7 +35,7 @@ mod tests {
     use super::*;
     #[test]
     fn m13_projection_is_a_bijection_and_keeps_m12_ids() {
-        assert_eq!(BI_MAX,270,"new engine traits require an explicit serialization mapping");
+        assert_eq!(BI_MAX,275,"new engine traits require an explicit serialization mapping");
         let mut ids=std::collections::BTreeSet::new();
         for native in 0..BI_MAX as usize {
             let record=record_index(native);assert!(ids.insert(record));
@@ -40,6 +47,11 @@ mod tests {
         assert_eq!(record_index(BI_ACLW as usize),233);
         assert_eq!(record_index(BI_CARRY as usize),261);
         assert_eq!(record_index(BI_PSTUN as usize),265);
-        assert_eq!(engine_index(270),None);
+        // 0153: the x2 brands keep the old brand IDs, the x3 brands append
+        assert_eq!(record_index(BI_WB_ACID2 as usize),205);
+        assert_eq!(record_index(BI_WB_POIS2 as usize),209);
+        assert_eq!(record_index(BI_WB_ACID3 as usize),270);
+        assert_eq!(record_index(BI_WB_POIS3 as usize),274);
+        assert_eq!(engine_index(275),None);
     }
 }
