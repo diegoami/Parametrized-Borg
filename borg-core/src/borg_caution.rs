@@ -9045,17 +9045,26 @@ fn recall_wait_rests(safe: bool, afflicted: bool) -> bool {
 /// Review of #1781 (P2, re-review), on carry 0151's guard (poison and cuts
 /// cost hit points every turn, so the Recall rest is not taken): the other
 /// multi-turn Recall waits (the light emergency's and the late dungeon one)
-/// are, while poisoned or cut, a survival-only decision that never moves the
-/// Borg: a carried poison cure (`borg_poison::cure_carried`), then a heal
-/// (`borg_heal`), then #567's hold (which keeps its watch), else one turn of
-/// staying still (`,`). The light emergency's wait runs before `borg_caution`
-/// on every think and its caller (`borg_lightless`) would otherwise navigate
-/// on a false return, so it makes this decision itself rather than hand the
-/// turn over. False when neither poisoned nor cut.
+/// are, while poisoned or cut, a survival-only decision with no ordinary
+/// movement or stair navigation: a carried poison cure
+/// (`borg_poison::cure_carried`), then a heal (`borg_heal`), then #567's hold
+/// (which keeps its watch), else one turn of staying still (`,`). The one
+/// movement it may make is `borg_heal`'s own emergency escape: when blind and
+/// no heal outlasts the next round (`blind_heal_rounds`), `blind_heal` uses a
+/// Staff of Teleportation or a teleport activation. That is a survival
+/// action and is kept. The #567 watch is refreshed first, so a monster seen on
+/// a cure turn is still recorded. The light emergency's wait runs before
+/// `borg_caution` on every think and its caller (`borg_lightless`) would
+/// otherwise navigate on a false return, so it makes this decision itself
+/// rather than hand the turn over. False when neither poisoned nor cut.
 pub(crate) fn recall_wait_afflicted(st: &mut BorgState) -> bool {
     if !recall_afflicted(st) {
         return false;
     }
+    // Review of #1781 (re-review of #1783): record a monster in view first, so
+    // a cure or heal turn does not lose #567's watch; the hold itself still
+    // comes after the cure and the heal.
+    watch_for_recall(st);
     if crate::borg_poison::cure_carried(st) {
         return true;
     }

@@ -209,7 +209,8 @@ pub fn borg_think_dungeon_light(st: &mut BorgState, lightless: bool) -> bool {
     /* I am recalling, sit here till it engages. */
     if st.borg.goal.recalling != 0 {
         // Review of #1781 (P2, re-review): poisoned or cut, this is a
-        // survival-only decision that never moves the Borg (a cure, a heal,
+        // survival-only decision with no ordinary movement or stair
+        // navigation (a cure, a heal, whose blind emergency teleport is kept,
         // #567's hold, else one turn): this wait runs before `borg_caution`,
         // and a false return would let the lightless recovery navigate.
         if crate::borg_caution::recall_wait_afflicted(st) {

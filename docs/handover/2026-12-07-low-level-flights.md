@@ -71,8 +71,12 @@ returning false from the light-emergency wait was worse than the old wait,
 because `borg_lightless` navigates (climbs, moves, opens a door) on a false
 return and the thinker can continue to other flows before the late wait. So
 while poisoned or cut the light wait and the late wait now make one
-survival-only decision that never moves the Borg (`recall_wait_afflicted`: a
-carried poison cure, a heal, #567's hold, else one turn `,`). No caller-level
+survival-only decision with no ordinary movement or stair navigation
+(`recall_wait_afflicted`: a carried poison cure, a heal, #567's hold, else
+one turn `,`). The one movement it may make is `borg_heal`'s blind emergency
+teleport (`blind_heal_rounds`, a Staff of Teleportation or an activation), kept
+as a survival action. The #567 watch is refreshed before the cure, so a monster
+seen on a cure turn is recorded (re-review at `5acf1f2b5`). No caller-level
 engine regression exists for the lightless or ordinary modes (no scenario with
 a poisoned Borg, no light and Recall pending); the decision itself cannot be a unit test (it reads the engine's grids
 through `borg_danger`, which the unit-test build does not link), and the smoke
