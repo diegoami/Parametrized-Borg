@@ -208,16 +208,16 @@ pub fn borg_think_dungeon_light(st: &mut BorgState, lightless: bool) -> bool {
 
     /* I am recalling, sit here till it engages. */
     if st.borg.goal.recalling != 0 {
+        // Review of #1781 (P2, re-review): poisoned or cut, this is a
+        // survival-only decision that never moves the Borg (a cure, a heal,
+        // #567's hold, else one turn): this wait runs before `borg_caution`,
+        // and a false return would let the lightless recovery navigate.
+        if crate::borg_caution::recall_wait_afflicted(st) {
+            return true;
+        }
         // borg-reborn-rs (#567, review of #640): the third Recall rest.
         if crate::borg_caution::recall_rest_held(st) {
             return true;
-        }
-        // Review of #1781 (P2): not a long rest while poisoned or cut. This wait
-        // runs before `borg_caution` on every think, so it hands the turn over
-        // (false) and lets caution cure or heal; the late wait then stays
-        // still one turn.
-        if crate::borg_caution::recall_afflicted(st) {
-            return false;
         }
         /* just wait */
         borg_keypress(st, key(b'R'));
