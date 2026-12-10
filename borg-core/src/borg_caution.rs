@@ -6513,7 +6513,8 @@ fn recall_pending_escape(on: bool, recalling: i32) -> bool {
 /// does (`caution_recall_rest_turns`) only when `borg_check_rest` allows it
 /// here and nothing threatens the Borg (`borg_danger` 0; #567's hold first).
 /// Otherwise it stays still one turn (`,`), so each think sees what comes.
-/// 0 = C (explore while waiting; the wait comes after exploration).
+/// It never rests while poisoned or cut (`recall_wait_rests`; review of
+/// #1781). 0 = C (explore while waiting; the wait comes after exploration).
 pub(crate) fn recall_wait_no_explore(st: &mut BorgState) -> bool {
     if !recall_wait_holds(
         p(Param::caution_recall_wait_no_explore) != 0,
@@ -6525,7 +6526,12 @@ pub(crate) fn recall_wait_no_explore(st: &mut BorgState) -> bool {
     let (y, x) = (st.borg.c.y, st.borg.c.x);
     // Review of #762: the rest keeps `borg_check_rest`'s refusals (hungry,
     // weak, unlit, fear, a multiplier just killed, lava).
-    let safe = borg_danger(st, y, x, 1, true, false) <= 0 && crate::borg_flow_misc::borg_check_rest(st, y, x);
+    // Review of #1781 (P3): not a long rest while poisoned or cut (the stay-still
+    // branch below is one turn).
+    let safe = recall_wait_rests(
+        borg_danger(st, y, x, 1, true, false) <= 0 && crate::borg_flow_misc::borg_check_rest(st, y, x),
+        recall_afflicted(st),
+    );
     // #567's hold (a monster was near a moment ago) presses its own `,`.
     if safe && recall_rest_held(st) {
         return true;
@@ -9023,14 +9029,52 @@ fn nearest_mover_seen_in(
         .map(|(i, _)| i)
 }
 
-/// Review of #1781 (P2), on carry 0151's guard (poison and cuts cost hit
-/// points every turn, so the Recall rest is not taken): the other multi-turn
-/// Recall waits (the light emergency's and the late dungeon one) stay still
-/// one turn (`,`) while poisoned or cut, so the Borg reassesses after each
-/// turn and `borg_caution`'s cures and heals get their turn.
-pub(crate) fn recall_wait_one_turn_afflicted(st: &mut BorgState) -> bool {
-    if st.borg.tr(BI_ISPOISONED) == 0 && st.borg.tr(BI_ISCUT) == 0 {
+/// Poisoned or cut: the hit points go every turn, so no long Recall rest
+/// (carry 0151's guard; review of #1781).
+pub(crate) fn recall_afflicted(st: &BorgState) -> bool {
+    st.borg.tr(BI_ISPOISONED) != 0 || st.borg.tr(BI_ISCUT) != 0
+}
+
+/// The configurable no-explore wait rests only when it is safe and the Borg
+/// is neither poisoned nor cut (review of #1781, P3); otherwise it stays
+/// still one turn.
+fn recall_wait_rests(safe: bool, afflicted: bool) -> bool {
+    safe && !afflicted
+}
+
+/// Review of #1781 (P2, re-review), on carry 0151's guard (poison and cuts
+/// cost hit points every turn, so the Recall rest is not taken): the other
+/// multi-turn Recall waits (the light emergency's and the late dungeon one)
+/// are, while poisoned or cut, a survival-only decision with no ordinary
+/// movement or stair navigation: a carried poison cure
+/// (`borg_poison::cure_carried`), then a heal (`borg_heal`), then #567's hold
+/// (which keeps its watch), else one turn of staying still (`,`). The one
+/// movement it may make is `borg_heal`'s own emergency escape: when blind and
+/// no heal outlasts the next round (`blind_heal_rounds`), `blind_heal` uses a
+/// Staff of Teleportation or a teleport activation. That is a survival
+/// action and is kept. The #567 watch is refreshed first, so a monster seen on
+/// a cure turn is still recorded. The light emergency's wait runs before
+/// `borg_caution` on every think and its caller (`borg_lightless`) would
+/// otherwise navigate on a false return, so it makes this decision itself
+/// rather than hand the turn over. False when neither poisoned nor cut.
+pub(crate) fn recall_wait_afflicted(st: &mut BorgState) -> bool {
+    if !recall_afflicted(st) {
         return false;
+    }
+    // Review of #1781 (re-review of #1783): record a monster in view first, so
+    // a cure or heal turn does not lose #567's watch; the hold itself still
+    // comes after the cure and the heal.
+    watch_for_recall(st);
+    if crate::borg_poison::cure_carried(st) {
+        return true;
+    }
+    let (y, x) = (st.borg.c.y, st.borg.c.x);
+    let danger = borg_danger(st, y, x, 1, true, false);
+    if borg_heal(st, danger) {
+        return true;
+    }
+    if recall_rest_held(st) {
+        return true;
     }
     borg_note(st, "# Waiting for Recall, poisoned or bleeding: one turn.");
     borg_keypress(st, key(b','));
@@ -9800,6 +9844,31 @@ mod scary_stand_tests {
         // The hold keeps #557's danger exception: at or above the HP the
         // down staircase is allowed.
         assert!(rising_hold(10, 26) && !rising_hold(26, 26));
+    }
+
+    #[test]
+    fn the_no_explore_recall_wait_does_not_rest_while_afflicted() {
+        // Review of #1781 (P3): `caution_recall_wait_no_explore`'s rest keeps
+        // `borg_check_rest`'s refusals and adds poison and cuts.
+        assert!(recall_wait_rests(true, false));
+        assert!(!recall_wait_rests(true, true), "poisoned or cut: one turn, not a rest");
+        assert!(!recall_wait_rests(false, false));
+    }
+
+    #[test]
+    fn poison_and_cuts_afflict_the_recall_wait() {
+        // Review of #1781 (P2, re-review): what sends the Recall waits to
+        // `recall_wait_afflicted`. (The decision itself reaches the engine's
+        // grids through `borg_danger`, so a unit test cannot link it; the
+        // callers are checked by review and the smoke suites.)
+        let mut st = BorgState::default();
+        st.borg.trait_ = vec![0; crate::borg_headers::borg_trait_h::BI_MAX as usize];
+        assert!(!recall_afflicted(&st));
+        st.borg.trait_[BI_ISPOISONED as usize] = 1;
+        assert!(recall_afflicted(&st));
+        st.borg.trait_[BI_ISPOISONED as usize] = 0;
+        st.borg.trait_[BI_ISCUT as usize] = 1;
+        assert!(recall_afflicted(&st));
     }
 
     #[test]
