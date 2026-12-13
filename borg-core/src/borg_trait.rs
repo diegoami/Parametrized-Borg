@@ -248,6 +248,19 @@ const BORG_ADJ_MAG_STAT: [i32; 38] = [
 
 /// The names of the `BI_*` traits (`prefix_pref`, without C's NULL end
 /// entry). NOTE: This must exactly match the enum in borg-trait.h.
+/// The name of a weak (x2) brand trait: the stock Borg's own name in the
+/// vanilla build (the stock `borg.txt` names `wep brand acid`, not
+/// `wep brand acid2`, and the stock formulas must resolve it), the carried
+/// Borg's (patched carry 0153) otherwise. The strong (x3) brand traits are
+/// not in the stock Borg, and the stock `borg.txt` never names them.
+const fn brand_name(stock: &'static [u8], carried: &'static [u8]) -> &'static [u8] {
+    if cfg!(feature = "vanilla-angband") {
+        stock
+    } else {
+        carried
+    }
+}
+
 pub const PREFIX_PREF: [&[u8]; BI_MAX as usize] = [
     // personal attributes
     b"str",
@@ -465,11 +478,11 @@ pub const PREFIX_PREF: [&[u8]; BI_MAX as usize] = [
     b"wep kill demon",
     b"wep kill dragon",
     b"wep impact",
-    b"wep brand acid2",
-    b"wep brand elec2",
-    b"wep brand fire2",
-    b"wep brand cold2",
-    b"wep brand poison2",
+    brand_name(b"wep brand acid", b"wep brand acid2"),
+    brand_name(b"wep brand elec", b"wep brand elec2"),
+    brand_name(b"wep brand fire", b"wep brand fire2"),
+    brand_name(b"wep brand cold", b"wep brand cold2"),
+    brand_name(b"wep brand poison", b"wep brand poison2"),
     b"wep brand acid3",
     b"wep brand elec3",
     b"wep brand fire3",
@@ -3136,8 +3149,16 @@ mod tests {
         assert_eq!(PREFIX_PREF[BI_WHERE_CURSED as usize], b"where cursed");
         assert_eq!(PREFIX_PREF[BI_CRSUNKNO as usize], b"unknown curse");
         // Weapon brands (patched carry 0153): weak (x2) and strong (x3) apart
+        // (the vanilla build keeps the stock names of the x2 traits: the stock
+        // borg.txt names them, and the stock formulas must resolve them)
+        let stock = cfg!(feature = "vanilla-angband");
         for (bi, name) in [
-            (BI_WB_ACID2, "acid2"), (BI_WB_ELEC2, "elec2"), (BI_WB_FIRE2, "fire2"), (BI_WB_COLD2, "cold2"), (BI_WB_POIS2, "poison2"),
+            (BI_WB_ACID2, "acid"), (BI_WB_ELEC2, "elec"), (BI_WB_FIRE2, "fire"), (BI_WB_COLD2, "cold"), (BI_WB_POIS2, "poison"),
+        ] {
+            let want = if stock { format!("wep brand {name}") } else { format!("wep brand {name}2") };
+            assert_eq!(PREFIX_PREF[bi as usize], want.as_bytes());
+        }
+        for (bi, name) in [
             (BI_WB_ACID3, "acid3"), (BI_WB_ELEC3, "elec3"), (BI_WB_FIRE3, "fire3"), (BI_WB_COLD3, "cold3"), (BI_WB_POIS3, "poison3"),
         ] {
             assert_eq!(PREFIX_PREF[bi as usize], format!("wep brand {name}").as_bytes());
@@ -3150,7 +3171,7 @@ mod tests {
     /// brand.txt, which lists the brands strongest first; the game numbers
     /// them from the end, index 0 the blank brand. The index names the
     /// element and the multiplier the traits are built from: 1 to 5 the x2
-    /// brands (poison, lightning, fire, cold, acid, as the file orders the
+    /// brands (poison, cold, fire, lightning, acid, as the file orders the
     /// weak ones), 6 to 10 the x3 brands.
     #[test]
     fn the_brand_table_is_the_games() {
