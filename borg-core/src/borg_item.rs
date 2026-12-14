@@ -294,8 +294,14 @@ pub fn borg_init_item(st: &mut BorgState) {
         }
         for i in 1..BORG_BRAND_MAX.min(brand_max) {
             let (resist_flag, _, multiplier) = crate::engine::brand_resist_vuln_multiplier(i);
-            if crate::borg_item_analyze::brand_index(resist_flag, multiplier) != Some(i) {
-                crate::borg_io::borg_note(st, &format!("borg init failure brand {i} (resist flag {resist_flag}, multiplier {multiplier}) is not the Borg's brand {i}"));
+            if multiplier != 2 && multiplier != 3 {
+                /* as C: a brand that is neither a x2 nor a x3 one */
+                let name = crate::engine::brand_name(i);
+                crate::borg_io::borg_note(st, &format!("borg init failure unknown brand {name} multiplier {multiplier}"));
+                st.init.init_failure = true;
+            } else if crate::borg_item_analyze::brand_index(resist_flag, multiplier) != Some(i) {
+                let name = crate::engine::brand_name(i);
+                crate::borg_io::borg_note(st, &format!("borg init failure brand {name} (index {i}, resist flag {resist_flag}, multiplier {multiplier}) is not the Borg's brand {i}"));
                 st.init.init_failure = true;
             }
         }
