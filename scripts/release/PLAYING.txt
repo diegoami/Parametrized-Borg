@@ -46,9 +46,31 @@ then z to start the selected Borg. CBorg uses lib/user/borg.txt.
 
 Create a character (or load your save), then press Ctrl-Z and then z: the
 Borg plays. Any key stops it and gives you the controls back. Saves are in
-lib/save, the Borg's settings in lib/user/pborg.yaml (edit it to change a
-setting); the game must be started from its own folder, which it finds lib/
-in.
+lib/save. Start the game from its own folder so it can find lib/.
+
+Run PBorg at full speed
+-----------------------
+After creating or loading a character, press = to open Angband's options,
+then d (Set base delay factor). Type 0 to replace the default 40 and press
+Enter. Press Esc to return to the game, then Ctrl-Z and z to start PBorg.
+If PBorg is already running, press any key to stop it first. PBorg's own
+delay (borg_delay_factor in lib/user/pborg.yaml) already ships at 0.
+
+Change how PBorg plays
+----------------------
+Open lib/user/pborg.yaml in a plain-text editor. The comments describe the
+settings. Edit the existing line for a setting, save the file, and restart
+Angband to apply your changes. The shipped copy is in borg/pborg.yaml.
+
+Stair scumming is enabled by default. In this early-game mode, PBorg
+explores close to stairs and may change dungeon levels once it runs out
+of nearby places to explore. To turn the mode off, change the existing
+borg_param_stair_scum value from 1 to 0.
+
+    borg_param_stair_scum: 0
+
+Use borg_delay_factor: 5 for a short pause while watching, or
+borg_autosave: true to save when PBorg enters a different dungeon depth.
 @windows
 
 Inventory and messages panes
