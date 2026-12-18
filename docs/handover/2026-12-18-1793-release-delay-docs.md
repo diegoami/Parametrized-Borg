@@ -2,7 +2,7 @@
 
 The packaged README and PLAYING.txt explain how to set Angband's base
 delay to zero before starting PBorg. The repository README uses the
-same key sequence. At engine pin `57ec343de`, `option.c:init_options:205`
+same key sequence. At engine pin `57ec343de`, `option.c:options_init_defaults:205`
 sets the initial delay to 40. `ui-game.c:195` maps `=` to the options
 menu, and `ui-options.c:do_cmd_delay:1062–1084` and `ui-options.c:2051`
 define the numeric prompt and the `d` shortcut.
@@ -16,4 +16,4 @@ The package script's document generators were exercised for Linux, macOS
 and Windows. Formatting, Clippy, workspace tests and release-mode Borg
 tests passed during the documentation work. The repository tests passed
 again after the final edits. The release archives will pick up these files
-when they are built from a tag containing this change.
+when they are built from a commit containing this change.
