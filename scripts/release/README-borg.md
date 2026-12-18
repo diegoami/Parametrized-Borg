@@ -15,10 +15,13 @@ and controls.
    a window or `./angband -mgcu` for a terminal game. On Windows,
    double-click `angband.exe`.
 2. Create a character, or load your save.
-3. Press **Ctrl-Z**, dismiss the warnings, and answer **y** to "Are you sure
+3. For full speed, press **=** to open Angband's options, then **d**
+   (**Set base delay factor**). Type **0** to replace the default **40**,
+   press **Enter** to confirm, then press **Esc** to return to the game.
+4. Press **Ctrl-Z**, dismiss the warnings, and answer **y** to "Are you sure
    you want to use the borg commands?".
-4. At the PBorg prompt, press **z**: the Borg plays.
-5. Press any key to stop it and take the controls back. Ctrl-Z and z start
+5. At the PBorg prompt, press **z**: the Borg plays.
+6. Press any key to stop it and take the controls back. Ctrl-Z and z start
    it again.
 
 A game the Borg has played is marked as such, as with Angband's own Borg.
@@ -30,19 +33,33 @@ PBorg is selected at launch. At the Ctrl-Z prompt, press **?** to see the
 commands, including **B** to switch Borgs. CBorg settings live in
 `lib/user/borg.txt`.
 
-### Running at full speed
+### Change how PBorg plays
 
-Stop the Borg, press **=** to open Angband's options, choose **d**
-(**Set base delay factor**), and enter **0**. Press **Esc** to return to
-the game. PBorg's own delay already ships at `borg_delay_factor: 0` in
-`lib/user/pborg.yaml`. If you change that file, restart the game to apply it.
+Open `lib/user/pborg.yaml` in a plain-text editor. The comments describe
+the settings. Edit the existing line for a setting, save the file, and
+restart Angband to apply your changes. `borg/pborg.yaml` is a reference
+copy of the shipped settings.
+
+PBorg ships with stair scumming enabled. In this early-game
+mode it explores close to stairs and may change dungeon levels once it
+runs out of nearby places to explore. To turn the mode off, change the
+existing `borg_param_stair_scum` value from `1` to `0`.
+
+```yaml
+borg_param_stair_scum: 0
+```
+
+You can try each of these settings on its own.
+
+- `borg_delay_factor: 5` adds a short PBorg-only pause so you can follow its
+  actions. You can leave Angband's base delay at `0`.
+- `borg_autosave: true` saves when PBorg enters a different dungeon depth.
+
+For more examples, see section 4 of `docs/GUIDE.md`.
 
 ### Where things are
 
 - Saves: `lib/save/`.
-- The Borg's settings: `lib/user/pborg.yaml`. Every setting is commented; edit
-  the file to change what the Borg does. `borg/` holds the shipped settings
-  again, for reference.
 - What the package was built from: `RELEASE.txt`. The licences of every
   part: `LICENSES/`.
 
