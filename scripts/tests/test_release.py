@@ -119,6 +119,27 @@ class ReleaseWorkflowTest(unittest.TestCase):
                                    ROOT / 'docs/user/GUIDE.md', commit)
         self.assertEqual(missing, ['../no-such-file.md'])
 
+    def test_the_linux_package_registers_wslg_fonts_automatically(self):
+        # #1800: ./angband on Linux is a launcher that tries prepare-wsl-fonts.sh
+        # under WSLg before exec'ing angband.bin; the shipped README/PLAYING
+        # name the script and the release notes mention WSLg.
+        launcher = ROOT / 'scripts/release/angband-linux.sh'
+        text = launcher.read_text()
+        self.assertTrue(text.startswith('#!/bin/sh\n'))
+        self.assertIn('prepare-wsl-fonts.sh', text)
+        self.assertIn('angband.bin', text)
+        r = subprocess.run(['sh', '-n', str(launcher)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        packaging = (ROOT / 'scripts/release/package.sh').read_text()
+        self.assertIn('scripts/release/angband-linux.sh', packaging)
+        self.assertIn('mv "$STAGE/angband" "$STAGE/angband.bin"', packaging)
+        for name in ('PLAYING.txt', 'README-borg.md'):
+            shipped = (ROOT / 'scripts/release' / name).read_text()
+            self.assertIn('prepare-wsl-fonts.sh', shipped, name)
+            self.assertIn('WSLg', shipped, name)
+        notes_text = (ROOT / 'scripts/release/notes.py').read_text()
+        self.assertIn('WSLg', notes_text)
+
     def test_scripts_parse(self):
         for script in sorted((ROOT / 'scripts/release').glob('*.sh')):
             result = subprocess.run(['bash', '-n', str(script)], capture_output=True, text=True)

@@ -104,6 +104,7 @@ def main() -> int:
                            if a.macos else "Linux x86_64 and Windows x86_64 (no macOS package in this release)"),
         "- start the game from its unpacked folder: `./angband` on Linux, `angband.exe` on Windows; then Ctrl-Z, z",
         "- install: unpack your platform's package and read `PLAYING.txt`; `SHA256SUMS.txt` on this page checks the downloads",
+        "- Ubuntu under WSLg: install `xfonts-base x11-xserver-utils`; `./angband` registers the installed X11 fonts with WSLg automatically (manual fallback in `PLAYING.txt`)",
         "",
     ]
     if a.milestone:
