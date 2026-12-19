@@ -26,6 +26,11 @@ and controls.
 
 A game the Borg has played is marked as such, as with Angband's own Borg.
 
+If the window fails with "Couldn't load the requested X11 font (10x20)",
+install the legacy bitmap fonts (Ubuntu/Debian: `sudo apt-get install
+xfonts-base`) or play in the terminal with `./angband -mgcu`. PLAYING.txt
+lists the package's other needs.
+
 On Windows, see PLAYING.txt for adding inventory and messages panes inside
 the console.
 

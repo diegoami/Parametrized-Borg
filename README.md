@@ -22,8 +22,12 @@ Download and unpack the archive for your system from
 the game from the unpacked folder.
 
 - **Linux:** run `./angband` for a window, or `./angband -mgcu` for a
-  terminal game.
+  terminal game. On WSLg, follow the font setup in `PLAYING.txt` first.
 - **Windows:** double-click `angband.exe` to open the console game.
+
+If `./angband` says it cannot load the X11 font `10x20`, install the legacy
+bitmap fonts the window needs (Ubuntu/Debian: `sudo apt-get install
+xfonts-base`), or play in the terminal with `./angband -mgcu`.
 
 Create or load a character. For full speed, press **=** to open Angband's
 options, then **d** (**Set base delay factor**). Type **0** to replace the
@@ -105,10 +109,20 @@ mkdir -p build/rust/game/lib/{save,user,archive,panic,scores}
 bash harness/prepare-pborg-config.sh build/rust/game/lib/user
 ```
 
-To open Angband on an X11 display, run this from the repository root.
+On **Ubuntu under WSLg**, make the installed bitmap fonts available to
+WSLg's X11 server before launching. This lets Angband use its default
+`10x20` map font. Run these commands again if you restart WSL.
 
 ```bash
-(cd build/rust/game && LANG=C.UTF-8 ./angband -mx11 \
+sudo apt-get install -y x11-xserver-utils
+bash scripts/release/prepare-wsl-fonts.sh
+```
+
+To open Angband on an X11 display with the `10x20` map font, run this from
+the repository root.
+
+```bash
+(cd build/rust/game && LANG=C.UTF-8 ANGBAND_X11_FONT_0=10x20 ./angband -mx11 \
     -duser=lib/user -dsave=lib/save -darchive=lib/archive -dpanic=lib/panic -dscores=lib/scores)
 ```
 
