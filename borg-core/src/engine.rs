@@ -3566,6 +3566,19 @@ pub fn brand_resist_vuln_multiplier(i: usize) -> (i32, i32, i32) {
     (b.resist_flag, b.vuln_flag, b.multiplier)
 }
 
+/// `brands[i].name` (i < brand_max), for the start-up brand check's notes.
+pub fn brand_name(i: usize) -> String {
+    assert!(i < usize::from(z_info().brand_max), "brand index out of range");
+    // SAFETY: brands has z_info->brand_max entries (index checked), loaded
+    // at startup and kept for the game; a brand's name is a C string.
+    let b = unsafe { &*crate::headers::obj_slays_h::brands.add(i) };
+    if b.name.is_null() {
+        return String::new();
+    }
+    // SAFETY: a non-NULL brand name is a NUL-terminated string.
+    unsafe { std::ffi::CStr::from_ptr(b.name) }.to_string_lossy().into_owned()
+}
+
 /// `player_has_temporary_brand(player, idx)` (obj-slays.c).
 pub fn player_has_temporary_brand(idx: i32) -> bool {
     // SAFETY: `player` lives for the game; the callee only reads the

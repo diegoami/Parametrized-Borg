@@ -82,3 +82,13 @@ a poisoned Borg, no light and Recall pending); the decision itself cannot be a u
 through `borg_danger`, which the unit-test build does not link), and the smoke
 suites do not reach it. The reachability
 test's limit (explicit source lists, not the occupancy filter) stands.
+
+**Decision: stair scum stays (owner, 2026-12-10).** The stair scum to level 5
+for every class (Warrior 4; `stair_scum_max_hp` 1000, the Druid's override
+removed) stays as shipped on `main` `edf654a36`; no cap is restored. The
+zoo pilots had shown the cost: CL5 by 100,000 turns on 15 of 18 starts on `main`
+00962922 against 17 of 18 on 76da49c5 (run 48245843352; the Ranger
+`226104090` and the Mage `801785300` stayed at CL4 on DL1), and 36 of 45 against
+41 of 45 in the autopilot pilot. Descriptive counts of small samples (RULES 14),
+not a claim of harm. The question is closed for this work; reopen it only on a
+new owner request.

@@ -25,14 +25,19 @@ the game from the unpacked folder.
   terminal game. On WSLg, follow the font setup in `PLAYING.txt` first.
 - **Windows:** double-click `angband.exe` to open the console game.
 
-Create or load a character. Press **Ctrl+Z**, confirm with **y** if asked,
-then press **z** at the PBorg prompt. Any key stops the Borg so you can take
-over. See `PLAYING.txt` for package requirements.
+If `./angband` says it cannot load the X11 font `10x20`, install the legacy
+bitmap fonts the window needs (Ubuntu/Debian: `sudo apt-get install
+xfonts-base`), or play in the terminal with `./angband -mgcu`.
 
-For full speed, stop the Borg, press **=** to open Angband's options, choose
-**d** (**Set base delay factor**), and enter **0**. Press **Esc** to return to
-the game. PBorg's own delay already ships at `borg_delay_factor: 0` in
+Create or load a character. For full speed, press **=** to open Angband's
+options, then **d** (**Set base delay factor**). Type **0** to replace the
+default **40**, press **Enter** to confirm, then press **Esc** to return to
+the game. PBorg's own delay ships at `borg_delay_factor: 0` in
 `lib/user/pborg.yaml`. If you change that file, restart the game to apply it.
+
+Press **Ctrl+Z**, confirm with **y** if asked, then press **z** at the PBorg
+prompt. Any key stops the Borg so you can take over. See `PLAYING.txt` for
+package requirements.
 
 ### Clone the sources
 

@@ -640,15 +640,15 @@ pub(crate) fn brand_index(resist_flag: i32, multiplier: i32) -> Option<usize> {
     use crate::headers::list_mon_race_flags_h::{RF_IM_ACID, RF_IM_COLD, RF_IM_ELEC, RF_IM_FIRE, RF_IM_POIS};
     let weak = multiplier == 2;
     let flag = resist_flag as u32;
-    Some(if flag == RF_IM_ACID as u32 {
+    Some(if flag == RF_IM_ACID {
         if weak { BORG_BRAND_ACID2 } else { BORG_BRAND_ACID3 }
-    } else if flag == RF_IM_FIRE as u32 {
+    } else if flag == RF_IM_FIRE {
         if weak { BORG_BRAND_FIRE2 } else { BORG_BRAND_FIRE3 }
-    } else if flag == RF_IM_COLD as u32 {
+    } else if flag == RF_IM_COLD {
         if weak { BORG_BRAND_COLD2 } else { BORG_BRAND_COLD3 }
-    } else if flag == RF_IM_ELEC as u32 {
+    } else if flag == RF_IM_ELEC {
         if weak { BORG_BRAND_ELEC2 } else { BORG_BRAND_ELEC3 }
-    } else if flag == RF_IM_POIS as u32 {
+    } else if flag == RF_IM_POIS {
         if weak { BORG_BRAND_POIS2 } else { BORG_BRAND_POIS3 }
     } else {
         return None;
