@@ -25,6 +25,10 @@ the game from the unpacked folder.
   terminal game. On WSLg, follow the font setup in `PLAYING.txt` first.
 - **Windows:** double-click `angband.exe` to open the console game.
 
+If `./angband` says it cannot load the X11 font `10x20`, install the legacy
+bitmap fonts the window needs (Ubuntu/Debian: `sudo apt-get install
+xfonts-base`), or play in the terminal with `./angband -mgcu`.
+
 Create or load a character. Press **Ctrl+Z**, confirm with **y** if asked,
 then press **z** at the PBorg prompt. Any key stops the Borg so you can take
 over. See `PLAYING.txt` for package requirements.
