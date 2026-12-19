@@ -291,13 +291,15 @@ static int blow_color(struct player *p, int blow_idx)
 void lore_learn_spell(struct monster_lore *lore, struct player *p,
 		const struct monster_race *race, int flag, bool incr)
 {
-	if (rsf_on(lore->spell_flags, flag)
-			&& rsf_has(race->spell_flags, flag)) {
+	bool learned_something = rsf_on(lore->spell_flags, flag);
+
+	if (rsf_has(race->spell_flags, flag)) {
 		if (incr) {
 			if (mon_spell_is_innate(flag)) {
 				if (lore->cast_innate < 255) {
 					if (lore->cast_innate == z_info->lore_cast_threshold) {
 						lore->innate_freq_known = true;
+						learned_something = true;
 					}
 					++lore->cast_innate;
 				}
@@ -305,6 +307,7 @@ void lore_learn_spell(struct monster_lore *lore, struct player *p,
 				if (lore->cast_spell < 255) {
 					if (lore->cast_spell == z_info->lore_cast_threshold) {
 						lore->spell_freq_known = true;
+						learned_something = true;
 					}
 					++lore->cast_spell;
 				}
@@ -315,12 +318,14 @@ void lore_learn_spell(struct monster_lore *lore, struct player *p,
 		 * See if everything is now known or if the user interface
 		 * needs to be redrawn.
 		 */
-		if (rsf_is_equal(lore->spell_flags, race->spell_flags)
-				&& lore_is_fully_known(lore, race)) {
-			lore->all_known = true;
-			lore_update(lore, p, race);
-		} else if (p->upkeep->monster_race == race) {
-			p->upkeep->redraw |= (PR_MONSTER);
+		if (learned_something) {
+			if (rsf_is_equal(lore->spell_flags, race->spell_flags)
+					&& lore_is_fully_known(lore, race)) {
+				lore->all_known = true;
+				lore_update(lore, p, race);
+			} else if (p->upkeep->monster_race == race) {
+				p->upkeep->redraw |= (PR_MONSTER);
+			}
 		}
 	}
 }
@@ -508,6 +513,45 @@ bool lore_record_blow(struct monster_lore *lore, int blow_index)
 
 
 /**
+ * Record in the lore that a player observed a monster waking up.
+ *
+ * \param lore is the lore record for the type of monster observed.
+ * \param p is the player that observed the monster.
+ * \param race points to the race record for the monster that was observed.
+ */
+void lore_record_awakening(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race)
+{
+	if (lore->wake < 255) {
+		lore->wake++;
+		if (!lore->sleep_known && (int)lore->wake * (int)lore->wake
+				> race->sleep) {
+			lore_update(lore, p, race);
+		}
+	}
+}
+
+
+/**
+ * Record in the lore that a player observed a monster ignoring the player.
+ *
+ * \param lore is the lore record for the type of monster observed.
+ * \param p is the player that observed the monster.
+ * \param race points to the race record for the monster that was observed.
+ */
+void lore_record_ignore(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race)
+{
+	if (lore->ignore < 255) {
+		lore->ignore++;
+		if (!lore->sleep_known && lore->ignore == 255) {
+			lore_update(lore, p, race);
+		}
+	}
+}
+
+
+/**
  * Record in the lore that a player died due to a monster.
  *
  * \param lore is the lore record for the type of monster that killed the
@@ -523,6 +567,36 @@ void lore_record_player_death(struct monster_lore *lore, struct player *p,
 		if (p->upkeep->monster_race == race) {
 			p->upkeep->redraw |= (PR_MONSTER);
 		}
+	}
+}
+
+
+/**
+ * Record in the lore that a player stole an item from a monster.
+ *
+ * \param lore is the lore record for the type of monster the player stole
+ * from.
+ * \param p is the player that stole the item.
+ * \param race points to the race record for the victim of the theft.
+ * \param obj points to the object stolen.
+ *
+ * Currently, theft tracking only serves the purpose of preventing a player
+ * from double dipping (or more) into a unique's drop.  However, use a similar
+ * prototype to most of the other lore_record...() functions in case that
+ * changes and a theft has an impact on what is shown for monster recall.
+ */
+void lore_record_player_theft(struct monster_lore *lore, struct player *p,
+		const struct monster_race *race, const struct object *obj)
+{
+	(void)p;
+	/*
+	 * Only want to track thefts from the monster's own drop.  This is
+	 * sloppy if the monster can pick up or steal and is not a unique:
+	 * cannot distinguish this monster's drop from items picked up or
+	 * stolen that are from another monster of the same race.
+	 */
+	if (obj->origin_race == race && lore->thefts < 65535) {
+		lore->thefts++;
 	}
 }
 
@@ -1713,6 +1787,8 @@ void lore_append_abilities(textblock *tb, const struct monster_race *race,
 						   initial_pronoun);
 	if (rf_has(known_flags, RF_REGENERATE))
 		textblock_append(tb, "%s regenerates quickly.  ", initial_pronoun);
+	if (rf_has(known_flags, RF_SPIRIT))
+		textblock_append(tb, "%s has a spirit.  ", initial_pronoun);
 
 	/* Describe light */
 	if (race->light > 1) {
@@ -1979,8 +2055,11 @@ void lore_append_spells(textblock *tb, const struct monster_race *race,
 		textblock_append_c(tb, COLOUR_L_RED, "cast spells");
 
 		/* Adverb */
-		if (rf_has(known_flags, RF_SMART))
+		if (rf_has(known_flags, RF_SMART)) {
 			textblock_append(tb, " intelligently");
+		} else if (rf_has(known_flags, RF_STUPID)) {
+			textblock_append(tb, " unintelligently");
+		}
 
 		/* List */
 		textblock_append(tb, " which ");

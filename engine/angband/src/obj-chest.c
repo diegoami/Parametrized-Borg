@@ -87,15 +87,16 @@ static enum parser_error parse_chest_trap_level(struct parser *p)
 
 static enum parser_error parse_chest_trap_effect(struct parser *p) {
 	struct chest_trap *t = parser_priv(p);
-	struct effect *effect;
-	struct effect *new_effect = mem_zalloc(sizeof(*new_effect));
+	struct effect *new_effect;
 
 	if (!t)
 		return PARSE_ERROR_MISSING_RECORD_HEADER;
 
 	/* Go to the next vacant effect and set it to the new one  */
+	new_effect = mem_zalloc(sizeof(*new_effect));
 	if (t->effect) {
-		effect = t->effect;
+		struct effect *effect = t->effect;
+
 		while (effect->next)
 			effect = effect->next;
 		effect->next = new_effect;
@@ -109,13 +110,14 @@ static enum parser_error parse_chest_trap_effect(struct parser *p) {
 static enum parser_error parse_chest_trap_dice(struct parser *p) {
 	struct chest_trap *t = parser_priv(p);
 	dice_t *dice = NULL;
-	struct effect *effect = t->effect;
-	const char *string = NULL;
+	struct effect *effect;
+	const char *string;
 
 	if (!t)
 		return PARSE_ERROR_MISSING_RECORD_HEADER;
 
 	/* If there is no effect, assume that this is human and not parser error. */
+	effect = t->effect;
 	if (effect == NULL)
 		return PARSE_ERROR_NONE;
 
@@ -141,9 +143,9 @@ static enum parser_error parse_chest_trap_dice(struct parser *p) {
 
 static enum parser_error parse_chest_trap_expr(struct parser *p) {
 	struct chest_trap *t = parser_priv(p);
-	struct effect *effect = t->effect;
+	struct effect *effect;
 	expression_t *expression = NULL;
-	expression_base_value_f function = NULL;
+	expression_base_value_f function;
 	const char *name;
 	const char *base;
 	const char *expr;
@@ -152,6 +154,7 @@ static enum parser_error parse_chest_trap_expr(struct parser *p) {
 		return PARSE_ERROR_MISSING_RECORD_HEADER;
 
 	/* If there is no effect, assume that this is human and not parser error. */
+	effect = t->effect;
 	if (effect == NULL)
 		return PARSE_ERROR_NONE;
 
@@ -172,11 +175,15 @@ static enum parser_error parse_chest_trap_expr(struct parser *p) {
 	function = effect_value_base_by_name(base);
 	expression_set_base_value(expression, function);
 
-	if (expression_add_operations_string(expression, expr) < 0)
+	if (expression_add_operations_string(expression, expr) < 0) {
+		expression_free(expression);
 		return PARSE_ERROR_BAD_EXPRESSION_STRING;
+	}
 
-	if (dice_bind_expression(effect->dice, name, expression) < 0)
+	if (dice_bind_expression(effect->dice, name, expression) < 0) {
+		expression_free(expression);
 		return PARSE_ERROR_UNBOUND_EXPRESSION;
+	}
 
 	/* The dice object makes a deep copy of the expression, so we can free it */
 	expression_free(expression);
@@ -186,7 +193,7 @@ static enum parser_error parse_chest_trap_expr(struct parser *p) {
 
 static enum parser_error parse_chest_trap_destroy(struct parser *p) {
 	struct chest_trap *t = parser_priv(p);
-	int val = 0;
+	int val;
 
 	if (!t)
 		return PARSE_ERROR_MISSING_RECORD_HEADER;
@@ -199,7 +206,7 @@ static enum parser_error parse_chest_trap_destroy(struct parser *p) {
 
 static enum parser_error parse_chest_trap_magic(struct parser *p) {
 	struct chest_trap *t = parser_priv(p);
-	int val = 0;
+	int val;
 
 	if (!t)
 		return PARSE_ERROR_MISSING_RECORD_HEADER;
