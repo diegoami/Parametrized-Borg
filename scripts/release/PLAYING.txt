@@ -33,6 +33,15 @@ Watch the Borg
 Linux:    in the unpacked folder, ./angband (a window when there is a
           display; ./angband -mgcu plays in the terminal). If it says it
           requires UTF-8 support: LANG=C.UTF-8 ./angband
+
+Ubuntu under WSLg: from the unpacked folder, register the fonts with WSLg
+before opening the game with the 10x20 map font:
+
+    sudo apt-get install -y xfonts-base x11-xserver-utils
+    ./prepare-wsl-fonts.sh
+    LANG=C.UTF-8 ANGBAND_X11_FONT_0=10x20 ./angband -mx11
+
+Run ./prepare-wsl-fonts.sh again after restarting WSL.
 @windows
 Windows:  double-click angband.exe in the unpacked folder (it plays in a
           console window; make it at least 80x24).
@@ -71,6 +80,7 @@ What is where
     angband             the game with X11, curses and headless frontends
     angband-headless    the game without the X11 library, for
                         scripted headless runs (-mborgh)
+    prepare-wsl-fonts.sh  registers the X11 bitmap fonts for WSLg
 @macos
     angband             the game with curses and headless frontends
 @windows

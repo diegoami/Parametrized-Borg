@@ -84,6 +84,10 @@ mkdir -p "$STAGE/lib/save" "$STAGE/lib/scores" "$STAGE/lib/panic" "$STAGE/lib/us
 "$ROOT/harness/prepare-pborg-config.sh" "$STAGE/lib/user"
 cp "$ROOT/engine/angband/src/borg/borg.txt" "$STAGE/lib/user/borg.txt"
 
+if [ "$PLATFORM" = linux ]; then
+    install -m 755 "$ROOT/scripts/release/prepare-wsl-fonts.sh" "$STAGE/prepare-wsl-fonts.sh"
+fi
+
 # The short guide. The game is started directly (angband, angband.exe): the
 # owner, for v0.1.0-alpha.1, ships no launcher and no headless runner (lib/
 # above holds what the launcher used to set up; CI plays the package with

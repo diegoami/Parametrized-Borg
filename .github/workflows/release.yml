@@ -240,6 +240,8 @@ jobs:
           cd Parametrized-Borg-*
           sha256sum -c --quiet SHA256SUMS
           ls LICENSES/angband-copying.rst LICENSES/Parametrized-Borg-GPL-2.0.txt LICENSES/rust-crates.txt PLAYING.txt
+          test -x prepare-wsl-fonts.sh
+          bash -n prepare-wsl-fonts.sh
           # CI's runner (not shipped), on the unpacked package.
           BORG_PACKAGE_DIR="$PWD" "$GITHUB_WORKSPACE/src/scripts/release/play-headless.sh" /tmp/game 101 0 0 20000
           ref="$GITHUB_WORKSPACE/src/harness/reference/smoke-borg-rs/smoke-warrior-1"
@@ -249,7 +251,8 @@ jobs:
           cd /tmp/clean/Parametrized-Borg-*
           set +e
           # Started directly, as PLAYING.txt says (no launcher is shipped).
-          LANG=C.UTF-8 LC_ALL=C.UTF-8 timeout 15 xvfb-run -a ./angband -uReleaseCheck
+          LANG=C.UTF-8 LC_ALL=C.UTF-8 ANGBAND_X11_FONT_0=10x20 \
+            timeout 15 xvfb-run -a ./angband -mx11 -uReleaseCheck
           rc=$?
           set -e
           # 124: still running when the timeout stopped it, i.e. the window opened.
