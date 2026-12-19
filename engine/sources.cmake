@@ -132,8 +132,8 @@ set(ANGBAND_CORE_SOURCES
     src/ui-store.c
     src/ui-target.c
     src/ui-term.c
-    src/ui-visuals.c
     src/ui-wizard.c
+    src/visuals.c
     src/wiz-debug.c
     src/wiz-spoil.c
     src/wiz-stats.c

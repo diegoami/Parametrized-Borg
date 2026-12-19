@@ -5,15 +5,47 @@ frontend (TE.2), bindings (TE.3) and build (TE.4) follow.*
 
 ## The tree: `engine/angband/`
 
-Upstream Angband at `57ec343debeb743092e1b58de48eaeb1255268b0`,
+Upstream Angband at `f4f05914769ef7d44f261c2d246f4b55746b6b94`,
 **byte for byte** (`engine/UPSTREAM`). It was extracted from the upstream
 repository (`git archive` of that commit), not from borg-rs. Its tree id,
-`f55721ef5ca33c01a78626a8dc7ef9de43bdf845`, equals the commit's tree.
+`ce4f89a6778a2ab1499964ec4b0941224db1e285`, equals the commit's tree.
 `engine/tests/test_engine.py` checks that at `HEAD` and refuses local
 changes. The tree is never edited: changes are patches applied to a copy at
 build time (`engine/apply-patches.sh DEST`).
 
-Re-pinned from `c14fa18b` on 2026-12-06 (owner: carry patched-borg-c v17 into
+Re-pinned from `57ec343de` on 2026-12-19 (owner: pin upstream Angband
+`master` for the next release): `f4f05914` is upstream `master` 31 commits
+later (116 files changed, 2016 insertions and 674 deletions; one file added,
+`src/tests/parse/pctrap.c`). The changes that touch the game, read from the
+diff (whitespace and comments aside): monster lore and spell learning
+(`mon-lore.c/.h`, `mon-move.c`, `mon-util.c`, `effect-handler-general.c`):
+the cast-count regression fix, `RF_STUPID` in the spell-casting recall,
+learning mind flags through `lore_learn_flags()`, `RF_SPIRIT` recall text
+and detection effects learning attributes (detected and visible-but-not-
+detected monsters), and wake/ignore/theft counts recorded in `mon-lore.c`;
+curse timeouts are validated at parse time and rejected outside 0..65535
+with warnings for meaningless combinations (`obj-init.c`, `curse.txt`),
+decremented only when positive (`game-world.c`) and cleared on load if the
+curse has no positive maximum timeout (`load.c`); chest-trap parsing handles
+out-of-order lines and leaks (`obj-chest.c`); `character_dungeon` is
+cleared just before the current cave is cleaned up (`generate.c`); the
+parser leaks its line on a UTF-8 error (`parser.c`); and animation/idle
+updates, cursor handling and the monster-recall redraw change with the UI,
+SDL2 and macOS tile fixes (`ui-input.c`, `ui-term.c`, `ui-display.c`,
+`game-world.c`, `sdl2/*`, `main-cocoa.m`). `ui-visuals.c/.h` are renamed
+`visuals.c/.h` and the empty `ui_player_module`/`ui_equip_cmp_module`
+entries are removed (`init.c`, `CMakeLists.txt`). The rest is doxygen,
+CI, Windows and SDL2. Four commits are the C Borg's (`src/borg`: `eaf5912f`,
+`84bf248d`, `2c9a07de`, `366c73d4`; listed in `engine/upstream-borg.txt`;
+the two behaviour changes are not carried in `borg-core`). No core source
+is added or removed; the one renamed core source is updated in
+`engine/sources.cmake` (`src/ui-visuals.c` to `src/visuals.c`). The patch
+series applies and no hunk fails; its offsets are 02: 1 line, 08: 18 lines,
+09: -2 lines, and 10: fuzz 2 on `borg-commands.c` with hunks 3 to 5 at
+offset 3 lines. The bindings regenerate unchanged apart from their header
+comment (`generate.sh --check`, both targets).
+
+The previous re-pin: re-pinned from `c14fa18b` on 2026-12-06 (owner: carry patched-borg-c v17 into
 `borg-core/`, engine first, as for v16): `57ec343de` is upstream `master` 20
 commits later, the engine borg-rs's `track-p` line (its v16 structure carrying
 patched-borg-c v17) plays. The changes that touch the game, read from the diff
