@@ -1898,6 +1898,46 @@ pub fn borg_free_messages(st: &mut BorgState) {
 mod tests {
     use super::*;
 
+    /// Patched carry 0154 (official Angband `2512255`): each speed effect's
+    /// begin message sets its own flag and its end message clears it; the
+    /// stock Borg tracks haste only.
+    #[test]
+    fn the_speed_effects_are_tracked_by_their_messages() {
+        let flags = |st: &BorgState| {
+            let t = st.borg.temp;
+            [t.fast, t.sprint, t.terror, t.stone_skin, t.slow]
+        };
+        let mut st = BorgState::default();
+        let cases: [(&[u8], [bool; 5]); 8] = [
+            (b"You feel yourself moving faster!", [true, false, false, false, false]),
+            (b"You feel yourself slow down.", [false; 5]),
+            (b"You start sprinting.", [false, true, false, false, false]),
+            (b"You suddenly stop sprinting.", [false; 5]),
+            (b"You feel the need to run away and fast!", [false, false, true, false, false]),
+            (b"The urge to run dissipates.", [false; 5]),
+            (b"Your skin turns to stone.", [false, false, false, true, false]),
+            (b"A fleshy shade returns to your skin.", [false; 5]),
+        ];
+        for (msg, want) in cases {
+            let patched = !cfg!(feature = "vanilla-angband");
+            let handled = set_temp(&mut st, msg, TEMP_EFFECTS) || (patched && set_temp(&mut st, msg, TEMP_SPEED_EFFECTS));
+            // the stock Borg handles haste only (its shield flag is the
+            // other path for stone skin)
+            let haste = msg.starts_with(b"You feel yourself");
+            assert_eq!(handled, patched || haste, "{}", String::from_utf8_lossy(msg));
+            if patched {
+                assert_eq!(flags(&st), want, "{}", String::from_utf8_lossy(msg));
+            }
+        }
+        // slow and its end message
+        if !cfg!(feature = "vanilla-angband") {
+            assert!(set_temp(&mut st, b"You feel yourself moving slower!", TEMP_SPEED_EFFECTS));
+            assert!(st.borg.temp.slow);
+            assert!(set_temp(&mut st, b"You feel yourself speed up.", TEMP_SPEED_EFFECTS));
+            assert!(!st.borg.temp.slow);
+        }
+    }
+
     /// `MON_MSG_REPOSITORY` is list-mon-message.h.
     #[test]
     fn repository_matches_header() {
