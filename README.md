@@ -22,12 +22,14 @@ Download and unpack the archive for your system from
 the game from the unpacked folder.
 
 - **Linux:** run `./angband` for a window, or `./angband -mgcu` for a
-  terminal game. On WSLg, follow the font setup in `PLAYING.txt` first.
+  terminal game. On WSLg, install `xfonts-base x11-xserver-utils`; the
+  package registers the fonts automatically.
 - **Windows:** double-click `angband.exe` to open the console game.
 
 If `./angband` says it cannot load the X11 font `10x20`, install the legacy
-bitmap fonts the window needs (Ubuntu/Debian: `sudo apt-get install
-xfonts-base`), or play in the terminal with `./angband -mgcu`.
+bitmap fonts and WSLg font tools (Ubuntu/Debian: `sudo apt-get install
+xfonts-base x11-xserver-utils`), then run `./prepare-wsl-fonts.sh` once or
+play in the terminal with `./angband -mgcu`.
 
 Create or load a character. For full speed, press **=** to open Angband's
 options, then **d** (**Set base delay factor**). Type **0** to replace the

@@ -14,7 +14,8 @@ Linux    x86_64, glibc 2.39 or newer (Ubuntu 24.04, Debian 13, or the like),
          OpenSSL 3's libcrypto (Ubuntu 24.04: apt install libssl3t64) and
          ncurses (libncursesw6), and the X11 library (apt install libx11-6:
          angband links it, in the window or in the terminal); for the
-         window also the X11 fonts (xfonts-base).
+         window also the X11 fonts (xfonts-base), and under WSLg
+         x11-xserver-utils (angband registers the fonts with WSLg).
 @macos
 macOS    Apple silicon (arm64), macOS 14 or newer. Nothing else: OpenSSL is
          linked in, curses is the system's. The first start may need
@@ -34,14 +35,19 @@ Linux:    in the unpacked folder, ./angband (a window when there is a
           display; ./angband -mgcu plays in the terminal). If it says it
           requires UTF-8 support: LANG=C.UTF-8 ./angband
 
-Ubuntu under WSLg: from the unpacked folder, register the fonts with WSLg
-before opening the game with the 10x20 map font:
+Ubuntu under WSLg: ./angband registers the installed X11 bitmap fonts
+with WSLg automatically before starting the window. Install the font
+packages first (already in Needs):
 
     sudo apt-get install -y xfonts-base x11-xserver-utils
+
+Run ./prepare-wsl-fonts.sh once if the window still reports a missing
+font, or after restarting WSL. The manual sequence is:
+
     ./prepare-wsl-fonts.sh
     LANG=C.UTF-8 ANGBAND_X11_FONT_0=10x20 ./angband -mx11
 
-Run ./prepare-wsl-fonts.sh again after restarting WSL.
+If the window cannot start, play in the terminal with ./angband -mgcu.
 @windows
 Windows:  double-click angband.exe in the unpacked folder (it plays in a
           console window; make it at least 80x24).
@@ -99,7 +105,8 @@ running, press a key to stop it before opening the options.
 What is where
 -------------
 @linux
-    angband             the game with X11, curses and headless frontends
+    angband             launcher: registers WSLg fonts, runs angband.bin
+    angband.bin         the game with X11, curses and headless frontends
     angband-headless    the game without the X11 library, for
                         scripted headless runs (-mborgh)
     prepare-wsl-fonts.sh  registers the X11 bitmap fonts for WSLg
