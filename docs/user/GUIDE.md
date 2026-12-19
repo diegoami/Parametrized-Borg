@@ -216,9 +216,14 @@ use the section headings to find a setting. Some common changes:
 - **Braver and faster:** `borg_plays_risky: true`.
 - **Stop at a depth to take over yourself:** `borg_stop_dlevel: 10`.
 - **Slower, to follow it:** `borg_delay_factor: 5`.
+- **Save on depth changes:** `borg_autosave: true`.
+- **Turn off stair scumming:** change `borg_param_stair_scum` from `1` to
+  `0`. This turns off the early-game mode that keeps exploration close to
+  stairs and may take them when PBorg runs out of nearby places to explore.
 
-After editing, restart the game, or press Ctrl-Z, `$` for the Borg's own
-settings. To bring settings over from an older PBorg install, use the
+After editing, restart the game to apply your changes. For settings
+outside `borg_param_*`, you can also press Ctrl-Z, `$` to reload them.
+To bring settings over from an older PBorg install, use the
 import script; it writes a `pborg.yaml` for the game's user directory:
 
 ```bash
