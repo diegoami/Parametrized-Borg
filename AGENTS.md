@@ -82,7 +82,8 @@ current report pages with pointers. All P/R tracks follow this ownership rule.
 
 Work in a worktree of your own, never in the shared main checkout
 (RULES 5a): `git worktree add .worktrees/<name> -b task/Tn.m-short-name
-origin/<base>` (`track-p` for P, `feature/track-r` for R, `main` for general tasks).
+origin/<base>` (`track-p2` for P once the owner opens it, `feature/track-r`
+for R, `main` for general tasks).
 
 ```sh
 git status --short
@@ -141,6 +142,14 @@ same key stream from another build. Only a game that plays differently
 
 ## Track P integration and review gate (owner, 2026-11-15)
 
+**`track-p` is retired (owner, 2026-12-20, #1802).** It was synced with
+`main` (#1799, merge `9ecea1b6c`) and then deleted together with every
+branch made from it; the tips `main` does not contain are tags
+`retired/<branch>`. Track P has no integration branch. When the owner opens
+calibration work for a next release it runs on **`track-p2`**, created from
+`main`, and the gate below applies to `track-p2` wherever it says
+`track-p`. Until then P issues wait and no session starts P work on `main`.
+
 **Use `track-p`, not `p-track`.** Read this branch's current AGENTS.md and
 RULES.md before P work. Start P task branches from `origin/track-p`, target
 P task PRs at `track-p`, and merge them there only after required CI passes
@@ -180,7 +189,7 @@ not undo other-track work already authorized before the gate.
 
 | track | label | what | epic |
 |---|---|---|---|
-| **P** | `track:P` | calibration of borg-rs's core: named parameters, a decision trace | #218 |
+| **P** | `track:P` | calibration of borg-rs's core: named parameters, a decision trace; no integration branch since 2026-12-20 (`track-p2` when the owner opens a next release) | #218 |
 | **R** | `track:R` | the redesign: borg-rs's decisions re-expressed in our domain, behind a shadow check | #217 |
 | Q | `track:Q` | the query surface (only when the owner opens it) | |
 
@@ -202,7 +211,7 @@ P milestone has been reviewed and promoted to `main`. Add the
 
 Two sessions on different tracks share `borg-core/`. Keep each change to
 the files its task names, synchronize the applicable integration branch
-(`track-p` for P, otherwise the track’s authorized base) before the PR, and
+(`track-p2` for P once it exists, otherwise the track’s authorized base) before the PR, and
 never rewrite the other track's work to make yours fit; say so in the PR
 and the handover instead.
 
@@ -216,8 +225,8 @@ At the end of a task:
    anything the owner has to decide; anything left becomes a new issue;
 3. the PR says what changed, how it was checked and what was not checked,
    and `Closes #N` for its issue;
-4. **you merge it into the authorized integration branch** (`track-p` for
-   P) once CI is green **and the owner has said its review is done**
+4. **you merge it into the authorized integration branch** (`track-p2` for
+   P once it exists) once CI is green **and the owner has said its review is done**
    (RULES 1a, owner 2026-11-17). Green CI alone is never enough: report it
    and ask. P promotion to `main` requires the owner-accepted milestone
    review, not just task CI.
