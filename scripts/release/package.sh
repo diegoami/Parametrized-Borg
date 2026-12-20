@@ -67,6 +67,15 @@ for b in "${BUILDS[@]}"; do
     fi
 done
 
+# Linux's entry point registers WSLg's X11 bitmap fonts before the game
+# starts (#1800). The game itself is angband.bin.
+if [ "$PLATFORM" = linux ] && [ -f "$STAGE/angband" ]; then
+    mv "$STAGE/angband" "$STAGE/angband.bin"
+    cp "$ROOT/scripts/release/angband-linux.sh" "$STAGE/angband"
+    chmod 755 "$STAGE/angband"
+    sed -i "s|^binary=.*|binary=angband.bin|" "$STAGE/BUILD_ID.angband"
+fi
+
 # A reference copy of the settings in the package (the plans beside it were
 # retired, #1339).
 BT="$STAGE/borg/pborg.yaml"
@@ -89,10 +98,11 @@ if [ "$PLATFORM" = linux ]; then
 fi
 
 # The short guide. The game is started directly (angband, angband.exe): the
-# owner, for v0.1.0-alpha.1, ships no launcher and no headless runner (lib/
-# above holds what the launcher used to set up; CI plays the package with
-# scripts/release/play-headless.sh and windows/play-headless.ps1, which take
-# the package folder as BORG_PACKAGE_DIR).
+# owner, for v0.1.0-alpha.1, ships no watch launcher and no headless runner
+# (lib/ above holds what the launcher used to set up; CI plays the package
+# with scripts/release/play-headless.sh and windows/play-headless.ps1, which
+# take the package folder as BORG_PACKAGE_DIR). Linux's angband is the small
+# entry point wrapper above, which runs angband.bin (#1800).
 python3 - "$ROOT/scripts/release/PLAYING.txt" "$STAGE/PLAYING.txt" "$PLATFORM" <<'PYPLAYING'
 from pathlib import Path
 import sys
@@ -152,6 +162,7 @@ ENGINE=$(sed -n 's/^commit=//p' "$ROOT/engine/UPSTREAM")
     echo "settings:        borg/pborg.yaml sha256 $(sha "$BT")"
     echo "source_sha256:   $SRC"
     echo "executables:     $(for b in "${BUILDS[@]}"; do printf '%s%s ' "${b%%=*}" "$EXE"; done)"
+    [ "$PLATFORM" != linux ] || echo "                 (angband is a launcher for angband.bin; it registers WSLg X11 fonts)"
     echo
     echo "Licences: LICENSES/ (Angband: angband-copying.rst; borg-rs's core and"
     echo "ours: GPL-2.0; the Rust crates linked in: rust-crates.txt)."
