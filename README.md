@@ -12,6 +12,8 @@ recorded in [engine/UPSTREAM](engine/UPSTREAM).
 [play guide](docs/user/GUIDE.md) for commands, settings and saves.
 **To contribute**, start with the [contributor guide](docs/contributing/README.md)
 for the development setup, tests, and review process.
+**To know what PBorg is**, how it differs from Angband's own C Borg and how
+to start it, read [ABOUT.md](ABOUT.md).
 
 ## Get the game
 
@@ -186,6 +188,7 @@ A game the Borg has played is marked as such, as with Angband's own Borg.
 
 | If you want to | Read |
 | --- | --- |
+| know what PBorg is, how it differs from the C Borg and how to start it | [ABOUT.md](ABOUT.md) |
 | watch, change the Borg's settings, record a game, see how it dies and how it is measured | **[the play guide](docs/user/GUIDE.md)** |
 | help: build and test, change how the Borg plays, investigate a game, measure with the zoo | **[the contributor guide](docs/contributing/README.md)** |
 | understand how the Borg works: the original C Borg, the core we ship, the redesign | [docs/architecture/](docs/architecture/README.md) |
