@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Fail a pull request into `main` that belongs on a track branch (#1382).
 
-Track P work goes to `track-p` and track R work to `feature/track-r`
-(AGENTS.md); a P task PR merged into `main` by mistake (#1370) had to be
-carried back by a sync PR. A PR into `main` is flagged when it changes
-`borg-core/`, or when the issue it closes is labelled `track:P` or
-`track:R` (closed, or named as "Part of #N", "Refs #N" and the like),
-unless its head is itself a track branch of this repository (a promotion or
-a sync) or it carries the `base-main-ok` label.
+Track R work goes to `feature/track-r` (AGENTS.md); a P task PR merged into
+`main` by mistake (#1370) had to be carried back by a sync PR. Track P's
+integration branch `track-p` was retired on 2026-12-20 (#1802): P work has
+no branch until the owner opens `track-p2` for a next release, so a P PR
+into `main` is flagged with that, not with a retarget. A PR into `main` is
+flagged when it changes `borg-core/`, or when the issue it closes is
+labelled `track:P` or `track:R` (closed, or named as "Part of #N", "Refs
+#N" and the like), unless its head is itself a track branch of this
+repository (a promotion or a sync) or it carries the `base-main-ok` label.
 
     check-pr-base.py PR_NUMBER      # reads the PR with the gh CLI; exit 1 when flagged
 """
@@ -16,8 +18,12 @@ import re
 import subprocess
 import sys
 
-TRACK_BRANCHES = {'track-p': 'track-p', 'feature/track-r': 'feature/track-r'}
-TRACK_LABEL_BASE = {'track:P': 'track-p', 'track:R': 'feature/track-r'}
+TRACK_BRANCHES = {'track-p2': 'track-p2', 'feature/track-r': 'feature/track-r'}
+TRACK_LABEL_BASE = {'track:P': 'track-p2', 'track:R': 'feature/track-r'}
+# `track-p` was retired on 2026-12-20 (#1802). `track-p2` exists only once
+# the owner opens the next release's Track P work, so no PR is told to
+# retarget to it before then.
+UNOPENED_BASES = {'track-p2'}
 CORE_PREFIX = 'borg-core/'
 ESCAPE_LABEL = 'base-main-ok'
 # "Closes #N", "Part of #N", "Refs #N", "Task #N": the issue the PR works on.
@@ -40,12 +46,21 @@ def violation(base, head, pr_labels, files, issue_labels, cross_repo=False):
             l for l in sorted(issue_labels) if l in TRACK_LABEL_BASE))
     if any(f.startswith(CORE_PREFIX) for f in files):
         reasons.append('it changes ' + CORE_PREFIX)
-        wanted = wanted or ['track-p', 'feature/track-r']
+        wanted = wanted or ['track-p2', 'feature/track-r']
     if not reasons:
         return None
-    return (f'This PR targets main, but {" and ".join(reasons)}. '
-            f'Retarget it to {" or ".join(wanted)} (gh pr edit <n> --base <branch>), '
-            f'or add the `{ESCAPE_LABEL}` label if main is intended.')
+    advice = []
+    open_bases = [b for b in wanted if b not in UNOPENED_BASES]
+    if open_bases:
+        advice.append('retarget it to ' + ' or '.join(open_bases)
+                      + ' (gh pr edit <n> --base <branch>)')
+    if any(b in UNOPENED_BASES for b in wanted):
+        advice.append('Track P work has no branch to retarget to (`track-p` was retired '
+                      'on 2026-12-20, #1802; `track-p2` opens only when the owner starts '
+                      "the next release's work), so ask the owner first")
+    return (f'This PR targets main, but {" and ".join(reasons)}: '
+            + '; '.join(advice)
+            + f'; or add the `{ESCAPE_LABEL}` label if main is intended.')
 
 
 def gh(*args):

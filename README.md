@@ -43,13 +43,13 @@ package requirements.
 
 ### Clone the sources
 
-The source build instructions below use `track-p`.
+The source build instructions below use `main`.
 
-Track P carries a byte-for-byte copy of Angband at the commit recorded in
+`main` carries a byte-for-byte copy of Angband at the commit recorded in
 [engine/UPSTREAM](engine/UPSTREAM). For a regular source build, the following checkout includes the engine:
 
 ```sh
-git clone --config core.autocrlf=false --branch track-p https://github.com/diegoami/Parametrized-Borg.git
+git clone --config core.autocrlf=false --branch main https://github.com/diegoami/Parametrized-Borg.git
 cd Parametrized-Borg
 ```
 
@@ -64,7 +64,7 @@ run these commands in Bash or PowerShell. The sparse checkout makes room
 under `engine/angband/` for the upstream clone.
 
 ```sh
-git clone --config core.autocrlf=false --sparse --branch track-p https://github.com/diegoami/Parametrized-Borg.git
+git clone --config core.autocrlf=false --sparse --branch main https://github.com/diegoami/Parametrized-Borg.git
 cd Parametrized-Borg
 git sparse-checkout set --no-cone '/*' '!/engine/angband/'
 git clone --config core.autocrlf=false --no-checkout https://github.com/angband/angband.git engine/angband

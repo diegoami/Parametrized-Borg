@@ -33,7 +33,7 @@ happens in **tracks**, each with its milestones listed in
 
 | Track | Label | What | Integration branch |
 | --- | --- | --- | --- |
-| **P** | `track:P` | calibration of borg-rs's core: named parameters, a decision trace, fixes behind switches | `track-p` |
+| **P** | `track:P` | calibration of borg-rs's core: named parameters, a decision trace, fixes behind switches | `track-p` retired 2026-12-20; `track-p2` when the owner opens it |
 | **R** | `track:R` | the redesign: borg-rs's decisions re-expressed in our own domain, behind a shadow check | `feature/track-r` |
 | Q | `track:Q` | the query surface for language models (only when the owner opens it) | |
 
@@ -51,11 +51,15 @@ gh issue list --label task --label "track:P" --label P9 --state open
 
 **Worktrees** (RULES 5a). Each task works in a git worktree of its own,
 never in the shared checkout. The branch is `task/T<issue>-<short-name>`,
-from the integration branch for its track. For example, start a P task with:
+from the integration branch for its track. For example, once the owner has
+opened `track-p2`, start a P task with:
 
 ```bash
-git worktree add .worktrees/t1234 -b task/T1234-short-name origin/track-p
+git worktree add .worktrees/t1234 -b task/T1234-short-name origin/track-p2
 ```
+
+(`track-p` was retired on 2026-12-20, #1802; until `track-p2` exists a P
+task waits.)
 
 **A pull request** has one task issue (RULES 5):
 - it says what changed, how it was checked and what was not checked;
@@ -76,7 +80,7 @@ Commits and PR bodies carry no AI attribution trailers (RULES 4).
 - **A task PR** is merged into its integration branch only after CI is
   green **and** the owner says the review is done (RULES 1a). Green CI alone
   is not enough.
-- **A milestone.** At each milestone, `track-p` is promoted to `main`
+- **A milestone.** At each milestone, `track-p2` is promoted to `main`
   through a pinned review PR, which the owner accepts and merges.
 
 **Evidence and claims.**

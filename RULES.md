@@ -33,6 +33,14 @@ and use the owner review gate for integration.
    exception, a session merges task PRs into `main` after green CI and the
    owner's word that the review is done (rule 1a), and leaves milestone
    review PRs (`main` → `reviewed`) to the owner.
+   **`track-p` retired (owner, 2026-12-20, #1802).** `track-p` was synced
+   with `main` (#1799, merge `9ecea1b6c`) and deleted together with every
+   branch made from it; the tips `main` does not contain are tags
+   `retired/<branch>`. Track P has no integration branch: when the owner
+   opens calibration work for a next release it runs on **`track-p2`**,
+   created from `main`, and this rule and rules 1a and 1b apply to
+   `track-p2` in place of `track-p`. Until then P issues wait and no
+   session starts P work on `main`.
 1a. **No merge before the owner says the review is done** (owner,
    2026-11-17, after #496 was merged while under review). Every PR, on
    every track and into any branch, waits for the owner to say its review
@@ -70,7 +78,9 @@ and use the owner review gate for integration.
 
    A base merge that conflicts, or whose result needs more than step 1's
    refresh, is reported to the owner, not resolved by guessing.
-1b. **Keep `track-p` current with `main`.** After merging a PR into
+1b. **Keep `track-p` current with `main`.** It applied until `track-p` was
+   retired (owner, 2026-12-20, #1802), and applies to `track-p2` when the
+   owner opens that branch. After merging a PR into
    `main`, the session that merged it checks whether its new tip is already
    in `track-p` and owns the sync PR if needed. Check again before merging P
    work, pinning a P promotion review, or pinning a Track P Zoo release

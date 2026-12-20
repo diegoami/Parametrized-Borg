@@ -72,7 +72,9 @@ The owner folded P7 into P8 for a joint review.
 **How P works** (AGENTS.md *Track P integration and review gate*): task
 PRs target the integration branch `track-p`; each milestone stops for an
 owner-chosen review on a pinned `track-p` → `main` PR, and only owner
-acceptance promotes it. A neutral default reproduces the previous play
+acceptance promotes it. `track-p` was retired on 2026-12-20 (#1802); the
+next release's P work, when the owner opens it, runs the same gate on
+`track-p2`. A neutral default reproduces the previous play
 byte for byte; a changed shipped value is a separate, measured decision.
 
 Besides the P milestones, owner-directed fixes to the shipped core's play
@@ -129,7 +131,7 @@ started.
   contract (#528).
 - **Both share `borg-core/`.** A session works on one track, changes only
   the files its task names, and synchronizes its integration branch
-  (`track-p` or `feature/track-r`) with `main` through a CI-checked PR
+  (`track-p2`, once it exists, or `feature/track-r`) with `main` through a CI-checked PR
   without rewriting the other track's work.
 - **The zoo judges.** Neither track claims an improvement from local runs:
   [borg-zoo](https://diegoami.github.io/borg-zoo/) measures every change

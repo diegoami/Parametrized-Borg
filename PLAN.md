@@ -19,6 +19,13 @@ another track. CI is a compatibility gate, not independent review. The
 following `main` → `reviewed` description is the historical/default flow
 for tracks without their own exception; it does not apply to new P work.
 
+**Track P integration branch retired (owner, 2026-12-20, #1802).**
+`track-p` was synced with `main` (#1799, merge `9ecea1b6c`) and deleted
+with every branch made from it; the tips `main` does not contain are tags
+`retired/<branch>`. Track P has no integration branch: calibration work
+for a next release runs on **`track-p2`**, created from `main` when the
+owner opens it, with the gate above.
+
 We work in spurts. A **milestone** is a named set of tasks. Inside a
 milestone a session works normally: one task per branch and PR, and it
 merges its task PR after CI passes and the owner confirms the review is done
@@ -77,12 +84,17 @@ assigned to one track by the owner.
 
 ### Track P: calibration of borg-rs's core (epic #218)
 
-Integration branch: **`track-p`**. Task PR base: `track-p`. Milestone
-review/promotion: **`track-p` → `main`**, owner-reviewed before merge.
+Integration branch: **retired on 2026-12-20 (#1802)**. `track-p` was
+synced with `main` (#1799, merge `9ecea1b6c`) and deleted with every
+branch made from it; the tips `main` does not contain are tags
+`retired/<branch>`. When the owner opens calibration work for a next
+release it runs on **`track-p2`**, created from `main`: task PR base
+`track-p2`, milestone review/promotion **`track-p2` → `main`**,
+owner-reviewed before merge.
 P1–P3 implementation was already merged before this rule; a combined
 retrospective review covers that historical work. It does not certify
 prior independent review, and main is not rewritten. Pending/new P tasks
-and fixes use `track-p`; other-track PRs are not retargeted.
+and fixes use `track-p2` once it exists; other-track PRs are not retargeted.
 
 Named parameters in place of borg-rs's hard-coded thresholds (about 400 in
 fight, flee and recovery, against 44 `borg.txt` settings), and a decision
