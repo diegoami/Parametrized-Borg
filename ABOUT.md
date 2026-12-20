@@ -1,13 +1,11 @@
-## ABOUT
+The Parametrized Borg (PBorg) is a Borg ported to Rust, with several behavioural extensions that can be turned on and off or configured in a parameter file (`pborg.yaml`), in a similar way as the upstream Borg in C, which uses `borg.txt`.
 
-The Parametrized Borg is a Borg version ported in Rust and with several behavioural extensions, which can be turned on and off or configured with a parameter file (pborg.yaml). butIn a similar way as the upstream Borg, in C, which uses borg.txt.
+The focus of the PBorg is survivability. The idea is to be able to survive the early game more reliably than the C Borg. In my own measurements, more than 99% of the PBorgs get past the early game to character level 15 and beyond, while fewer than 70% of CBorgs get that far, and PBorg usually reaches level 30 and beyond. It might be slower to level and dive than the C Borg. These are my own runs, not a published benchmark: this project counts an improvement only when [borg-zoo](https://diegoami.github.io/borg-zoo/) has measured the exact build, and no such run is linked here yet.
 
-The focus of the PBorg is survivability. The idea is to be able to survive the early game more reliably than the Borg. According to my measurements, more than 99% of the PBorgs survive the early game and get to level 15 and beyond, while less than 70% CBorg get so far. It reliablies reach level 30 and beyond, although it might be slower to level and dive than the Borg.
+You can either build an Angband executable yourself containing the PBorg or download one from the [releases](https://github.com/diegoami/Parametrized-Borg/releases). After creating a character, you might want to set Angband's base delay to 0 for full speed: press `=` to open the options, then `d` (*Set base delay factor*), type `0`, press Enter, then Esc. The PBorg is then started the usual way: Ctrl-Z, Enter to dismiss the warnings, `y` when Angband asks whether to use the Borg commands, and `z` at the `PBorg command` prompt.
 
-You can either build an Angband executable yourself containing the PBorg or you can download an executable from the releases in github. After creating a character, you might want to set the delay to 0 ( type =, d) and then the PBorg is started the usual way: Ctrl+z,y,z.
+At the very beginning it stair-scums a lot, and then spends some time at dungeon level 1, until it gets confident to dive down (setting `borg_param_stair_scum`, in `lib/user/pborg.yaml` in a release package or `harness/pborg.yaml` in a source build).
+This way low-level deaths are reduced, and there are also changes in gameplay, for instance paying more attention to positioning rather than overrelying on phase doors.
+The improvements come also from analyzing deaths produced by headless runs, introducing new behaviours and tuning parameters. However, the core of the original Borg is mostly there yet.
 
-At the very beginning it stair-scums a lot, and then spends some time at dungeon level 1, until it gets confident to dive down (setting _borg_param_stair_scum_).
-This way low level deaths are reduced, and there are also changes in gameplay, for instance paying more attention to positioning rather than overrely on phase-doors.
-The improvements come also from analyzing deaths produced by headless runs, introducing new behaviours and tuning paramters. However, the core of the original Borg is mostly there yet.
-
-I hoped to make the Borg less complicated, but in the end the PBorg turns out to be even more complicated, having twice the line of codes. In a few places it breaks the convention that it should not know more than the player would, but other than that it does not cheat.
+I hoped to make the Borg less complicated, but in the end the PBorg turns out to be even more complicated, with more than twice as many lines of code. In a few places it breaks the convention that it should not know more than the player would (two known cases are tracked in issues #1709 and #1710); other than that it does not cheat.
