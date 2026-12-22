@@ -19,3 +19,5 @@ I still do not understand how the Borg works. I was hoping to make it less compl
 Fixes for some of the bugs I found while working on the PBorg are making their way back to the original C Borg. Other parts of the PBorg are based on a different philosophy and are more of a redesign.
 
 I have not yet given up on the idea of making a Borg that is easier to understand and maintain. But that will be another track.
+
+If anybody gives the PBorg a try, I’d be glad to hear how it goes, particularly if you catch it doing something you would never dream of doing yourself.
