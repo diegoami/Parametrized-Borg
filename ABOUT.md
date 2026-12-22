@@ -8,7 +8,7 @@ You start the PBorg the usual way. Press Ctrl-Z, Enter to dismiss the warnings, 
 
 At the very beginning it stair-scums a lot. It stays close enough to the stairs to make a run for it if it gets into trouble. It then spends some time on dungeon level 1 until it feels confident enough to dive. The setting for stair-scumming is `borg_param_stair_scum` in `lib/user/pborg.yaml` in a release package or `harness/pborg.yaml` in a source build.
 
-There are other changes in the way it plays. For instance, it pays more attention to positioning and relies less on Phase Door. In a couple of places it breaks the convention that the Borg should know only what the player knows. It can tell [exactly how long a status effect will last](https://github.com/diegoami/Parametrized-Borg/issues/1709) and [whether a square out of sight is lit](https://github.com/diegoami/Parametrized-Borg/issues/1710).
+There are other changes in the way it plays. For instance, it pays more attention to positioning and relies less on Phase Door. In a couple of places it breaks the convention that the Borg should know only what the player knows.
 
 Most of the original Borg is still there. Some of the new behaviours came from going through the headless runs in which the PBorg died and trying to work out what it should have done differently. What helped most, though, was running experiment after experiment in the Zoo and tuning the parameters.
 
