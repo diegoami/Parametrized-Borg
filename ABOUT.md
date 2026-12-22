@@ -1,16 +1,25 @@
-The Parametrized Borg (PBorg) is a Borg ported to Rust, with several behavioural extensions that can be turned on and off or configured in a parameter file (`pborg.yaml`), in a similar way as the upstream Borg in C, which uses `borg.txt`.
+The Parametrized Borg (PBorg) is a port of the Angband Borg to Rust. I have added several behaviours that you can turn on and off or fine-tune in `pborg.yaml`, much as you configure the original C Borg in `borg.txt`.
 
-The focus of the PBorg is survivability. The idea is to be able to survive the early game more reliably than the C Borg. In my own measurements, almost 100% of the PBorgs get past the early game to character level 10 and beyond, while only around 60% of CBorgs get that far, and PBorg usually reaches level 30 and beyond. 
-This has been verified with hundreds of headless runs, the latest one can be found [here](https://diegoami.github.io/borg-zoo/runs/pborg-vs-cborg-500k-big/50682543037-1/index.html).
+The focus of the PBorg is survivability. The idea is to get through the early game more reliably than the C Borg.
 
-You can either build an Angband executable yourself containing the PBorg or download one from the [releases](https://github.com/diegoami/Parametrized-Borg/releases). After creating a character, you might want to set Angband's base delay to 0 for full speed: press `=` to open the options, then `d` (*Set base delay factor*), type `0`, press Enter, then Esc. The PBorg is then started the usual way: Ctrl-Z, Enter to dismiss the warnings, `y` when Angband asks whether to use the Borg commands, and `z` at the `PBorg command` prompt.
+In [one of my headless experiments in the Borg Zoo](https://diegoami.github.io/borg-zoo/runs/pborg-vs-cborg-500k-big/50682543037-1/index.html), I gave the two Borgs the same 540 starts and let them play for up to 500,000 turns each (build `95956af50`). All 540 PBorgs were still alive at the end. Of the C Borgs, 325 died, 214 were still alive and one got stuck.
 
-At the very beginning it stair-scums a lot, and then spends some time at dungeon level 1, until it gets confident to dive down (setting `borg_param_stair_scum`, in `lib/user/pborg.yaml` in a release package or `harness/pborg.yaml` in a source build).
-This way low-level deaths are reduced, and there are also changes in gameplay, for instance paying more attention to positioning rather than overrelying on phase doors. In a couple of places it breaks the convention that it should not know more than the player would; other than that it does not cheat.
+By the 500,000-turn mark, 272 PBorgs and 145 C Borgs had reached character level 10. The furthest any of them got was character level 17 for the PBorg and 19 for the C Borg.
 
+You can either build Angband with the PBorg yourself or download an executable from the [releases](https://github.com/diegoami/Parametrized-Borg/releases). After creating a character, you might want to set Angband's base delay to 0 for full speed. Press `=` to open the options, then `d` (*Set base delay factor*), type `0`, press Enter, then Esc.
 
-The improvements come also from analyzing deaths produced by headless runs, introducing new behaviours and tuning parameters. However, the core of the original Borg is mostly there yet. The biggest leverage for improving survivability was the execution of many experiments, tuning parameters in my [Borg-Zoo]([https://github.com/diegoami/Parametrized-Borg](https://diegoami.github.io/borg-zoo/). The other big part was using AI, of course - at the end my approach was asking them to explain me parts of the code in pseudo-code, prompting them to do some changes, and review the changes in the pseudo-code that they provided me.   
+You start the PBorg the usual way. Press Ctrl-Z, Enter to dismiss the warnings, `y` when Angband asks whether to use the Borg commands, and `z` at the `PBorg command` prompt.
 
+At the very beginning it stair-scums a lot. It stays close enough to the stairs to make a run for it if it gets into trouble. It then spends some time on dungeon level 1 until it feels confident enough to dive. The setting for stair-scumming is `borg_param_stair_scum` in `lib/user/pborg.yaml` in a release package or `harness/pborg.yaml` in a source build.
 
-Internally, I still do not understand how the Borg works. I was hoping to make the Borg less complicated, but in the end the PBorg turned out to be even more complicated, with more than twice as many lines of code. 
-Some of the issues I have found out working on the "Pborg" are finding a way back as fixed for the Borg Proper. Other parts  of the PBorg are based on a different philosophy and are more of a redesign. However, I have not yet given up on the idea of making a more easily comprehensible and maintanaible Borg, but that will be another track. 
+There are other changes in the way it plays. For instance, it pays more attention to positioning and relies less on Phase Door. In a couple of places it breaks the convention that the Borg should know only what the player knows. It can tell [exactly how long a status effect will last](https://github.com/diegoami/Parametrized-Borg/issues/1709) and [whether a square out of sight is lit](https://github.com/diegoami/Parametrized-Borg/issues/1710).
+
+Most of the original Borg is still there. Some of the new behaviours came from going through the headless runs in which the PBorg died and trying to work out what it should have done differently. What helped most, though, was running experiment after experiment in my [Borg Zoo](https://diegoami.github.io/borg-zoo/) and tuning the parameters.
+
+The other big help was AI, of course. In the end I would ask it to explain a piece of the Borg to me in pseudocode, ask it to make a change and then go over the revised pseudocode to see what it had done.
+
+I still do not understand how the Borg works. I was hoping to make it less complicated, but in the end the PBorg turned out to be even more complicated, with more than twice as many lines of code.
+
+Fixes for some of the bugs I found while working on the PBorg are making their way back to the original C Borg. Other parts of the PBorg are based on a different philosophy and are more of a redesign.
+
+I have not yet given up on the idea of making a Borg that is easier to understand and maintain. But that will be another track.
