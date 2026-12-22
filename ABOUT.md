@@ -1,10 +1,6 @@
 The Parametrized Borg (PBorg) is a port of the Angband Borg to Rust. I have added several behaviours that you can turn on and off or fine-tune in `pborg.yaml`, much as you configure the original C Borg in `borg.txt`.
 
-The focus of the PBorg is survivability. The idea is to get through the early game more reliably than the C Borg.
-
-In [one of my headless experiments in the Borg Zoo](https://diegoami.github.io/borg-zoo/runs/pborg-vs-cborg-500k-big/50682543037-1/index.html), I gave the two Borgs the same 540 starts and let them play for up to 500,000 turns each (build `95956af50`). All 540 PBorgs were still alive at the end. Of the C Borgs, 325 died, 214 were still alive and one got stuck.
-
-By the 500,000-turn mark, 272 PBorgs and 145 C Borgs had reached character level 10. The furthest any of them got was character level 17 for the PBorg and 19 for the C Borg.
+The focus of the PBorg is survivability. In [one of my headless experiments in the Borg Zoo](https://diegoami.github.io/borg-zoo/runs/pborg-vs-cborg-500k-big/50682543037-1/index.html), all the PBorgs survived the early game, while more than half of the C Borgs died.
 
 You can either build Angband with the PBorg yourself or download an executable from the [releases](https://github.com/diegoami/Parametrized-Borg/releases). After creating a character, you might want to set Angband's base delay to 0 for full speed. Press `=` to open the options, then `d` (*Set base delay factor*), type `0`, press Enter, then Esc.
 
