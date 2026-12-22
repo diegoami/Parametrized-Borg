@@ -1,6 +1,6 @@
 ## An experimental, alternative Borg with very high survivability in the early game
 
-The Parametrized Borg (PBorg)'s focus is survivability. To measure its success, I built the [Borg Zoo](https://diegoami.github.io/borg-zoo/). It gives different Borgs the same starts, leaves them to play on their own and compares the results. In [one of my experiments](https://diegoami.github.io/borg-zoo/runs/pborg-vs-cborg-500k-big/50682543037-1/index.html), all the PBorgs survived the early game, while more than half of the C Borgs died.
+The [Parametrized Borg](https://github.com/diegoami/Parametrized-Borg) (PBorg)'s focus is survivability. To measure its success, I built the [Borg Zoo](https://diegoami.github.io/borg-zoo/). It gives different Borgs the same starts, leaves them to play on their own and compares the results. In [one of my experiments](https://diegoami.github.io/borg-zoo/runs/pborg-vs-cborg-500k-big/50682543037-1/index.html), all the PBorgs survived the early game, while more than half of the C Borgs died.
 
 It is a port of the Angband Borg to Rust. To tune it, I have added several behaviours that you can turn on and off or fine-tune in `pborg.yaml`, much as you configure the original C Borg in `borg.txt`.
 
