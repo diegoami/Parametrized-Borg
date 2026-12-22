@@ -20,4 +20,4 @@ Fixes for some of the bugs I found while working on the PBorg are making their w
 
 I have not yet given up on the idea of making a Borg that is easier to understand and maintain. But that will be another track.
 
-If anybody gives the PBorg a try, I’d be glad to hear how it goes, particularly if you catch it doing something you would never dream of doing yourself.
+If anybody gives the PBorg a try, I’d be glad to hear how it goes. If it dies, gets stuck or does something weird, please [open an issue](https://github.com/diegoami/Parametrized-Borg/issues/new) and attach the save file.
