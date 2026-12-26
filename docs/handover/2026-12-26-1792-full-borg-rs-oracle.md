@@ -1,0 +1,7 @@
+## 2026-12-26 · Record the default-core full suite (#1792)
+
+Recorded the 45 entries of `harness/suites/full` on upstream Angband `c14fa18b0c94c29904ce834f243a5d2af1152935`. The clean source was `5adfae90569b0194e9d7deb7383441fabf2bef6a`, the revision that supplied the downstream smoke corpus, with the shipped `borg-rs` core pinned at `62899a63b7e2588ed72ac835d601312f87028419`. Each run’s harness receipt identifies `borg-rs`. All 45 reached the 100,000-game-turn cap under the suite’s normal key-boundary stops.
+
+The [reference directory](../../harness/reference/full-borg-rs-c14fa18b/README.md) contains the original key, message and state logs plus one effective engine option file per case. Each case and the suite index record the SHA-256 of that file. The clean build matched all four retained default-core smoke games. A diagnostic frontend captured each case’s options before its first Borg key and reproduced its first 32 keys. All 45 startup option sets matched their corresponding full-run summaries.
+
+Replayed all 45 games through the `angband-rs` C oracle at downstream revision `1c3fb42d81be2b2208ec74d6de8c71185b51c3d3`. All 45 reproduced the source key and state logs, terminal turns, effective game options and final engine RNG. The committed message logs come directly from the recording build and keep its Borg diagnostics. The corpus is ready for the downstream one-time import.
