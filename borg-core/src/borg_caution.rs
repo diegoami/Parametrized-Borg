@@ -1241,11 +1241,26 @@ fn desperate_flow_with_route_guard(
         // Note
         borg_note(st, why);
 
+        if !cfg!(feature = "vanilla-angband") {
+            let now = st.borg.time.now;
+            if up {
+                st.borg.time.flee_less = now;
+            } else {
+                st.borg.time.flee_more = now;
+            }
+        }
         st.borg.status.desperate = false;
         return true;
     }
     st.borg.status.desperate = false;
     false
+}
+
+fn just_fled(st: &BorgState, when: BorgTime) -> bool {
+    !cfg!(feature = "vanilla-angband")
+        && when != 0
+        && st.borg.time.now >= when
+        && st.borg.time.now.saturating_sub(when) < 5
 }
 
 /// Desperation: head for stairs (the "Flee on foot" block of
@@ -5549,7 +5564,10 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     let fresh_emergency = leave_selection == Some(false) || choose_selected_down;
 
     // Take stairs up
-    if st.borg.stair_less && !engine::player_opt(OPT_birth_force_descend) && !recall_holds_up_stair(st, full_danger) {
+    if (st.borg.stair_less || just_fled(st, st.borg.time.flee_less))
+        && !engine::player_opt(OPT_birth_force_descend)
+        && !recall_holds_up_stair(st, full_danger)
+    {
         // Usable stairs
         if u32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat) == FEAT_LESS || on_upstair {
             // Log it
@@ -5563,11 +5581,25 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         }
     }
 
+    // A previous decision to dive can outlast the supplies that justified it.
+    let fled_down = just_fled(st, st.borg.time.flee_more);
+    if !cfg!(feature = "vanilla-angband")
+        && st.borg.stair_more
+        && !fresh_emergency
+        && st.borg.tr(BI_CDEPTH) != 0
+        && !st.borg.goal.fleeing
+        && !st.borg.mon.scary
+        && full_danger <= avoidance
+        && crate::borg_flow_stairs::more_unfit(st, false)
+    {
+        st.borg.stair_more = false;
+    }
+
     // Take stairs down
-    if st.borg.stair_more && !recall_restricts(st) {
+    if (st.borg.stair_more || fled_down) && !recall_restricts(st) {
         // Usable stairs
         if u32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat) == FEAT_MORE || on_dnstair {
-            if !fresh_emergency && full_danger <= 0 && crate::borg_ranged::return_to_town(st) {
+            if !fresh_emergency && !fled_down && full_danger <= 0 && crate::borg_ranged::return_to_town(st) {
                 return true;
             }
             // borg-reborn-rs (#1178): `stair_more` is set before the descent
@@ -5582,6 +5614,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
             // Borg's escape) stays eligible. 0 keeps C.
             let gated_refuses = p(Param::caution_standing_descent_gated) != 0
                 && !fresh_emergency
+                && !fled_down
                 && more_refused(st, false);
             if !gated_refuses {
                 if borg_prep_leave_level_spells(st) {

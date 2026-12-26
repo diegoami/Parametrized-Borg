@@ -18,7 +18,7 @@ use crate::borg_cave::{AUTO_MAX_X, AUTO_MAX_Y};
 use crate::borg_cave_util::borg_cave_floor_bold;
 use crate::borg_cave_view::BORG_VIEW;
 use crate::borg_projection::borg_los_projectable;
-use crate::borg_headers::borg_trait_h::{BI_CLASS, BI_LIGHT};
+use crate::borg_headers::borg_trait_h::{BI_CLASS, BI_CLEVEL, BI_LIGHT};
 use crate::params::{value, Param};
 use crate::state::BorgState;
 use crate::engine;
@@ -36,6 +36,10 @@ pub const BORG_LIGHT: u16 = 0x10;
 /// borg-flow-misc.c). The player grid is always entry 0 of the light set
 /// after `borg_update_light()` when the player has a light.
 pub struct LightState {
+    /// Equipment light before applying the Necromancer minimum.
+    pub(crate) equipment_strength: i32,
+    /// Unlight radius used by the last map update.
+    pub(crate) mapped_unlight: Option<i32>,
     /// Cast origins (y, x) for this level. Each attempt covers the spell's
     /// living-only rectangle for retry purposes.
     pub(crate) detect_life_attempts: std::collections::BTreeSet<(i32, i32)>,
@@ -59,6 +63,8 @@ pub struct LightState {
 impl Default for LightState {
     fn default() -> Self {
         LightState {
+            equipment_strength: 0,
+            mapped_unlight: None,
             detect_life_attempts: std::collections::BTreeSet::new(),
             detect_life_last_attempt: None,
             detected_entries: std::collections::BTreeSet::new(),
@@ -133,7 +139,7 @@ pub fn borg_update_light(st: &mut BorgState) {
     let engine = value(Param::cave_light_engine_radius);
     let light = st.borg.tr(BI_LIGHT);
     let class = st.borg.tr(BI_CLASS);
-    if !has_light_for_map(st.items.items[inven_light()].iqty != 0, light, class, engine) {
+    if !uses_unlight(st) && !has_light_for_map(st.items.items[inven_light()].iqty != 0, light, class, engine) {
         return;
     }
 
@@ -141,7 +147,7 @@ pub fn borg_update_light(st: &mut BorgState) {
 
     let cy = st.borg.c.y;
     let cx = st.borg.c.x;
-    let light = light_radius(light, class, engine);
+    let light = own_light_radius(st);
     /* #884: with the engine's radius, the grids lit are also the engine's
      * shape: distance() <= radius (see engine_shape) */
     let engine_shape = engine != 0;
@@ -210,7 +216,7 @@ pub fn borg_update_light(st: &mut BorgState) {
     if light >= 3 && cy + 3 < AUTO_MAX_Y && cy - 3 > 0 && cx + 3 < AUTO_MAX_X && cx - 3 > 0 {
         /* Maximal radius */
         /* Paranoia -- see "LITE_MAX" */
-        let p = light.min(5);
+        let p = if uses_unlight(st) { light } else { light.min(5) };
 
         /* South-East of the player */
         /* #884: C's (3,3) corners are at distance 4; not with the engine's
@@ -309,10 +315,20 @@ fn outer_ring_lit(in_view: bool, engine_shape: bool, los_light: impl FnOnce() ->
     in_view && (!engine_shape || los_light())
 }
 
-/// #884: the Borg's own light radius under `cave_light_engine_radius`, for
-/// the code that looks at or just beyond the edge of its light (the dark
-/// flow, the dark frontier, Light Beam). Switch 0: `BI_LIGHT`, C's.
+/// Whether the Necromancer sees by unlight with the engine light map.
+pub(crate) fn uses_unlight(st: &BorgState) -> bool {
+    !cfg!(feature = "vanilla-angband")
+        && engine_light_shape()
+        && st.borg.tr(BI_CLASS) == CLASS_NECROMANCER
+        && st.light.equipment_strength <= 1
+}
+
+/// The radius used by the light map and by decisions at the light frontier.
 pub(crate) fn own_light_radius(st: &BorgState) -> i32 {
+    if uses_unlight(st) {
+        return (1 + st.borg.tr(BI_CLEVEL) / 6 - st.light.equipment_strength)
+            .min(i32::from(engine::z_info().max_sight));
+    }
     light_radius(st.borg.tr(BI_LIGHT), st.borg.tr(BI_CLASS), value(Param::cave_light_engine_radius))
 }
 

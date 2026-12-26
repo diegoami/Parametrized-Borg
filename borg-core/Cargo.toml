@@ -32,6 +32,8 @@ test-horde-wait = []
 test-town-loadout = []
 # Native regressions for disposing of known cursed spares.
 test-cursed-spares = []
+# Bridges for engine-linked carry scenarios, omitted from normal builds.
+test-carry-scenarios = []
 
 [dependencies]
 libc = "0.2"

@@ -48,6 +48,8 @@ OURS.add('src/testdata/1763-detect-invisible-first-visits.jsonl')  # #1763: firs
 # borg-rs files that carry our changes (marked `borg-reborn-rs (#2xx)`, or
 # the package rename and lints table in Cargo.toml).
 HOOKED = {
+    'src/borg_cave_util.rs',  # #1811: the receiving view/projection paths own rubble visibility
+    'src/carry_scenarios.rs',  # #1811: receiving light frontier and observed-speed interfaces
     'src/borg_trait_swap.rs',  # #1315: swap_carry_min_depth; #1320: swap_digger_tunnel
     'src/borg_inventory.rs', 'src/borg_item_val.rs',  # #1109: known Hard Biscuit fallback when Hungry
     'src/borg_item_enchant.rs', 'src/borg_item_decurse.rs',  # #680 neutral policy extraction

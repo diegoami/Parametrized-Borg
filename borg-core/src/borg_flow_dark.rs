@@ -123,6 +123,10 @@ fn borg_flow_dark_interesting(st: &mut BorgState, y: i32, x: i32) -> bool {
 
     /* Explore "known treasure" */
     if feat == FEAT_MAGMA_K || feat == FEAT_QUARTZ_K {
+        // Vein flows handle mining. Exploration cannot dig these targets.
+        if !cfg!(feature = "vanilla-angband") {
+            return false;
+        }
         /* Do not dig when confused */
         if st.borg.tr(BI_ISCONFUSED) != 0 {
             return false;
@@ -156,6 +160,11 @@ fn borg_flow_dark_interesting(st: &mut BorgState, y: i32, x: i32) -> bool {
 
         /* hack and cheat.  No vaults  on this level */
         if !st.borg.status.vault {
+            return false;
+        }
+
+        // The nearby vault flow takes over only if quartz can be dug.
+        if !cfg!(feature = "vanilla-angband") && !crate::borg_flow::borg_can_dig(st, false, FEAT_QUARTZ as u8) {
             return false;
         }
 
@@ -609,7 +618,7 @@ fn borg_flow_dark_1(st: &mut BorgState, b_stair: i32, scum: Option<&Scum>) -> bo
 ///
 /// This function examines the grids just outside the torch-lit grids
 /// for "unknown" grids, and flows directly towards them (one step).
-fn borg_flow_dark_2(st: &mut BorgState, b_stair: i32, scum: Option<&Scum>) -> bool {
+pub(crate) fn borg_flow_dark_2(st: &mut BorgState, b_stair: i32, scum: Option<&Scum>) -> bool {
     /* Not in town */
     if st.borg.tr(BI_CDEPTH) == 0 {
         return false;

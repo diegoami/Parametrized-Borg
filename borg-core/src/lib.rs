@@ -74,6 +74,9 @@ pub(crate) mod borg_magic;
 pub(crate) mod borg_magic_play;
 pub(crate) mod borg_messages;
 pub(crate) mod borg_messages_react;
+#[cfg(feature = "test-carry-scenarios")]
+#[allow(unsafe_code)] // C fixture bridge, omitted from production builds.
+mod carry_scenarios;
 pub(crate) mod borg_object_log;
 pub(crate) mod borg_power;
 pub(crate) mod borg_prepared;

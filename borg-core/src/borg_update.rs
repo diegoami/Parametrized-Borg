@@ -25,7 +25,7 @@
 
 use crate::borg::BorgTime;
 use crate::borg_cave::{BorgGrid, AUTO_MAX_X, AUTO_MAX_Y};
-use crate::borg_cave_light::{borg_update_light, BORG_LIGHT};
+use crate::borg_cave_light::{borg_update_light, own_light_radius, uses_unlight, BORG_LIGHT};
 use crate::borg_cave_util::{borg_cave_floor_grid, borg_panel_hgt, borg_panel_wid};
 use crate::borg_cave_view::{borg_forget_view, borg_update_view, BORG_VIEW};
 use crate::borg_danger::borg_danger;
@@ -1563,12 +1563,17 @@ pub fn borg_update(st: &mut BorgState) {
     // Update the view
     if st.update.do_update_view {
         borg_update_view(st);
+        if uses_unlight(st) {
+            st.update.do_update_lite = true;
+        }
         st.update.do_update_view = false;
     }
 
-    // Update the lite
-    if st.update.do_update_lite {
+    // Unlight can expand on a level gain without the player moving.
+    let unlight = uses_unlight(st).then(|| own_light_radius(st));
+    if st.update.do_update_lite || st.light.mapped_unlight != unlight {
         borg_update_light(st);
+        st.light.mapped_unlight = unlight;
         st.update.do_update_lite = false;
     }
 
@@ -2085,7 +2090,7 @@ fn goal_message(st: &mut BorgState, i: i32, msg: &[u8]) {
     } else if msg.starts_with(b"BLINK:") {
         // Handle "The xxx disappears!" via teleport other, and blinks away
         // (#915: up to N monsters for "N <plural>")
-        for _ in 0..grouped_count(args(what)) {
+        for _ in 0..grouped_count(args(what), st.kills.cnt) {
             let k = borg_locate_kill(st, args(what), g, 0);
             if k <= 0 {
                 break;
@@ -2095,7 +2100,7 @@ fn goal_message(st: &mut BorgState, i: i32, msg: &[u8]) {
         target_worked(st);
     } else if msg.starts_with(b"DIED:") {
         // Handle "xxx dies." (#915: up to N monsters for "N <plural>")
-        for _ in 0..grouped_count(args(what)) {
+        for _ in 0..grouped_count(args(what), st.kills.cnt) {
             let k = borg_locate_kill(st, args(what), g, 3);
             if k <= 0 {
                 break;
@@ -2151,7 +2156,7 @@ fn old_location_message(st: &mut BorgState, i: i32, msg: &[u8], hit_dist: i32) -
     } else if msg.starts_with(b"BLINK:") {
         // Handle "The xxx disappears!" via teleport other, and blinks away
         // (#915: up to N monsters for "N <plural>")
-        for _ in 0..grouped_count(args(what)) {
+        for _ in 0..grouped_count(args(what), st.kills.cnt) {
             let k = borg_locate_kill(st, args(what), g, 1);
             if k <= 0 {
                 break;
@@ -2164,7 +2169,7 @@ fn old_location_message(st: &mut BorgState, i: i32, msg: &[u8], hit_dist: i32) -
         }
     } else if msg.starts_with(b"DIED:") {
         // Handle "xxx dies." (#915: up to N monsters for "N <plural>")
-        for _ in 0..grouped_count(args(what)) {
+        for _ in 0..grouped_count(args(what), st.kills.cnt) {
             let k = borg_locate_kill(st, args(what), old_c, 20);
             if k <= 0 {
                 break;
@@ -2381,6 +2386,8 @@ pub(crate) fn new_level(st: &mut BorgState) {
     // Do not use any stairs
     b.stair_more = false;
     b.stair_less = false;
+    b.time.flee_less = 0;
+    b.time.flee_more = 0;
 
     // Cannot rise past town
     if b.tr(BI_CDEPTH) == 0 {
@@ -2749,7 +2756,7 @@ fn handle_late_messages(st: &mut BorgState, hit_dist: i32) {
 
             if msg.starts_with(b"DIED:") {
                 // Handle "xxx dies." (#915: up to N monsters for "N <plural>")
-                for _ in 0..grouped_count(args(what)) {
+                for _ in 0..grouped_count(args(what), st.kills.cnt) {
                     let k = borg_locate_kill(st, args(what), c, 20);
                     if k <= 0 {
                         break;
