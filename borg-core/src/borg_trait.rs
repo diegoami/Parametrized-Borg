@@ -1403,20 +1403,6 @@ fn borg_notice_equipment(st: &mut BorgState) {
             t[BI_CRSAGRV] = 1;
             t[BI_ARMOR] -= 50;
         }
-        // The equipment adjustments feed the effective-stat calculation.
-        let base = if cfg!(feature = "vanilla-angband") { BI_CSTR } else { BI_ASTR };
-        for (curse, penalty, stats) in [
-            (BI_CRSDULL, 5, &[STAT_INT, STAT_WIS][..]),
-            (BI_CRSSICK, 5, &[STAT_STR, STAT_DEX, STAT_CON][..]),
-            (BI_CRSWEAK, 10, &[STAT_STR][..]),
-            (BI_CRSCLUM, 10, &[STAT_DEX][..]),
-        ] {
-            if t[curse] != 0 {
-                for &stat in stats {
-                    t[base + stat] -= penalty;
-                }
-            }
-        }
         if t[BI_CRSSLOW] != 0 {
             t[BI_SPEED] -= 5;
         }
@@ -1426,11 +1412,9 @@ fn borg_notice_equipment(st: &mut BorgState) {
             t[BI_CRSAGRV] = 1;
         }
 
-        /* borg-reborn-rs (#1151): the BI_C* changes above do not last (the
-         * loop below sets BI_CSTR.. from stat_cur), so a worn curse's stats
-         * never reached the stats the Borg plays with. The engine adds a
-         * curse's modifiers to the additive stats like an item's own, each
-         * where its rune is known. */
+        // #1151: the engine adds a curse's known stat modifiers the same
+        // way as an item's own modifiers. Apply them once, after collecting
+        // curse flags even from cursed non-artifacts.
         if param(Param::trait_curse_stats) != 0 {
             let worn = [t[BI_CRSDULL], t[BI_CRSSICK], t[BI_CRSWEAK], t[BI_CRSCLUM]].map(|f| f != 0);
             for (i, delta) in (0u32..).zip(curse_stat_add(worn, &p.obj_k_modifiers)) {

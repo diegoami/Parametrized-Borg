@@ -252,18 +252,6 @@ pub fn borg_check_light_only(st: &mut BorgState) -> bool {
         if corners > 2 {
             return false;
         }
-        if !cfg!(feature = "vanilla-angband") && engine::square_isglow(cx, cy) {
-            let dark_neighbor = (0..8).any(|i| {
-                let x = cx + i32::from(engine::ddx_ddd(i));
-                let y = cy + i32::from(engine::ddy_ddd(i));
-                engine::square_in_bounds_fully(x, y)
-                    && borg_cave_floor_grid(st.cave.grid(x, y))
-                    && !engine::square_isglow(x, y)
-            });
-            if !dark_neighbor {
-                return false;
-            }
-        }
     } else if radius > 1 {
         let mut floors = 0;
 
@@ -298,12 +286,24 @@ pub fn borg_check_light_only(st: &mut BorgState) -> bool {
         }
     }
 
-    /* Light it up! */
-    if borg_activate_item(st, st.act.illumination)
-        || borg_activate_item(st, st.act.light)
-        || borg_zap_rod(st, st.item_val.sv_rod_illumination)
-        || borg_use_staff(st, st.item_val.sv_staff_light)
-        || (!light_scroll_idle_spend() && borg_read_scroll(st, st.item_val.sv_scroll_light))
+    // Devices use the donor's immediate dark-floor check. Room spells
+    // already check their own, potentially larger, illumination footprint.
+    let device_needs_light = cfg!(feature = "vanilla-angband")
+        || !uses_corner_test
+        || !engine::square_isglow(cx, cy)
+        || (0..8).any(|i| {
+            let x = cx + i32::from(engine::ddx_ddd(i));
+            let y = cy + i32::from(engine::ddy_ddd(i));
+            engine::square_in_bounds_fully(x, y)
+                && borg_cave_floor_grid(st.cave.grid(x, y))
+                && !engine::square_isglow(x, y)
+        });
+    if (device_needs_light
+        && (borg_activate_item(st, st.act.illumination)
+            || borg_activate_item(st, st.act.light)
+            || borg_zap_rod(st, st.item_val.sv_rod_illumination)
+            || borg_use_staff(st, st.item_val.sv_staff_light)
+            || (!light_scroll_idle_spend() && borg_read_scroll(st, st.item_val.sv_scroll_light))))
         || cast_room_lighting(
             st, uses_corner_test, param(Param::light_first_cast_require_dark) != 0,
             borg_spell_fail, unglowing_on_panel,
