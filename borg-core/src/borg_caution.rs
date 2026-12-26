@@ -5582,7 +5582,9 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     }
 
     // A previous decision to dive can outlast the supplies that justified it.
-    let fled_down = just_fled(st, st.borg.time.flee_more);
+    let fled_down = just_fled(st, st.borg.time.flee_more)
+        && !rising_holds_descent(st, full_danger)
+        && !rising_holds_flee_descent(st);
     if !cfg!(feature = "vanilla-angband")
         && st.borg.stair_more
         && !fresh_emergency
