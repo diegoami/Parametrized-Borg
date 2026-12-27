@@ -4200,6 +4200,7 @@ borg_param_attack_on_sight = 1";
                 // #1587: read where the message and the vault flow are.
                 "futile" => "messages",
                 "vault" => "flow_misc",
+                "recover" if s.spec.name == "recover_walk_calm_gate" => "flow_misc",
                 // #1725: read where the stairs are flowed to.
                 "recall" if s.spec.name.starts_with("recall_stairs_first") => "flow_stairs",
                 _ => prefix,
