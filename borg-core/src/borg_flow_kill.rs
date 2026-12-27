@@ -358,7 +358,7 @@ fn race_name(r_idx: impl Into<i32>) -> &'static [u8] {
 // Updating monster records
 
 impl BorgKill {
-    /// Speed for live danger and movement, including observed timers. The
+    /// Current speed for live decisions, including observed timers. The
     /// receiving forecasts still have access to the underlying base speed.
     pub(crate) fn effective_speed(&self) -> i32 {
         let base = i32::from(self.speed);
@@ -409,6 +409,20 @@ fn a_sleeping_monster_two_grids_away_is_not_skipped() {
 #[test]
 fn observed_slow_uses_the_engine_tiers() {
     assert_eq!([0, 1, 10, 11, 40, 41, 50].map(monster_slow_level), [0, 1, 1, 2, 4, 5, 5]);
+}
+
+#[cfg(test)]
+#[test]
+fn live_speed_changes_without_overwriting_base_speed() {
+    let mut kill = BorgKill { speed: 110, ..BorgKill::default() };
+    assert_eq!(kill.effective_speed(), 110);
+    kill.observed_fast = true;
+    assert_eq!(kill.effective_speed(), if cfg!(feature = "vanilla-angband") { 110 } else { 120 });
+    kill.observed_slow_level = monster_slow_level(21);
+    assert_eq!(kill.effective_speed(), if cfg!(feature = "vanilla-angband") { 110 } else { 114 });
+    kill.observed_fast = false;
+    assert_eq!(kill.effective_speed(), if cfg!(feature = "vanilla-angband") { 110 } else { 104 });
+    assert_eq!(kill.speed, 110);
 }
 
 /// Cheat the health (`pct`, `power`, `injury`) from the game monster.
@@ -3210,7 +3224,7 @@ pub fn borg_near_monster_type(st: &mut BorgState, dist: i32) {
         if stand_mode && !town_calm {
             // A monster that never moves cannot follow: never scary here.
             let never_move = engine::race_flag_has(usize::from(r_idx), crate::headers::list_mon_race_flags_h::RF_NEVER_MOVE);
-            let awake_and_fast = kill.awake && i32::from(kill.speed) >= player_speed;
+            let awake_and_fast = kill.awake && kill.effective_speed() >= player_speed;
             let (makes_scary, pursues) = crate::borg_caution::stand_contribution(scare, never_move, awake_and_fast);
             stand_scary |= makes_scary;
             if makes_scary {

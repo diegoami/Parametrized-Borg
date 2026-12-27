@@ -609,7 +609,7 @@ fn borg_flow_dark_1(st: &mut BorgState, b_stair: i32, scum: Option<&Scum>) -> bo
 ///
 /// This function examines the grids just outside the torch-lit grids
 /// for "unknown" grids, and flows directly towards them (one step).
-pub(crate) fn borg_flow_dark_2(st: &mut BorgState, b_stair: i32, scum: Option<&Scum>) -> bool {
+fn borg_flow_dark_2(st: &mut BorgState, b_stair: i32, scum: Option<&Scum>) -> bool {
     /* Not in town */
     if st.borg.tr(BI_CDEPTH) == 0 {
         return false;

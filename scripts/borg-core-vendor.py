@@ -36,6 +36,9 @@ MAP = [
     ('angband/src/borg/borg-init.c', 'c-reference/borg-init.c'),
     ('angband/src/borg/borg.txt', 'c-reference/borg.txt'),
 ]
+# Donor fixture bridges whose harness lives outside the vendored crate.
+DONOR_ONLY = {'src/carry_scenarios.rs'}
+
 # Files of ours only: never in borg-rs.
 OURS = {'PIN', 'src/config_file.rs', 'src/params.rs', 'src/core_trace.rs', 'src/attack_preference.rs', 'src/scary_list.rs', 'src/borg_lightless.rs', 'src/borg_town_hunt.rs', 'src/borg_cursed.rs', 'src/borg_fast_fragile.rs', 'src/borg_kit.rs', 'src/borg_lone_target.rs', 'src/borg_unseen_belief.rs', 'src/borg_stair_scum.rs', 'src/borg_trap_way.rs', 'src/borg_level_feeling.rs', 'src/borg_blind.rs', 'src/borg_leash.rs', 'src/borg_poison.rs', 'src/borg_loop.rs', 'src/borg_ranged.rs', 'src/borg_combat_heal.rs', 'src/borg_healing_restock.rs', 'src/borg_town_home.rs', 'src/borg_town_loadout.rs', 'src/borg_town_recall_loadout.rs'}
 OURS.add('src/borg_spare_gear.rs')
@@ -49,7 +52,6 @@ OURS.add('src/testdata/1763-detect-invisible-first-visits.jsonl')  # #1763: firs
 # the package rename and lints table in Cargo.toml).
 HOOKED = {
     'src/borg_cave_util.rs',  # #1811: the receiving view/projection paths own rubble visibility
-    'src/carry_scenarios.rs',  # #1811: receiving light frontier and observed-speed interfaces
     'src/borg_trait_swap.rs',  # #1315: swap_carry_min_depth; #1320: swap_digger_tunnel
     'src/borg_inventory.rs', 'src/borg_item_val.rs',  # #1109: known Hard Biscuit fallback when Hungry
     'src/borg_item_enchant.rs', 'src/borg_item_decurse.rs',  # #680 neutral policy extraction
@@ -121,7 +123,8 @@ def donor(repo, rev):
         for line in listing.splitlines():
             meta, path = line.split('\t', 1)
             rel = dst + path[len(src):] if src.endswith('/') else dst
-            out[rel] = meta.split()[2]
+            if rel not in DONOR_ONLY:
+                out[rel] = meta.split()[2]
     return out
 
 

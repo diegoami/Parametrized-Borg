@@ -7700,7 +7700,7 @@ switch off or on, both on the zoo's game (`7f8c6b80`) and on `track-p`.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `kill_grouped_names` | 0 | flag | 0–1 | `borg_flow_kill.rs:1354` |
+| `kill_grouped_names` | 0 | flag | 0–1 | `borg_flow_kill.rs:1368` |
 
 ## Traps that cut the way back (#1067)
 

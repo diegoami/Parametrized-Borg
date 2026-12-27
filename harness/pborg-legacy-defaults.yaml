@@ -290,6 +290,7 @@ borg_param_recover_unseen_detect_reads: 0
 borg_param_recover_unseen_heal_hp_percent: 0
 borg_param_recover_unseen_probe_tries: 0
 borg_param_recover_unseen_shot: 0
+borg_param_recover_walk_calm_gate: 0
 borg_param_restock_dl100_min_star_heal: 15
 borg_param_restock_dl10_min_light_radius: 2
 borg_param_restock_dl10_min_light_radius__blackguard: 2

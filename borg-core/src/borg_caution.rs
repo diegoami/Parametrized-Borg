@@ -1545,7 +1545,7 @@ fn retreat(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
                         kill.r_idx != 0
                             && borg_timer(st, kill.when) <= age
                             && engine::distance(kill.pos, loc { x: x1, y: y1 }) <= 1
-                            && i32::from(kill.speed) > st.borg.tr(BI_SPEED)
+                            && kill.effective_speed() > st.borg.tr(BI_SPEED)
                     })
                 {
                     break;
@@ -1901,7 +1901,7 @@ fn back_away(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
             // Check distance -- 2 grids away and he is faster than me
             if engine::distance(kill.pos, loc { x, y })
                 <= p(Param::caution_back_fast_monster_distance)
-                && i32::from(kill.speed) > st.borg.tr(BI_SPEED)
+                && kill.effective_speed() > st.borg.tr(BI_SPEED)
                 && !borg_surround
             {
                 adjacent_monster = true;
