@@ -977,6 +977,10 @@ class RecoveryManaLoopTest(unittest.TestCase):
             for name, value in pinned:
                 config, changed = re.subn(fr"^{name}: .*$", f"{name}: {value}", config, flags=re.M)
                 assert changed, f"the shipped file ships {name}"
+            # The v19 walk guard can reach a calmer grid where even the
+            # old mana rest gate passes. Keep the recorded off arm reproducible.
+            if not on:
+                config = "borg_param_recover_walk_calm_gate: 0\n" + config
             write_pborg_config(paths["user"], config)
             shutil.copyfile(ROOT / "harness/scary_monsters.txt", paths["user"] / "scary_monsters.txt")
             env = {key: val for key, val in os.environ.items() if not key.startswith(("BORG_", "BORGH_"))}

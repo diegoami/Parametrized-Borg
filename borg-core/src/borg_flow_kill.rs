@@ -357,6 +357,19 @@ fn race_name(r_idx: impl Into<i32>) -> &'static [u8] {
 // ---------------------------------------------------------------------------
 // Updating monster records
 
+impl BorgKill {
+    /// Current speed for live decisions, including observed timers. The
+    /// receiving forecasts still have access to the underlying base speed.
+    pub(crate) fn effective_speed(&self) -> i32 {
+        let base = i32::from(self.speed);
+        if cfg!(feature = "vanilla-angband") {
+            return base;
+        }
+        let haste = if self.observed_fast { 10 } else { 0 };
+        (base + haste - 2 * i32::from(self.observed_slow_level)).clamp(0, 199)
+    }
+}
+
 /// The parts shared by `borg_update_kill_new` and `borg_update_kill_old`
 /// after the hit points.
 fn set_timed_flags(kill: &mut BorgKill, m: &MonsterView) {
@@ -396,6 +409,20 @@ fn a_sleeping_monster_two_grids_away_is_not_skipped() {
 #[test]
 fn observed_slow_uses_the_engine_tiers() {
     assert_eq!([0, 1, 10, 11, 40, 41, 50].map(monster_slow_level), [0, 1, 1, 2, 4, 5, 5]);
+}
+
+#[cfg(test)]
+#[test]
+fn live_speed_changes_without_overwriting_base_speed() {
+    let mut kill = BorgKill { speed: 110, ..BorgKill::default() };
+    assert_eq!(kill.effective_speed(), 110);
+    kill.observed_fast = true;
+    assert_eq!(kill.effective_speed(), if cfg!(feature = "vanilla-angband") { 110 } else { 120 });
+    kill.observed_slow_level = monster_slow_level(21);
+    assert_eq!(kill.effective_speed(), if cfg!(feature = "vanilla-angband") { 110 } else { 114 });
+    kill.observed_fast = false;
+    assert_eq!(kill.effective_speed(), if cfg!(feature = "vanilla-angband") { 110 } else { 104 });
+    assert_eq!(kill.speed, 110);
 }
 
 /// Cheat the health (`pct`, `power`, `injury`) from the game monster.
@@ -546,7 +573,7 @@ fn borg_update_kill_old(st: &mut BorgState, i: usize) {
     let t = (100 + (e - 1)) / e;
 
     // Monster energy per game turn
-    e = i32::from(engine::extract_energy(usize::from(kill.speed)));
+    e = i32::from(engine::extract_energy(kill.effective_speed() as usize));
 
     // Monster moves (times ten)
     kill.moves = (t * e / 10) as u8;
@@ -749,6 +776,12 @@ pub fn borg_follow_kill(st: &mut BorgState, i: i32) {
     // Old location
     let ox = kill.pos.x;
     let oy = kill.pos.y;
+
+    // Standing on the square rules out a monster there, even out of sight.
+    if !cfg!(feature = "vanilla-angband") && ox == st.borg.c.x && oy == st.borg.c.y {
+        borg_delete_kill(st, i);
+        return;
+    }
 
     // Out of sight
     if !borg_follow_kill_aux(st, iu, oy, ox) {
@@ -1360,7 +1393,7 @@ pub fn guess_race_name(
     let m = search_last_le(&kills.unique_text, who);
 
     // Check for equality
-    if who == kills.unique_text[m].as_slice() {
+    if kills.unique_text.get(m).is_some_and(|name| who == name.as_slice()) {
         // Use this monster
         return (kills.unique_what[m], notes);
     }
@@ -1465,23 +1498,26 @@ pub(crate) fn grouped_name(who: &[u8]) -> Option<&[u8]> {
 /// for a grouped subject "N <plural>" (mon-msg.c:339-344) with
 /// `kill_grouped_names` on, else 1. A death or a blink is then applied to
 /// up to N known monsters of the race (borg_update.rs).
-pub fn grouped_count(who: &[u8]) -> i32 {
+pub fn grouped_count(who: &[u8], tracked: i16) -> i32 {
     if crate::params::value(crate::params::Param::kill_grouped_names) == 0 {
         return 1;
     }
-    group_size(who)
+    group_size(who).min(i32::from(tracked).max(1))
 }
 
-/// The N of "N <plural>" (1 for any other subject), capped at `i16::MAX`.
+/// Count a decimal prefix, while keeping hyphenated race names singular.
 fn group_size(who: &[u8]) -> i32 {
-    if grouped_name(who).is_none() {
+    let first = who.iter().take_while(|&&byte| matches!(byte, b' ' | b'\t'..=b'\r')).count();
+    let who = &who[first..];
+    let who = who.strip_prefix(b"+").unwrap_or(who);
+    let digits = who.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    if who.get(digits) == Some(&b'-') {
         return 1;
     }
-    let digits = who.iter().take_while(|b| b.is_ascii_digit()).count();
-    std::str::from_utf8(&who[..digits])
-        .ok()
-        .and_then(|n| n.parse::<i32>().ok())
-        .map_or(i32::from(i16::MAX), |n| n.clamp(1, i32::from(i16::MAX)))
+    let count = who[..digits].iter().fold(0i32, |count, &digit| {
+        count.saturating_mul(10).saturating_add(i32::from(digit - b'0'))
+    });
+    count.clamp(1, i32::from(i16::MAX))
 }
 
 /// borg-reborn-rs (#915): the race of a grouped name: the name as it stands
@@ -1518,7 +1554,7 @@ pub fn borg_locate_kill(st: &mut BorgState, who: &[u8], mut c: loc, r: i32) -> i
     // subject for unseen ones, mon-msg.c:326-331)
     if strnieq(who, b"Something", 9)
         || strnieq(who, b"It", 3)
-        || (crate::params::value(crate::params::Param::kill_grouped_names) != 0 && grouped_name(who) == Some(&b"monsters"[..]))
+        || (crate::params::value(crate::params::Param::kill_grouped_names) != 0 && who.first().is_some_and(u8::is_ascii_digit) && who.windows(b" monsters".len()).any(|part| part == b" monsters"))
     {
         // Note
         note(st, &[b"# Invisible monster nearby."]);
@@ -3188,7 +3224,7 @@ pub fn borg_near_monster_type(st: &mut BorgState, dist: i32) {
         if stand_mode && !town_calm {
             // A monster that never moves cannot follow: never scary here.
             let never_move = engine::race_flag_has(usize::from(r_idx), crate::headers::list_mon_race_flags_h::RF_NEVER_MOVE);
-            let awake_and_fast = kill.awake && i32::from(kill.speed) >= player_speed;
+            let awake_and_fast = kill.awake && kill.effective_speed() >= player_speed;
             let (makes_scary, pursues) = crate::borg_caution::stand_contribution(scare, never_move, awake_and_fast);
             stand_scary |= makes_scary;
             if makes_scary {
@@ -3918,7 +3954,10 @@ mod tests {
         assert_eq!((group_size(b"3 cave spiders"), group_size(b"15 jackals")), (3, 15));
         assert_eq!((group_size(b"The cave spider"), group_size(b"Grip"), group_size(b"2-headed hydra")), (1, 1, 1));
         assert_eq!(group_size(b"99999999999 rats"), i32::from(i16::MAX));
-        assert_eq!(grouped_count(b"3 cave spiders"), 1, "compiled 0: one monster, as before");
+        assert_eq!(group_size(b"\x0b+3wolves"), 3);
+        assert_eq!(group_size(b"3"), 3);
+        assert_eq!(group_size(b"-3 wolves"), 1);
+        assert_eq!(grouped_count(b"3 cave spiders", 3), 1, "compiled 0: one monster, as before");
         assert!(strnieq(b"It", b"It", 3));
         assert!(!strnieq(b"It (offscreen)", b"It", 3));
         assert_ne!(grouped_name(b"3 monsters (offscreen)"), Some(&b"monsters"[..]));

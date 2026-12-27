@@ -1573,7 +1573,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
             dam = 0;
             if !(rf(r, RF_NO_CONF)
                 || rf(r, RF_MULTIPLY)
-                || i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+                || kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                 || kill.confused
                 || !kill.awake
                 || too_high_level(st, kill.level))
@@ -1587,7 +1587,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
 
         BORG_ATTACK_TURN_ALL => {
             dam = 0;
-            if !(i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+            if !(kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                 || rf(r, RF_NO_FEAR)
                 || kill.confused
                 || !kill.awake
@@ -1602,7 +1602,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
 
         BORG_ATTACK_OLD_SLOW => {
             dam = 0;
-            if !(i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+            if !(kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                 || kill.confused
                 || !kill.awake
                 || too_high_level(st, kill.level))
@@ -1618,7 +1618,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
             dam = 0;
             if !(rf(r, RF_NO_SLEEP)
                 || (!rf(r, RF_EVIL) && typ as u32 == BORG_ATTACK_SLEEP_EVIL)
-                || i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+                || kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                 || kill.confused
                 || !kill.awake
                 || too_high_level(st, kill.level))
@@ -1648,7 +1648,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
             if rf(r, RF_UNDEAD) {
                 dam = 0;
                 if !(kill.confused
-                    || i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+                    || kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                     || !kill.awake
                     || i32::from(kill.level) > tr(st, BI_CLEVEL) - param(Param::attack_crush_monster_level_margin))
                 {
@@ -3323,7 +3323,7 @@ fn borg_attack_aux_rest(st: &mut BorgState) -> i32 {
             }
 
             /* Monster better not be faster than me */
-            if i32::from(kill.speed) - tr(st, BI_SPEED) >= param(Param::attack_throw_fast_monster_margin) {
+            if kill.effective_speed() - tr(st, BI_SPEED) >= param(Param::attack_throw_fast_monster_margin) {
                 break 'check false;
             }
 
@@ -6386,7 +6386,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
         // level's flight into a fight.
         if counts_as_adjacent(
             crate::borg_unseen_belief::believed_for_aim(st, k as usize).is_some(),
-            i32::from(kill.speed) > tr(st, BI_SPEED),
+            kill.effective_speed() > tr(st, BI_SPEED),
             engine::distance(st.borg.c, kill.pos),
             param(Param::attack_fast_monster_distance),
         ) {

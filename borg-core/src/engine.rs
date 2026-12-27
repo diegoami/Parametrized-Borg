@@ -2020,6 +2020,23 @@ impl CarriedObject<'_> {
         .unwrap_or(false)
     }
 
+    /// The game's worthless-item check, including the no-selling rune exception.
+    pub fn shops_refuse_as_worthless(self) -> bool {
+        extern "C" {
+            fn tval_has_variable_power(obj: *const object) -> bool;
+        }
+        // SAFETY: the carried handle supplies a live, nonempty pack object.
+        let value = unsafe { crate::headers::obj_power_h::object_value(self.0, 1) };
+        if value > 0 {
+            return false;
+        }
+        let no_selling = player_opt(crate::headers::list_options_h::OPT_birth_no_selling);
+        // SAFETY: the engine function only reads the carried object.
+        let unknown_variable_power = no_selling && unsafe { tval_has_variable_power(self.0) }
+            && !GameObject::from(self).runes_known();
+        !unknown_variable_power
+    }
+
     pub fn sale_quote(self, shop: usize, quantity: i32) -> i32 {
         // borg-reborn-rs (#1354): copies the Borg does not carry fetch nothing
         // (every caller reads > 0 as a sale worth making), instead of an abort.

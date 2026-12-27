@@ -2171,7 +2171,8 @@ fn danger_one_kill_with(
     let mut v2: i32;
 
     let mut fake_speed: i32 = st.borg.tr(BI_SPEED);
-    let mut monster_speed: i32 = i32::from(kill.speed);
+    // Combat-reply forecasts supply their own projected speed.
+    let mut monster_speed = if reply { i32::from(kill.speed) } else { kill.effective_speed() };
 
     // Paranoia
     if kill.r_idx == 0 {
@@ -2669,10 +2670,14 @@ fn danger_one_kill_with(
 /// The crush spell condition: the monster dies (less than 4x the borg's
 /// level in hit points) and is in view on a floor grid.
 fn crushable(st: &BorgState, kill: &BorgKill) -> bool {
-    // Either it dies or it doesn't.  For it to die it must have less
-    // than 4x the borgs leve in hp and be in view.
-    // So power(total hp) times (100-injury(percent injured)) divided by 100
-    if (i32::from(kill.power) * (100 - i32::from(kill.injury))) / 100 < st.borg.tr(BI_CLEVEL) * 4 {
+    let power = i32::from(kill.power);
+    let hp = if cfg!(feature = "vanilla-angband") {
+        power * (100 - i32::from(kill.injury)) / 100
+    } else {
+        // The health-bar estimate already includes the monster's injuries.
+        power
+    };
+    if hp < st.borg.tr(BI_CLEVEL) * 4 {
         let ag = st.cave.grid(kill.pos.x, kill.pos.y);
         if ag.info & BORG_VIEW != 0 && borg_cave_floor_grid(ag) {
             return true;

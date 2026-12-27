@@ -33,10 +33,10 @@ use crate::borg_flow::{
 use crate::borg_flow_stairs::StairTrack;
 use crate::borg_io::{borg_keypress, borg_note, KC_ENTER};
 use crate::borg_item_use::{borg_activate_item, borg_read_scroll};
-use crate::borg_magic::{borg_primarily_caster, borg_spell_fail};
+use crate::borg_magic::{borg_primarily_caster, borg_spell_fail, borg_spell_okay};
 use crate::borg_projection::{borg_distance, borg_los};
 use crate::borg_update::Detect;
-use crate::borg_headers::borg_magic_h::{PHASE_DOOR, PORTAL};
+use crate::borg_headers::borg_magic_h::{PHASE_DOOR, PORTAL, RECHARGING};
 use crate::borg_headers::borg_trait_h::{
     BI_CDEPTH, BI_CLEVEL, BI_CURHP, BI_CURSP, BI_FOOD, BI_GOLD, BI_IFIRE, BI_ISAFRAID, BI_ISCUT,
     BI_ISHEAVYSTUN, BI_ISHUNGRY, BI_ISSTUN, BI_ISWEAK, BI_LIGHT, BI_MAXHP, BI_MAXSP,
@@ -536,6 +536,36 @@ fn recover_grid_ok(st: &mut BorgState, y: i32, x: i32) -> bool {
 
     /* Can I rest on that one? */
     borg_check_rest(st, y, x)
+        && (cfg!(feature = "vanilla-angband")
+            || crate::params::value(crate::params::Param::recover_walk_calm_gate) == 0
+            || calm_enough_to_recover(st, y, x))
+}
+
+/// Candidate danger must allow healing, mana recovery, or rod recharging.
+fn calm_enough_to_recover(st: &mut BorgState, y: i32, x: i32) -> bool {
+    use crate::borg_recover::rod_charging;
+
+    let danger = borg_danger(st, y, x, 1, true, false);
+    let avoidance = i32::from(st.borg.avoidance);
+    if danger > avoidance / 4 {
+        return false;
+    }
+    let healing = st.item_val.kv_rod_healing as usize;
+    let recall = st.item_val.kv_rod_recall as usize;
+    if ((st.borg.has[healing] != 0 && rod_charging(st, st.item_val.sv_rod_healing))
+        || (st.borg.has[recall] != 0 && rod_charging(st, st.item_val.sv_rod_recall)))
+        && !borg_spell_okay(st, RECHARGING)
+    {
+        return true;
+    }
+    if danger <= i32::from(st.danger.fear_region[(y / 11) as usize][(x / 11) as usize]) {
+        return true;
+    }
+
+    st.borg.tr(BI_MAXSP) != 0
+        && (st.borg.tr(BI_CLEVEL) <= 40 || st.borg.tr(BI_CDEPTH) >= 85)
+        && st.borg.tr(BI_CURSP) < st.borg.tr(BI_MAXSP) * 8 / 10
+        && danger < avoidance / 10
 }
 
 /// Prepare to "flow" towards mineral veins with treasure
@@ -589,6 +619,9 @@ pub fn borg_flow_vein(st: &mut BorgState, viewable: bool, nearness: i32) -> bool
 
         // borg-reborn-rs (#1061): outside stair_scum's safe area.
         if scum.as_ref().is_some_and(|m| !crate::borg_stair_scum::admit(st, m, y, x)) {
+            continue;
+        }
+        if !cfg!(feature = "vanilla-angband") && !borg_can_dig(st, true, ag.feat) {
             continue;
         }
 
