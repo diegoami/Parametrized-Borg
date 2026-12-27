@@ -2399,7 +2399,7 @@ borg-cemetery#73).
 | `caution_breeder_avoid_radius` | 1 | grids | 0–10 | `borg_caution.rs:7403` |
 | `caution_breeder_avoid_turns` | 50 | Borg turns | 1–100000 | `borg_caution.rs:7386` |
 | `caution_breeder_avoid_fight_through` | 1 | flag | 0–1 | `borg_caution.rs:7733` |
-| `caution_breeder_through_turns` | 5 | Borg turns | 0–1000 | `borg_caution.rs:7740` |
+| `caution_breeder_through_turns` | 5 | Borg turns | 0–1000 | `borg_caution.rs:7743` |
 | `caution_breeder_stuck_turns` | 20 | Borg turns | 0–1000 | `borg_caution.rs:7716` |
 
 ## Ranged first against immobile attackers (#646)
@@ -3343,7 +3343,7 @@ up staircase on one level.
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `caution_rising_explore_ticks` | 0 (300 until #1357) | Borg ticks (one per think, `borg_think`; restarted on each new level) | 0–100000 | `borg_caution.rs:8568` (0 = off, C's behaviour) |
-| `caution_rising_descend_danger_tenths` | 10 | tenths | 0–1000 | `borg_caution.rs:8573` (danger here above avoidance x value / 10 lets the descent through) |
+| `caution_rising_descend_danger_tenths` | 10 | tenths | 0–1000 | `borg_caution.rs:8576` (danger here above avoidance x value / 10 lets the descent through) |
 | `caution_rising_skip_held_stairs` | 0 | flag | 0–1 | `borg_caution.rs:8592` (1, shipped: exclude down-stair targets held by #483 and cancel a stale route, #1159) |
 
 ## Cornered mode (#504)
@@ -6216,7 +6216,7 @@ caution's site skips (`BI_ISHUNGRY` with food left).
 | name | default | unit | range | cited |
 |---|---:|---|---|---|
 | `caution_recall_pending_escape` | 0 | flag | 0–1 | `borg_caution.rs:6307` |
-| `caution_recall_wait_no_explore` | 0 | flag | 0–1 | `borg_caution.rs:6553` |
+| `caution_recall_wait_no_explore` | 0 | flag | 0–1 | `borg_caution.rs:6556` |
 
 ## Attack categories and winning fights (#760, #759)
 
@@ -6995,7 +6995,7 @@ switches below are off by default, which reproduces today's play.
 | parameter | default | unit | range | source |
 |---|---|---|---|---|
 | `town_recall_urgent_depth` | 0 | depth | 0–127 | `borg_town_utility.rs:299` |
-| `caution_recall_dl1_hold_up` | 0 | flag | 0–1 | `borg_caution.rs:11544` |
+| `caution_recall_dl1_hold_up` | 0 | flag | 0–1 | `borg_caution.rs:11547` |
 
 ## Town Word of Recall destination (#1281)
 
@@ -8385,10 +8385,10 @@ below).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `explore_breadth_first` | 0 | flag | 0–1 | `borg_flow_dark.rs:911` |
-| `explore_bfs_max_hp` | 25 | hp | 0–10000 | `borg_flow_dark.rs:914` |
+| `explore_breadth_first` | 0 | flag | 0–1 | `borg_flow_dark.rs:902` |
+| `explore_bfs_max_hp` | 25 | hp | 0–10000 | `borg_flow_dark.rs:905` |
 | `explore_bfs_slack` | 0 | steps | 0–250 | `borg_flow_dark.rs:1269` |
-| `explore_bfs_hp_per_level` | 0 | hp per level | -100–100 | `borg_flow_dark.rs:915` |
+| `explore_bfs_hp_per_level` | 0 | hp per level | -100–100 | `borg_flow_dark.rs:906` |
 
 ## Only goals the exploration flow can enter (#1189, #1227)
 
@@ -8613,8 +8613,8 @@ stay planned.
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `explore_bfs_food_percent` | 100 | percent | 100–10000 | `borg_flow_dark.rs:929` |
-| `explore_bfs_light_percent` | 100 | percent | 100–10000 | `borg_flow_dark.rs:929` |
+| `explore_bfs_food_percent` | 100 | percent | 100–10000 | `borg_flow_dark.rs:920` |
+| `explore_bfs_light_percent` | 100 | percent | 100–10000 | `borg_flow_dark.rs:920` |
 
 ## stair_scum (#1061)
 
@@ -8763,10 +8763,10 @@ two thresholds are separate (`explore_bfs_max_hp` and `stair_scum_max_hp`).
 **Not done here:** the fight race on the damage quantile (#1077; the existing
 race, on the mean, decides).
 
-| `explore_bfs_food_percent` | 100 | percent | 100–10000 | `borg_flow_dark.rs:929` |
-| `explore_bfs_light_percent` | 100 | percent | 100–10000 | `borg_flow_dark.rs:929` |
+| `explore_bfs_food_percent` | 100 | percent | 100–10000 | `borg_flow_dark.rs:920` |
+| `explore_bfs_light_percent` | 100 | percent | 100–10000 | `borg_flow_dark.rs:920` |
 
-| `explore_bfs_hp_per_level` | 0 | hp per level | -100–100 | `borg_flow_dark.rs:915` |
+| `explore_bfs_hp_per_level` | 0 | hp per level | -100–100 | `borg_flow_dark.rs:906` |
 
 ## The holes in C's stair leash (#1062)
 
@@ -9118,21 +9118,21 @@ the ten below).
 
 | parameter | default | unit | range | source |
 |---|---:|---|---|---|
-| `explore_bfs_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1288` |
+| `explore_bfs_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1279` |
 | `explore_c_leave_when_done` | 0 | flag | 0–1 | `borg_flow_dark.rs:1602` |
-| `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1384` |
-| `explore_mixed_not_in_stair_scum` | 0 | flag | 0–1 | `borg_flow_dark.rs:1349` |
-| `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1462` |
-| `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1463` |
+| `explore_mixed` | 0 | flag | 0–1 | `borg_flow_dark.rs:1375` |
+| `explore_mixed_not_in_stair_scum` | 0 | flag | 0–1 | `borg_flow_dark.rs:1340` |
+| `explore_mix_radius` | 5 | steps | 1–250 | `borg_flow_dark.rs:1453` |
+| `explore_mix_step` | 2 | steps | 1–250 | `borg_flow_dark.rs:1454` |
 | `explore_mix_sight` | 5 | grids | 0–250 | `borg_flow_dark.rs:1540` |
 | `explore_mix_speed_ratio` | 2 | ratio | 2–10 | `borg_flow_dark.rs:1542` |
 | `explore_mix_contact_damage` | 5 | hp per turn | 1–1000 | `borg_flow_dark.rs:1535` |
-| `explore_mix_max_radius` | 30 | steps | 1–250 | `borg_flow_dark.rs:1464` |
-| `explore_mix_max_clevel` | 50 | level | 1–50 | `borg_flow_dark.rs:1388` |
-| `explore_mix_depth_adjusted_level` | 0 | flag | 0–1 | `borg_flow_dark.rs:1395` |
-| `explore_mix_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1462` |
-| `explore_mix_step_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1463` |
-| `explore_mix_max_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1464` |
+| `explore_mix_max_radius` | 30 | steps | 1–250 | `borg_flow_dark.rs:1455` |
+| `explore_mix_max_clevel` | 50 | level | 1–50 | `borg_flow_dark.rs:1379` |
+| `explore_mix_depth_adjusted_level` | 0 | flag | 0–1 | `borg_flow_dark.rs:1386` |
+| `explore_mix_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1453` |
+| `explore_mix_step_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1454` |
+| `explore_mix_max_radius_dp` | 0 | per mille per level | 0–10000 | `borg_flow_dark.rs:1455` |
 
 ## An overweight Mage's torches, cursed spares and stat curse (#1151)
 
@@ -10130,6 +10130,12 @@ sit before the rest's own interrupts stop protecting it.
 |---|---|---|---|---|
 | `defend_prep_mana_starved` | 0 | flag | 0–1 | `borg_fight_defend.rs:220` |
 | `recover_mana_rest_full_hp` | 0 | flag | 0–1 | `borg_recover.rs:638` |
+
+The v19 recovery-route guard checks the destination's danger before the walk commits. Its default is 1. The recorded off arm uses 0 to reproduce the earlier route selection.
+
+| parameter | default | unit | range | source |
+|---|---|---|---|---|
+| `recover_walk_calm_gate` | 1 | flag | 0–1 | `borg_flow_misc.rs:540` |
 
 ## A stale monster at a doorway (#1229)
 

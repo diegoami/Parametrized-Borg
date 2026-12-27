@@ -5586,6 +5586,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         && !rising_holds_descent(st, full_danger)
         && !rising_holds_flee_descent(st);
     if !cfg!(feature = "vanilla-angband")
+        && p(Param::caution_standing_descent_gated) != 0
         && st.borg.stair_more
         && !fresh_emergency
         && st.borg.tr(BI_CDEPTH) != 0

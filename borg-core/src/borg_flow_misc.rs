@@ -535,7 +535,10 @@ fn recover_grid_ok(st: &mut BorgState, y: i32, x: i32) -> bool {
     }
 
     /* Can I rest on that one? */
-    borg_check_rest(st, y, x) && (cfg!(feature = "vanilla-angband") || calm_enough_to_recover(st, y, x))
+    borg_check_rest(st, y, x)
+        && (cfg!(feature = "vanilla-angband")
+            || crate::params::value(crate::params::Param::recover_walk_calm_gate) == 0
+            || calm_enough_to_recover(st, y, x))
 }
 
 /// Candidate danger must allow healing, mana recovery, or rod recharging.
