@@ -132,6 +132,8 @@ pub struct BorgKill {
     pub power: i16,
     /// #1610: the visible health bar and what recall has revealed.
     pub(crate) health: Option<MonsterHealth>,
+    #[cfg(feature = "test-stair-handoff")]
+    pub(crate) historical_health: Option<(i16, i16)>,
     /// Percent wounded
     pub injury: i16,
     /// Estimated something
@@ -170,6 +172,8 @@ impl BorgKill {
         spell: [0; RSF_MAX as usize],
         power: 0,
         health: None,
+        #[cfg(feature = "test-stair-handoff")]
+        historical_health: None,
         injury: 0,
         other: 0,
         level: 0,
@@ -449,7 +453,27 @@ impl MonsterHealth {
 fn set_health(kill: &mut BorgKill, m: &MonsterView) {
     let race = usize::from(kill.r_idx);
     let floor = crate::params::value(crate::params::Param::kill_live_min_power);
+    #[cfg(feature = "test-stair-handoff")]
+    if let Some((hp, max_hp)) = m.historical_health {
+        record_historical_monster_health(kill, hp, max_hp, floor);
+        return;
+    }
     record_monster_health(kill, m.health_stars, engine::monster_health_lore(race), engine::race(race).level, floor);
+}
+
+/// Reproduce the monster observation used by seeded incident fixtures.
+#[cfg(feature = "test-stair-handoff")]
+fn record_historical_monster_health(kill: &mut BorgKill, hp: i16, max_hp: i16, floor: i32) {
+    kill.historical_health = Some((hp, max_hp));
+    let percent = if max_hp == 0 {
+        100
+    } else {
+        let percent = 100 * i32::from(hp) / i32::from(max_hp.max(1));
+        if cfg!(feature = "vanilla-angband") { percent } else { (percent.clamp(0, 90) / 10 + 1) * 10 }
+    };
+    let power = i32::from(max_hp) * percent / 100;
+    kill.power = if hp >= 0 && floor > 0 { power.max(floor) } else { power } as i16;
+    kill.injury = (100 - percent) as i16;
 }
 
 fn record_monster_health(

@@ -6661,6 +6661,10 @@ fn focused_power(st: &BorgState, power: i16) -> i32 {
 /// mon-util.c:1300 at 574b618c: a monster dies below zero HP, so one at
 /// zero still needs a point of damage. Unknown health cannot certify a win.
 pub(crate) fn observed_kill_hp(kill: &crate::borg_flow_kill::BorgKill) -> Option<i32> {
+    #[cfg(feature = "test-stair-handoff")]
+    if let Some((hp, max_hp)) = kill.historical_health {
+        return (hp >= 0 && max_hp > 0).then(|| i32::from(hp) + 1);
+    }
     kill.health?.estimated_hp().map(|hp| hp + 1)
 }
 

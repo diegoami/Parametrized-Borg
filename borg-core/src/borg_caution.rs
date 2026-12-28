@@ -4986,6 +4986,15 @@ pub(crate) fn fight_race(st: &mut BorgState, adjacent_only: bool) -> Option<Figh
 pub(crate) fn fight_regeneration(kill: &crate::borg_flow_kill::BorgKill) -> f64 {
     let life_rating = kill.health.and_then(|health| health.life_rating).unwrap_or(0);
     let fast = kill.health.is_some_and(|health| health.regenerates_quickly);
+    #[cfg(feature = "test-stair-handoff")]
+    let (life_rating, fast) = if let Some((_, max_hp)) = kill.historical_health {
+        let quick = engine::race_flag_has(
+            usize::from(kill.r_idx), crate::headers::list_mon_race_flags_h::RF_REGENERATE,
+        );
+        (i32::from(max_hp), quick)
+    } else {
+        (life_rating, fast)
+    };
     f64::from((life_rating / 100).max(1))
         * if fast { 2.0 } else { 1.0 }
         / f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0)

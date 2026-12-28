@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 
-from pborg_fixture import write_pborg_config
+from pborg_fixture import use_historical_monster_health, write_pborg_config
 
 ROOT = Path(__file__).resolve().parents[2]
 GAME = ROOT / "build/rust/game/angband"
@@ -177,7 +177,7 @@ PINNED_TOWN_SETTINGS = [
 ]
 
 
-@unittest.skipUnless(GAME.is_file(), "harness/build.sh required")
+@unittest.skipUnless(TEST_GAME.is_file(), "historical fixture build required")
 class StairHandoffTest(unittest.TestCase):
     def run_case(self, seed, player_class, stop_turn):
         with tempfile.TemporaryDirectory(prefix="stair-handoff-") as directory:
@@ -186,6 +186,7 @@ class StairHandoffTest(unittest.TestCase):
                    if not key.startswith(("BORG_", "BORGH_", "ANGBAND_BIN"))}
             if cemetery := os.environ.get("BORG_CEMETERY_DIR"):
                 env["BORG_CEMETERY_DIR"] = cemetery
+            use_historical_monster_health(env)
             # The exact incident turns/grids below were captured before #859.
             # Pin its five new town switches off (and #863's, PINNED_TOWN_SETTINGS) and use the scary list at
             # f57499d0, before #869's grey-mushroom attack entry; #880's Recall

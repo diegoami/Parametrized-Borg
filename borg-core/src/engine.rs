@@ -785,6 +785,8 @@ pub struct MonsterView {
     pub grid: loc,
     /// Length of the visible health bar. An unknown bar has no stars.
     pub health_stars: Option<u8>,
+    #[cfg(feature = "test-stair-handoff")]
+    pub(crate) historical_health: Option<(i16, i16)>,
     pub m_timed: [i16; crate::headers::list_mon_timed_h::MON_TMD_MAX as usize],
     pub mspeed: u8,
     /// `race->ridx`, `None` for a NULL race (an unused slot).
@@ -811,12 +813,20 @@ unsafe fn monster_view(m: *const crate::headers::monster_h::monster) -> MonsterV
         midx: m.midx,
         grid: m.grid,
         health_stars,
+        #[cfg(feature = "test-stair-handoff")]
+        historical_health: historical_monster_health_enabled().then_some((m.hp, m.maxhp)),
         m_timed: m.m_timed,
         mspeed: m.mspeed,
         ridx: (!m.race.is_null()).then(|| (*m.race).ridx),
         attr: m.attr,
         mimics: !m.mimicked_obj.is_null(),
     }
+}
+
+#[cfg(feature = "test-stair-handoff")]
+fn historical_monster_health_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("BORG_TEST_HISTORICAL_MONSTER_HEALTH").as_deref() == Ok("1"))
 }
 
 /// Match the star count in ui-display.c:prt_health_aux.

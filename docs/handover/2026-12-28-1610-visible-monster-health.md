@@ -23,3 +23,14 @@ Mage death with the same keys and final turn. The shipped Warrior and
 Mage each ended one character level lower. The historical-default
 Warrior reached dungeon level 2, up from level 1. These runs check replay
 identity and exercise the new estimates on the default core.
+
+The stair-handoff, stranding, underfoot-stair, and unknown-consumable
+incidents pin their historical monster-health observations in the
+native test-feature build. Their seed routes and assertions are
+preserved. The fixture environment variable and raw HP fields are
+compiled out of the shipped build.
+
+Zoo compared the production health change at `0664bbae` against its
+`track-p2` merge base `c8b5a365` for 45 paired starts at 100,000 turns.
+Both builds completed all starts with zero deaths. The base reached
+character level 5 in 36 starts and the candidate in 34. [Zoo pilot](https://github.com/diegoami/borg-zoo/actions/runs/52254995651)
