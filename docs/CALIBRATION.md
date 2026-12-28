@@ -11424,13 +11424,11 @@ At the budget, `borg_play_step` ends the goal, and `borg_flow_vault` no longer
 lists that grid, so the flow takes another wall or ends. Stone to Mud, when
 the Borg has it, is tried before the dig and is never counted. A command while
 confused is not counted either (the engine digs a random neighbour). The budget
-does not touch digging for other goals. It is a backstop, not the whole fix: the
-inherited handler for "You tunnel into the granite wall." (and the quartz and
-magma ones) never matches, because the engine's message ends with a "with your
-hands", "with your weapon" or "with your swap digger" clause
-(`cmd-cave.c:629-630`); the recorded log is exactly that form. Repairing the
-handler would also clear the goal after the first command of any digging goal,
-which is a wider change left to the owner (see the handover).
+applies only to vault excavation. Tunnel progress messages include the tool
+used (`cmd-cave.c:629-630`). The Borg replans after progress on remembered
+granite or when the message corrects the remembered seam type (#1617). The
+vault flow can select the same wall again, and the per-wall count survives
+that replan.
 
 Shipped at 10 commands, about 1,000 digs: 90% for a granite chance of 4 in
 1600 per turn, 26% for a chance of 1. **Hypothesis**: no measurement chose
