@@ -83,7 +83,6 @@ PINNED = ("borg_param_junk_keep_unlaunched_ammo=0;borg_param_attack_throw_unlaun
           "borg_param_caution_breeder_trail_steps=40")
 
 
-@unittest.skipUnless(GAME.is_file(), "native build required")
 class StrandedNoUpstairTest(unittest.TestCase):
     def play(self, seed, race, cls, turns, flags="menu", overrides="", *, historical_health=False):
         """The game's messages.log lines, at shipped settings plus OVERRIDES
@@ -110,6 +109,7 @@ class StrandedNoUpstairTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             return (out / "messages.log").read_text().splitlines()
 
+    @unittest.skipUnless(GAME.is_file(), "native build required")
     def test_switch_on_and_off_at_a_start_with_no_staircase_known(self):
         """A synthetic DL2 start knows no staircase: stranded at once at the
         shipped setting; never with explore_stair_exit_stranded 0."""
