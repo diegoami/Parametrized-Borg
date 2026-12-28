@@ -16,7 +16,7 @@
 //!    are included in all such copies.  Other copyrights may also apply.
 
 // borg-reborn-rs (#219): named caution thresholds; arithmetic/order unchanged.
-use crate::borg::BorgTime;
+use crate::borg::{Borg, BorgTime};
 use crate::borg_cave::{BorgGrid, AUTO_MAX_X, AUTO_MAX_Y};
 use crate::borg_cave_util::{borg_cave_floor_bold, borg_cave_floor_grid};
 use crate::borg_danger::borg_danger;
@@ -7419,16 +7419,12 @@ pub(crate) fn note_breeders(st: &mut BorgState) {
 /// fleeing as breeders leave its view. Draws no random numbers.
 pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     st.borg.breeders_in_danger = false;
+    let rate_leave = p(Param::caution_breeder_rate_leave) != 0;
     // borg-reborn-rs (#1740, owner: "make borgs feel like leaving the level
     // when there are breeders unless they get rid of them"): the breeder
     // rate leave is withdrawn once no breeder is known.
-    if p(Param::caution_breeder_rate_leave) != 0 && st.borg.breeder_rate_leaving && st.borg.mon.breeders == 0 {
-        st.borg.breeder_rate_leaving = false;
-        st.borg.breeders_leave_behind = 0;
-        if withdraw_rate_leave(st.borg.goal.leaving, st.borg.goal.fleeing || st.borg.goal.fleeing_to_town) {
-            st.borg.goal.leaving = false;
-            borg_note(st, "# Not leaving: no breeder known any more (#1740).");
-        }
+    if clear_breeder_rate_colony(&mut st.borg, rate_leave) {
+        borg_note(st, "# Not leaving: no breeder known any more (#1740).");
     }
     if p(Param::caution_breeder_stoppable) == 0 || st.borg.mon.breeders == 0 || st.borg.tr(BI_CDEPTH) == 0 {
         return;
@@ -7456,7 +7452,6 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     // the level at once.
     // borg-reborn-rs (#1740): with caution_breeder_rate_leave the count
     // loses nothing; the kills against the births decide (below).
-    let rate_leave = p(Param::caution_breeder_rate_leave) != 0;
     let max = p(Param::caution_breeder_hunt_max_count);
     if !rate_leave && breeder_level_full(p(Param::caution_breeder_policy), breeders.len(), max) {
         st.borg.breeders_lost = true;
@@ -7573,6 +7568,25 @@ fn leave_births_percent(flee_percent: i32, fraction_percent: i32) -> i32 {
 /// leave, not a flight.
 fn withdraw_rate_leave(leaving: bool, fleeing: bool) -> bool {
     leaving && !fleeing
+}
+
+/// Clear the rate confirmation streaks between colonies and return whether
+/// the Borg withdrew its breeder-initiated leave.
+fn clear_breeder_rate_colony(borg: &mut Borg, rate_leave: bool) -> bool {
+    if !rate_leave || borg.mon.breeders != 0 {
+        return false;
+    }
+
+    borg.breeders_behind = 0;
+    borg.breeders_leave_behind = 0;
+    if !std::mem::take(&mut borg.breeder_rate_leaving) {
+        return false;
+    }
+    if withdraw_rate_leave(borg.goal.leaving, borg.goal.fleeing || borg.goal.fleeing_to_town) {
+        borg.goal.leaving = false;
+        return true;
+    }
+    false
 }
 
 /// borg-reborn-rs (#1740): during the breeder rate leave or flight, a breeder
@@ -11034,7 +11048,45 @@ mod ranged_target_tests {
 
 #[cfg(test)]
 mod breeder_policy_tests {
-    use super::{breeder_level_full, leave_births_percent, lost_recall, stoppable, withdraw_rate_leave};
+    use super::{
+        breeder_level_full, clear_breeder_rate_colony, leave_births_percent, lost_recall,
+        stoppable, withdraw_rate_leave, Borg,
+    };
+
+    #[test]
+    fn a_cleared_breeder_colony_resets_both_pending_streaks() {
+        let mut borg = Borg { breeders_behind: 4, breeders_leave_behind: 4, ..Borg::default() };
+        borg.mon.breeders = 1;
+        assert!(!clear_breeder_rate_colony(&mut borg, true));
+        assert_eq!((borg.breeders_behind, borg.breeders_leave_behind), (4, 4));
+
+        borg.mon.breeders = 0;
+        assert!(!clear_breeder_rate_colony(&mut borg, false));
+        assert_eq!((borg.breeders_behind, borg.breeders_leave_behind), (4, 4));
+
+        assert!(!clear_breeder_rate_colony(&mut borg, true));
+        assert_eq!((borg.breeders_behind, borg.breeders_leave_behind), (0, 0));
+    }
+
+    #[test]
+    fn a_cleared_breeder_colony_only_withdraws_its_own_leave() {
+        let mut borg = Borg::default();
+        borg.goal.leaving = true;
+        assert!(!clear_breeder_rate_colony(&mut borg, true));
+        assert!(borg.goal.leaving);
+
+        borg.breeder_rate_leaving = true;
+        assert!(clear_breeder_rate_colony(&mut borg, true));
+        assert!(!borg.breeder_rate_leaving && !borg.goal.leaving);
+
+        borg.goal.leaving = true;
+        borg.goal.fleeing = true;
+        borg.breeders_lost = true;
+        borg.breeder_rate_leaving = true;
+        assert!(!clear_breeder_rate_colony(&mut borg, true));
+        assert!(!borg.breeder_rate_leaving);
+        assert!(borg.goal.leaving && borg.goal.fleeing && borg.breeders_lost);
+    }
 
     /// #1740: the leave threshold is the flight's divided by the fraction.
     #[test]
