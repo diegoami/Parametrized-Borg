@@ -3200,12 +3200,21 @@ pub fn borg_attack_aux_launch(st: &mut BorgState) -> i32 {
         };
         let v = item.value;
 
-        /* Choose optimal target of bolt */
-        let power = 6 + 2 * tr(st, BI_AMMO_POWER);
-        let attack = choose_before_aiming.then(|| choose_bolt(st, 0, d, BORG_ATTACK_ARROW as i32, power, k));
-        let n = match &attack {
-            Some(attack) => attack.score,
-            None => borg_launch_bolt(st, 0, d, BORG_ATTACK_ARROW as i32, power, k),
+        let range = 6 + 2 * tr(st, BI_AMMO_POWER);
+        let typ = BORG_ATTACK_ARROW as i32;
+        // Angband's project_path records the final square at range.
+        // Keep the aim filter at range and advance the exclusive path limit.
+        let attack = choose_bolt_with_score(st, 0, d, typ, range, 1, |st, y, x, unseen| {
+            borg_launch_bolt_at_location(st, y, x, 0, d, typ, range + 1, k, unseen)
+        });
+        let n = attack.score;
+        let attack = if choose_before_aiming {
+            Some(attack)
+        } else {
+            if !simulating(st) {
+                attack.target(st, false);
+            }
+            None
         };
 
         /* if two attacks are equal, pick the cheaper ammo */
@@ -8442,4 +8451,71 @@ pub(crate) fn probe_aim_pairing(st: &mut BorgState, a: loc, b: loc) -> (i32, Vec
         }
     });
     (st.fight_attack.horde_hits, scored.into_inner())
+}
+
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn run_launcher_range_regression(st: &mut BorgState) -> ! {
+    use crate::headers::list_tvals_h::TV_SHOT;
+
+    crate::borg_cave::borg_init_cave(st);
+    let origin = loc { x: 20, y: 8 };
+    st.borg.c = origin;
+    for y in origin.y..=origin.y + 11 {
+        for x in origin.x..=origin.x + 11 {
+            let grid = st.cave.grid_mut(x, y);
+            grid.feat = FEAT_FLOOR as u8;
+            grid.seen_feat = FEAT_FLOOR as u8;
+            grid.info = BORG_OKAY | BORG_VIEW;
+        }
+    }
+
+    st.items.items[(inven_wield() + 1) as usize].iqty = 1;
+    let ammo = &mut st.items.items[quiver_start() as usize];
+    ammo.iqty = 24;
+    ammo.tval = TV_SHOT as u8;
+    ammo.dd = 1;
+    ammo.ds = 4;
+    ammo.value = 1;
+    ammo.ident = true;
+    st.items.items[(quiver_start() + 1) as usize].iqty = 0;
+    for (index, value) in [(BI_CDEPTH, 20), (BI_CLEVEL, 20), (BI_MAXCLEVEL, 20),
+        (BI_CURHP, 100), (BI_MAXHP, 100), (BI_AMMO_POWER, 2),
+        (BI_AMMO_TVAL, TV_SHOT as i32), (BI_SHOTS, 1), (BI_THB, 100)] {
+        st.borg.trait_[index as usize] = value;
+    }
+    st.traits.simulate = true;
+    st.kills.nxt = 2;
+    st.kills.cnt = 1;
+    let r_idx = (1..engine::r_max() - 1)
+        .find(|&i| engine::race_name(i) == b"old forest tree").unwrap() as u16;
+    let blocker = loc { x: origin.x + 4, y: origin.y };
+
+    for (dx, dy, distance, blocked) in [
+        (9, 0, 9, false), (10, 0, 10, true), (10, 0, 10, false), (11, 0, 11, false),
+        (0, 9, 9, false), (0, 10, 10, false), (0, 11, 11, false),
+        (6, 6, 9, false), (7, 7, 10, false), (8, 7, 11, false),
+    ] {
+        let target = loc { x: origin.x + dx, y: origin.y + dy };
+        assert!(engine::square_in_bounds_fully(target.x, target.y));
+        assert_eq!(engine::distance(origin, target), distance);
+        let previous_feat = blocked.then(|| {
+            std::mem::replace(&mut st.cave.grid_mut(blocker.x, blocker.y).feat, FEAT_PERM as u8)
+        });
+        st.kills.kills[1] = BorgKill {
+            r_idx, pos: target, power: 100, awake: true, seen: true,
+            when: st.borg.time.now, ..BorgKill::BLANK
+        };
+        st.cave.grid_mut(target.x, target.y).kill = 1;
+        st.flow.temp_n = 0;
+        st.flow.temp_push(target.y, target.x);
+        let score = borg_attack_aux_launch(st);
+        if let Some(feat) = previous_feat {
+            st.cave.grid_mut(blocker.x, blocker.y).feat = feat;
+        }
+        assert_eq!(score > 0, distance <= 10 && !blocked,
+            "launcher target offset ({dx}, {dy}), distance {distance}, blocked {blocked}, score {score}");
+        st.cave.grid_mut(target.x, target.y).kill = 0;
+    }
+    println!("launcher range passed (#1697)");
+    std::process::exit(0);
 }
