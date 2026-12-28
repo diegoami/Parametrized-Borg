@@ -8488,19 +8488,19 @@ pub(crate) fn run_launcher_range_regression(st: &mut BorgState) -> ! {
     st.kills.cnt = 1;
     let r_idx = (1..engine::r_max() - 1)
         .find(|&i| engine::race_name(i) == b"old forest tree").unwrap() as u16;
+    let blocker = loc { x: origin.x + 4, y: origin.y };
 
     for (dx, dy, distance, blocked) in [
-        (9, 0, 9, false), (10, 0, 10, false), (11, 0, 11, false),
+        (9, 0, 9, false), (10, 0, 10, true), (10, 0, 10, false), (11, 0, 11, false),
         (0, 9, 9, false), (0, 10, 10, false), (0, 11, 11, false),
         (6, 6, 9, false), (7, 7, 10, false), (8, 7, 11, false),
-        (10, 0, 10, true),
     ] {
         let target = loc { x: origin.x + dx, y: origin.y + dy };
         assert!(engine::square_in_bounds_fully(target.x, target.y));
         assert_eq!(engine::distance(origin, target), distance);
-        if blocked {
-            st.cave.grid_mut(origin.x + 4, origin.y).feat = FEAT_PERM as u8;
-        }
+        let previous_feat = blocked.then(|| {
+            std::mem::replace(&mut st.cave.grid_mut(blocker.x, blocker.y).feat, FEAT_PERM as u8)
+        });
         st.kills.kills[1] = BorgKill {
             r_idx, pos: target, power: 100, awake: true, seen: true,
             when: st.borg.time.now, ..BorgKill::BLANK
@@ -8509,6 +8509,9 @@ pub(crate) fn run_launcher_range_regression(st: &mut BorgState) -> ! {
         st.flow.temp_n = 0;
         st.flow.temp_push(target.y, target.x);
         let score = borg_attack_aux_launch(st);
+        if let Some(feat) = previous_feat {
+            st.cave.grid_mut(blocker.x, blocker.y).feat = feat;
+        }
         assert_eq!(score > 0, distance <= 10 && !blocked,
             "launcher target offset ({dx}, {dy}), distance {distance}, blocked {blocked}, score {score}");
         st.cave.grid_mut(target.x, target.y).kill = 0;
