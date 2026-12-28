@@ -825,9 +825,9 @@ class GraniteDigLoopTest(unittest.TestCase):
     record (futile_dig_forgets_target) and replan; with 0 the record stays
     (the 577-repeat loop of the recorded game is not reproduced: the
     fixture's CL5 character reads an escape scroll at the next think).
-    Case B: vault excavation at one diggable granite wall issues
-    `T6` at every think; vault_dig_max_commands leaves the wall after that
-    many commands, with 0 it never does.
+    Case B: vault excavation replans after each granite progress message
+    (#1617). The wall is left once vault_dig_max_commands is spent. With
+    the budget disabled, the replans keep selecting it.
     """
 
     def run_case(self, case, setting, value, passed, *, race="8", player_class="6", depth="1"):

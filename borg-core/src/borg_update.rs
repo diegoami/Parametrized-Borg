@@ -3538,10 +3538,8 @@ pub(crate) mod futile_dig_fixture {
         std::process::exit(0);
     }
 
-    /// Case B: vault excavation at one granite wall the Borg can dig (a
-    /// nonzero chance, so the engine never reports it futile). Every think
-    /// issues `T6`; with a budget the grid is left after that many commands
-    /// and the vault flow ends, with none the dig repeats for ever.
+    /// Case B: replan after each granite progress message. The same wall
+    /// can be selected again until its command budget is spent.
     pub(crate) fn vault_dig_budget(st: &mut BorgState, on: bool) -> ! {
         let start = engine::player_grid();
         let wall = loc { x: start.x + 1, y: start.y };
@@ -3582,6 +3580,12 @@ pub(crate) mod futile_dig_fixture {
             while !st.io.queued_keys().is_empty() {
                 borg_inkey(st, true);
             }
+            // The progress message recorded in case B (cmd-cave.c:629-630).
+            st.borg.antibounce_count = 50;
+            crate::borg_messages::borg_parse(st, Some(b"You tunnel into the granite wall with your swap digger."));
+            crate::borg_messages::borg_parse(st, None);
+            assert_eq!(st.borg.antibounce_count, 1, "granite progress resets the anti-bounce count");
+            assert_eq!(st.borg.goal.type_0, 0, "granite progress ends the current flow");
             st.borg.time.now += 1;
         }
         if on {

@@ -949,50 +949,7 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
         return;
     }
 
-    // Feature XXX XXX XXX
-    if streq(msg, b"You tunnel into the granite wall.") {
-        // reseting my anti-bounce count
-        st.borg.antibounce_count = 1;
-
-        // Only process walls
-        if ag_feat(st) >= FEAT_GRANITE as i32 && ag_feat(st) <= FEAT_PERM as i32 {
-            // Mark the wall as granite
-            set_ag_feat(st, FEAT_GRANITE);
-
-            // Clear goals
-            st.borg.goal.type_0 = 0;
-        }
-
-        return;
-    }
-
-    // Feature XXX XXX XXX
-    if streq(msg, b"You tunnel into the quartz vein.") {
-        if ag_feat(st) == FEAT_MAGMA_K as i32 {
-            // Process magma veins with treasure
-            set_ag_feat(st, FEAT_QUARTZ_K);
-            st.borg.goal.type_0 = 0;
-        } else if ag_feat(st) == FEAT_MAGMA as i32 {
-            // Process magma veins
-            set_ag_feat(st, FEAT_QUARTZ);
-            st.borg.goal.type_0 = 0;
-        }
-
-        return;
-    }
-
-    // Feature XXX XXX XXX
-    if streq(msg, b"You tunnel into the magma vein.") {
-        if ag_feat(st) == FEAT_QUARTZ_K as i32 {
-            // Process quartz veins with treasure
-            set_ag_feat(st, FEAT_MAGMA_K);
-            st.borg.goal.type_0 = 0;
-        } else if ag_feat(st) == FEAT_QUARTZ as i32 {
-            // Process quartz veins
-            set_ag_feat(st, FEAT_MAGMA);
-            st.borg.goal.type_0 = 0;
-        }
-
+    if note_tunnel_progress(st, msg) {
         return;
     }
 
@@ -1342,6 +1299,41 @@ fn player_feels(msg: &[u8]) -> bool {
 /// switches stay separate.
 fn player_subject(msg: &[u8]) -> bool {
     prefix(msg, b"You ") && !player_feels(msg)
+}
+
+/// A failed dig with a nonzero chance reports the apparent terrain and tool
+/// (`cmd-cave.c:541-551,629-630`). Keep the remembered treasure classification
+/// when correcting a seam. A confused tunnel may have hit a different grid.
+fn note_tunnel_progress(st: &mut BorgState, msg: &[u8]) -> bool {
+    let Some(terrain_and_tool) = msg.strip_prefix(b"You tunnel into the ") else { return false };
+    let terrain = [b" with your hands.".as_slice(), b" with your weapon.", b" with your swap digger."]
+        .into_iter()
+        .find_map(|tool| terrain_and_tool.strip_suffix(tool));
+    let observed = match terrain {
+        Some(b"granite wall") => FEAT_GRANITE,
+        Some(b"quartz vein" | b"quartz vein with treasure") => FEAT_QUARTZ,
+        Some(b"magma vein" | b"magma vein with treasure") => FEAT_MAGMA,
+        _ => return false,
+    };
+    if st.borg.tr(BI_ISCONFUSED) != 0 {
+        return true;
+    }
+
+    if observed == FEAT_GRANITE {
+        st.borg.antibounce_count = 1;
+    }
+    let g = st.borg.goal.g;
+    let grid = st.cave.grid_mut(g.x, g.y);
+    grid.feat = match (observed, u32::from(grid.feat)) {
+        (FEAT_GRANITE, FEAT_GRANITE | FEAT_PERM) => FEAT_GRANITE,
+        (FEAT_QUARTZ, FEAT_MAGMA) => FEAT_QUARTZ,
+        (FEAT_QUARTZ, FEAT_MAGMA_K) => FEAT_QUARTZ_K,
+        (FEAT_MAGMA, FEAT_QUARTZ) => FEAT_MAGMA,
+        (FEAT_MAGMA, FEAT_QUARTZ_K) => FEAT_MAGMA_K,
+        _ => return true,
+    } as u8;
+    st.borg.goal.type_0 = 0;
+    true
 }
 
 /// The dark clean-up of "You have removed the rubble" (#1353): the dug grid,
@@ -1964,6 +1956,39 @@ mod tests {
             assert!(row.contains(k), "{row}");
         }
         assert_eq!(MON_MSG_MAX as usize, MON_MSG_REPOSITORY.len() - 1);
+    }
+
+    #[test]
+    fn tunnel_progress_corrects_the_aimed_at_wall_or_seam() {
+        use crate::borg_headers::borg_trait_h::BI_MAX;
+        let mut st = BorgState::default();
+        st.cave = crate::borg_cave::CaveState::empty_for_test();
+        st.borg.trait_ = vec![0; BI_MAX as usize];
+        st.borg.goal.g = loc { x: 41, y: 20 };
+
+        let cases: [(&[u8], u32, u32); 5] = [
+            (b"You tunnel into the granite wall with your swap digger.", FEAT_PERM, FEAT_GRANITE),
+            (b"You tunnel into the quartz vein with your weapon.", FEAT_MAGMA, FEAT_QUARTZ),
+            (b"You tunnel into the quartz vein with treasure with your hands.", FEAT_MAGMA_K, FEAT_QUARTZ_K),
+            (b"You tunnel into the magma vein with your hands.", FEAT_QUARTZ, FEAT_MAGMA),
+            (b"You tunnel into the magma vein with treasure with your weapon.", FEAT_QUARTZ_K, FEAT_MAGMA_K),
+        ];
+        for (msg, before, after) in cases {
+            st.cave.grid_mut(41, 20).feat = before as u8;
+            st.borg.goal.type_0 = GOAL_KILL as i16;
+            st.borg.antibounce_count = 50;
+            assert!(note_tunnel_progress(&mut st, msg));
+            assert_eq!(u32::from(st.cave.grid(41, 20).feat), after);
+            assert_eq!(st.borg.goal.type_0, 0);
+            assert_eq!(st.borg.antibounce_count, if after == FEAT_GRANITE { 1 } else { 50 });
+        }
+
+        st.borg.goal.type_0 = GOAL_KILL as i16;
+        st.borg.trait_[BI_ISCONFUSED as usize] = 1;
+        assert!(note_tunnel_progress(&mut st, b"You tunnel into the quartz vein with your hands."));
+        assert_eq!(u32::from(st.cave.grid(41, 20).feat), FEAT_MAGMA_K);
+        assert_eq!(st.borg.goal.type_0, GOAL_KILL as i16);
+        assert!(!note_tunnel_progress(&mut st, b"You tunnel into the closed door with your weapon."));
     }
 
     /// #1353 (review of #1355): one dig in the dark clears one rubble grid.
