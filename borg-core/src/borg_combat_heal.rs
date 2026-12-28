@@ -435,7 +435,9 @@ pub(crate) mod fixture {
                 }
             }
             "rogue-fight-race" => {
-                add_monster(st, b"zombified orc", 41, 0, 50);
+                // A low life rating still makes the one-star estimate
+                // round to zero, leaving the same one-damage fight.
+                add_monster(st, b"zombified orc", 41, 0, 9);
                 st.borg.trait_[BI_ARMOR as usize] = 64;
                 st.borg.trait_[BI_THN as usize] = 160;
                 let race = fight_race(st, false).expect("the old fight verdict is available");
