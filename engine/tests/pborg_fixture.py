@@ -2,6 +2,12 @@
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+HISTORICAL_HEALTH_GAME = ROOT / "build/rust-test/game/angband"
+
+
+def use_historical_monster_health(env):
+    """Keep the original health model for seeded, pre-#1610 incidents."""
+    env.update(ANGBAND_BIN=str(HISTORICAL_HEALTH_GAME), BORG_TEST_HISTORICAL_MONSTER_HEALTH="1")
 
 
 def write_pborg_config(user, text=None):

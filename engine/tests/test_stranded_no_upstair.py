@@ -49,6 +49,8 @@ import subprocess
 import tempfile
 import unittest
 
+from pborg_fixture import HISTORICAL_HEALTH_GAME, use_historical_monster_health
+
 
 ROOT = Path(__file__).resolve().parents[2]
 GAME = ROOT / "build/rust/game/angband"
@@ -81,9 +83,8 @@ PINNED = ("borg_param_junk_keep_unlaunched_ammo=0;borg_param_attack_throw_unlaun
           "borg_param_caution_breeder_trail_steps=40")
 
 
-@unittest.skipUnless(GAME.is_file(), "native build required")
 class StrandedNoUpstairTest(unittest.TestCase):
-    def play(self, seed, race, cls, turns, flags="menu", overrides=""):
+    def play(self, seed, race, cls, turns, flags="menu", overrides="", *, historical_health=False):
         """The game's messages.log lines, at shipped settings plus OVERRIDES
         (`borg_param_NAME=VALUE;...`)."""
         with tempfile.TemporaryDirectory(prefix="stranded-no-upstair-") as directory:
@@ -99,6 +100,8 @@ class StrandedNoUpstairTest(unittest.TestCase):
                              .replace("small kobold | 2-4", "small kobold | 5-8"))
             env.update(BORG_SCARY_LIST=str(scary))
             env.update(BORG_TXT_SET=";".join(part for part in (PINNED, overrides) if part))
+            if historical_health:
+                use_historical_monster_health(env)
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(out), str(seed), str(race), str(cls), str(turns), flags],
                 cwd=ROOT, env=env, capture_output=True, text=True, timeout=600,
@@ -106,6 +109,7 @@ class StrandedNoUpstairTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             return (out / "messages.log").read_text().splitlines()
 
+    @unittest.skipUnless(GAME.is_file(), "native build required")
     def test_switch_on_and_off_at_a_start_with_no_staircase_known(self):
         """A synthetic DL2 start knows no staircase: stranded at once at the
         shipped setting; never with explore_stair_exit_stranded 0."""
@@ -115,6 +119,7 @@ class StrandedNoUpstairTest(unittest.TestCase):
         off = self.play(592754909, 10, 1, 300, flags, "borg_param_explore_stair_exit_stranded=0")
         self.assertFalse([line for line in off if "# Stranded (" in line or "# Leashed again" in line], off[:40])
 
+    @unittest.skipUnless(HISTORICAL_HEALTH_GAME.is_file(), "historical fixture build required")
     def test_a_route_restored_to_a_known_up_staircase_leashes_again(self):
         """Seed 321's Human Rogue: a Phase Door at game turn 48,183 leaves it
         with an up staircase known and no route to it (stranded); its walk
@@ -123,7 +128,7 @@ class StrandedNoUpstairTest(unittest.TestCase):
         # #1732: the game this case was recorded on (see the module docstring).
         lines = self.play(321, 0, 6, 49000, overrides="borg_param_explore_mixed_not_in_stair_scum=0;"
                           "borg_param_stair_scum_max_hp=28;"
-                          "borg_param_fast_fragile_stairs=0")
+                          "borg_param_fast_fragile_stairs=0", historical_health=True)
         lost = [i for i, line in enumerate(lines)
                 if "# Stranded (no route to a known up staircase; up staircases known 1," in line]
         self.assertTrue(lost, "no stranding by an unreachable up staircase" + HINT)
@@ -134,12 +139,13 @@ class StrandedNoUpstairTest(unittest.TestCase):
         self.assertFalse([line for line in lines[s:back] if "# New staircase" in line],
                          "no new staircase between: the route came back")
 
+    @unittest.skipUnless(HISTORICAL_HEALTH_GAME.is_file(), "historical fixture build required")
     def test_stranded_until_an_up_staircase_is_known_then_leashed_again(self):
         # #1725, #1732: the game this case was recorded on (see the module docstring).
         lines = self.play(325, 0, 1, 93000, overrides="borg_param_recall_stairs_first=0;"
                           "borg_param_stairs_take_up_underfoot=0;"
                           "borg_param_explore_mixed_not_in_stair_scum=0;"
-                          "borg_param_fast_fragile_stairs=0")
+                          "borg_param_fast_fragile_stairs=0", historical_health=True)
         hint = HINT
         dropped = [i for i, line in enumerate(lines) if line.endswith(DROPPED)]
         self.assertTrue(dropped, "no stranded flow was dropped on being leashed again" + hint)
