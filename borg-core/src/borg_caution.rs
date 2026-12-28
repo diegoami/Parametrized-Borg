@@ -4935,8 +4935,8 @@ pub(crate) fn fight_race(st: &mut BorgState, adjacent_only: bool) -> Option<Figh
         if danger <= 0.0 { continue; }
         in_contact |= d <= 1 || kill.ranged_attack != 0;
         incoming += danger;
-        let Some(attack) = crate::borg_fight_attack::focused_attack(st, i) else { return None };
         let Some(hp) = crate::borg_fight_attack::observed_kill_hp(&kill) else { return None };
+        let Some(attack) = crate::borg_fight_attack::focused_attack(st, i) else { return None };
         plans.push((i, hp, attack));
     }
     if plans.is_empty() || !in_contact { return None; }
@@ -4984,9 +4984,10 @@ pub(crate) fn fight_race(st: &mut BorgState, adjacent_only: bool) -> Option<Figh
 }
 
 pub(crate) fn fight_regeneration(kill: &crate::borg_flow_kill::BorgKill) -> f64 {
-    let max_hp = kill.observed_health.expect("fight needs observed health").1;
-    f64::from((i32::from(max_hp) / 100).max(1))
-        * if engine::race_flag_has(usize::from(kill.r_idx), crate::headers::list_mon_race_flags_h::RF_REGENERATE) { 2.0 } else { 1.0 }
+    let life_rating = kill.health.and_then(|health| health.life_rating).unwrap_or(0);
+    let fast = kill.health.is_some_and(|health| health.regenerates_quickly);
+    f64::from((life_rating / 100).max(1))
+        * if fast { 2.0 } else { 1.0 }
         / f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0)
 }
 
@@ -12259,7 +12260,7 @@ pub(crate) mod horde_fixture {
             pos: at,
             speed: race.speed as u8,
             power: hp,
-            observed_health: Some((hp, hp)),
+            health: Some(crate::borg_flow_kill::MonsterHealth::fixture(10, i32::from(hp))),
             when: st.borg.time.now,
             ..BorgKill::BLANK
         };

@@ -12,6 +12,14 @@ hold exactly the declarations these need.*
 > engine through its own boundary, `borg-core/src/engine.rs`, which they do
 > not cover.
 
+The default core's monster health observation (#1610) mirrors
+`ui-display.c:prt_health_aux`. It only exposes the star count for a visible
+monster when the player is not hallucinating. Its recall adapter reads
+`get_lore`, `armour_known` and the known race flags. As in
+`mon-lore.c:lore_append_toughness` and `monster_flags_known`, it exposes the
+life rating only after it is learned and only reports fast regeneration
+when the trait is known.
+
 Reasons, from the C Borg specification (`docs/c-borg/BORG_SPEC.md`
 §1.1) and the spec:
 

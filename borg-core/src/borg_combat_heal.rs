@@ -208,7 +208,8 @@ pub(crate) mod fixture {
             pos: Loc { x, y: st.borg.c.y },
             speed: race.speed as u8,
             power: hp,
-            observed_health: Some((hp, max)),
+            health: engine::health_bar_stars(hp, max)
+                .map(|stars| crate::borg_flow_kill::MonsterHealth::fixture(stars, i32::from(max))),
             when: st.borg.time.now,
             ..BorgKill::BLANK
         };

@@ -46,6 +46,7 @@ OURS.update({'src/borg_town_home_budget.rs', 'src/borg_town_gate_reserve.rs'})  
 OURS.add('src/borg_town_carry.rs')  # #1577
 OURS.add('src/borg_town_quiver.rs')  # #1652
 OURS.add('src/borg_chest.rs')  # #1726
+OURS.add('src/headers/mon_lore_h.rs')  # #1610: monster recall and visibility
 OURS.add('src/testdata/1763-ranger-494434901-plans.jsonl')  # #1763: plan records for the first-neutralize test
 OURS.add('src/testdata/1763-detect-invisible-first-visits.jsonl')  # #1763: first visits for the first-invisible test
 # borg-rs files that carry our changes (marked `borg-reborn-rs (#2xx)`, or
@@ -95,6 +96,7 @@ HOOKED = {
     'src/borg_flow.rs',  # #551: a Druid's flight step casts Fox Form first; #1361, #1464: carried_digger_skill restores the teleport readiness
     'build.rs',  # #328: receiving recorder integrity checker path
     'src/headers/option_h.rs',  # #328: receiving upstream player_options ABI
+    'src/headers/mod.rs',  # #1610: monster recall and visibility declarations
     'src/borg_fight_perm.rs',  # review of #1584: no Heroism that expires before the next action (#1604)
     'src/borg_town_stock.rs',  # #1589: a light that gives the class no light is not counted (#1604)
 

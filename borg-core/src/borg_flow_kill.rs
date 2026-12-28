@@ -130,10 +130,8 @@ pub struct BorgKill {
     pub spell: [u8; RSF_MAX as usize],
     /// Estimated hit-points
     pub power: i16,
-    /// #759: the HP/max HP from the same permitted observation that feeds
-    /// set_health. Retain the observation without rounding it twice; None
-    /// means no observed health, not a zero-HP living monster.
-    pub observed_health: Option<(i16, i16)>,
+    /// #1610: the visible health bar and what recall has revealed.
+    pub(crate) health: Option<MonsterHealth>,
     /// Percent wounded
     pub injury: i16,
     /// Estimated something
@@ -171,7 +169,7 @@ impl BorgKill {
         ranged_attack: 0,
         spell: [0; RSF_MAX as usize],
         power: 0,
-        observed_health: None,
+        health: None,
         injury: 0,
         other: 0,
         level: 0,
@@ -425,37 +423,59 @@ fn live_speed_changes_without_overwriting_base_speed() {
     assert_eq!(kill.speed, 110);
 }
 
-/// Cheat the health (`pct`, `power`, `injury`) from the game monster.
-fn set_health(kill: &mut BorgKill, m: &MonsterView) {
-    kill.observed_health = Some((m.hp, m.maxhp));
-    // borg-reborn-rs (#1585): borg-rs v16 estimates health from the health
-    // bar's ten segments, what a player sees, not the exact percentage.
-    let pct = if m.maxhp == 0 {
-        100
-    } else {
-        let pct = 100 * i32::from(m.hp) / i32::from(m.maxhp.max(1));
-        if cfg!(feature = "vanilla-angband") {
-            pct
-        } else {
-            (pct.clamp(0, 90) / 10 + 1) * 10
-        }
-    };
-
-    // Compute estimated HP based on number of * in monster health bar
-    kill.power = live_power(i32::from(m.maxhp) * pct / 100, m.hp, crate::params::value(crate::params::Param::kill_live_min_power)) as i16;
-    kill.injury = (100 - pct) as i16;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MonsterHealth {
+    stars: u8,
+    pub(crate) life_rating: Option<i32>,
+    pub(crate) regenerates_quickly: bool,
 }
 
-/// borg-reborn-rs (#546): the estimate truncates twice, so a monster left
-/// with 1 HP of 9 (pct 11) is estimated at 0 and every attack on it scores
-/// 0 (the overkill caps). With `kill_live_min_power` a living monster's
-/// estimate is at least that much; 0 = off (C's estimate, unchanged).
-///
-/// borg-reborn-rs (#975): the engine kills a monster only when its hp
-/// falls below 0 (`mon_take_hit`, mon-util.c:1300), so a monster at
-/// exactly 0 HP lives and receives the same floor.
-fn live_power(power: i32, hp: i16, floor: i32) -> i32 {
-    if hp >= 0 && floor > 0 { power.max(floor) } else { power }
+impl MonsterHealth {
+    pub(crate) fn estimated_hp(self) -> Option<i32> {
+        self.life_rating.map(|rating| self.scale(rating))
+    }
+
+    fn scale(self, rating: i32) -> i32 {
+        rating * i32::from(self.stars) / 10
+    }
+
+    #[cfg(any(test, feature = "test-stair-handoff", feature = "test-combat-heal", feature = "test-horde-wait"))]
+    pub(crate) fn fixture(stars: u8, life_rating: i32) -> Self {
+        Self { stars, life_rating: Some(life_rating), regenerates_quickly: false }
+    }
+}
+
+/// Update the visible health bar and the legacy damage/danger estimate.
+fn set_health(kill: &mut BorgKill, m: &MonsterView) {
+    let race = usize::from(kill.r_idx);
+    let floor = crate::params::value(crate::params::Param::kill_live_min_power);
+    record_monster_health(kill, m.health_stars, engine::monster_health_lore(race), engine::race(race).level, floor);
+}
+
+fn record_monster_health(
+    kill: &mut BorgKill,
+    stars: Option<u8>,
+    lore: engine::MonsterHealthLore,
+    native_depth: i32,
+    floor: i32,
+) {
+    kill.health = stars.map(|stars| MonsterHealth {
+        stars,
+        life_rating: lore.life_rating,
+        regenerates_quickly: lore.regenerates_quickly,
+    });
+    // DANGER-04 uses twenty times the native depth shown in recall as a
+    // pessimistic prior before the life rating is learned. Town uses one
+    // level's worth. The prior is only used for heuristic power scores.
+    let rating = lore.life_rating.unwrap_or_else(|| 20 * native_depth.max(1));
+    if let Some(health) = kill.health {
+        kill.injury = 100 - 10 * i16::from(health.stars);
+        kill.power = health.scale(rating).max(floor).min(i32::from(i16::MAX)) as i16;
+    } else if kill.power == 0 && kill.injury == 0 {
+        // A newly detected monster needs a danger estimate even without a
+        // visible bar. Keep an existing estimate when sight is lost.
+        kill.power = rating.min(i32::from(i16::MAX)) as i16;
+    }
 }
 
 /// Preload the spells from the race into this individual monster.
@@ -523,8 +543,7 @@ fn borg_update_kill_new(st: &mut BorgState, i: usize) {
     // Extract the monster speed
     kill.speed = m.mspeed;
 
-    // Extract max hitpoints (a cheat, see the C comment: the Borg reads
-    // the real hit points instead of the health bar)
+    // Update the visible health bar and recall estimate.
     set_health(&mut kill, &m);
 
     // Extract the Level
@@ -555,7 +574,7 @@ fn borg_update_kill_old(st: &mut BorgState, i: usize) {
 
     let m = monster_at(kill.pos);
 
-    // Extract actual Hitpoints, this is a cheat.
+    // Update the visible health bar and recall estimate.
     set_health(&mut kill, &m);
 
     set_timed_flags(&mut kill, &m);
@@ -3810,74 +3829,46 @@ mod tests {
     }
 
     #[test]
-    fn a_living_monster_keeps_some_power() {
-        // The floating eye of mage-2028599180: 1 HP of 9, pct 11.
-        assert_eq!(live_power(9 * 11 / 100, 1, 0), 0);
-        assert_eq!(live_power(9 * 11 / 100, 1, 1), 1);
-        assert_eq!(live_power(5, 5, 1), 5);
-        // Off is C's estimate for every input, a negative one included.
-        assert_eq!(live_power(-5, 1, 0), -5);
-        assert_eq!(live_power(-5, 1, 1), 1);
-        // The class of the bug: 1 HP of maxhp truncates to 0 whenever
-        // maxhp * (100 / maxhp) < 100.
-        for maxhp in [3, 9, 12, 15, 22, 35, 45, 1000] {
-            let pct = 100 / maxhp;
-            assert_eq!(maxhp * pct / 100, 0, "{maxhp}");
-            assert_eq!(live_power(maxhp * pct / 100, 1, 1), 1, "{maxhp}");
-        }
-    }
-
-    #[test]
-    fn a_monster_at_zero_hp_lives() {
-        // #975: mon_take_hit kills only at hp < 0 (mon-util.c:1300). The
-        // grey mold of 282602274 (2 HP, an arrow for 2: hp 0, pct 0) and
-        // the grey mushroom patch of 1723941400 (3 HP, a hit for 3).
-        for maxhp in [2, 3] {
-            let pct = 0;
-            assert_eq!(live_power(maxhp * pct / 100, 0, 1), 1, "{maxhp}");
-            assert_eq!(live_power(maxhp * pct / 100, 0, 2), 2, "{maxhp}");
-        }
-        // A zero floor preserves the estimate.
-        assert_eq!(live_power(0, 0, 0), 0);
-        // A larger estimate stays intact.
-        assert_eq!(live_power(5, 5, 1), 5);
-        assert_eq!(live_power(0, 1, 1), 1);
-        // A negative hp (a dead record, never in view) keeps the estimate.
-        assert_eq!(live_power(-1, -1, 1), -1);
-    }
-
-    #[test]
-    fn tracked_health_matches_reference() {
-        let mut monster = MonsterView {
-            midx: 1,
-            grid: loc { x: 0, y: 0 },
-            hp: 0,
-            maxhp: 0,
-            m_timed: [0; crate::headers::list_mon_timed_h::MON_TMD_MAX as usize],
-            mspeed: 110,
-            ridx: None,
-            attr: 0,
-            mimics: false,
-        };
+    fn a_visible_monster_keeps_the_configured_power_floor() {
         let mut kill = BorgKill::default();
-        let patched = [
-            (0, 0, 0, 0),
-            (0, 9, 0, 90),
-            (1, 13, 1, 90),
-            (9, 100, 10, 90),
-            (10, 100, 20, 80),
-            (89, 100, 90, 10),
-            (90, 100, 100, 0),
-            (101, 100, 100, 0),
-        ];
-        let vanilla = [(0, 0, 0, 0), (0, 9, 0, 100), (1, 13, 0, 93), (101, 100, 101, -1)];
-        let cases: &[_] = if cfg!(feature = "vanilla-angband") { &vanilla } else { &patched };
-        for &(hp, maxhp, power, injury) in cases {
-            monster.hp = hp;
-            monster.maxhp = maxhp;
-            set_health(&mut kill, &monster);
-            assert_eq!((kill.power, kill.injury), (power, injury), "{hp}/{maxhp} HP");
+        let lore = engine::MonsterHealthLore { life_rating: Some(3), regenerates_quickly: false };
+        let single_star = engine::health_bar_stars(0, 3);
+        record_monster_health(&mut kill, single_star, lore, 1, 0);
+        assert_eq!((kill.power, kill.injury), (0, 90));
+        record_monster_health(&mut kill, single_star, lore, 1, 2);
+        assert_eq!((kill.power, kill.injury), (2, 90));
+        assert_eq!(kill.health.unwrap().estimated_hp(), Some(0));
+    }
+
+    #[test]
+    fn tracked_health_depends_on_bar_stars_and_lore() {
+        let lore = engine::MonsterHealthLore { life_rating: Some(80), regenerates_quickly: true };
+        let mut kill = BorgKill::default();
+        // Both actual HP pairs show the same three-star bar, and neither
+        // actual maximum matches the life rating the player has learned.
+        for (hp, max_hp) in [(25, 100), (46, 200)] {
+            let stars = engine::health_bar_stars(hp, max_hp);
+            assert_eq!(stars, Some(3));
+            record_monster_health(&mut kill, stars, lore, 5, 1);
+            assert_eq!((kill.power, kill.injury), (24, 70));
+            assert_eq!(kill.health.unwrap().estimated_hp(), Some(24));
+            assert!(kill.health.unwrap().regenerates_quickly);
         }
+        record_monster_health(&mut kill, None, lore, 5, 1);
+        assert!(kill.health.is_none(), "a hidden bar cannot support a fight estimate");
+        assert_eq!((kill.power, kill.injury), (24, 70), "keep the last observed danger estimate");
+    }
+
+    #[test]
+    fn unknown_life_rating_only_supplies_a_heuristic_power_estimate() {
+        let mut kill = BorgKill::default();
+        let lore = engine::MonsterHealthLore::default();
+        record_monster_health(&mut kill, None, lore, 2, 1);
+        assert_eq!(kill.power, 40);
+        record_monster_health(&mut kill, Some(3), lore, 2, 1);
+        assert_eq!((kill.power, kill.injury), (12, 70));
+        assert_eq!(kill.health.unwrap().estimated_hp(), None);
+        assert_eq!(crate::borg_fight_attack::observed_kill_hp(&kill), None);
     }
 
     #[test]

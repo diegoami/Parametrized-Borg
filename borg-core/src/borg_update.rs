@@ -3408,7 +3408,7 @@ pub(crate) mod stale_kobold_door_fixture {
         engine::place_test_monster(st, door, race);
         let m_idx = engine::map_info(door.x, door.y).m_idx;
         assert_ne!(m_idx, 0);
-        let hp = engine::cave_monster(m_idx as i32).hp;
+        let hp = engine::test_monster_hp(m_idx as i32);
         assert!(borg_play_step(st, door.y, door.x));
         assert_eq!(borg_inkey(st, true), u32::from(b'+'));
         let direction = borg_inkey(st, true);
@@ -3417,7 +3417,7 @@ pub(crate) mod stale_kobold_door_fixture {
         engine::alter_test_grid(st, (direction - u32::from(b'0')) as i32);
         let after = engine::map_info(door.x, door.y);
         assert_eq!(after.f_idx, FEAT_OPEN, "the native attack leaves the occupied door open");
-        assert!(after.m_idx == 0 || engine::cave_monster(m_idx as i32).hp < hp ||
+        assert!(after.m_idx == 0 || engine::test_monster_hp(m_idx as i32) < hp ||
             engine::message_str(0).starts_with(b"You miss"), "Alter attacks a live occupant");
 
         println!("stale-kobold-door passed (#1229)");

@@ -42,6 +42,7 @@ pub mod list_trap_flags_h;
 pub mod list_tvals_h;
 pub mod message_h;
 pub mod mon_blows_h;
+pub mod mon_lore_h;
 pub mod mon_msg_h;
 pub mod mon_timed_h;
 pub mod monster_h;

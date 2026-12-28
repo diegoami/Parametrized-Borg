@@ -6661,7 +6661,7 @@ fn focused_power(st: &BorgState, power: i16) -> i32 {
 /// mon-util.c:1300 at 574b618c: a monster dies below zero HP, so one at
 /// zero still needs a point of damage. Unknown health cannot certify a win.
 pub(crate) fn observed_kill_hp(kill: &crate::borg_flow_kill::BorgKill) -> Option<i32> {
-    kill.observed_health.filter(|&(hp, max)| hp >= 0 && max > 0).map(|(hp, _)| i32::from(hp) + 1)
+    kill.health?.estimated_hp().map(|hp| hp + 1)
 }
 
 /// HP/shot -> HP/Borg turn. Engine ranged_damage does not multiply the
@@ -6943,17 +6943,14 @@ mod focused_tests {
     }
 
     #[test]
-    fn observed_hp_is_not_the_rounded_health_bar() {
+    fn kill_damage_uses_the_visible_bar_and_learned_life_rating() {
+        use crate::borg_flow_kill::MonsterHealth;
         let mut kill = crate::borg_flow_kill::BorgKill::default();
         assert_eq!(observed_kill_hp(&kill), None);
-        kill.power = 3;
-        kill.injury = 60;
-        kill.observed_health = Some((4, 11));
-        assert_eq!(observed_kill_hp(&kill), Some(5), "engine dies below zero, not at zero");
-        kill.observed_health = Some((0, 11));
-        assert_eq!(observed_kill_hp(&kill), Some(1), "zero-HP monsters are still alive");
-        kill.observed_health = Some((-1, 11));
-        assert_eq!(observed_kill_hp(&kill), None);
+        kill.health = Some(MonsterHealth::fixture(4, 20));
+        assert_eq!(observed_kill_hp(&kill), Some(9), "engine dies below zero");
+        kill.health = Some(MonsterHealth::fixture(1, 3));
+        assert_eq!(observed_kill_hp(&kill), Some(1), "a zero estimate still needs a hit");
     }
 }
 
@@ -8139,7 +8136,8 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
     st.flow.temp_n = 0;
     for (i, (x, y, r_idx)) in targets.into_iter().enumerate() {
         st.kills.kills[i + 1] = BorgKill {
-            r_idx, pos: loc { x, y }, power: 100, observed_health: Some((100, 100)),
+            r_idx, pos: loc { x, y }, power: 100,
+            health: Some(crate::borg_flow_kill::MonsterHealth::fixture(10, 100)),
             awake: true, seen: true, when: st.borg.time.now - 1, speed: 110, ..BorgKill::BLANK
         };
         st.cave.grid_mut(x, y).kill = (i + 1) as u8;
@@ -8166,7 +8164,7 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
     assert_eq!(score_tap_unlife(st), 10, "level seven, full mana");
     st.borg.trait_[BI_CURSP as usize] = 80;
     assert!(score_tap_unlife(st) > 10);
-    st.kills.kills[5].observed_health = Some((2, 100));
+    st.kills.kills[5].health = Some(crate::borg_flow_kill::MonsterHealth::fixture(1, 20));
     assert_eq!(score_tap_unlife(st), 23, "3 damage and 20 restored mana");
     st.borg.trait_[BI_CLEVEL as usize] = 40;
     st.borg.trait_[BI_CURSP as usize] = 0;
@@ -8242,7 +8240,7 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
         "a living monster the engine cannot reach is worth no cast");
     for (i, r_idx) in (1..=3).zip(in_view) { st.kills.kills[i].r_idx = r_idx; }
 
-    st.kills.kills[1].observed_health = Some((3, 100));
+    st.kills.kills[1].health = Some(crate::borg_flow_kill::MonsterHealth::fixture(1, 30));
     for y in 9..=11 {
         for x in 21..=23 {
             st.cave.grid_mut(x, y).web = true;

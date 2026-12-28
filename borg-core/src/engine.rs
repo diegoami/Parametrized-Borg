@@ -778,13 +778,13 @@ pub fn kind_name(kidx: usize) -> &'static [u8] {
     unsafe { CStr::from_ptr(name).to_bytes() }
 }
 
-/// The fields of a game monster (`struct monster`) the Borg cheats.
+/// The fields of a game monster (`struct monster`) the Borg observes.
 #[derive(Clone, Copy, Debug)]
 pub struct MonsterView {
     pub midx: i32,
     pub grid: loc,
-    pub hp: i16,
-    pub maxhp: i16,
+    /// Length of the visible health bar. An unknown bar has no stars.
+    pub health_stars: Option<u8>,
     pub m_timed: [i16; crate::headers::list_mon_timed_h::MON_TMD_MAX as usize],
     pub mspeed: u8,
     /// `race->ridx`, `None` for a NULL race (an unused slot).
@@ -799,17 +799,55 @@ pub struct MonsterView {
 ///
 /// SAFETY (caller): `m` points at a `struct monster` of the current level.
 unsafe fn monster_view(m: *const crate::headers::monster_h::monster) -> MonsterView {
+    let health_stars = if headers::mon_lore_h::monster_is_visible(m)
+        && player_timed(headers::list_player_timed_h::TMD_IMAGE) == 0
+    {
+        health_bar_stars((*m).hp, (*m).maxhp)
+    } else {
+        None
+    };
     let m = &*m;
     MonsterView {
         midx: m.midx,
         grid: m.grid,
-        hp: m.hp,
-        maxhp: m.maxhp,
+        health_stars,
         m_timed: m.m_timed,
         mspeed: m.mspeed,
         ridx: (!m.race.is_null()).then(|| (*m.race).ridx),
         attr: m.attr,
         mimics: !m.mimicked_obj.is_null(),
+    }
+}
+
+/// Match the star count in ui-display.c:prt_health_aux.
+pub(crate) fn health_bar_stars(hp: i16, max_hp: i16) -> Option<u8> {
+    if hp < 0 || max_hp <= 0 {
+        return None;
+    }
+    let percent = 100 * i32::from(hp) / i32::from(max_hp);
+    Some((percent.min(90) / 10 + 1) as u8)
+}
+
+/// The life rating and regeneration trait shown in monster recall.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct MonsterHealthLore {
+    pub life_rating: Option<i32>,
+    pub regenerates_quickly: bool,
+}
+
+pub(crate) fn monster_health_lore(r_idx: usize) -> MonsterHealthLore {
+    assert!(r_idx < r_max(), "monster race {r_idx} out of range");
+    // SAFETY: init_angband allocated both tables, and get_lore only indexes
+    // that race's current lore. No pointer or reference leaves engine.rs.
+    unsafe {
+        let race = &*headers::monster_h::r_info.add(r_idx);
+        let lore = &*headers::mon_lore_h::get_lore(race);
+        let regenerate = headers::list_mon_race_flags_h::RF_REGENERATE as i32;
+        MonsterHealthLore {
+            life_rating: lore.armour_known.then(|| race.avg_hp).filter(|&rating| rating > 0),
+            regenerates_quickly: flag_has(&lore.flags, regenerate)
+                && flag_has(&race.flags, regenerate),
+        }
     }
 }
 
@@ -828,6 +866,11 @@ pub fn square_monster(x: i32, y: i32) -> Option<MonsterView> {
 
 /// `cave->monsters[m_idx]` (any slot, live or not).
 pub fn cave_monster(m_idx: i32) -> MonsterView {
+    // SAFETY: cave_monster_ptr checks the index into the current level.
+    unsafe { monster_view(cave_monster_ptr(m_idx)) }
+}
+
+fn cave_monster_ptr(m_idx: i32) -> *const headers::monster_h::monster {
     let max = i32::from(z_info().level_monster_max);
     assert!((0..max).contains(&m_idx), "monster index {m_idx} out of range");
     // SAFETY: `cave->monsters` has z_info->level_monster_max entries
@@ -835,8 +878,14 @@ pub fn cave_monster(m_idx: i32) -> MonsterView {
     // or a pointer into r_info.
     unsafe {
         let c = &*crate::headers::cave_h::cave;
-        monster_view(c.monsters.add(m_idx as usize))
+        c.monsters.add(m_idx as usize)
     }
+}
+
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn test_monster_hp(m_idx: i32) -> i16 {
+    // SAFETY: cave_monster_ptr checks the index into the current level.
+    unsafe { (*cave_monster_ptr(m_idx)).hp }
 }
 
 /// `rf_has(r_info[r_idx].flags, flag)`.
@@ -4874,6 +4923,16 @@ pub extern "C" fn borg_rs_test_home_attempt(stored: bool, success: bool, kind: u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn monster_health_bar_uses_the_engines_ten_star_bands() {
+        let cases = [(-1, 100, None), (0, 0, None), (0, 100, Some(1)),
+                     (9, 100, Some(1)), (10, 100, Some(2)), (89, 100, Some(9)),
+                     (90, 100, Some(10)), (100, 100, Some(10))];
+        for (hp, max_hp, stars) in cases {
+            assert_eq!(health_bar_stars(hp, max_hp), stars, "{hp}/{max_hp}");
+        }
+    }
 
     // `flag_has`/`flag_next` need no engine: these are the boundaries of
     // review finding 2 (docs/SELF-REVIEW.md F2).

@@ -119,9 +119,10 @@ pub(crate) fn attack(st: &mut BorgState) -> bool {
         }
         return false;
     }
+    let Some(need_hp) = observed_kill_hp(&kill) else { return false };
     let Some(attack) = focused_ranged_attack(st, i) else { return false };
     let facts = Facts {
-        need_hp: f64::from(observed_kill_hp(&kill).unwrap_or_else(|| engine::race(r).avg_hp.max(1))),
+        need_hp: f64::from(need_hp),
         per_turn: per_turn(attack),
         uses: attack.cost.and_then(|c| c.uses),
         incoming: fight_incoming_with(st, i, false).hp_per_turn,
