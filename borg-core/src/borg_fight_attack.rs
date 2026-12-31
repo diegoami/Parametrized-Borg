@@ -108,10 +108,6 @@ pub struct FightAttackState {
     /// confused Borg aims it by direction at an adjacent monster. Off for the
     /// dragon armour's and the spells' arcs, which keep the C Borg's scoring.
     pub(crate) arc_engine: bool,
-    /// borg-reborn-rs (#889, review of #1128 F3): Light Room cast at a
-    /// believed record, by kill index, with the record's `when` at the time
-    /// (once per sighting).
-    pub(crate) unseen_reveals: std::collections::BTreeMap<usize, BorgTime>,
     /// `successful_target`: zero is "haven't shot", positive is "good to
     /// shoot current target", negative is "shot and missed", -12 and lower
     /// is "do not shoot".
@@ -209,7 +205,6 @@ impl Default for FightAttackState {
             blast_aims: Vec::new(),
             ball_shape: false,
             arc_engine: false,
-            unseen_reveals: std::collections::BTreeMap::new(),
             successful_target: 0,
             target_closest: 0,
             tp_other_n: 0,

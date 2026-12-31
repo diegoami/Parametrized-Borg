@@ -134,7 +134,31 @@ pub(crate) struct Settings {
 
 pub(crate) fn load_settings() -> Result<Settings, String> {
     let path = borg_txt_path(engine::path_build_user(1024, PBORG_CONFIG))?;
-    read_settings(&path)
+    let settings = read_settings(&path)?;
+    check_fixed_policy(&settings.text).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(settings)
+}
+
+fn check_fixed_policy(text: &str) -> Result<(), String> {
+    fn policy(text: &str) -> Result<std::collections::BTreeMap<&str, &str>, String> {
+        let (_, formulas) = setting_lines(text);
+        if formulas.is_some() {
+            return Err("formulas are unavailable in fixed PBorg".into());
+        }
+        Ok(text.lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(name, value)| (name.trim(), value.trim()))
+            .filter(|(name, _)| !matches!(*name, "borg_respawn_race" | "borg_respawn_class"))
+            .collect())
+    }
+
+    let shipped = yaml_settings(SHIPPED_CONFIG)?;
+    let frozen = policy(&shipped)?;
+    let actual = policy(text)?;
+    if let Some(name) = frozen.keys().chain(actual.keys()).find(|name| frozen.get(*name) != actual.get(*name)) {
+        return Err(format!("fixed PBorg requires the shipped value for {name}"));
+    }
+    Ok(())
 }
 
 fn read_settings(path: &std::path::Path) -> Result<Settings, String> {
@@ -273,6 +297,22 @@ mod tests {
         let root = std::env::temp_dir().join(format!("borg-config-{}-{nonce}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn fixed_policy_allows_birth_selection_and_rejects_policy_changes() {
+        let shipped = yaml_settings(SHIPPED_CONFIG).unwrap();
+        let birth = "borg_respawn_class = 1\nborg_respawn_race = 2\n";
+        assert!(check_fixed_policy(&layer(birth, &shipped).unwrap().text).is_ok());
+        for changed in [
+            "borg_param_unseen_light_reveal = 1\n",
+            "borg_param_unseen_max_age__mage = 4\n",
+            "borg_param_unseen_max_age__hobbit = 4\n",
+            "borg_profile_base = none\n",
+            "[BEGIN FORMULA SECTION]\n[END FORMULA SECTION]\n",
+        ] {
+            assert!(check_fixed_policy(&layer(changed, &shipped).unwrap().text).is_err(), "{changed}");
+        }
     }
 
     #[test]

@@ -373,7 +373,8 @@ fn read_selected_file() -> Option<(std::path::PathBuf, std::borrow::Cow<'static,
             .unwrap_or_else(|error| fatal(error))
     };
     let text = match std::fs::read_to_string(&path) {
-        Ok(text) => std::borrow::Cow::Owned(text),
+        Ok(text) if text == SHIPPED_LIST => std::borrow::Cow::Borrowed(SHIPPED_LIST),
+        Ok(_) => fatal(format!("{}: fixed PBorg requires the shipped scary-monster list", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound
             && embedded_profile && file == SHIPPED_LIST_NAME =>
         {

@@ -45,19 +45,9 @@
 //! #1100, at which a same-speed monster keeps a belief until age 19, so
 //! `unseen_max_age`, shipped 10, bounds it too.)
 //!
-//! #889, follow-ups of #879, each a switch shipped 0 (hypotheses, RULES 14):
-//! - `unseen_death_stops_shots`: "It dies." / "It is destroyed." after a
-//!   projection with a single believed target spends that record's remaining
-//!   unseen shots for this sighting (`believed_dead`), instead of shooting
-//!   until `unseen_max_shots`. The record is kept: the message names no
-//!   monster, and the victim may be another unseen one (review of #1128, F1).
-//! - `unseen_light_reveal`: Light Room at a believed light-sensitive monster
-//!   within its sphere (`light_reveal`, `reveal_target`), which hurts it and
-//!   lights its grid; 2 = at any believed monster there.
-//! - `unseen_spread`: the belief spreads (`belief_percent_spread`): an erratic
-//!   mover's random steps (RAND_25/RAND_50) do not count as leaving, and a
-//!   blast still hits a monster that moved fewer grids than the blast's
-//!   reach beyond its last grid (`unseen_blast_slack`).
+//! With `unseen_spread`, an erratic mover's random steps do not count as
+//! leaving, and a blast still reaches a monster that moved within the
+//! blast's slack beyond its last grid.
 //!
 //! Beams and arcs take believed targets as bolts and balls do: every path
 //! (`borg_launch_bolt_at_location` for bolts, beams and balls,
@@ -67,13 +57,11 @@
 //! or arc case yet). Beliefs from unseen contact or noise (#889 item 1, #1127) are
 //! not modelled: a record needs a race, and an unseen attacker's is unknown.
 
-use crate::borg_cave_light::BORG_LIGHT;
 use crate::borg_flow_kill::borg_follow_kill_aux;
-use crate::borg_headers::borg_magic_h::LIGHT_ROOM;
-use crate::borg_headers::borg_trait_h::{BI_ISBLIND, BI_ISCONFUSED, BI_ISIMAGE, BI_SPEED};
+use crate::borg_headers::borg_trait_h::BI_SPEED;
 use crate::engine;
 use crate::headers::z_type_h::loc;
-use crate::headers::list_mon_race_flags_h::{RF_HURT_LIGHT, RF_NEVER_MOVE, RF_RAND_25, RF_RAND_50};
+use crate::headers::list_mon_race_flags_h::{RF_NEVER_MOVE, RF_RAND_25, RF_RAND_50};
 use crate::params::{value as param, Param};
 use crate::state::BorgState;
 
@@ -92,15 +80,12 @@ pub(crate) struct BelievedTarget {
 pub(crate) struct PendingAttack {
     targets: Vec<BelievedTarget>,
     queued: bool,
-    /// #889: unseen deaths ("It dies.") among the command's messages.
-    deaths: u8,
 }
 
 impl PendingAttack {
     pub(crate) fn stage(&mut self, targets: Vec<BelievedTarget>) {
         self.targets = targets;
         self.queued = false;
-        self.deaths = 0;
     }
 
     pub(crate) fn command_queued(&mut self, queued: bool) {
@@ -163,68 +148,29 @@ pub(crate) fn reject_attack(st: &mut BorgState, msg: &[u8]) {
     }
 }
 
-/// The engine's death messages for a monster the player cannot see: a
-/// projection's kill is `MON_MSG_DIE` / `MON_MSG_DESTROYED`
-/// (src/list-mon-message.h:13-14) with the subject "It" (`get_subject`,
-/// src/mon-msg.c:320-330), and a missile's or a throw's note is " dies." /
-/// " is destroyed." (src/player-attack.c:1122-1123) after the name "it"
-/// capitalized (src/mon-util.c:1053-1062). Two at once read "2 monsters
-/// die.", which names no record.
-const UNSEEN_DEATHS: [&[u8]; 2] = [b"It dies.", b"It is destroyed."];
-
-/// #889: count an unseen death among the messages of a queued projection at
-/// believed targets (read whatever `unseen_death_stops_shots` says; only
-/// `finish_attack` acts on it).
-pub(crate) fn death_message(st: &mut BorgState, msg: &[u8]) {
-    let pending = &mut st.fight_attack.pending_unseen;
-    if pending.queued && UNSEEN_DEATHS.contains(&msg) {
-        pending.deaths = pending.deaths.saturating_add(1);
-    }
-}
-
-/// #889: the record an unseen death message may concern: the projection had
-/// a single believed target. With several, or with none, none. It is only
-/// likely: a bolt can kill an untracked monster that stepped into its path,
-/// a ball another unseen monster (review of #1128, F1), so the record is not
-/// deleted, only shot at no more this sighting.
-pub(crate) fn believed_dead(deaths: u8, targets: &[BelievedTarget]) -> Option<BelievedTarget> {
-    match targets {
-        [only] if deaths > 0 => Some(only.clone()),
-        _ => None,
-    }
-}
-
 /// Called at the next normal command request, after parsing the completed
 /// command's messages. A miss still spends a shot. A failure or flush
-/// discards the pending projection before it gets here. With
-/// `unseen_death_stops_shots` = 1, after an unseen death with a single
-/// believed target (`believed_dead`), that record's shots for this sighting
-/// are spent (`unseen_max_shots`), and it is returned for the note.
+/// discards the pending projection before it gets here.
 pub(crate) fn finish_attack(
     st: &mut BorgState,
     mut log: impl FnMut(&mut BorgState, BelievedTarget),
-) -> Option<BelievedTarget> {
+) {
     let pending = std::mem::take(&mut st.fight_attack.pending_unseen);
     if !pending.queued {
-        return None;
+        return;
     }
 
     let mut targets = pending.targets;
     targets.sort_unstable_by_key(|target| target.index);
     targets.dedup_by_key(|target| target.index);
-    let dead = if param(Param::unseen_death_stops_shots) != 0 { believed_dead(pending.deaths, &targets) } else { None };
     for target in targets {
         note_shot(st, target.index);
         log(st, target);
     }
-    if let Some(target) = &dead {
-        spend_shots(st, target.index, param(Param::unseen_max_shots));
-    }
-    dead
 }
 
 pub(crate) fn confirm_attack(st: &mut BorgState) {
-    let dead = finish_attack(st, |st, target| {
+    finish_attack(st, |st, target| {
         crate::borg_io::borg_note(
             st,
             &format!(
@@ -237,18 +183,6 @@ pub(crate) fn confirm_attack(st: &mut BorgState) {
             ),
         );
     });
-    // #889: the record stays (review of #1128, F1); no more unseen shots.
-    if let Some(target) = dead {
-        crate::borg_io::borg_note(
-            st,
-            &format!(
-                "# Unseen target (#889): an unseen death after the only believed target, {} at ({},{}): no more shots this sighting",
-                crate::borg_flow_kill::borg_race_name(i32::from(target.race)).to_bytes().iter().map(|&c| c as char).collect::<String>(),
-                target.pos.y,
-                target.pos.x
-            ),
-        );
-    }
 }
 
 /// #889: the share (percent) of an erratic mover's turns that are random
@@ -278,83 +212,6 @@ pub(crate) fn belief_percent_spread(
     let directed = monster_turns * (100 - erratic.clamp(0, 100)) / 100;
     (100 - (directed - slack.max(0)).max(0) * decay.max(0)).clamp(0, 100)
 }
-
-/// Light Room's sphere radius: `SPHERE:LIGHT_WEAK:2` (lib/gamedata/class.txt:221-224).
-/// Call Light's is 1 (:727-730), never as far as a believed target (at
-/// least two grids away), so only Light Room is cast.
-const LIGHT_ROOM_RADIUS: i32 = 2;
-
-/// #889: whether Light Room is cast at a record: believed at its last grid,
-/// inside the sphere and in line of sight for a projection from the Borg
-/// (the sphere is a `project()` from the Borg's grid,
-/// src/effect-handler-attack.c:571-586), and light-sensitive (`HURT_LIGHT`,
-/// the only monsters `LIGHT_WEAK` hurts) unless `mode` is 2. The sphere
-/// lights the grids it reaches, so the monster is revealed either way.
-/// Review of #1128 (F3): only at a grid the Borg does not already count as
-/// lit (`lit`: `BORG_GLOW` or `BORG_LIGHT`), since lighting it again reveals
-/// nothing (an invisible monster stays unseen without see-invisible), and at
-/// most once per sighting of the record (`cast_before`).
-pub(crate) fn reveal_target(
-    mode: i32, believed: bool, hurt_light: bool, distance: i32, projectable: bool, lit: bool, cast_before: bool,
-) -> bool {
-    mode != 0
-        && believed
-        && projectable
-        && !lit
-        && !cast_before
-        && distance <= LIGHT_ROOM_RADIUS
-        && (mode == 2 || hurt_light)
-}
-
-/// `BORG_GLOW` (borg-cave.h): the grid is lit by the room (borg_update.rs).
-const BORG_GLOW: u16 = 0x02;
-
-/// #889 (`unseen_light_reveal`): cast Light Room at a believed monster in its
-/// sphere (`reveal_target`). Called before the attack choice
-/// (`borg_think_dungeon`). Once lit, the grid shows the monster or the
-/// record is forgotten (`borg_follow_kill`); a monster that stays unseen on
-/// the lit grid (invisible) is not cast at again (review of #1128, F3).
-pub(crate) fn light_reveal(st: &mut BorgState) -> bool {
-    let mode = param(Param::unseen_light_reveal);
-    if mode == 0 {
-        return false;
-    }
-    if st.borg.tr(BI_ISBLIND) != 0 || st.borg.tr(BI_ISCONFUSED) != 0 || st.borg.tr(BI_ISIMAGE) != 0 {
-        return false;
-    }
-    let c = st.borg.c;
-    let Some(k) = (1..usize::try_from(st.kills.nxt).unwrap_or(0)).find(|&k| {
-        let kill = &st.kills.kills[k];
-        kill.r_idx != 0
-            && reveal_target(
-                mode,
-                believed_weight(st, k).is_some(),
-                engine::race_flag_has(usize::from(kill.r_idx), RF_HURT_LIGHT),
-                engine::distance(c, kill.pos),
-                crate::borg_projection::borg_los_projectable(st, c.y, c.x, kill.pos.y, kill.pos.x),
-                st.cave.grid(kill.pos.x, kill.pos.y).info & (BORG_GLOW | BORG_LIGHT) != 0,
-                st.fight_attack.unseen_reveals.get(&k) == Some(&kill.when),
-            )
-    }) else {
-        return false;
-    };
-    let kill = st.kills.kills[k];
-    if !crate::borg_magic::borg_spell_fail(st, LIGHT_ROOM, 40) {
-        return false;
-    }
-    st.fight_attack.unseen_reveals.insert(k, kill.when);
-    crate::borg_io::borg_note(
-        st,
-        &format!(
-            "# Unseen target (#889): Light Room at {} believed at ({},{})",
-            crate::borg_flow_kill::borg_race_name(i32::from(kill.r_idx)).to_bytes().iter().map(|&c| c as char).collect::<String>(),
-            kill.pos.y,
-            kill.pos.x
-        ),
-    );
-    true
-}
-
 
 /// The weight (percent, 1-100) of a target the Borg believes is at the
 /// record's grid without seeing it; `None` when the switch is off, the record
@@ -501,13 +358,6 @@ fn shots_since_seen(st: &BorgState, k: usize) -> i32 {
     }
 }
 
-/// #889: spend the rest of record `k`'s unseen shots for this sighting.
-fn spend_shots(st: &mut BorgState, k: usize, max_shots: i32) {
-    let when = st.kills.kills[k].when;
-    let n = shots_since_seen(st, k).max(max_shots);
-    st.fight_attack.unseen_shots.insert(k, (when, n));
-}
-
 /// Count a launched shot and treat the last-known sleeper as awake.
 fn note_shot(st: &mut BorgState, k: usize) {
     let when = st.kills.kills[k].when;
@@ -619,43 +469,6 @@ mod tests {
         assert_eq!(belief_percent_test(0, false, true, 10, 10, 20), 100);
     }
 
-    fn target(index: usize) -> BelievedTarget {
-        BelievedTarget { index, race: index as u16, pos: loc { x: 4, y: 5 }, weight: 100, age: 3 }
-    }
-
-    /// #889, item 2: an unseen death names the record only when the
-    /// projection had a single believed target.
-    #[test]
-    fn an_unseen_death_names_only_a_single_believed_target() {
-        assert_eq!(believed_dead(1, &[target(1)]).map(|t| t.index), Some(1));
-        assert_eq!(believed_dead(2, &[target(1)]).map(|t| t.index), Some(1));
-        assert!(believed_dead(0, &[target(1)]).is_none(), "no death message");
-        assert!(believed_dead(1, &[target(1), target(2)]).is_none(), "which one died?");
-        assert!(believed_dead(1, &[]).is_none());
-    }
-
-    /// #889, item 2: only the engine's unseen death messages count, and only
-    /// for a queued projection; the switch (shipped 0) keeps the record.
-    #[test]
-    fn unseen_death_messages_count_for_a_queued_projection_only() {
-        let mut st = armed_attack();
-        for msg in [b"It dies.".as_slice(), b"It is destroyed.", b"The cave spider dies.", b"2 monsters die.", b"It is hit."] {
-            death_message(&mut st, msg);
-        }
-        assert_eq!(st.fight_attack.pending_unseen.deaths, 2);
-        assert!(finish_attack(&mut st, |_, _| ()).is_none(), "unseen_death_stops_shots ships 0");
-        assert_eq!(shots_since_seen(&st, 1), 1, "the shot still counts");
-        // Under the switch the record stays and its shots are spent.
-        spend_shots(&mut st, 1, 3);
-        assert_eq!(shots_since_seen(&st, 1), 3);
-        assert_eq!(st.kills.kills[1].r_idx, 1, "the record is kept");
-
-        let mut st = BorgState::default();
-        st.fight_attack.pending_unseen.stage(vec![target(1)]);
-        death_message(&mut st, b"It dies.");
-        assert_eq!(st.fight_attack.pending_unseen.deaths, 0, "not queued yet");
-    }
-
     /// #889, item 4: erratic movers and blast slack spread the belief;
     /// with neither, the decay is the shipped one.
     #[test]
@@ -736,22 +549,5 @@ mod tests {
         assert_eq!(MAX_BLAST_SLACK, 3, "the centre of the largest ball, not a dispel's 10");
         assert_eq!(belief_percent_spread(6, false, true, 10, 10, 20, 0, 0), 0);
         assert_eq!(belief_percent_spread(6, false, true, 10, 10, 20, 0, 2), 20, "a radius-2 ball at its grid");
-    }
-
-    /// #889, item 3: Light Room is cast only at a believed record inside its
-    /// sphere and in line of sight; mode 1 needs HURT_LIGHT, 2 does not.
-    #[test]
-    fn light_room_reveals_a_believed_monster_inside_its_sphere() {
-        let ok = |mode, believed, hurt, d, proj| reveal_target(mode, believed, hurt, d, proj, false, false);
-        assert!(ok(1, true, true, 2, true));
-        assert!(!ok(1, true, false, 2, true), "not light-sensitive");
-        assert!(ok(2, true, false, 2, true));
-        assert!(!ok(0, true, true, 2, true), "switch off");
-        assert!(!ok(1, false, true, 2, true), "not believed");
-        assert!(!ok(1, true, true, 3, true), "outside the sphere");
-        assert!(!ok(1, true, true, 2, false), "behind a wall");
-        // Review of #1128, F3: nothing new to reveal, or cast already.
-        assert!(!reveal_target(2, true, true, 2, true, true, false), "already lit (an invisible monster stays unseen)");
-        assert!(!reveal_target(2, true, true, 2, true, false, true), "once per sighting");
     }
 }
