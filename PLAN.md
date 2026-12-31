@@ -72,7 +72,7 @@ The POC showed that a Borg built here from first principles does not beat
 borg-rs. The repository now hosts **borg-rs's decision core**
 (`borg-core/`, vendored at borg-rs v12, now at `2505941` on `track-p2`, the reviewed Track P v18/v19 carry (#1811). The previous pin was `d491c430` (#1788), `borg-core/PIN`;
 docs/SPEC.md §2 amendment) with **errands** around it (docs/archive/ERRANDS.md; retired 2026-11-27, #1339). The
-engine is upstream `f4f05914` (2026-12-19; `57ec343de` until then, #1773; `c14fa18b` until 2026-12-06, #1591; `574b618c` until 2026-11-30, #724; `42cd156ac`, the commit borg-rs plays,
+engine is upstream `df767401` (OBorg v19’s upstream base; `f4f05914` from 2026-12-19; `57ec343de` until then, #1773; `c14fa18b` until 2026-12-06, #1591; `574b618c` until 2026-11-30, #724; `42cd156ac`, the commit borg-rs plays,
 until 2026-11-20, #216). borg-rs's core is the one that plays: shipped in
 `harness/borg.txt` since #479, and the harness default since #606. Our own
 core (`BORG_CORE=reborn`) is frozen: **M5–M7 are paused**, their open issues
