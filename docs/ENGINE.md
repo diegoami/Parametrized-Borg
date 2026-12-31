@@ -14,7 +14,7 @@ changes. The tree is never edited: changes are patches applied to a copy at
 build time (`engine/apply-patches.sh DEST`).
 
 Re-pinned from `f4f05914` to match the upstream base of
-[OBorg 4.2.6-impact-v19](https://github.com/diegoami/patched-borg-c/releases/tag/4.2.6-impact-v19).
+[OBorg’s Track O v19 patched build](https://github.com/diegoami/borg-rs/blob/572b0742ca3d24f81eafd347cac7d04bdbc9be54/docs/LINEAGE.md#one-source-two-builds).
 The 16 upstream commits include UTF-8-aware `-more-` message wrapping
 (`ui-input.c`), removal of the forced map redraw in `screen_save()`
 (`ui-output.c`), and a preference for keeping the current weapon when it
@@ -22,6 +22,16 @@ ties as the best digger (`player-util.c`). The `pit.txt` delta is a comment.
 No core source is added or removed. All ten PBorg patches still apply;
 patch 09's hunk moves to offset -6 and patch 10 retains its existing fuzz.
 The three upstream C Borg commits are listed in `engine/upstream-borg.txt`.
+
+OBorg v19 (`borg-rs` at `572b0742`) builds from its own Angband tree
+`c33dd9367f4682c0a7929151690bfc09626a2c75`. Its `lib/` tree matches
+ours, including all 46 `lib/gamedata/` files. OBorg adds the optional
+`store_buy_direct` interface setting (off by default), the wizard cure-all
+correction used by cheat death, and its own recorder and frontend hooks.
+Both carry the read-only exact sale and inventory-capacity queries and
+seeded date hooks. PBorg adds its Borg selection and synthetic-start
+hooks. Compare normal starts with the same seed, game options, key/turn
+boundary, compiler argument order, date and locale.
 
 The previous re-pin: re-pinned from `57ec343de` on 2026-12-19 (owner: pin upstream Angband
 `master` for the next release): `f4f05914` is upstream `master` 31 commits
