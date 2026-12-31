@@ -20,3 +20,6 @@ eaf5912f not-carried borg-core/src/borg_flow_kill.rs, borg_fight_attack.rs, borg
 84bf248d not-carried borg-core/src/borg_danger.rs, borg_fight_attack.rs: Crush and the overkill caps judge kill->cur_hp / kill->power as the damage needed to kill; not carried
 2c9a07de n/a doxygen only: file and brief markup in borg *.h headers
 366c73d4 n/a doxygen only: file and brief markup in borg *.c files
+86b21e9b0 n/a C Borg documentation only
+05e89a3c2 not-carried C Borg message block placement correction; borg-core remains at its existing pin
+6f414b6f7 not-carried C Borg stuck handling gates the first Phase Door attempt on gold and leaves the level below character level 5; borg-core remains at its existing pin

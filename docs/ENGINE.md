@@ -5,15 +5,25 @@ frontend (TE.2), bindings (TE.3) and build (TE.4) follow.*
 
 ## The tree: `engine/angband/`
 
-Upstream Angband at `f4f05914769ef7d44f261c2d246f4b55746b6b94`,
+Upstream Angband at `df767401d73577d5164d635fe8203eb5c95d0470`,
 **byte for byte** (`engine/UPSTREAM`). It was extracted from the upstream
 repository (`git archive` of that commit), not from borg-rs. Its tree id,
-`ce4f89a6778a2ab1499964ec4b0941224db1e285`, equals the commit's tree.
+`58afbda513d2ce3ee1128fbcba8efeb8617bef5a`, equals the commit's tree.
 `engine/tests/test_engine.py` checks that at `HEAD` and refuses local
 changes. The tree is never edited: changes are patches applied to a copy at
 build time (`engine/apply-patches.sh DEST`).
 
-Re-pinned from `57ec343de` on 2026-12-19 (owner: pin upstream Angband
+Re-pinned from `f4f05914` to match the upstream base of
+[OBorg 4.2.6-impact-v19](https://github.com/diegoami/patched-borg-c/releases/tag/4.2.6-impact-v19).
+The 16 upstream commits include UTF-8-aware `-more-` message wrapping
+(`ui-input.c`), removal of the forced map redraw in `screen_save()`
+(`ui-output.c`), and a preference for keeping the current weapon when it
+ties as the best digger (`player-util.c`). The `pit.txt` delta is a comment.
+No core source is added or removed. All ten PBorg patches still apply;
+patch 09's hunk moves to offset -6 and patch 10 retains its existing fuzz.
+The three upstream C Borg commits are listed in `engine/upstream-borg.txt`.
+
+The previous re-pin: re-pinned from `57ec343de` on 2026-12-19 (owner: pin upstream Angband
 `master` for the next release): `f4f05914` is upstream `master` 31 commits
 later (116 files changed, 2016 insertions and 674 deletions; one file added,
 `src/tests/parse/pctrap.c`). The changes that touch the game, read from the
