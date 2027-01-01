@@ -17,9 +17,10 @@ import subprocess
 import tempfile
 import unittest
 
+from pborg_fixture import HISTORICAL_HEALTH_GAME, use_historical_monster_health
+
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME = ROOT / "build/rust/game/angband"
 
 TURN = "11471"
 DECIDED = "# Looking for up stairs.  Going up."
@@ -27,7 +28,7 @@ TAKEN = "# Taking the up stair underfoot (#1732)"
 HINT = " (a different game from this seed? borg-zoo#942: rustc decides the game)"
 
 
-@unittest.skipUnless(GAME.is_file(), "native build required")
+@unittest.skipUnless(HISTORICAL_HEALTH_GAME.is_file(), "historical fixture build required")
 class UpStairUnderfootTest(unittest.TestCase):
     def play(self, overrides=""):
         """The Rogue's messages.log lines to game turn 11,500, at shipped
@@ -66,6 +67,7 @@ class UpStairUnderfootTest(unittest.TestCase):
                 "borg_param_caution_breeder_trail=0",
             ])
             env.update(PBORG_SET=f"{pinned};{overrides}" if overrides else pinned)
+            use_historical_monster_health(env)
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(out), "997402916", "7", "6", "11500", "menu"],
                 cwd=ROOT, env=env, capture_output=True, text=True, timeout=600,

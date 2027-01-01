@@ -1568,7 +1568,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
             dam = 0;
             if !(rf(r, RF_NO_CONF)
                 || rf(r, RF_MULTIPLY)
-                || i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+                || kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                 || kill.confused
                 || !kill.awake
                 || too_high_level(st, kill.level))
@@ -1582,7 +1582,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
 
         BORG_ATTACK_TURN_ALL => {
             dam = 0;
-            if !(i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+            if !(kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                 || rf(r, RF_NO_FEAR)
                 || kill.confused
                 || !kill.awake
@@ -1597,7 +1597,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
 
         BORG_ATTACK_OLD_SLOW => {
             dam = 0;
-            if !(i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+            if !(kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                 || kill.confused
                 || !kill.awake
                 || too_high_level(st, kill.level))
@@ -1613,7 +1613,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
             dam = 0;
             if !(rf(r, RF_NO_SLEEP)
                 || (!rf(r, RF_EVIL) && typ as u32 == BORG_ATTACK_SLEEP_EVIL)
-                || i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+                || kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                 || kill.confused
                 || !kill.awake
                 || too_high_level(st, kill.level))
@@ -1643,7 +1643,7 @@ fn borg_launch_damage_one(st: &mut BorgState, i: i32, mut dam: i32, typ: i32, am
             if rf(r, RF_UNDEAD) {
                 dam = 0;
                 if !(kill.confused
-                    || i32::from(kill.speed) < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
+                    || kill.effective_speed() < r_ptr.speed - param(Param::attack_status_slow_speed_margin)
                     || !kill.awake
                     || i32::from(kill.level) > tr(st, BI_CLEVEL) - param(Param::attack_crush_monster_level_margin))
                 {
@@ -3195,12 +3195,21 @@ pub fn borg_attack_aux_launch(st: &mut BorgState) -> i32 {
         };
         let v = item.value;
 
-        /* Choose optimal target of bolt */
-        let power = 6 + 2 * tr(st, BI_AMMO_POWER);
-        let attack = choose_before_aiming.then(|| choose_bolt(st, 0, d, BORG_ATTACK_ARROW as i32, power, k));
-        let n = match &attack {
-            Some(attack) => attack.score,
-            None => borg_launch_bolt(st, 0, d, BORG_ATTACK_ARROW as i32, power, k),
+        let range = 6 + 2 * tr(st, BI_AMMO_POWER);
+        let typ = BORG_ATTACK_ARROW as i32;
+        // Angband's project_path records the final square at range.
+        // Keep the aim filter at range and advance the exclusive path limit.
+        let attack = choose_bolt_with_score(st, 0, d, typ, range, 1, |st, y, x, unseen| {
+            borg_launch_bolt_at_location(st, y, x, 0, d, typ, range + 1, k, unseen)
+        });
+        let n = attack.score;
+        let attack = if choose_before_aiming {
+            Some(attack)
+        } else {
+            if !simulating(st) {
+                attack.target(st, false);
+            }
+            None
         };
 
         /* if two attacks are equal, pick the cheaper ammo */
@@ -3318,7 +3327,7 @@ fn borg_attack_aux_rest(st: &mut BorgState) -> i32 {
             }
 
             /* Monster better not be faster than me */
-            if i32::from(kill.speed) - tr(st, BI_SPEED) >= param(Param::attack_throw_fast_monster_margin) {
+            if kill.effective_speed() - tr(st, BI_SPEED) >= param(Param::attack_throw_fast_monster_margin) {
                 break 'check false;
             }
 
@@ -6381,7 +6390,7 @@ pub fn borg_attack(st: &mut BorgState, boosted_bravery: bool) -> bool {
         // level's flight into a fight.
         if counts_as_adjacent(
             crate::borg_unseen_belief::believed_for_aim(st, k as usize).is_some(),
-            i32::from(kill.speed) > tr(st, BI_SPEED),
+            kill.effective_speed() > tr(st, BI_SPEED),
             engine::distance(st.borg.c, kill.pos),
             param(Param::attack_fast_monster_distance),
         ) {
@@ -6647,7 +6656,11 @@ fn focused_power(st: &BorgState, power: i16) -> i32 {
 /// mon-util.c:1300 at 574b618c: a monster dies below zero HP, so one at
 /// zero still needs a point of damage. Unknown health cannot certify a win.
 pub(crate) fn observed_kill_hp(kill: &crate::borg_flow_kill::BorgKill) -> Option<i32> {
-    kill.observed_health.filter(|&(hp, max)| hp >= 0 && max > 0).map(|(hp, _)| i32::from(hp) + 1)
+    #[cfg(feature = "test-stair-handoff")]
+    if let Some((hp, max_hp)) = kill.historical_health {
+        return (hp >= 0 && max_hp > 0).then(|| i32::from(hp) + 1);
+    }
+    kill.health?.estimated_hp().map(|hp| hp + 1)
 }
 
 /// HP/shot -> HP/Borg turn. Engine ranged_damage does not multiply the
@@ -6929,17 +6942,14 @@ mod focused_tests {
     }
 
     #[test]
-    fn observed_hp_is_not_the_rounded_health_bar() {
+    fn kill_damage_uses_the_visible_bar_and_learned_life_rating() {
+        use crate::borg_flow_kill::MonsterHealth;
         let mut kill = crate::borg_flow_kill::BorgKill::default();
         assert_eq!(observed_kill_hp(&kill), None);
-        kill.power = 3;
-        kill.injury = 60;
-        kill.observed_health = Some((4, 11));
-        assert_eq!(observed_kill_hp(&kill), Some(5), "engine dies below zero, not at zero");
-        kill.observed_health = Some((0, 11));
-        assert_eq!(observed_kill_hp(&kill), Some(1), "zero-HP monsters are still alive");
-        kill.observed_health = Some((-1, 11));
-        assert_eq!(observed_kill_hp(&kill), None);
+        kill.health = Some(MonsterHealth::fixture(4, 20));
+        assert_eq!(observed_kill_hp(&kill), Some(9), "engine dies below zero");
+        kill.health = Some(MonsterHealth::fixture(1, 3));
+        assert_eq!(observed_kill_hp(&kill), Some(1), "a zero estimate still needs a hit");
     }
 }
 
@@ -8125,7 +8135,8 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
     st.flow.temp_n = 0;
     for (i, (x, y, r_idx)) in targets.into_iter().enumerate() {
         st.kills.kills[i + 1] = BorgKill {
-            r_idx, pos: loc { x, y }, power: 100, observed_health: Some((100, 100)),
+            r_idx, pos: loc { x, y }, power: 100,
+            health: Some(crate::borg_flow_kill::MonsterHealth::fixture(10, 100)),
             awake: true, seen: true, when: st.borg.time.now - 1, speed: 110, ..BorgKill::BLANK
         };
         st.cave.grid_mut(x, y).kill = (i + 1) as u8;
@@ -8152,7 +8163,7 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
     assert_eq!(score_tap_unlife(st), 10, "level seven, full mana");
     st.borg.trait_[BI_CURSP as usize] = 80;
     assert!(score_tap_unlife(st) > 10);
-    st.kills.kills[5].observed_health = Some((2, 100));
+    st.kills.kills[5].health = Some(crate::borg_flow_kill::MonsterHealth::fixture(1, 20));
     assert_eq!(score_tap_unlife(st), 23, "3 damage and 20 restored mana");
     st.borg.trait_[BI_CLEVEL as usize] = 40;
     st.borg.trait_[BI_CURSP as usize] = 0;
@@ -8228,7 +8239,7 @@ pub(crate) fn run_necromancer_regression(st: &mut BorgState) -> ! {
         "a living monster the engine cannot reach is worth no cast");
     for (i, r_idx) in (1..=3).zip(in_view) { st.kills.kills[i].r_idx = r_idx; }
 
-    st.kills.kills[1].observed_health = Some((3, 100));
+    st.kills.kills[1].health = Some(crate::borg_flow_kill::MonsterHealth::fixture(1, 30));
     for y in 9..=11 {
         for x in 21..=23 {
             st.cave.grid_mut(x, y).web = true;
@@ -8437,4 +8448,71 @@ pub(crate) fn probe_aim_pairing(st: &mut BorgState, a: loc, b: loc) -> (i32, Vec
         }
     });
     (st.fight_attack.horde_hits, scored.into_inner())
+}
+
+#[cfg(feature = "test-stair-handoff")]
+pub(crate) fn run_launcher_range_regression(st: &mut BorgState) -> ! {
+    use crate::headers::list_tvals_h::TV_SHOT;
+
+    crate::borg_cave::borg_init_cave(st);
+    let origin = loc { x: 20, y: 8 };
+    st.borg.c = origin;
+    for y in origin.y..=origin.y + 11 {
+        for x in origin.x..=origin.x + 11 {
+            let grid = st.cave.grid_mut(x, y);
+            grid.feat = FEAT_FLOOR as u8;
+            grid.seen_feat = FEAT_FLOOR as u8;
+            grid.info = BORG_OKAY | BORG_VIEW;
+        }
+    }
+
+    st.items.items[(inven_wield() + 1) as usize].iqty = 1;
+    let ammo = &mut st.items.items[quiver_start() as usize];
+    ammo.iqty = 24;
+    ammo.tval = TV_SHOT as u8;
+    ammo.dd = 1;
+    ammo.ds = 4;
+    ammo.value = 1;
+    ammo.ident = true;
+    st.items.items[(quiver_start() + 1) as usize].iqty = 0;
+    for (index, value) in [(BI_CDEPTH, 20), (BI_CLEVEL, 20), (BI_MAXCLEVEL, 20),
+        (BI_CURHP, 100), (BI_MAXHP, 100), (BI_AMMO_POWER, 2),
+        (BI_AMMO_TVAL, TV_SHOT as i32), (BI_SHOTS, 1), (BI_THB, 100)] {
+        st.borg.trait_[index as usize] = value;
+    }
+    st.traits.simulate = true;
+    st.kills.nxt = 2;
+    st.kills.cnt = 1;
+    let r_idx = (1..engine::r_max() - 1)
+        .find(|&i| engine::race_name(i) == b"old forest tree").unwrap() as u16;
+    let blocker = loc { x: origin.x + 4, y: origin.y };
+
+    for (dx, dy, distance, blocked) in [
+        (9, 0, 9, false), (10, 0, 10, true), (10, 0, 10, false), (11, 0, 11, false),
+        (0, 9, 9, false), (0, 10, 10, false), (0, 11, 11, false),
+        (6, 6, 9, false), (7, 7, 10, false), (8, 7, 11, false),
+    ] {
+        let target = loc { x: origin.x + dx, y: origin.y + dy };
+        assert!(engine::square_in_bounds_fully(target.x, target.y));
+        assert_eq!(engine::distance(origin, target), distance);
+        let previous_feat = blocked.then(|| {
+            std::mem::replace(&mut st.cave.grid_mut(blocker.x, blocker.y).feat, FEAT_PERM as u8)
+        });
+        st.kills.kills[1] = BorgKill {
+            r_idx, pos: target, power: 100, awake: true, seen: true,
+            when: st.borg.time.now, ..BorgKill::BLANK
+        };
+        st.cave.grid_mut(target.x, target.y).kill = 1;
+        st.flow.temp_n = 0;
+        st.flow.temp_push(target.y, target.x);
+        let score = borg_attack_aux_launch(st);
+        if let Some(feat) = previous_feat {
+            st.cave.grid_mut(blocker.x, blocker.y).feat = feat;
+        }
+        assert_eq!(score > 0, distance <= 10 && !blocked,
+            "launcher target offset ({dx}, {dy}), distance {distance}, blocked {blocked}, score {score}");
+        st.cave.grid_mut(target.x, target.y).kill = 0;
+    }
+    println!("launcher range passed (#1697)");
+    std::process::exit(0);
 }

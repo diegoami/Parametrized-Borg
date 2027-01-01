@@ -1,10 +1,11 @@
 # Fixed PBorg track
 
-`track-fixed-pborg` starts from Parametrized-Borg
-[`1b756d91`](https://github.com/diegoami/Parametrized-Borg/commit/1b756d915313f03e6d1bc9b9605975bfac3adf3f),
-with the `d491c430` core and Angband `df767401`. This is the configurable
-PBorg specimen pinned for the [OBorg v19 Zoo pilot](https://github.com/diegoami/borg-zoo/issues/1052).
-Use the base commit to evaluate behavior-preserving changes on this track.
+`track-fixed-pborg` is synchronized with
+[PBorg v0.1.0-alpha.5](https://github.com/diegoami/Parametrized-Borg/releases/tag/v0.1.0-alpha.5)
+at `aae9cd17`, with the `2505941e` Borg core and Angband `df767401`.
+Compare subsequent simplifications against the published release at this
+pin. The first fixed build branched from `1b756d91`, the configurable PBorg
+specimen from the [original OBorg v19 Zoo pilot](https://github.com/diegoami/borg-zoo/issues/1052).
 
 ## Fixed policy
 

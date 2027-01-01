@@ -282,6 +282,16 @@ fn borg_think_dungeon_brave(st: &mut BorgState) -> bool {
 
     /*** Flee (or leave) the level ***/
 
+    // Official Angband 6f414b6: leave early when repeatedly stuck.
+    if !cfg!(feature = "vanilla-angband") && st.borg.tr(BI_CLEVEL) < 5 && st.borg.times_twitch > 3 {
+        st.borg.stair_more = true;
+        st.borg.stair_less = true;
+        if !st.borg.goal.leaving && !st.borg.goal.fleeing {
+            st.borg.goal.leaving = true;
+            borg_note(st, "# Leaving (twitchy and low level)");
+        }
+    }
+
     /* Take stairs down */
     /* Usable stairs */
     if feat_at(st, st.borg.c.x, st.borg.c.y) == FEAT_MORE {
@@ -608,6 +618,10 @@ fn borg_check_breeders(st: &mut BorgState) -> bool {
 /// (#1153) shares it with the loop breaker for a boxed-in Borg. The caller
 /// keeps the bound (`times_twitch` < 3 a level).
 pub(crate) fn twitch_phase(st: &mut BorgState) -> bool {
+    twitch_phase_with_scroll(st, true)
+}
+
+fn twitch_phase_with_scroll(st: &mut BorgState, scroll_first: bool) -> bool {
     let longer = |st: &mut BorgState| {
         borg_dimension_door(st, 90)
             || borg_spell(st, TELEPORT_SELF)
@@ -626,11 +640,10 @@ pub(crate) fn twitch_phase(st: &mut BorgState) -> bool {
                         let act = st.act.tele_phase;
                         borg_activate_item(st, act)
                     }
-                    || {
-                        let sv = st.item_val.sv_scroll_phase_door;
-                        borg_read_scroll(st, sv)
-                    }
+                    || (scroll_first && borg_read_scroll(st, st.item_val.sv_scroll_phase_door))
                     || longer(st)
+                    || (!scroll_first && st.borg.tr(BI_GOLD) > 10000
+                        && borg_read_scroll(st, st.item_val.sv_scroll_phase_door))
             },
         ) || (st.borg.phase_gate_refused == Some(st.borg.time.now) && longer(st)))
     {
@@ -1960,7 +1973,7 @@ pub fn borg_think_dungeon(st: &mut BorgState) -> bool {
          * gate refused the decision, they are still tried, in the same
          * order. Any other refusal stops them, as before. */
         // borg-reborn-rs (#1153): one function, shared with the loop breaker.
-        if twitch_phase(st) {
+        if twitch_phase_with_scroll(st, cfg!(feature = "vanilla-angband")) {
             /* Success */
             return choice!("twitch_phase");
         }

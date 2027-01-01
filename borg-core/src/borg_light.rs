@@ -43,7 +43,7 @@ use crate::borg_headers::borg_trait_h::{
 };
 use crate::headers::list_object_flags_h::{OF_BURNS_OUT, OF_LIGHT_2, OF_LIGHT_3, OF_NO_FUEL, OF_STICKY, OF_TAKES_FUEL};
 use crate::headers::list_object_modifiers_h::OBJ_MOD_LIGHT;
-use crate::headers::list_terrain_h::FEAT_NONE;
+use crate::headers::list_terrain_h::{FEAT_NONE, FEAT_PASS_RUBBLE};
 use crate::headers::list_tvals_h::{TV_FLASK, TV_LIGHT, TV_WAND};
 use crate::headers::ui_event_h::keycode_t;
 use crate::state::BorgState;
@@ -286,12 +286,24 @@ pub fn borg_check_light_only(st: &mut BorgState) -> bool {
         }
     }
 
-    /* Light it up! */
-    if borg_activate_item(st, st.act.illumination)
-        || borg_activate_item(st, st.act.light)
-        || borg_zap_rod(st, st.item_val.sv_rod_illumination)
-        || borg_use_staff(st, st.item_val.sv_staff_light)
-        || (!light_scroll_idle_spend() && borg_read_scroll(st, st.item_val.sv_scroll_light))
+    // Devices use the donor's immediate dark-floor check. Room spells
+    // already check their own, potentially larger, illumination footprint.
+    let device_needs_light = cfg!(feature = "vanilla-angband")
+        || !uses_corner_test
+        || !engine::square_isglow(cx, cy)
+        || (0..8).any(|i| {
+            let x = cx + i32::from(engine::ddx_ddd(i));
+            let y = cy + i32::from(engine::ddy_ddd(i));
+            engine::square_in_bounds_fully(x, y)
+                && borg_cave_floor_grid(st.cave.grid(x, y))
+                && !engine::square_isglow(x, y)
+        });
+    if (device_needs_light
+        && (borg_activate_item(st, st.act.illumination)
+            || borg_activate_item(st, st.act.light)
+            || borg_zap_rod(st, st.item_val.sv_rod_illumination)
+            || borg_use_staff(st, st.item_val.sv_staff_light)
+            || (!light_scroll_idle_spend() && borg_read_scroll(st, st.item_val.sv_scroll_light))))
         || cast_room_lighting(
             st, uses_corner_test, param(Param::light_first_cast_require_dark) != 0,
             borg_spell_fail, unglowing_on_panel,
@@ -1817,9 +1829,10 @@ fn beam_blocked(st: &BorgState, dx: i32, dy: i32, first: i32, light: i32) -> Opt
     /* Check each grid in our light radius along the course */
     for i in first..=light {
         let (x, y) = (cx + dx * i, cy + dy * i);
-        if !((borg_cave_floor_bold(st, y, x) || u32::from(st.cave.grid(x, y).feat) == FEAT_NONE)
-            && beyond_unknown)
-        {
+        let feat = u32::from(st.cave.grid(x, y).feat);
+        let passes = (borg_cave_floor_bold(st, y, x) || feat == FEAT_NONE)
+            && (cfg!(feature = "vanilla-angband") || feat != FEAT_PASS_RUBBLE || i == 0);
+        if !passes || !beyond_unknown {
             return Some(true);
         }
     }

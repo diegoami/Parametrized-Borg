@@ -208,7 +208,8 @@ pub(crate) mod fixture {
             pos: Loc { x, y: st.borg.c.y },
             speed: race.speed as u8,
             power: hp,
-            observed_health: Some((hp, max)),
+            health: engine::health_bar_stars(hp, max)
+                .map(|stars| crate::borg_flow_kill::MonsterHealth::fixture(stars, i32::from(max))),
             when: st.borg.time.now,
             ..BorgKill::BLANK
         };
@@ -434,7 +435,9 @@ pub(crate) mod fixture {
                 }
             }
             "rogue-fight-race" => {
-                add_monster(st, b"zombified orc", 41, 0, 50);
+                // A low life rating still makes the one-star estimate
+                // round to zero, leaving the same one-damage fight.
+                add_monster(st, b"zombified orc", 41, 0, 9);
                 st.borg.trait_[BI_ARMOR as usize] = 64;
                 st.borg.trait_[BI_THN as usize] = 160;
                 let race = fight_race(st, false).expect("the old fight verdict is available");

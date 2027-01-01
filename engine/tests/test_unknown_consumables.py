@@ -6,12 +6,13 @@ import subprocess
 import tempfile
 import unittest
 
+from pborg_fixture import HISTORICAL_HEALTH_GAME, use_historical_monster_health
+
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME = ROOT / "build/rust/game/angband"
 
 
-@unittest.skipUnless(GAME.is_file(), "native build required")
+@unittest.skipUnless(HISTORICAL_HEALTH_GAME.is_file(), "historical fixture build required")
 class UnknownConsumablesTest(unittest.TestCase):
     def replay_messages(self, healing_restock):
         with tempfile.TemporaryDirectory(prefix="unknown-consumables-") as directory:
@@ -76,6 +77,7 @@ class UnknownConsumablesTest(unittest.TestCase):
                 BORG_PARAM_CAUTION_BREEDER_TRAIL_RADIUS="8",
                 BORG_PARAM_CAUTION_BREEDER_TRAIL_STEPS="40",
             )
+            use_historical_monster_health(env)
             result = subprocess.run(
                 [str(ROOT / "harness/run.sh"), str(output), "101", "0", "0", "30000", "menu"],
                 cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,

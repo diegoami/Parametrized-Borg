@@ -385,6 +385,8 @@ pub struct BorgTimes {
     pub detect_evil: BorgTime,
     pub detect_obj: BorgTime,
     pub last_kill_mult: BorgTime,
+    pub flee_less: BorgTime,
+    pub flee_more: BorgTime,
 }
 
 #[derive(Clone, Default)]
