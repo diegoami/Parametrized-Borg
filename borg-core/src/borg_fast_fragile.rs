@@ -291,9 +291,9 @@ fn facts(st: &mut BorgState, i: usize) -> Option<(Facts, FocusedAttack)> {
         .filter(|&j| j != i && st.kills.kills[j].r_idx == kill.r_idx && viewed(st, j))
         .count() as i32;
     let cur_hp = st.borg.tr(BI_CURHP);
+    let need_hp = f64::from(observed_kill_hp(&kill)?);
     let incoming = fight_incoming_with(st, i, true).hp_per_turn;
     let attack = focused_attack(st, i)?;
-    let need_hp = f64::from(observed_kill_hp(&kill).unwrap_or_else(|| engine::race(r).avg_hp.max(1)));
     Some((
         Facts { speed_over, need_hp, per_turn: per_turn(attack), incoming, cur_hp, others },
         attack,
@@ -328,7 +328,7 @@ pub(crate) fn classify(st: &mut BorgState, i: usize) -> Option<(Source, Facts, F
             // be slower than a hasted Borg, say): only its attack is needed.
             let attack = focused_attack(st, i)?;
             let kill = st.kills.kills[i];
-            let need_hp = f64::from(observed_kill_hp(&kill).unwrap_or(1));
+            let need_hp = f64::from(observed_kill_hp(&kill).unwrap_or(i32::from(kill.power).max(1)));
             Some((Facts {
                 speed_over: forecast_monster_speed(&kill) - engine::player_combat_speed(),
                 need_hp, per_turn: per_turn(attack),

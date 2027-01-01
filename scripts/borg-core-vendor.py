@@ -36,6 +36,9 @@ MAP = [
     ('angband/src/borg/borg-init.c', 'c-reference/borg-init.c'),
     ('angband/src/borg/borg.txt', 'c-reference/borg.txt'),
 ]
+# Donor fixture bridges whose harness lives outside the vendored crate.
+DONOR_ONLY = {'src/carry_scenarios.rs'}
+
 # Files of ours only: never in borg-rs.
 OURS = {'PIN', 'src/config_file.rs', 'src/params.rs', 'src/core_trace.rs', 'src/attack_preference.rs', 'src/scary_list.rs', 'src/borg_lightless.rs', 'src/borg_town_hunt.rs', 'src/borg_cursed.rs', 'src/borg_fast_fragile.rs', 'src/borg_kit.rs', 'src/borg_lone_target.rs', 'src/borg_unseen_belief.rs', 'src/borg_stair_scum.rs', 'src/borg_trap_way.rs', 'src/borg_level_feeling.rs', 'src/borg_blind.rs', 'src/borg_leash.rs', 'src/borg_poison.rs', 'src/borg_loop.rs', 'src/borg_ranged.rs', 'src/borg_combat_heal.rs', 'src/borg_healing_restock.rs', 'src/borg_town_home.rs', 'src/borg_town_loadout.rs', 'src/borg_town_recall_loadout.rs'}
 OURS.add('src/borg_spare_gear.rs')
@@ -43,11 +46,13 @@ OURS.update({'src/borg_town_home_budget.rs', 'src/borg_town_gate_reserve.rs'})  
 OURS.add('src/borg_town_carry.rs')  # #1577
 OURS.add('src/borg_town_quiver.rs')  # #1652
 OURS.add('src/borg_chest.rs')  # #1726
+OURS.add('src/headers/mon_lore_h.rs')  # #1610: monster recall and visibility
 OURS.add('src/testdata/1763-ranger-494434901-plans.jsonl')  # #1763: plan records for the first-neutralize test
 OURS.add('src/testdata/1763-detect-invisible-first-visits.jsonl')  # #1763: first visits for the first-invisible test
 # borg-rs files that carry our changes (marked `borg-reborn-rs (#2xx)`, or
 # the package rename and lints table in Cargo.toml).
 HOOKED = {
+    'src/borg_cave_util.rs',  # #1811: the receiving view/projection paths own rubble visibility
     'src/borg_trait_swap.rs',  # #1315: swap_carry_min_depth; #1320: swap_digger_tunnel
     'src/borg_inventory.rs', 'src/borg_item_val.rs',  # #1109: known Hard Biscuit fallback when Hungry
     'src/borg_item_enchant.rs', 'src/borg_item_decurse.rs',  # #680 neutral policy extraction
@@ -91,6 +96,7 @@ HOOKED = {
     'src/borg_flow.rs',  # #551: a Druid's flight step casts Fox Form first; #1361, #1464: carried_digger_skill restores the teleport readiness
     'build.rs',  # #328: receiving recorder integrity checker path
     'src/headers/option_h.rs',  # #328: receiving upstream player_options ABI
+    'src/headers/mod.rs',  # #1610: monster recall and visibility declarations
     'src/borg_fight_perm.rs',  # review of #1584: no Heroism that expires before the next action (#1604)
     'src/borg_town_stock.rs',  # #1589: a light that gives the class no light is not counted (#1604)
 
@@ -119,7 +125,8 @@ def donor(repo, rev):
         for line in listing.splitlines():
             meta, path = line.split('\t', 1)
             rel = dst + path[len(src):] if src.endswith('/') else dst
-            out[rel] = meta.split()[2]
+            if rel not in DONOR_ONLY:
+                out[rel] = meta.split()[2]
     return out
 
 

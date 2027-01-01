@@ -791,7 +791,14 @@ fn borg_parse_aux(st: &mut BorgState, msg: &[u8], len: i32) {
         return;
     }
 
-    if prefix(msg, b"The cave ") {
+    let quake = if cfg!(feature = "vanilla-angband") {
+        prefix(msg, b"The cave ")
+    } else {
+        prefix(msg, b"The cave ceiling ")
+            || prefix(msg, b"The cave floor ")
+            || prefix(msg, b"The cave quakes")
+    };
+    if quake {
         borg_react(st, msg, b"QUAKE:Somebody");
         st.glyph.needs_new_sea = true;
         return;

@@ -16,7 +16,7 @@
 //!    are included in all such copies.  Other copyrights may also apply.
 
 // borg-reborn-rs (#219): named caution thresholds; arithmetic/order unchanged.
-use crate::borg::BorgTime;
+use crate::borg::{Borg, BorgTime};
 use crate::borg_cave::{BorgGrid, AUTO_MAX_X, AUTO_MAX_Y};
 use crate::borg_cave_util::{borg_cave_floor_bold, borg_cave_floor_grid};
 use crate::borg_danger::borg_danger;
@@ -1241,11 +1241,26 @@ fn desperate_flow_with_route_guard(
         // Note
         borg_note(st, why);
 
+        if !cfg!(feature = "vanilla-angband") {
+            let now = st.borg.time.now;
+            if up {
+                st.borg.time.flee_less = now;
+            } else {
+                st.borg.time.flee_more = now;
+            }
+        }
         st.borg.status.desperate = false;
         return true;
     }
     st.borg.status.desperate = false;
     false
+}
+
+fn just_fled(st: &BorgState, when: BorgTime) -> bool {
+    !cfg!(feature = "vanilla-angband")
+        && when != 0
+        && st.borg.time.now >= when
+        && st.borg.time.now.saturating_sub(when) < 5
 }
 
 /// Desperation: head for stairs (the "Flee on foot" block of
@@ -1530,7 +1545,7 @@ fn retreat(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
                         kill.r_idx != 0
                             && borg_timer(st, kill.when) <= age
                             && engine::distance(kill.pos, loc { x: x1, y: y1 }) <= 1
-                            && i32::from(kill.speed) > st.borg.tr(BI_SPEED)
+                            && kill.effective_speed() > st.borg.tr(BI_SPEED)
                     })
                 {
                     break;
@@ -1886,7 +1901,7 @@ fn back_away(st: &mut BorgState, pos_danger: i32, borg_surround: bool) -> bool {
             // Check distance -- 2 grids away and he is faster than me
             if engine::distance(kill.pos, loc { x, y })
                 <= p(Param::caution_back_fast_monster_distance)
-                && i32::from(kill.speed) > st.borg.tr(BI_SPEED)
+                && kill.effective_speed() > st.borg.tr(BI_SPEED)
                 && !borg_surround
             {
                 adjacent_monster = true;
@@ -4920,8 +4935,8 @@ pub(crate) fn fight_race(st: &mut BorgState, adjacent_only: bool) -> Option<Figh
         if danger <= 0.0 { continue; }
         in_contact |= d <= 1 || kill.ranged_attack != 0;
         incoming += danger;
-        let Some(attack) = crate::borg_fight_attack::focused_attack(st, i) else { return None };
         let Some(hp) = crate::borg_fight_attack::observed_kill_hp(&kill) else { return None };
+        let Some(attack) = crate::borg_fight_attack::focused_attack(st, i) else { return None };
         plans.push((i, hp, attack));
     }
     if plans.is_empty() || !in_contact { return None; }
@@ -4969,9 +4984,19 @@ pub(crate) fn fight_race(st: &mut BorgState, adjacent_only: bool) -> Option<Figh
 }
 
 pub(crate) fn fight_regeneration(kill: &crate::borg_flow_kill::BorgKill) -> f64 {
-    let max_hp = kill.observed_health.expect("fight needs observed health").1;
-    f64::from((i32::from(max_hp) / 100).max(1))
-        * if engine::race_flag_has(usize::from(kill.r_idx), crate::headers::list_mon_race_flags_h::RF_REGENERATE) { 2.0 } else { 1.0 }
+    let life_rating = kill.health.and_then(|health| health.life_rating).unwrap_or(0);
+    let fast = kill.health.is_some_and(|health| health.regenerates_quickly);
+    #[cfg(feature = "test-stair-handoff")]
+    let (life_rating, fast) = if let Some((_, max_hp)) = kill.historical_health {
+        let quick = engine::race_flag_has(
+            usize::from(kill.r_idx), crate::headers::list_mon_race_flags_h::RF_REGENERATE,
+        );
+        (i32::from(max_hp), quick)
+    } else {
+        (life_rating, fast)
+    };
+    f64::from((life_rating / 100).max(1))
+        * if fast { 2.0 } else { 1.0 }
         / f64::from(engine::extract_energy(engine::player_combat_speed().clamp(0, 199) as usize)).max(1.0)
 }
 
@@ -5549,7 +5574,10 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
     let fresh_emergency = leave_selection == Some(false) || choose_selected_down;
 
     // Take stairs up
-    if st.borg.stair_less && !engine::player_opt(OPT_birth_force_descend) && !recall_holds_up_stair(st, full_danger) {
+    if (st.borg.stair_less || just_fled(st, st.borg.time.flee_less))
+        && !engine::player_opt(OPT_birth_force_descend)
+        && !recall_holds_up_stair(st, full_danger)
+    {
         // Usable stairs
         if u32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat) == FEAT_LESS || on_upstair {
             // Log it
@@ -5563,11 +5591,28 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
         }
     }
 
+    // A previous decision to dive can outlast the supplies that justified it.
+    let fled_down = just_fled(st, st.borg.time.flee_more)
+        && !rising_holds_descent(st, full_danger)
+        && !rising_holds_flee_descent(st);
+    if !cfg!(feature = "vanilla-angband")
+        && p(Param::caution_standing_descent_gated) != 0
+        && st.borg.stair_more
+        && !fresh_emergency
+        && st.borg.tr(BI_CDEPTH) != 0
+        && !st.borg.goal.fleeing
+        && !st.borg.mon.scary
+        && full_danger <= avoidance
+        && crate::borg_flow_stairs::more_unfit(st, false)
+    {
+        st.borg.stair_more = false;
+    }
+
     // Take stairs down
-    if st.borg.stair_more && !recall_restricts(st) {
+    if (st.borg.stair_more || fled_down) && !recall_restricts(st) {
         // Usable stairs
         if u32::from(st.cave.grid(st.borg.c.x, st.borg.c.y).feat) == FEAT_MORE || on_dnstair {
-            if !fresh_emergency && full_danger <= 0 && crate::borg_ranged::return_to_town(st) {
+            if !fresh_emergency && !fled_down && full_danger <= 0 && crate::borg_ranged::return_to_town(st) {
                 return true;
             }
             // borg-reborn-rs (#1178): `stair_more` is set before the descent
@@ -5582,6 +5627,7 @@ pub fn borg_caution(st: &mut BorgState) -> bool {
             // Borg's escape) stays eligible. 0 keeps C.
             let gated_refuses = p(Param::caution_standing_descent_gated) != 0
                 && !fresh_emergency
+                && !fled_down
                 && more_refused(st, false);
             if !gated_refuses {
                 if borg_prep_leave_level_spells(st) {
@@ -7383,16 +7429,12 @@ pub(crate) fn note_breeders(st: &mut BorgState) {
 /// fleeing as breeders leave its view. Draws no random numbers.
 pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     st.borg.breeders_in_danger = false;
+    let rate_leave = p(Param::caution_breeder_rate_leave) != 0;
     // borg-reborn-rs (#1740, owner: "make borgs feel like leaving the level
     // when there are breeders unless they get rid of them"): the breeder
     // rate leave is withdrawn once no breeder is known.
-    if p(Param::caution_breeder_rate_leave) != 0 && st.borg.breeder_rate_leaving && st.borg.mon.breeders == 0 {
-        st.borg.breeder_rate_leaving = false;
-        st.borg.breeders_leave_behind = 0;
-        if withdraw_rate_leave(st.borg.goal.leaving, st.borg.goal.fleeing || st.borg.goal.fleeing_to_town) {
-            st.borg.goal.leaving = false;
-            borg_note(st, "# Not leaving: no breeder known any more (#1740).");
-        }
+    if clear_breeder_rate_colony(&mut st.borg, rate_leave) {
+        borg_note(st, "# Not leaving: no breeder known any more (#1740).");
     }
     if p(Param::caution_breeder_stoppable) == 0 || st.borg.mon.breeders == 0 || st.borg.tr(BI_CDEPTH) == 0 {
         return;
@@ -7420,7 +7462,6 @@ pub(crate) fn note_breeders_stoppable(st: &mut BorgState) {
     // the level at once.
     // borg-reborn-rs (#1740): with caution_breeder_rate_leave the count
     // loses nothing; the kills against the births decide (below).
-    let rate_leave = p(Param::caution_breeder_rate_leave) != 0;
     let max = p(Param::caution_breeder_hunt_max_count);
     if !rate_leave && breeder_level_full(p(Param::caution_breeder_policy), breeders.len(), max) {
         st.borg.breeders_lost = true;
@@ -7537,6 +7578,25 @@ fn leave_births_percent(flee_percent: i32, fraction_percent: i32) -> i32 {
 /// leave, not a flight.
 fn withdraw_rate_leave(leaving: bool, fleeing: bool) -> bool {
     leaving && !fleeing
+}
+
+/// Clear the rate confirmation streaks between colonies and return whether
+/// the Borg withdrew its breeder-initiated leave.
+fn clear_breeder_rate_colony(borg: &mut Borg, rate_leave: bool) -> bool {
+    if !rate_leave || borg.mon.breeders != 0 {
+        return false;
+    }
+
+    borg.breeders_behind = 0;
+    borg.breeders_leave_behind = 0;
+    if !std::mem::take(&mut borg.breeder_rate_leaving) {
+        return false;
+    }
+    if withdraw_rate_leave(borg.goal.leaving, borg.goal.fleeing || borg.goal.fleeing_to_town) {
+        borg.goal.leaving = false;
+        return true;
+    }
+    false
 }
 
 /// borg-reborn-rs (#1740): during the breeder rate leave or flight, a breeder
@@ -10998,7 +11058,45 @@ mod ranged_target_tests {
 
 #[cfg(test)]
 mod breeder_policy_tests {
-    use super::{breeder_level_full, leave_births_percent, lost_recall, stoppable, withdraw_rate_leave};
+    use super::{
+        breeder_level_full, clear_breeder_rate_colony, leave_births_percent, lost_recall,
+        stoppable, withdraw_rate_leave, Borg,
+    };
+
+    #[test]
+    fn a_cleared_breeder_colony_resets_both_pending_streaks() {
+        let mut borg = Borg { breeders_behind: 4, breeders_leave_behind: 4, ..Borg::default() };
+        borg.mon.breeders = 1;
+        assert!(!clear_breeder_rate_colony(&mut borg, true));
+        assert_eq!((borg.breeders_behind, borg.breeders_leave_behind), (4, 4));
+
+        borg.mon.breeders = 0;
+        assert!(!clear_breeder_rate_colony(&mut borg, false));
+        assert_eq!((borg.breeders_behind, borg.breeders_leave_behind), (4, 4));
+
+        assert!(!clear_breeder_rate_colony(&mut borg, true));
+        assert_eq!((borg.breeders_behind, borg.breeders_leave_behind), (0, 0));
+    }
+
+    #[test]
+    fn a_cleared_breeder_colony_only_withdraws_its_own_leave() {
+        let mut borg = Borg::default();
+        borg.goal.leaving = true;
+        assert!(!clear_breeder_rate_colony(&mut borg, true));
+        assert!(borg.goal.leaving);
+
+        borg.breeder_rate_leaving = true;
+        assert!(clear_breeder_rate_colony(&mut borg, true));
+        assert!(!borg.breeder_rate_leaving && !borg.goal.leaving);
+
+        borg.goal.leaving = true;
+        borg.goal.fleeing = true;
+        borg.breeders_lost = true;
+        borg.breeder_rate_leaving = true;
+        assert!(!clear_breeder_rate_colony(&mut borg, true));
+        assert!(!borg.breeder_rate_leaving);
+        assert!(borg.goal.leaving && borg.goal.fleeing && borg.breeders_lost);
+    }
 
     /// #1740: the leave threshold is the flight's divided by the fraction.
     #[test]
@@ -12223,7 +12321,7 @@ pub(crate) mod horde_fixture {
             pos: at,
             speed: race.speed as u8,
             power: hp,
-            observed_health: Some((hp, hp)),
+            health: Some(crate::borg_flow_kill::MonsterHealth::fixture(10, i32::from(hp))),
             when: st.borg.time.now,
             ..BorgKill::BLANK
         };

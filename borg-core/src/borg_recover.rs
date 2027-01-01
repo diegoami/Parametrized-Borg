@@ -200,9 +200,6 @@ fn rest(st: &mut BorgState, c: u8) {
 
 /// `borg_items[borg_slot(TV_ROD, sval)].pval == 0`: the rod is charging.
 ///
-/// Like C, this assumes the slot exists (the caller has checked
-/// `borg.has[kind]`); a missing rod would index `borg_items[-1]` in C and
-/// panics here.
 pub(crate) fn rod_charging(st: &mut BorgState, sval: i32) -> bool {
     // borg-reborn-rs (#1475): a charged stack, if there is one; none means
     // every stack is charging (the plain choice, with the switch at 0, is the

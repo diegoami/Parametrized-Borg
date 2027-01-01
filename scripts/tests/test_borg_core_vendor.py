@@ -72,6 +72,12 @@ class VendorTest(unittest.TestCase):
         self.assertEqual((self.core / 'src/config_file.rs').read_text(), 'ours\n')
         self.assertEqual((self.core / 'PIN').read_text().strip(), new)
 
+    def test_refresh_omits_donor_fixture_bridge(self):
+        new = commit(self.repo, {'borg-rs/src/carry_scenarios.rs': 'fixture bridge\n'}, 'donor fixture')
+        self.assertEqual(bv.refresh(self.repo, new), [])
+        self.assertEqual(bv.check(self.repo), [])
+        self.assertFalse((self.core / 'src/carry_scenarios.rs').exists())
+
     def test_a_file_removed_on_both_sides_is_no_conflict(self):
         (self.core / 'src/b.rs').unlink()
         git(self.repo, 'rm', '-q', 'borg-rs/src/b.rs')

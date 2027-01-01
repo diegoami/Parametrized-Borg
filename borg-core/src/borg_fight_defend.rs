@@ -3156,6 +3156,11 @@ fn borg_defend_aux_rest(st: &mut BorgState) -> i32 {
             continue;
         }
 
+        if !cfg!(feature = "vanilla-angband") && !st.borg.morgoth_position && d <= 1 && kill.awake {
+            borg_note(st, "# Not resting. There is a monster next to me.");
+            return 0;
+        }
+
         /* If I can see Morgoth or a guy with Ranged Attacks, don't rest. */
         if borg_los(st, st.borg.c.y, st.borg.c.x, kill.pos.y, kill.pos.x)
             && (u32::from(kill.r_idx) == st.borg.id.morgoth || kill.ranged_attack != 0)

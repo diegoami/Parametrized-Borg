@@ -599,9 +599,9 @@ pub fn borg_wear_rings(st: &mut BorgState) -> bool {
 
 /// Try one backup item in its slot (`borg_backup_swap`'s per-item block,
 /// up to the evaluation): wear `safe_items[i]` there, examine with
-/// `borg_notice(false)` and return `(slot, danger)`, or `None` when the
+/// `borg_notice(false)` and return its slots and danger, or `None` when the
 /// item cannot be worn. The caller restores the slots.
-fn backup_try(st: &mut BorgState, i: i32) -> Option<(i32, i32)> {
+fn backup_try(st: &mut BorgState, i: i32) -> Option<(i32, Option<i32>, i32)> {
     /* Where does it go */
     let slot = borg_wield_slot(&st.items.items[i as usize]);
 
@@ -616,14 +616,25 @@ fn backup_try(st: &mut BorgState, i: i32) -> Option<(i32, i32)> {
     /* Only a single item */
     st.items.items[slot as usize].iqty = 1;
 
-    /* Reduce the inventory quantity by one */
-    add_iqty(st, i, -1);
+    let mut hole = None;
+    if !cfg!(feature = "vanilla-angband") && st.items.items[i as usize].iqty == 1 {
+        from_safe(st, i, slot);
+    } else {
+        add_iqty(st, i, -1);
+        if !cfg!(feature = "vanilla-angband") && st.items.safe_items[slot as usize].iqty != 0 {
+            let empty = borg_first_empty_inventory_slot(st);
+            if empty >= 0 {
+                from_safe(st, empty, slot);
+                hole = Some(empty);
+            }
+        }
+    }
 
     /* Examine the benefits of the swap item */
     crate::borg_trait::borg_notice(st, false);
 
     /* Evaluate the power with the new item worn */
-    Some((slot, danger_here(st)))
+    Some((slot, hole, danger_here(st)))
 }
 
 /// The resists that must not be swapped out
@@ -705,7 +716,7 @@ pub fn borg_backup_swap(st: &mut BorgState, p: i32) -> bool {
             i = 0;
         }
 
-        let Some((slot, d)) = backup_try(st, i) else {
+        let Some((slot, hole, d)) = backup_try(st, i) else {
             return false;
         };
         fix = true;
@@ -716,6 +727,9 @@ pub fn borg_backup_swap(st: &mut BorgState, p: i32) -> bool {
 
         /* Restore the new item */
         from_safe(st, i, i);
+        if let Some(hole) = hole {
+            from_safe(st, hole, hole);
+        }
 
         /* Examine the critical skills */
         let lost = lost_critical(st, save_rconf, save_rblind, save_fract);
@@ -749,7 +763,7 @@ pub fn borg_backup_swap(st: &mut BorgState, p: i32) -> bool {
             i = 0;
         }
 
-        let Some((slot, d)) = backup_try(st, i) else {
+        let Some((slot, hole, d)) = backup_try(st, i) else {
             return false;
         };
         fix = true;
@@ -768,6 +782,9 @@ pub fn borg_backup_swap(st: &mut BorgState, p: i32) -> bool {
 
         /* Restore the new item */
         from_safe(st, i, i);
+        if let Some(hole) = hole {
+            from_safe(st, hole, hole);
+        }
 
         /* Restore bonuses */
         if fix {

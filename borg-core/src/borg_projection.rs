@@ -42,6 +42,9 @@ fn feat_is(g: &BorgGrid, feat: u32) -> bool {
 ///
 /// See "los()" in "cave-view.c" for complete documentation
 pub fn borg_los(st: &BorgState, y1: i32, x1: i32, y2: i32, x2: i32) -> bool {
+    if !cfg!(feature = "vanilla-angband") && crate::params::value(crate::params::Param::view_rubble_blocks_sight) != 0 {
+        return borg_los_sight(st, y1, x1, y2, x2);
+    }
     los_with(
         y1,
         x1,
@@ -119,7 +122,7 @@ pub(crate) fn known_projectable(feat: u32, trap: bool, shop: bool) -> bool {
 }
 
 /// `borg_los` with the origin check (`square_in_bounds_fully`) and the
-/// floor test (`borg_cave_floor_bold(y, x)`) passed in.
+/// terrain transparency test passed in.
 fn los_with(
     y1: i32,
     x1: i32,
@@ -394,6 +397,11 @@ pub fn borg_projectable(st: &mut BorgState, y1: i32, x1: i32, y2: i32, x2: i32) 
             return true;
         }
 
+        // Rubble can be a target, but a shot cannot continue past it.
+        if !cfg!(feature = "vanilla-angband") && dist != 0 && feat_is(&ag, FEAT_PASS_RUBBLE) {
+            break;
+        }
+
         /* Calculate the new location */
         borg_inc_motion(&mut y, &mut x, y1, x1, y2, x2);
         dist += 1;
@@ -482,6 +490,10 @@ pub fn borg_projectable_pure(st: &BorgState, y1: i32, x1: i32, y2: i32, x2: i32)
             return true;
         }
 
+        if !cfg!(feature = "vanilla-angband") && dist != 0 && feat_is(ag, FEAT_PASS_RUBBLE) {
+            break;
+        }
+
         /* Stop at monsters (not the caster's own grid) */
         if (cfg!(feature = "vanilla-angband") || dist != 0) && ag.kill != 0 {
             break;
@@ -529,6 +541,10 @@ pub fn borg_projectable_dark(st: &BorgState, y1: i32, x1: i32, y2: i32, x2: i32)
         /* Check for arrival at "final target" */
         if x == x2 && y == y2 && unknown >= 1 {
             return true;
+        }
+
+        if !cfg!(feature = "vanilla-angband") && dist != 0 && feat_is(ag, FEAT_PASS_RUBBLE) {
+            break;
         }
 
         /* Stop at monsters */

@@ -72,7 +72,7 @@ class AttackWaresTest(unittest.TestCase):
         self.assertIn("# Aiming Wand of Dragon's Breath", messages)
         # The best element at a kobold is the first (acid, kind 170): aim,
         # the target key, then the menu's `b` (`a` is "one of ... at random").
-        self.assertIn("attack 170", messages)
+        self.assertRegex(messages, r"\battack (?:type )?170\b")
         self.assertTrue(any(ord("a") in f["keys"] and f["keys"][-1] == ord("b") for f in frames), "the menu answer")
         # The device roll may fail (a Warrior has little skill): either way
         # the wand was used or tried, which the game reports.

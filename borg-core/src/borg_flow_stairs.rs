@@ -1305,6 +1305,11 @@ fn clean_grid(st: &mut BorgState, grid: loc) -> bool {
 /// light; and recalling), shared with #544's flight down a known staircase
 /// so the two agree. True: no descent.
 pub(crate) fn more_refused(st: &mut BorgState, brave: bool) -> bool {
+    more_unfit(st, brave) || crate::borg_caution::recall_restricts(st)
+}
+
+/// Descent readiness, independent of the Recall timer.
+pub(crate) fn more_unfit(st: &mut BorgState, brave: bool) -> bool {
     use crate::params::{value as p, Param};
 
     /* if there are no down stairs, don't filter use of up stairs */
@@ -1344,13 +1349,6 @@ pub(crate) fn more_refused(st: &mut BorgState, brave: bool) -> bool {
         if st.borg.tr(BI_LIGHT) == 0 {
             return true;
         }
-    }
-
-    /* don't head for the stairs if you are recalling,  */
-    /* even if you are fleeing. */
-    // borg-reborn-rs (#603): unless caution_recall_wait_as_usual.
-    if crate::borg_caution::recall_restricts(st) {
-        return true;
     }
 
     false
